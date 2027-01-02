@@ -33,7 +33,7 @@ import { strandNodes } from './hairCover.js';
 import { drawnPicture } from '../render/readCanvas.js';
 import { mainViewFailed } from '../render/startAgain.js';
 import { keepLastPicture, dropLastPicture, lastPicture } from './lastPicture.js';
-import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, isOpening, OPENING_MS, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError, FIRST_PICTURE_MS, NO_PICTURE, BAD_PICTURES, firstWait, rebuildWait, pictureWatch } from './cinematicCore.js';
+import { classifyMaterial, standInLook, fluidLevel, SEE_THROUGH, notShownText, effectiveQuality, createDropWatch, isOpening, OPENING_MS, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError, FIRST_PICTURE_MS, NO_PICTURE, BAD_PICTURES, firstWait, rebuildWait, pictureWatch } from './cinematicCore.js';
 import { HEIGHT_FOG } from '../fogModes.js';
 import { filming } from '../filmClock.js';
 import { arraysChanged, hairComing, tickArraysLazy } from '../arrayTick.js';
@@ -105,14 +105,35 @@ function padNewSkeletons() {
  * fallback is OPAQUE and wrote depth over the whole view). `scan()` runs on the way in and then about once
  * a second, so objects added while the view is on (a load, a peer's edit, a new emitter) get theirs too.
  * @param {any} W @param {any} scene @param {{ covered: (o: any, m: any) => boolean } | null} [fx] what the view draws itself (C2-2 / C2-4)
+ * @param {any} [T] three/tsl
  */
-export function createSwapper(W, scene, fx = null) { // exported for tests (fix-autosave-stamp-2)
+export function createSwapper(W, scene, fx = null, T = null) { // exported for tests (fix-autosave-stamp-2)
 	/** @type {{ o: any, i: number, m: any, stand: any, kind?: any }[]} */
 	const swapped = [];
 	/** @type {{ g: any, twin: any }[]} */
 	const grids = [];
 	/** @type {Set<any>} */
 	const stands = new Set();
+	/** the boxes of fluid tanks, kept at the height of their fluid @type {Set<any>} */
+	const tanks = new Set();
+	/** see-through materials with a shader graph in them, drawn as their plain base: faint @type {Set<any>} */
+	const faint = new Set();
+	const isOwn = (/** @type {any} */ o) => {
+		const content = get(objectsGroup);
+		for (let p = o; p; p = p.parent) if (p === content) return !o.userData?.localOnly;
+		return false;
+	};
+	/** every frame: a tank fills, drains and is refilled while the view is on */
+	function tick() {
+		for (const o of tanks) {
+			const v = o.userData.visual;
+			const h = fluidLevel(v.positions, v.geometry.drawRange.count, v.size[1]);
+			const stand = o.material;
+			if (stands.has(stand)) stand.visible = h > 0;
+			o.scale.y = Math.max(h / v.size[1], 1e-3);
+			o.position.y = (h - v.size[1]) / 2;
+		}
+	}
 	/** @type {Set<any>} */
 	let kinds = new Set();
 	/** @param {any} o @param {number} i @param {any} from @param {any} to */
@@ -183,11 +204,24 @@ export function createSwapper(W, scene, fx = null) { // exported for tests (fix-
 				}
 				const c = classifyMaterial(o, m, { deformed, covered: fx?.covered });
 				if (c.kind && o.visible !== false && !o.userData?.localOnly) now.add(c.kind);
-				if (!c.swap) return;
+				if (!c.swap) {
+					// a graph that decides the alpha (Turtle tracks: nearly all of the sheet is empty) leaves its white base here: a solid sheet
+					if (T && c.kind === 'shader' && m.transparent && !m.opacityNode) {
+						m.opacityNode = T.float(SEE_THROUGH * (m.opacity ?? 1));
+						m.needsUpdate = true;
+						faint.add(m);
+					}
+					return;
+				}
 				const tint = m.uniforms?.color?.value ?? m.uniforms?.uColor?.value ?? m.uniforms?.diffuse?.value;
 				const color = tint?.isColor ? tint : new THREE.Color(/** @type {any} */ (STAND_IN_COLOR)[c.kind ?? 'custom'] ?? STAND_IN_COLOR.custom);
 				const water = c.kind === 'water' || c.kind === 'fluid';
-				const stand = new W.MeshStandardNodeMaterial({ color, roughness: water ? 0.15 : 0.7, metalness: 0, transparent: water || !!m.transparent, opacity: water ? 0.7 : 1, side: m.side, depthWrite: m.depthWrite !== false && !water });
+				const look = standInLook(o, m, c.kind, isOwn(o));
+				const clear = look.opacity < 1;
+				// a tank's own box shows its inside; the fluid in it is seen from outside, with its top
+				const stand = new W.MeshStandardNodeMaterial({ color, roughness: water ? 0.15 : 0.7, metalness: 0, transparent: clear, opacity: look.opacity, side: look.fill ? THREE.FrontSide : m.side, depthWrite: m.depthWrite !== false && !clear });
+				stand.visible = look.draw;
+				if (look.fill) tanks.add(o);
 				stand.name = 'cinematic-stand-in';
 				stands.add(stand);
 				swapped.push({ o, i, m, stand, kind: c.kind });
@@ -196,11 +230,13 @@ export function createSwapper(W, scene, fx = null) { // exported for tests (fix-
 			});
 		});
 		kinds = now;
+		tick();
 		return kinds;
 	}
 
 	return {
 		scan,
+		tick,
 		get kinds() {
 			return kinds;
 		},
@@ -215,6 +251,16 @@ export function createSwapper(W, scene, fx = null) { // exported for tests (fix-
 			}
 			swapped.length = 0;
 			stands.clear();
+			for (const o of tanks) {
+				o.scale.y = 1;
+				o.position.y = 0;
+			}
+			tanks.clear();
+			for (const m of faint) {
+				delete m.opacityNode;
+				m.needsUpdate = true;
+			}
+			faint.clear();
 			for (const { g, twin } of grids) {
 				g.visible = true;
 				twin.removeFromParent();
@@ -599,7 +645,7 @@ async function enterSteps() {
 	live.water?.scan();
 	const fx = live.fx;
 	const water = live.water;
-	live.swap = createSwapper(W, scene, { covered: (/** @type {any} */ ob, /** @type {any} */ m) => fx.covered(ob, m) || !!water?.covered(ob, m) });
+	live.swap = createSwapper(W, scene, { covered: (/** @type {any} */ ob, /** @type {any} */ m) => fx.covered(ob, m) || !!water?.covered(ob, m) }, T);
 	live.swap.scan();
 	// 106: the objects with baked light flag their pixels (Global light and the screen AO leave them alone)
 	live.mask = createBakeMask(T, scene);
@@ -950,6 +996,7 @@ function draw(_delta) {
 	// the first hair (or baked light) came, or the last went: the picture is put together with its mask, or without. Left out, the screen's shade lay on the hair's own: spikes were pale and flat
 	if (g.built.baked !== bakedNow() && !g.rebuilding) void rebuild();
 	g.relief?.scan();
+	g.swap?.tick();
 	colourHeads(g);
 	try {
 		g.water?.scan();

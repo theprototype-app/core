@@ -169,8 +169,9 @@ void main() {
  * switches tier; `dispose()` frees every GPU resource.
  */
 export class FluidVisual {
-	/** @param {{capacity: number, radius: number, size: number[]}} o */
+	/** @param {{capacity: number, radius: number, size: number[], open?: boolean}} o open = no tank around it (an emitter) */
 	constructor(o) {
+		this.open = !!o.open;
 		this.capacity = o.capacity;
 		this.radius = o.radius;
 		this.group = new THREE.Group();

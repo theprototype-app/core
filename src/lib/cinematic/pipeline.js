@@ -41,7 +41,7 @@ import { lightFilter } from './lightFilter.js';
 const LIGHT = { slices: 2, steps: 8, giIntensity: 10, aoIntensity: 1, radius: 12, thickness: 1, ssrMaxDistance: 6, ssrIntensity: 1, dielectric: 0.25 };
 
 /**
- * @param {{ W: any, T: any, renderer: any, scene: any, camera: any, quality: import('./cinematicCore.js').Quality, smallTargets?: boolean, lighting?: { gi: boolean, ssr: boolean, scale: number }, baked?: boolean, outline?: () => { selected: any[], locked: any[], colors?: { selected?: any, locked?: any } }, fx?: { layer: number, count: number, setSceneDepth: (tex: any) => void, setHair: (tex: any) => void, setWaterDepth: (tex: any) => void } | null, water?: { layer: number, count: number, under: Record<string, any>, setSceneTextures: (color: any, depth: any) => void } | null, lines?: { texture: any, render: (camera: any, depth: any) => void } | null }} o
+ * @param {{ W: any, T: any, renderer: any, scene: any, camera: any, quality: import('./cinematicCore.js').Quality, smallTargets?: boolean, lighting?: { gi: boolean, ssr: boolean, scale: number }, baked?: boolean, outline?: () => { selected: any[], locked: any[], colors?: { selected?: any, locked?: any } }, fx?: { layer: number, count: number, drawn: () => any[], setSceneDepth: (tex: any) => void, setHair: (tex: any) => void, setWaterDepth: (tex: any) => void } | null, water?: { layer: number, count: number, under: Record<string, any>, setSceneTextures: (color: any, depth: any) => void } | null, lines?: { texture: any, render: (camera: any, depth: any) => void } | null }} o
  */
 export async function buildPipeline(o) {
 	const { W, T, renderer, scene, camera } = o;
@@ -198,9 +198,13 @@ export async function buildPipeline(o) {
 	 * UN-JITTERED camera (TRAA jitters the camera for the whole pipeline through its view offset; these twins are not
 	 * accumulated by it, so a jittered twin would shimmer by a sub-pixel every frame); skipped while there are none (one
 	 * empty render clears what the last one left). Returns the pass's colour, premultiplied.
-	 * @param {number} layer @param {() => number} count @param {string} key */
-	function ownPass(layer, count, key) {
-		const own = pass(scene, camera);
+	 * `drawn` = exactly what it draws: then it walks these alone. Walking the whole scene a second time, with its hooks
+	 * (lod.js swaps every pack model in and out), cost more than a millisecond of processor time in a town.
+	 * @param {number} layer @param {() => number} count @param {string} key @param {(() => any[]) | null} [drawn] */
+	function ownPass(layer, count, key, drawn = null) {
+		const root = drawn ? new W.Scene() : scene;
+		if (drawn) root.matrixWorldAutoUpdate = false; // the scene pass has just moved everything
+		const own = pass(root, camera);
 		const layers = new W.Layers();
 		layers.set(layer);
 		own.setLayers(layers);
@@ -209,12 +213,23 @@ export async function buildPipeline(o) {
 		own.lighting = new renderer.lighting.constructor();
 		const clear = new W.Color();
 		let empty = false;
+		let used = false;
+		const size = new W.Vector2();
 		const draw = own.updateBefore.bind(own);
 		own.updateBefore = (/** @type {any} */ frame) => {
 			if (!count()) {
 				if (empty) return;
 				empty = true;
 			} else empty = false;
+			used ||= !empty;
+			if (drawn) {
+				root.children = empty ? [] : drawn().filter((o) => shownIn(o, scene));
+				root.fog = scene.fog;
+				root.overrideMaterial = scene.overrideMaterial;
+			}
+			// until there is something to draw it takes no memory: a few pixels, cleared
+			renderer.getDrawingBufferSize(size);
+			own.setResolutionScale(used ? 1 : Math.min(1, 4 / Math.max(1, Math.min(size.x, size.y))));
 			const bg = scene.background;
 			renderer.getClearColor(clear);
 			const alpha = renderer.getClearAlpha();
@@ -240,7 +255,7 @@ export async function buildPipeline(o) {
 		fx.setSceneDepth(scenePass.getTexture('depth'));
 		fx.setHair(o.lines?.texture ?? null);
 		fx.setWaterDepth(nodes.waterPass?.getTexture('depth') ?? null);
-		const c = ownPass(fx.layer, () => fx.count, 'fxPass');
+		const c = ownPass(fx.layer, () => fx.count, 'fxPass', () => fx.drawn());
 		return { img: vec4(under.rgb.mul(c.a.oneMinus()).add(c.rgb), under.a), a: c.a };
 	}
 
@@ -424,6 +439,15 @@ export function bakedMrt(T) {
 
 /** the velocity target: motion (xy), 1 on baked light (z), metalness (w) @param {any} T @param {0 | 1} baked */
 const velocityOut = (T, baked) => T.vec4(T.velocity.xy, T.float(baked), T.metalness);
+
+/** is it in this scene, with nothing above it hidden @param {any} o @param {any} scene */
+export function shownIn(o, scene) {
+	for (let p = o; p; p = p.parent) {
+		if (!p.visible) return false;
+		if (p === scene) return true;
+	}
+	return false;
+}
 
 /** how much of the pixel a surface covers: its opacity, 1 for every opaque material @param {any} T */
 const coverage = (T) => T.Fn((/** @type {any} */ b) => (b.isOpaque() ? T.float(1) : T.diffuseColor.a))();

@@ -852,6 +852,8 @@ export function createFxCover(o) {
 		get count() {
 			return twins.size + guests.size;
 		},
+		/** exactly what the fx pass draws */
+		drawn: () => [...[...twins.values()].map((r) => r.twin), ...guests],
 		/** what else is drawn in the fx pass (the editor grid, gridTwin.js) and the depth it tests itself against */
 		guests,
 		sceneDepth,

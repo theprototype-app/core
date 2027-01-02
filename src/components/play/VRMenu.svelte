@@ -12,6 +12,7 @@
 	import { simulating, remoteSimulating } from '$lib/physics'
 	import { vrHovered, vrMenuGroup, vrChatUnread, controllerIndexFor } from '$lib/vr/vrControls'
 	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
+	import { drawAsOne } from '$lib/vr/panelDraw'
 	import { activeRing, ringEntries, ringVersion, sectorLayout, hubEntry, handMenuPose, RING_INNER, RING_OUTER, HUB_RADIUS, vrMenuPressed, ringTitle, radialTourId, entryLabel, entryIcon } from '$lib/vr/vrRadialMenu'
 	import { vrIconTexture } from '$lib/vr/icons.js'
 	import { vrSettingsVersion } from '$lib/vr/settingsSchema.js'
@@ -140,6 +141,7 @@
 		const t = Math.min(1, (performance.now() - openedAt) / 120)
 		const s = 0.05 + 0.95 * (1 - (1 - t) * (1 - t))
 		applyWindowPose(group, 'menu', pose, s)
+		drawAsOne(group)
 	})
 </script>
 <!-- tokens-ok-begin: three.js material / troika Text colours of a WebXR headset panel (meshes cannot read CSS var()) -->

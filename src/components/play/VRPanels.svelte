@@ -8,9 +8,10 @@
 	import VRChatPanel from './VRChatPanel.svelte';
 	import VRSettingsPanel from './VRSettingsPanel.svelte';
 	import VRPeerApprove from './VRPeerApprove.svelte';
+	import VRMeasureLabels from '../VRMeasureLabels.svelte';
 	import TourVRPanel from '../tours/TourVRPanel.svelte';
 
-	let { part }: { part: 'menu' | 'panels' | 'keyboard' } = $props();
+	let { part, chains = [] }: { part: 'menu' | 'panels' | 'keyboard' | 'measure'; chains?: { id: string; points: number[][]; item: boolean }[] } = $props();
 </script>
 
 {#if part === 'menu'}
@@ -20,6 +21,8 @@
 	<VRChatPanel />
 	<VRSettingsPanel />
 	<VRPeerApprove />
+{:else if part === 'measure'}
+	<VRMeasureLabels {chains} />
 {:else}
 	<VRKeyboard />
 	<TourVRPanel />

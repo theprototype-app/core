@@ -7,6 +7,7 @@
 	import { vrPropsPanelOpen, vrMenuHand, selectedObject } from '../../stores/sceneStore'
 	import { vrHovered, vrPropsGroup, vrPropsCursor, PROPS_ROWS, controllerIndexFor, lodReadout } from '$lib/vr/vrControls'
 	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
+	import { drawAsOne } from '$lib/vr/panelDraw'
 	import { vrPropsRows } from '$lib/vr/panels'
 	import { waterRowsFor, waterRowLabel, waterRowValue, waterRowIsButton } from '$lib/water/waterVR.js'
 	import { handMenuPose } from '$lib/vr/vrRadialMenu'
@@ -100,6 +101,7 @@
 		// floats above the ring anchor; a user offset from a window grab (111)
 		// composes on top
 		applyWindowPose(group, 'props', pose)
+		drawAsOne(group)
 	})
 
 	// tokens-ok-begin: three.js material / troika Text colours of a WebXR headset panel (meshes cannot read CSS var())

@@ -36,12 +36,13 @@ import { keepLastPicture, dropLastPicture, lastPicture } from './lastPicture.js'
 import { createGridTwin } from './gridTwin.js';
 import { classifyMaterial, standInLook, fluidLevel, SEE_THROUGH, notShownText, effectiveQuality, createDropWatch, isOpening, OPENING_MS, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError, FIRST_PICTURE_MS, NO_PICTURE, BAD_PICTURES, firstWait, rebuildWait, pictureWatch } from './cinematicCore.js';
 import { HEIGHT_FOG } from '../fogModes.js';
+import { volumetricFogOn } from './ownLook.js';
 import { filming } from '../filmClock.js';
 import { arraysChanged, hairComing, tickArraysLazy } from '../arrayTick.js';
 import { objectsGroup } from '../../stores/sceneStore';
 
-/** 102b-papercuts: what the chip names — the stand-ins, plus a height fog (WebGL-only shader chunk) @param {any} swap */
-const shownKinds = (swap) => (HEIGHT_FOG[2] > 0.5 ? [...swap.kinds, 'heightfog'] : swap.kinds);
+/** 102b-papercuts: what the chip names: the stand-ins, plus a height fog (WebGL-only shader chunk) and the Look's volumetric fog @param {any} swap */
+const shownKinds = (swap) => [...swap.kinds, ...(HEIGHT_FOG[2] > 0.5 ? ['heightfog'] : []), ...(volumetricFogOn() ? ['volumetricfog'] : [])];
 // the STORE leaf, never ./cinematicState.js (that one reaches the app's stores: this chunk's preload list)
 import { cinematicState, cinematicPrefs, cinematicCosts, disableCinematic, cinematicDisabled } from './cinematicStore.js';
 import { deformersOf } from '../vertexDeform.js';
@@ -1080,12 +1081,11 @@ function sampleCost(g, a) {
 
 /** @param {any} g */
 function rescan(g) {
-	const before = notShownText(shownKinds(g.swap));
 	g.swap.scan();
 	g.mask?.scan(); // a bake applied or removed while the view is on: draw() puts the mask in or takes it out
 	g.labels?.scan(g.scene);
 	const after = notShownText(shownKinds(g.swap));
-	if (after !== before) patchState({ notShown: after });
+	if (after !== (get(cinematicState).notShown ?? '')) patchState({ notShown: after }); // against what stands there: a fog switched on between two looks was never named
 }
 
 /** turn the view off (the standard view draws again) @param {{ reason?: string }} [o] */

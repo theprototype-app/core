@@ -185,3 +185,60 @@ describe('no page may vanish from the tablet', () => {
 		expect(tabletLayout(pageOf, 'root', false, 0).grid.filter((i) => i.page).length).toBe(1); // six pages without Selected: one over
 	});
 });
+
+describe('styles as data: the app\'s own styles and what a style says about a button', () => {
+	it('every own style passes the checker unchanged', async () => {
+		const { OWN_STYLES } = await import('../../src/lib/vr/menuStyles.js');
+		const { checkMenuStyle } = await import('../../src/lib/vr/menuStyleCheck.js');
+		expect(Object.keys(OWN_STYLES)).toContain('tablet');
+		for (const [name, style] of Object.entries(OWN_STYLES)) {
+			const ids = [...Object.keys(style.shapes ?? {}), ...Object.keys(style.icons ?? {})];
+			const r = checkMenuStyle(JSON.parse(JSON.stringify(style)), ids);
+			expect(r, name).toMatchObject({ ok: true, notes: [] });
+			expect(r.style).toEqual(style);
+			expect(Object.isFrozen(style)).toBe(true);
+		}
+	});
+	it('the style\'s word for an id wins, then the item\'s own, then the style\'s shape for all', async () => {
+		const { buttonLook } = await import('../../src/lib/vr/menuStyles.js');
+		const style = /** @type {any} */ ({ format: 1, name: 'T', base: 'tablet', shape: 'pill', shapes: { undo: 'round' }, icons: { undo: 'rotate-ccw', redo: 'not-shipped' } });
+		const shipped = (/** @type {string} */ n) => n !== 'not-shipped';
+		expect(buttonLook(style, { id: 'undo', shape: 'hexagon', icon: 'undo-2' }, shipped)).toEqual({ shape: 'round', icon: 'rotate-ccw' });
+		expect(buttonLook(style, { id: 'box', shape: 'hexagon', icon: 'box' }, shipped)).toEqual({ shape: 'hexagon', icon: 'box' });
+		expect(buttonLook(style, { id: 'box', shape: null, icon: null }, shipped)).toEqual({ shape: 'pill', icon: null });
+		expect(buttonLook(style, { id: 'redo', icon: 'redo-2' }, shipped)).toEqual({ shape: 'pill', icon: 'redo-2' }); // an icon that is not shipped keeps the item's own
+		expect(buttonLook(null, { id: 'box', shape: null, icon: 'box' })).toEqual({ shape: null, icon: 'box' });
+		// an id named like something every object has is not read from the prototype
+		expect(buttonLook(style, { id: 'toString', shape: null, icon: null }, shipped)).toEqual({ shape: 'pill', icon: null });
+		expect(buttonLook(style, { id: 'constructor', shape: null, icon: 'x' }, shipped)).toEqual({ shape: 'pill', icon: 'x' });
+	});
+	it('a style\'s own outline is drawn by its name, and only its own', async () => {
+		const { shapeOutline } = await import('../../src/lib/vr/menuShapes.js');
+		const outlines = { kite: [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]] };
+		expect(shapeOutline('kite', 2, 1, outlines)).toEqual(outlines.kite);
+		expect(shapeOutline('kite', 2, 1, outlines)).not.toBe(outlines.kite); // a copy: the style stays as checked
+		expect(shapeOutline('kite', 2, 1)).toEqual(shapeOutline('rounded', 2, 1)); // without the style it is an unknown name
+		expect(shapeOutline('toString', 2, 1, outlines)).toEqual(shapeOutline('rounded', 2, 1));
+		expect(shapeOutline('round', 1, 1, outlines).length).toBeGreaterThan(8); // the app's names stay the app's
+	});
+});
+
+describe('press areas of the tablet never meet', () => {
+	it('on the fullest layout every two buttons are at least 12 mm apart and inside the tablet', async () => {
+		const { tabletRects, leastGap, TABLET: T, TABLET_MORE: MORE } = await import('../../src/lib/vr/menuTablet.js');
+		const one = (/** @type {string} */ id) => ({ id, item: { id } });
+		const full = { side: Array.from({ length: T.SIDE.max }, (_, i) => one('s' + i)), top: Array.from({ length: T.TOP.max }, (_, i) => one('t' + i)), grid: Array.from({ length: T.GRID.cols * T.GRID.rows - 1 }, (_, i) => one('g' + i)), more: true };
+		const rects = tabletRects(full);
+		expect(rects.length).toBe(T.SIDE.max + T.TOP.max + 1 + T.GRID.cols * T.GRID.rows);
+		expect(rects.at(-1)?.id).toBe(MORE);
+		expect(leastGap(rects)).toBeGreaterThanOrEqual(0.012 - 1e-9);
+		for (const r of rects) {
+			expect(r.x).toBeGreaterThanOrEqual(0);
+			expect(r.y).toBeGreaterThanOrEqual(0);
+			expect(r.x + r.w, r.id).toBeLessThanOrEqual(T.W);
+			expect(r.y + r.h, r.id).toBeLessThanOrEqual(T.H);
+			expect(Math.min(r.w, r.h), r.id).toBeGreaterThanOrEqual(0.022);
+		}
+		expect(leastGap([{ x: 0, y: 0, w: 1, h: 1 }, { x: 0.5, y: 0.5, w: 1, h: 1 }])).toBeLessThan(0); // two that overlap are seen
+	});
+});

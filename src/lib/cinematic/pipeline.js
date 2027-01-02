@@ -204,6 +204,9 @@ export async function buildPipeline(o) {
 		const layers = new W.Layers();
 		layers.set(layer);
 		own.setLayers(layers);
+		// a list of lights of its own: no light is on this layer, and a program being prepared beside the drawing shares the
+		// scene's list; emptied halfway, it was made without shadows and made again in a picture (long hair's lines)
+		own.lighting = new renderer.lighting.constructor();
 		const clear = new W.Color();
 		let empty = false;
 		const draw = own.updateBefore.bind(own);

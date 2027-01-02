@@ -16,6 +16,8 @@ export const S = {
 	 * hover came from a ray or nothing). The trigger picks it when its own ray misses the ring —
 	 * before, only a ray hit could be triggered, so a stick-lit sector fell through to a select. */
 	radialStickHover: /** @type {string | null} */ (null),
+	/** the stick's cursor on a menu style that is not a ring (the tablet) */
+	menuCursor: /** @type {string | null} */ (null),
 	/** @type {{index: number, prev: any, reach: number} | null} right-grip drag-the-world pan
 	 * (33: `reach` = how far along the hand's ray the gripped spot is — the stick reels it) */
 	worldPan: null,

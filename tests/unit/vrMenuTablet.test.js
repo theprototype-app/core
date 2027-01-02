@@ -1,0 +1,143 @@
+// the tablet menu style: what stands where (menuTablet.js). Pure lists and numbers, no drawing.
+import { describe, it, expect } from 'vitest';
+import { tabletLayout, tabletStep, TABLET, TABLET_MORE, TABLET_TOP } from '../../src/lib/vr/menuTablet.js';
+
+/** @param {string} id @param {string | null} [page] @returns {any} */
+const item = (id, page = null) => ({ id, words: id, icon: null, shape: null, value: '', page, colour: null, on: false, off: false, press: () => {} });
+/** @type {Record<string, any[]>} */
+const PAGES = {
+	root: [item('objects'), item('nav:add', 'add'), item('nav:scene', 'scene'), item('redo'), item('undo'), item('chat'), item('nav:settings', 'settings')],
+	add: [...Array.from({ length: 14 }, (_, i) => item('add' + i)), item('nav:arch', 'arch')],
+	scene: [item('grid')],
+	settings: [item('exitvr')],
+	arch: [item('wall')],
+	object: [item('obj:duplicate'), item('obj:delete'), item('obj:props')]
+};
+/** @param {string} page @param {boolean} sel @returns {any} */
+const pageOf = (page, sel) => ({
+	page,
+	title: page === 'root' ? '' : page,
+	out: page !== 'root' ? { id: 'back', words: 'Back', icon: 'arrow-left' } : sel ? { id: 'nav:object', words: 'Selected', icon: 'box' } : { id: 'close', words: 'Close', icon: 'x' },
+	items: PAGES[page] ?? []
+});
+
+describe('the tablet: what stands where', () => {
+	it('the side holds the pages of the first page, the top the quick jobs, the grid the rest', () => {
+		const l = tabletLayout(pageOf, 'root', false, 0);
+		expect(l.side.map((s) => s.id)).toEqual(['nav:add', 'nav:scene', 'nav:settings']);
+		expect(l.top.map((t) => [t.item.id, t.needsSelection])).toEqual([['undo', false], ['redo', false], ['obj:duplicate', true]]);
+		expect(l.grid.map((i) => i.id)).toEqual(['objects', 'chat']); // not the pages, not what is on top
+		expect(l.out.id).toBe('close');
+		expect(l.sideOn).toBe(null);
+		expect(TABLET_TOP.every((id) => !l.grid.some((i) => i.id === id))).toBe(true);
+	});
+	it('with a selection, Selected is the first page of the side', () => {
+		const l = tabletLayout(pageOf, 'object', true, 0);
+		expect(l.side[0]).toMatchObject({ id: 'nav:object', page: 'object' });
+		expect(l.sideOn).toBe('nav:object');
+		expect(l.grid.map((i) => i.id)).toEqual(['obj:delete', 'obj:props']); // Duplicate is on top
+	});
+	it('a page from the side closes, a deeper page goes back', () => {
+		expect(tabletLayout(pageOf, 'add', false, 0).out.id).toBe('close');
+		expect(tabletLayout(pageOf, 'add', false, 0).sideOn).toBe('nav:add');
+		expect(tabletLayout(pageOf, 'arch', false, 0).out.id).toBe('back');
+	});
+	it('a long page comes in parts, every item in exactly one, with More', () => {
+		const cells = TABLET.GRID.cols * TABLET.GRID.rows;
+		const seen = [];
+		const first = tabletLayout(pageOf, 'add', false, 0);
+		expect(first.more).toBe(true);
+		expect(first.parts).toBe(2);
+		for (let p = 0; p < first.parts; p++) {
+			const l = tabletLayout(pageOf, 'add', false, p);
+			expect(l.grid.length).toBeLessThanOrEqual(cells - 1); // one place is More's
+			seen.push(...l.grid.map((i) => i.id));
+		}
+		expect(seen).toEqual(PAGES.add.map((i) => i.id));
+		expect(tabletLayout(pageOf, 'add', false, 2).grid).toEqual(first.grid); // More on the last part starts again
+		expect(tabletLayout(pageOf, 'scene', false, 5).more).toBe(false);
+	});
+	it('every button keeps the least size and the least space between', () => {
+		for (const k of [TABLET.SIDE, TABLET.TOP, TABLET.OUT]) expect(Math.min(k.w, k.h)).toBeGreaterThanOrEqual(0.022);
+		expect(Math.min(TABLET.GRID.w, TABLET.GRID.h)).toBeGreaterThanOrEqual(0.022);
+		expect(TABLET.SIDE.step - TABLET.SIDE.h).toBeGreaterThanOrEqual(0.012 - 1e-9);
+		expect(TABLET.TOP.step - TABLET.TOP.w).toBeGreaterThanOrEqual(0.012 - 1e-9);
+		expect(TABLET.GRID.stepX - TABLET.GRID.w).toBeGreaterThanOrEqual(0.012 - 1e-9);
+		expect(TABLET.GRID.stepY - TABLET.GRID.h).toBeGreaterThanOrEqual(0.012 - 1e-9);
+		// nothing stands outside the tablet
+		expect(TABLET.GRID.x + (TABLET.GRID.cols - 1) * TABLET.GRID.stepX + TABLET.GRID.w).toBeLessThanOrEqual(TABLET.W);
+		expect(TABLET.GRID.y + (TABLET.GRID.rows - 1) * TABLET.GRID.stepY + TABLET.GRID.h).toBeLessThanOrEqual(TABLET.H);
+		expect(TABLET.SIDE.y + (TABLET.SIDE.max - 1) * TABLET.SIDE.step + TABLET.SIDE.h).toBeLessThanOrEqual(TABLET.H);
+		expect(TABLET.TOP.x + (TABLET.TOP.max - 1) * TABLET.TOP.step + TABLET.TOP.w).toBeLessThanOrEqual(TABLET.OUT.x - 0.012 + 1e-9);
+		expect(TABLET.OUT.x + TABLET.OUT.w).toBeLessThanOrEqual(TABLET.W);
+	});
+});
+
+describe('the stick moves a cursor over the tablet', () => {
+	const ids = { side: ['s0', 's1', 's2'], top: ['t0', 't1'], grid: ['g0', 'g1', 'g2', 'g3', 'g4'], out: 'close', more: true };
+	it('starts on the first button of the page', () => {
+		expect(tabletStep(ids, null, 0, 1)).toBe('g0');
+		expect(tabletStep({ ...ids, grid: [], more: false }, null, 1, 0)).toBe('s0');
+	});
+	it('moves through the grid and stops at its edges', () => {
+		expect(tabletStep(ids, 'g0', 1, 0)).toBe('g1');
+		expect(tabletStep(ids, 'g2', 1, 0)).toBe('g2'); // the right edge
+		expect(tabletStep(ids, 'g0', 0, 1)).toBe('g3');
+		expect(tabletStep(ids, 'g2', 0, 1)).toBe(TABLET_MORE); // More is the last place of the grid
+		expect(tabletStep(ids, 'g4', 0, 1)).toBe('g4'); // the bottom
+	});
+	it('goes to the side from the left edge and back, to the top row from the first row and back', () => {
+		expect(tabletStep(ids, 'g3', -1, 0)).toBe('s1'); // the side button beside that row
+		expect(tabletStep(ids, 's1', 1, 0)).toBe('g3');
+		expect(tabletStep(ids, 's2', 1, 0)).toBe('g3'); // no third row: the last one
+		expect(tabletStep(ids, 's0', 0, 1)).toBe('s1');
+		expect(tabletStep(ids, 'g1', 0, -1)).toBe('t1');
+		expect(tabletStep(ids, 't1', 1, 0)).toBe('close');
+		expect(tabletStep(ids, 'close', 0, 1)).toBe('g2');
+		expect(tabletStep(ids, 'close', 1, 0)).toBe('close');
+	});
+	it('a cursor on a button that is gone starts again', () => {
+		expect(tabletStep(ids, 'nothing', 1, 0)).toBe('g0');
+	});
+});
+
+describe('button shapes', () => {
+	it('every named shape is an outline inside the button\'s box that fills at least half of it', async () => {
+		const { shapeOutline, outlineFill } = await import('../../src/lib/vr/menuShapes.js');
+		const { MENU_SHAPES } = await import('../../src/lib/vr/menuShapeNames.js');
+		expect(MENU_SHAPES).toEqual(['square', 'rounded', 'round', 'pill', 'hexagon', 'wedge']);
+		for (const shape of MENU_SHAPES)
+			for (const [w, h] of [[0.07, 0.029], [0.03, 0.03], [0.029, 0.07]]) {
+				const pts = shapeOutline(shape, w, h);
+				expect(pts.length, shape).toBeGreaterThanOrEqual(3);
+				expect(pts.length, shape).toBeLessThanOrEqual(32);
+				for (const [x, y] of pts) {
+					expect(Number.isFinite(x) && Number.isFinite(y)).toBe(true);
+					expect(x).toBeGreaterThanOrEqual(-1e-9);
+					expect(x).toBeLessThanOrEqual(1 + 1e-9);
+					expect(y).toBeGreaterThanOrEqual(-1e-9);
+					expect(y).toBeLessThanOrEqual(1 + 1e-9);
+				}
+				expect(outlineFill(pts), `${shape} ${w}x${h}`).toBeGreaterThanOrEqual(0.5);
+			}
+		expect(outlineFill(shapeOutline('square', 1, 1))).toBeCloseTo(1, 9);
+		expect(outlineFill(shapeOutline('round', 1, 1))).toBeGreaterThan(0.77); // a circle fills pi / 4 of its box
+		expect(shapeOutline('no such shape', 2, 1)).toEqual(shapeOutline('rounded', 2, 1)); // an unknown name draws as rounded
+		expect(shapeOutline(null, 2, 1)).toEqual(shapeOutline('rounded', 2, 1));
+	});
+});
+
+describe('words stay inside their button', () => {
+	it('short words keep their size, long ones shrink, never under 60 %', async () => {
+		const { tabletWordsSize } = await import('../../src/lib/vr/menuTablet.js');
+		const W = 0.046; // a grid button's room beside its icon
+		expect(tabletWordsSize('Cube', W, 2, 0.0105)).toBe(0.0105);
+		const long = tabletWordsSize('Architecture ›', W, 2, 0.0105);
+		expect(long).toBeLessThan(0.0105);
+		expect('Architecture'.length * 0.56 * long).toBeLessThanOrEqual(W + 1e-9); // the longest word fits the width
+		const line = tabletWordsSize('Push to talk', W, 1, 0.009);
+		expect('Push to talk'.length * 0.56 * line).toBeLessThanOrEqual(W + 1e-9); // one line: the whole text fits
+		expect(tabletWordsSize('x'.repeat(80), W, 2, 0.0105)).toBeCloseTo(0.0063, 6);
+		expect(tabletWordsSize('', W, 2, 0.0105)).toBe(0.0105);
+	});
+});

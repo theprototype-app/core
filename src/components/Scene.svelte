@@ -1854,6 +1854,15 @@
 				if (key) vrm.executeVRMenuAction(key);
 				return;
 			}
+			if ($vrApprovePanelOpen) {
+				// a card that asks (join request, Approve / Deny) wins the press wherever a menu stands or whatever a
+				// stick holds lit: the ray is tried on the card FIRST (its own wait and fresh-press rule: cardArm.js)
+				const action = vrm.raycastApprove(xrControllers.indexOf(controller));
+				if (action) {
+					vrm.executeVRMenuAction(action);
+					return;
+				}
+			}
 			if ($vrMenuOpen) {
 				// 31 R1: the ray's sector first, else the one a thumbstick holds highlighted
 				const action = vrm.raycastMenu(xrControllers.indexOf(controller)) ?? vrm.radialStickSelection();
@@ -1900,14 +1909,6 @@
 			if ($vrSettingsPanelOpen) {
 				// VR Settings panel buttons (187)
 				const action = vrm.raycastSettings(xrControllers.indexOf(controller));
-				if (action) {
-					vrm.executeVRMenuAction(action);
-					return;
-				}
-			}
-			if ($vrApprovePanelOpen) {
-				// VR peer-approval panel buttons (211): Approve / Deny
-				const action = vrm.raycastApprove(xrControllers.indexOf(controller));
 				if (action) {
 					vrm.executeVRMenuAction(action);
 					return;

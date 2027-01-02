@@ -24,6 +24,8 @@ import {
 } from '../../stores/sceneStore';
 import { setJumpRequested } from '../charController';
 import { activeRing, ringEntries, sectorFromStick, hubEntry } from './vrRadialMenu';
+import { menuStickIds, findMenuEntry } from './menuRegistry.js';
+import { tabletStep, TABLET_MORE } from './menuTablet.js';
 import { gameFeelActive } from '../gameFeel';
 import { toggleShellMenu, shellMenuAvailable } from '../gameShell';
 import { noteArtificialMotion } from '../comfortVignette';
@@ -579,9 +581,35 @@ export function updateVRControls() {
 		// picks the sector (and its trigger / stick press takes it), no ray
 		// ...unless the ring stands in front of the person: then that controller points at it
 		const pointerIndex = oneHandedHand() && !frontStands() ? -1 : controllerIndexFor(pointerHand());
-		let hovered = pointerIndex >= 0 ? raycastMenu(pointerIndex) : null;
+		// a card that asks wins the pointer too: while the ray is on it, no menu button lights under or beside it
+		const onCard = pointerIndex >= 0 && get(vrApprovePanelOpen) ? raycastApprove(pointerIndex) : null;
+		let hovered = onCard ?? (pointerIndex >= 0 ? raycastMenu(pointerIndex) : null);
 		S.radialStickHover = null;
-		if (!hovered) {
+		const shown = get(menuStickIds);
+		if (!hovered && shown) {
+			// a style that is not a ring (the tablet): a flick of either stick moves a cursor over its buttons
+			let x = 0;
+			let y = 0;
+			for (const hand of [menuHand, otherHand]) {
+				const axes = sources.find((s) => s.handedness === hand)?.gamepad?.axes ?? [];
+				if (Math.abs(axes[2] ?? 0) > Math.abs(x)) x = axes[2];
+				if (Math.abs(axes[3] ?? 0) > Math.abs(y)) y = axes[3];
+			}
+			const now = Date.now();
+			const flick = Math.max(Math.abs(x), Math.abs(y)) > 0.6;
+			if (flick && now - S.panelScrollAt > 220) {
+				S.panelScrollAt = now;
+				const wide = Math.abs(x) > Math.abs(y);
+				S.menuCursor = tabletStep(shown, S.menuCursor, wide ? Math.sign(x) : 0, wide ? 0 : Math.sign(y));
+			}
+			// the cursor stays lit between flicks, as long as its button is still drawn
+			const all = [...shown.side, ...shown.top, ...shown.grid, shown.out, ...(shown.more ? [TABLET_MORE] : [])];
+			if (S.menuCursor && !all.includes(S.menuCursor)) S.menuCursor = null;
+			hovered = S.menuCursor && !findMenuEntry(S.menuCursor)?.disabled?.() ? S.menuCursor : null;
+			S.radialStickHover = hovered;
+		} else if (shown) {
+			S.menuCursor = null; // the laser is on a button: the stick's cursor lets go
+		} else if (!hovered) {
 			const entries = ringEntries(get(activeRing));
 			// 31 R1: each stick is read from ITS OWN inputSource, found by handedness — the
 			// pointer's used to be `sources[<controller slot>]`, which is the other hand's

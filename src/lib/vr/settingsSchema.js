@@ -37,7 +37,7 @@ import { pivotMode } from '../multiTransform'; // 37 R1: the selection's pivot p
 import { openVRKeyboard } from './vrKeyboard';
 import { renderer } from './core.js';
 import { menuPlaceOf } from './menuPlaceCore.js';
-import { vrMenuPlace } from './prefs.js';
+import { vrMenuPlace, vrMenuStyle, menuStyleOf } from './prefs.js';
 import { vrControlsModule } from './vrControlsLazy.js'; // vr-editor-chunk: the schema is editor boot (Settings), the controls it acts on are not
 import { vrSmoothTurn, vrSmoothTurnSpeed, vrComfortVignette, vrStance, vrHeightOffset, vrSnapAngleLast, vrWorldSnap, vrBothGripsWorld, vrOneHanded, clampHeight, SMOOTH_SPEEDS, SNAP_ANGLES, HEIGHT_LIMIT } from './prefs.js';
 import { vrHudPlacement, vrHudSize, vrHudHints, setVrHudPlacement, setVrHudSize, setVrHudHints } from './vrHudPrefs';
@@ -236,6 +236,22 @@ export const VR_SETTINGS = [
 		set: (v) => setOneHanded(v),
 		keywords: ['one hand', 'single controller', 'accessibility', 'disability', 'motor'],
 		note: 'Everything on one controller: its stick moves and turns, hold the stick press to teleport, B/Y opens the menu'
+	},
+	// how the menu looks (one list, many looks: menuList.js). Per device, switched live
+	{
+		id: 'menuStyle',
+		page: 'controls',
+		label: 'Menu style',
+		icon: 'grid-2x2',
+		kind: 'choice',
+		options: [
+			{ value: 'round', label: 'Round' },
+			{ value: 'tablet', label: 'Tablet' }
+		],
+		get: () => get(vrMenuStyle),
+		set: (v) => vrMenuStyle.set(menuStyleOf(v)),
+		keywords: ['menu look', 'radial', 'ring', 'tablet', 'layout', 'big buttons'],
+		note: 'Round: the ring on your hand. Tablet: one panel with the pages at the side and large buttons'
 	},
 	// where the hand panels stand (menuPlaceCore.js): with one hand only nothing can point at a panel on that hand
 	{
@@ -518,7 +534,7 @@ export function activateVRSetting(id, dir = 1) {
 export const vrSettingsTick = writable(0);
 /** 36-vr-ai (B9): what the in-headset Search page filters by (typed on the VR keyboard) */
 export const vrSettingsQuery = writable('');
-const watched = [vrSnapAngle, vrMirrorSnapTurn, vrTeleportEnabled, vrFlying, vrMenuHand, vrMenuHold, vrGrabStyle, vrTargetHz, vrStatsOpen, peerHandStyle, vrPassthrough, vrWireframeSelection, vrVertexHold, vrSleeveEnabled, perfStatsShown, vrMicMode, vrFaceCap, vrVertexCap, vrSmoothTurn, vrSmoothTurnSpeed, vrComfortVignette, vrStance, vrHeightOffset, vrWorldSnap, vrBothGripsWorld, vrOneHanded, vrBindings, vrSettingsQuery, customShadersOnQuest];
+const watched = [vrMenuStyle, vrSnapAngle, vrMirrorSnapTurn, vrTeleportEnabled, vrFlying, vrMenuHand, vrMenuHold, vrGrabStyle, vrTargetHz, vrStatsOpen, peerHandStyle, vrPassthrough, vrWireframeSelection, vrVertexHold, vrSleeveEnabled, perfStatsShown, vrMicMode, vrFaceCap, vrVertexCap, vrSmoothTurn, vrSmoothTurnSpeed, vrComfortVignette, vrStance, vrHeightOffset, vrWorldSnap, vrBothGripsWorld, vrOneHanded, vrBindings, vrSettingsQuery, customShadersOnQuest];
 /** one derived over every watched store: any change re-renders whatever shows a setting */
 let version = 0;
 export const vrSettingsVersion = derived([vrSettingsTick, ...watched], () => ++version);

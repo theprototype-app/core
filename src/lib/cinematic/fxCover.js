@@ -59,6 +59,15 @@ export function createFxCover(o) {
 	/** the scene pass's depth (the pipeline hands its texture over: setSceneDepth), for the twins' own depth test */
 	const placeholder = new W.DepthTexture(1, 1);
 	const sceneDepth = texture(placeholder);
+	/** long hair drawn as lines has no depth in the scene pass: its picture, whose alpha is where it covers (nothing until the pipeline hands it over) */
+	const noHair = new W.DataTexture(new Uint8Array(4), 1, 1);
+	noHair.needsUpdate = true;
+	const hairOver = texture(noHair);
+	/** how far the scene pass trembled this picture, in pixels (pipeline.js ownPass): its depth is of a point that much beside */
+	const jitter = uniform(new W.Vector2());
+	/** the water pass's own depth: waves hide the grid as the ground does (`waterOn` 0 = the scene has no water) */
+	const waterDepth = texture(placeholder);
+	const waterOn = uniform(0);
 
 	/** the WebGL canvas's drawing-buffer size: gl_PointSize is in its pixels */
 	const viewPx = uniform(new W.Vector2(1, 1));
@@ -823,6 +832,8 @@ export function createFxCover(o) {
 		stats.scanMs = performance.now() - t0;
 	}
 
+	/** @type {Set<any>} */
+	const guests = new Set();
 	/** @type {string[]} */
 	const coverErrors = [];
 	/** @type {WeakSet<any>} materials whose cover failed (they keep the stand-in) */
@@ -841,7 +852,25 @@ export function createFxCover(o) {
 		layer: FX_LAYER,
 		/** how many twins exist (the fx pass skips its render while there are none) */
 		get count() {
-			return twins.size;
+			return twins.size + guests.size;
+		},
+		/** exactly what the fx pass draws */
+		drawn: () => [...[...twins.values()].map((r) => r.twin), ...guests],
+		/** what else is drawn in the fx pass (the editor grid, gridTwin.js) and the depth it tests itself against */
+		guests,
+		sceneDepth,
+		jitter,
+		hairOver,
+		waterDepth,
+		waterOn,
+		/** @param {any} tex the water pass's depth, null without water */
+		setWaterDepth(tex) {
+			waterDepth.value = tex ?? placeholder;
+			waterOn.value = tex ? 1 : 0;
+		},
+		/** each rebuild: the lines' picture, or none @param {any} tex */
+		setHair(tex) {
+			hairOver.value = tex ?? noHair;
 		},
 		/** the pipeline's scene-pass depth texture (each rebuild hands over its own) @param {any} tex */
 		setSceneDepth(tex) {
@@ -864,6 +893,7 @@ export function createFxCover(o) {
 			hidden.clear();
 			quad.dispose();
 			placeholder.dispose();
+			noHair.dispose();
 		},
 		stats() {
 			return { ...stats, errors: coverErrors.slice(-10) };

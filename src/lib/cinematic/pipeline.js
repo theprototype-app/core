@@ -47,7 +47,7 @@ const LIGHT = { slices: 2, steps: 8, giIntensity: 10, aoIntensity: 1, radius: 12
 const FREE_AFTER_MS = 3000;
 
 /**
- * @param {{ W: any, T: any, renderer: any, scene: any, camera: any, quality: import('./cinematicCore.js').Quality, smallTargets?: boolean, lighting?: { gi: boolean, ssr: boolean, scale: number }, baked?: boolean, outline?: () => { selected: any[], locked: any[], colors?: { selected?: any, locked?: any } }, fx?: { layer: number, count: number, drawn: () => any[], jitter: { value: { set: (x: number, y: number) => void } }, setSceneDepth: (tex: any) => void, setHair: (tex: any) => void, setWaterDepth: (tex: any) => void } | null, water?: { layer: number, count: number, under: Record<string, any>, setSceneTextures: (color: any, depth: any) => void } | null, lines?: { texture: any, render: (camera: any, depth: any) => void } | null }} o
+ * @param {{ W: any, T: any, renderer: any, scene: any, camera: any, quality: import('./cinematicCore.js').Quality, smallTargets?: boolean, lighting?: { gi: boolean, ssr: boolean, scale: number }, baked?: boolean, outline?: () => { selected: any[], locked: any[], colors?: { selected?: any, locked?: any } }, fx?: { layer: number, count: number, drawn: () => any[], jitter: { value: { set: (x: number, y: number) => void } }, setSceneDepth: (tex: any) => void, setHair: (tex: any) => void, setWaterDepth: (tex: any) => void } | null, water?: { layer: number, count: number, under: Record<string, any>, setSceneTextures: (color: any, depth: any) => void } | null, lines?: { texture: any, render: (camera: any, depth: any) => void } | null, look?: import('./ownLook.js').LookStep[] | null }} o
  */
 export async function buildPipeline(o) {
 	const { W, T, renderer, scene, camera } = o;
@@ -172,10 +172,19 @@ export async function buildPipeline(o) {
 		drawn = drawn ? max(drawn, f.a) : f.a;
 	}
 	shown = marksOver(shown);
-	// only light brighter than white paper glows: at 0.85 every lit white surface did, and its haze lay over the blacks as milk
-	const glow = bloom(shown, 0.25, 0.4, 1.5);
-	nodes.bloom = glow;
-	let final = shown.add(glow);
+	/** the numbers of the scene's own Look, moved without a new program @type {(look: import('./ownLook.js').LookStep[]) => void} */
+	let setLook = () => {};
+	/** @type {any} */
+	let final;
+	if (o.look) {
+		const own = withLook(W, T, bloom, shown, o.look, nodes);
+		[final, setLook] = [own.img, own.set];
+	} else {
+		// only light brighter than white paper glows: at 0.85 every lit white surface did, and its haze lay over the blacks as milk
+		const glow = bloom(shown, 0.25, 0.4, 1.5);
+		nodes.bloom = glow;
+		final = shown.add(glow);
+	}
 	// the selection + lock outlines, last (the selected objects array is refreshed every frame)
 	/** @type {any} */
 	let sel = null;
@@ -384,6 +393,7 @@ export async function buildPipeline(o) {
 		/** 106 S3: what this pipeline draws */
 		lighting: { gi: !!q.gi, ssr: !!q.ssr, scale: q.scale },
 		baked: !!o.baked,
+		setLook,
 		/** the camera the passes were built for (another camera = the view rebuilds the pipeline) */
 		camera,
 		/** Makes the programs of what is in `object` as the scene pass will ask for them, beside the drawing: made for the screen, none of them fitted and the first picture made
@@ -481,6 +491,45 @@ export function bakedMrt(T) {
 
 /** the velocity target: motion (xy), 1 on baked light (z), metalness (w) @param {any} T @param {0 | 1} baked */
 const velocityOut = (T, baked) => T.vec4(T.velocity.xy, T.float(baked), T.metalness);
+
+/**
+ * The scene's own curve and bloom, in the scene's order, as the standard view's effects do them: the bloom is laid over by
+ * "screen". With a curve of its own the renderer's is off (environment.js), so none comes twice.
+ * @param {any} W @param {any} T @param {any} bloom @param {any} img @param {import('./ownLook.js').LookStep[]} look
+ * @param {Record<string, any>} nodes every bloom goes in here (`bloom`, `bloom2`, ...): what is in it is given back with the pipeline */
+export function withLook(W, T, bloom, img, look, nodes) {
+	const MODES = /** @type {Record<string, number>} */ ({ AGX: W.AgXToneMapping, ACES_FILMIC: W.ACESFilmicToneMapping, NEUTRAL: W.NeutralToneMapping, REINHARD: W.ReinhardToneMapping, CINEON: W.CineonToneMapping, LINEAR: W.LinearToneMapping });
+	// the standard view folds the effects into one pass: wherever the bloom stands in the list it is gathered from the picture
+	// BEFORE them (sky-run's white floor glows, though its curve takes it below the threshold), and that one ends at white
+	const before = T.vec4(img.rgb.clamp(0, 1), img.a);
+	let glows = 0;
+	/** @type {((s: any) => void)[]} */
+	const sets = [];
+	for (const step of look) {
+		if (step.kind === 'curve') {
+			const [white, grey] = [T.uniform(step.whitePoint), T.uniform(step.middleGrey)];
+			sets.push((s) => ([white.value, grey.value] = [s.whitePoint, s.middleGrey]));
+			const light = img.rgb.mul(T.toneMappingExposure);
+			let rgb;
+			if (step.mode === 'REINHARD2') {
+				const l = T.luminance(light).max(1e-5).toVar();
+				const scaled = l.mul(grey).toVar();
+				rgb = light.mul(scaled.mul(scaled.div(white.mul(white)).add(1)).div(scaled.add(1)).div(l)).clamp(0, 1);
+			} else if (step.mode === 'UNCHARTED2') {
+				const f = (/** @type {any} */ x) => x.mul(x.mul(0.15).add(0.05)).add(0.004).div(x.mul(x.mul(0.15).add(0.5)).add(0.06)).sub(0.02 / 0.3);
+				rgb = f(light).div(f(white)).clamp(0, 1);
+			} else rgb = T.toneMapping(MODES[step.mode] ?? W.AgXToneMapping, T.toneMappingExposure, img.rgb);
+			img = T.vec4(rgb, img.a);
+		} else {
+			const b = bloom(before, step.strength, step.radius, step.threshold);
+			nodes[++glows > 1 ? 'bloom' + glows : 'bloom'] = b;
+			b.smoothWidth.value = step.smooth;
+			sets.push((s) => ([b.strength.value, b.radius.value, b.threshold.value, b.smoothWidth.value] = [s.strength, s.radius, s.threshold, s.smooth]));
+			img = T.vec4(img.rgb.add(b.rgb).sub(img.rgb.mul(b.rgb).min(1)), img.a);
+		}
+	}
+	return { img, set: (/** @type {any[]} */ next) => next.forEach((s, i) => sets[i]?.(s)) };
+}
 
 const MARKS = 1 << HELPER_LAYER;
 /** the layers of the scene pass: all the camera sees but the editor's marks @param {any} camera */

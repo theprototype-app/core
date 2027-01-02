@@ -13,6 +13,7 @@
 	import { vrHovered, vrMenuGroup, vrChatUnread, controllerIndexFor } from '$lib/vr/vrControls'
 	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
 	import { drawAsOne } from '$lib/vr/panelDraw'
+	import { openInSteps, iconsAhead } from '$lib/vr/openSteps.js'
 	import { activeRing, ringVersion, sectorLayout, handMenuPose, RING_INNER, RING_OUTER, HUB_RADIUS, vrMenuPressed, radialTourId } from '$lib/vr/vrRadialMenu'
 	import { menuPage } from '$lib/vr/menuList.js'
 	import { vrIconTexture } from '$lib/vr/icons.js'
@@ -29,7 +30,9 @@
 
 	let group: any
 
-	$: vrMenuGroup.set($vrMenuOpen ? group : null)
+	const steps = openInSteps(renderer, vrMenuOpen, vrMenuGroup)
+	const { whole } = steps
+	$: steps.ref($vrMenuOpen ? group : null)
 
 	// sectors re-derive when the registry, the ring, or any state a built-in
 	// entry displays changes (the listed stores are those states)
@@ -99,6 +102,7 @@
 		flashTimer = setTimeout(() => (flashId = ''), 180)
 	})
 	onDestroy(() => {
+		steps.destroy()
 		offPressed()
 		clearTimeout(flashTimer)
 	})
@@ -135,15 +139,17 @@
 	$: if (!$vrMenuOpen) openedAt = 0
 
 	useTask(() => {
+		if (renderer.xr.isPresenting) iconsAhead(renderer)
 		if (!group || !$vrMenuOpen || !renderer.xr.isPresenting) return
+		const shown = steps.step()
 		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand), 0, 'menu') // 194/210: by handedness, reorder-safe
 		if (!pose) return
-		// expand FROM the controller on open (~120ms ease-out)
-		if (!openedAt) openedAt = performance.now()
-		const t = Math.min(1, (performance.now() - openedAt) / 120)
+		// expand FROM the controller once it is shown whole (~120ms ease-out)
+		if (shown && !openedAt) openedAt = performance.now()
+		const t = shown ? Math.min(1, (performance.now() - openedAt) / 120) : 0
 		const s = 0.05 + 0.95 * (1 - (1 - t) * (1 - t))
 		applyWindowPose(group, 'menu', pose, s)
-		drawAsOne(group)
+		if (shown) drawAsOne(group)
 	})
 </script>
 <!-- tokens-ok-begin: three.js material / troika Text colours of a WebXR headset panel (meshes cannot read CSS var()) -->
@@ -168,7 +174,7 @@
 				position={[0, RING_OUTER + 0.016, 0.003]}
 			/>
 		{/if}
-		{#each sectors as s (s.entry.id)}
+		{#each $whole ? sectors : sectors.slice(0, sectors.length >> 1) as s (s.entry.id)}
 			<!-- 36 (R11): the hovered sector lifts toward the eye -->
 			<T.Mesh name={`vrmenu-${s.entry.id}`} position={[0, 0, $vrHovered === s.entry.id ? 0.002 : 0]} oncreate={tourTag(s.entry.id)}>
 				<T.RingGeometry args={[RING_INNER, RING_OUTER, 24, 1, s.thetaStart, s.thetaLength]} />

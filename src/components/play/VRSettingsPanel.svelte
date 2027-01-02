@@ -1,6 +1,7 @@
 <script lang="ts">
 	// @ts-ignore - no bundled three type declarations (project-wide)
 	import * as THREE from 'three'
+	import { onDestroy } from 'svelte'
 	import { T, useTask, useThrelte } from '@threlte/core'
 	// @ts-ignore - the Text typing re-exports a const enum that clashes with verbatimModuleSyntax
 	import { Text } from '@threlte/extras'
@@ -8,6 +9,7 @@
 	import { vrHovered, vrSettingsGroup, controllerIndexFor } from '$lib/vr/vrControls'
 	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
 	import { drawAsOne } from '$lib/vr/panelDraw'
+	import { openInSteps } from '$lib/vr/openSteps.js'
 	import { handMenuPose } from '$lib/vr/vrRadialMenu'
 	import { vrIconTexture } from '$lib/vr/icons.js'
 	import {
@@ -38,9 +40,10 @@
 	const PAD = 0.008
 
 	let group: any = $state(null)
-	$effect(() => {
-		vrSettingsGroup.set($vrSettingsPanelOpen ? group : null)
-	})
+	const steps = openInSteps(renderer, vrSettingsPanelOpen, vrSettingsGroup)
+	const { whole } = steps
+	onDestroy(steps.destroy)
+	$effect(() => steps.ref($vrSettingsPanelOpen ? group : null))
 	/** T1 (36-onboard): the panel's stable tour id */
 	function tourTag(ref: any) {
 		if (ref) ref.userData.tour = 'vr-panel:settings'
@@ -103,10 +106,11 @@
 
 	useTask(() => {
 		if (!group || !$vrSettingsPanelOpen || !renderer.xr.isPresenting) return
+		const shown = steps.step()
 		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand), LIFT, 'settingspanel') // 194/210: by handedness, reorder-safe
 		if (!pose) return
 		applyWindowPose(group, 'settingspanel', pose)
-		drawAsOne(group)
+		if (shown) drawAsOne(group)
 	})
 </script>
 <!-- tokens-ok-begin: three.js material / troika Text colours of a WebXR headset panel (meshes cannot read CSS var()) -->
@@ -149,7 +153,7 @@
 			<Text text={tab.label} color="#e8ecf2" fontSize={0.0056} anchorX="center" anchorY="middle" position={[tx, ty - 0.008, 0.002]} />
 		{/each}
 		<!-- the rows -->
-		{#each body as row, i (row.action + row.label)}
+		{#each $whole ? body : [] as row, i (row.action + row.label)}
 			{@const y = rowY(i)}
 			{@const settingRow = row.rowId ? vrSettingRow(row.rowId) : null}
 			<T.Mesh name={row.action ? `vrsettings-${row.action}${settingRow?.kind === 'range' ? ':+' : ''}` : 'vrsettings-locked'} position={[0, y, 0]}>

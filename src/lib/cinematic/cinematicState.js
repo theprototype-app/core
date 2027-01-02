@@ -122,6 +122,12 @@ export async function setCinematicLight(which, mode) {
 	if (get(cinematicState).mode === 'on') (await cinematicView()).requalify();
 }
 
+/** "Scene's own look" on this device: the scene's curve and bloom in the Cinematic view (applies live) @param {boolean} on */
+export async function setCinematicOwnLook(on) {
+	cinematicPrefs.update((p) => ({ ...p, ownLook: on === true }));
+	if (get(cinematicState).mode === 'on') (await cinematicView()).followLook();
+}
+
 /**
  * A headset session needs the standard renderer's context, and the browser gives a session only for a moment after the press:
  * turn the view off first and say whether there is still time to ask.

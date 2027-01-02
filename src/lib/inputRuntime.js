@@ -1,6 +1,6 @@
 import { writable, get } from 'svelte/store';
 import { anyModalOpen, showToast } from '../stores/appStore';
-import { GAMEPAD_BUTTONS, applyDeadzone, gamepadPrefsNow } from './gamepadPrefs';
+import { GAMEPAD_BUTTONS, applyDeadzone, gamepadPrefsNow, windowPads, missingPad, shortPadName } from './gamepadPrefs';
 import { registerShortcut, unregisterShortcutGroup } from './shortcuts';
 import { touchMove } from './touchControls';
 // 53 (A6): the player's remap (Accessibility ▸ Controls) — a leaf
@@ -199,16 +199,12 @@ export function setVRButtons(hand, trigger, squeeze) {
 // is produced exactly where it is used, and inputRuntime keeps its store-only,
 // event-driven shape with no lifecycle of its own to start or stop.
 
-/** MULTIPLE PADS: pad 0 wins, deliberately. The first CONNECTED entry drives
- * everything — there is one camera and one HUD ring, so a second pad steering them
- * would be a fight, not a feature; splitting pads across peers is what the session is
- * for. (Local co-op would need per-pad routing all the way down and is not in scope.)
+/** MULTIPLE PADS: one pad drives one window: there is one camera and one HUD ring, so a second pad steering
+ * them would be a fight, not a feature. By default that is the first connected pad; a window that picked its
+ * own (gamepadPrefs.padSlot) reads only that one, so windows side by side in one session are players side by side.
  * @returns {any} */
 function activePad() {
-	if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return null;
-	const pads = navigator.getGamepads() ?? [];
-	for (const pad of pads) if (pad && pad.connected !== false) return pad;
-	return null;
+	return windowPads()[0] ?? null;
 }
 
 /** Release anything held and zero the sticks. The onBlur discipline: a stick left at
@@ -224,15 +220,6 @@ function quietPad() {
 	padAxes.ly = 0;
 	padAxes.rx = 0;
 	padAxes.ry = 0;
-}
-
-/** A pad's `id` is "Name (STANDARD GAMEPAD Vendor: 045e Product: 02ea)" — the tail is
- * noise in a toast. Kept as its own function because writing this regex through a shell
- * heredoc ate both backslashes and left `/s*(.*)s*$/`, which matched the WHOLE name and
- * announced "Gamepad connected: " with nothing after it (the suite caught it).
- * @param {string} id */
-function shortPadName(id) {
-	return id.replace(/\s*\([^)]*\)\s*$/, '') || id;
 }
 
 /** Poll the pad and publish its edges + axes. Called once per frame. */
@@ -251,7 +238,7 @@ export function pollGamepads() {
 		// 92-input GC3: the play actions on a pad (A jump, X use …) — loaded the first time a pad is seen
 		if (id && !padBridge) padBridge = import('./padActions.js').then((m) => m.startPadActions()).catch(() => (padBridge = null));
 		if (prefs.enabled)
-			showToast(id ? 'Gamepad connected: ' + shortPadName(id) : 'Gamepad disconnected');
+			showToast(id ? 'Gamepad connected: ' + shortPadName(id) : missingPad() ? missingPad() + ' is not connected' : 'Gamepad disconnected');
 	}
 	// ONE place quiets the pad, covering all three reasons it can go silent — unplugged,
 	// switched off, an app dialog opened (the keyboard handler's 15-B6 discipline). The

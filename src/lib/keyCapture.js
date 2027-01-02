@@ -16,6 +16,7 @@
 // starts a capture.
 import { padButtonName } from './playActions.js';
 import { activeInputNow } from './activeDevice.js';
+import { windowPads } from './gamepadPrefs.js';
 
 const MODIFIERS = new Set(['ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight']);
 
@@ -75,11 +76,10 @@ export function captureInput(opts = {}) {
 	if (wantPad && typeof requestAnimationFrame === 'function') {
 		const names = opts.padButtons ?? [];
 		const downNow = () => {
-			const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? [...navigator.getGamepads()] : [];
-			const pad = pads.find((p) => p && p.connected !== false);
+			const pad = windowPads()[0]; // this window's own, when several players share the computer
 			/** @type {Set<number>} */
 			const down = new Set();
-			pad?.buttons?.forEach((b, i) => {
+			pad?.buttons?.forEach((/** @type {any} */ b, /** @type {number} */ i) => {
 				if (b && (b.pressed || (typeof b.value === 'number' && b.value > 0.5))) down.add(i);
 			});
 			return down;

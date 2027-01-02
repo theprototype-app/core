@@ -110,7 +110,7 @@ export function windowAnchor(id) {
  * Apply the composed pose to the window group — unless that window is
  * currently detached (vrControls drives it then). extraScale multiplies the
  * user scale (the menu's open animation). Returns true when applied.
- * @param {any} group @param {string} id @param {{position: any, quaternion: any, bareHand?: boolean}} anchor
+ * @param {any} group @param {string} id @param {{position: any, quaternion: any, bareHand?: boolean, scale?: number}} anchor
  * @param {number=} extraScale
  */
 export function applyWindowPose(group, id, anchor, extraScale = 1) {
@@ -120,6 +120,7 @@ export function applyWindowPose(group, id, anchor, extraScale = 1) {
 	const pose = composePose(anchor, anchor.bareHand ? null : posesValue[id]);
 	group.position.copy(pose.position);
 	group.quaternion.copy(pose.quaternion);
-	group.scale.setScalar(pose.scale * extraScale);
+	// standing in front of the person a panel is larger (menuPlaceCore.js)
+	group.scale.setScalar(pose.scale * extraScale * (anchor.scale ?? 1));
 	return true;
 }

@@ -8,10 +8,10 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
 
-/** how many pixels' worth of its own slope the grid counts as further away: polygonOffsetFactor of the real one (and over the half pixel the scene's depth is jittered by) */
+/** how many pixels' worth of its own slope the grid counts as further away: polygonOffsetFactor of the real one */
 const BACK = 1;
 
-/** @param {any} W three/webgpu @param {any} T three/tsl @param {any} g the real grid's mesh @param {{ layer: number, sceneDepth: any, hairOver: any, waterDepth: any, waterOn: any }} [fx] @returns {any} */
+/** @param {any} W three/webgpu @param {any} T three/tsl @param {any} g the real grid's mesh @param {{ layer: number, sceneDepth: any, jitter: any, hairOver: any, waterDepth: any, waterOn: any }} [fx] @returns {any} */
 export function createGridTwin(W, T, g, fx) {
 	const src = g.material.uniforms;
 	const num = (/** @type {string} */ k) => T.uniform(Number(src[k].value)).onRenderUpdate(() => Number(src[k].value)); // true / false as 1 / 0
@@ -42,7 +42,9 @@ export function createGridTwin(W, T, g, fx) {
 		const clip = T.cameraProjectionMatrix.mul(T.cameraViewMatrix).mul(T.vec4(world, 1));
 		const d = T.varying(clip.z).div(T.varying(clip.w)).toVar();
 		const back = T.max(T.abs(T.dFdx(d)), T.abs(T.dFdy(d))).mul(BACK).add(1.2e-7);
-		const ground = fx.sceneDepth.sample(T.screenUV).x;
+		// the scene's depth trembles by up to half a pixel for its smoothing: brought back along the grid's own slope, or the
+		// lines on a floor at the same height came and went from picture to picture (dFdy counts upwards)
+		const ground = fx.sceneDepth.sample(T.screenUV).x.sub(T.dFdx(d).mul(fx.jitter.x).sub(T.dFdy(d).mul(fx.jitter.y)));
 		const front = T.select(fx.waterOn.greaterThan(0.5), T.min(ground, fx.waterDepth.sample(T.screenUV).x), ground); // waves are in a pass of their own
 		m.opacityNode = T.select(d.add(back).greaterThan(front), T.float(0), seen).mul(fx.hairOver.sample(T.screenUV).a.oneMinus()); // hair stands in front of it
 	} else m.opacityNode = seen;

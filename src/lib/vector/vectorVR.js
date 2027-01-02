@@ -218,8 +218,8 @@ function triggerEnd(index) {
 }
 
 /** eat the 'select' of a press the pen takes (it must not select what is behind the plane). A headset sends
- * it on release, after our selectstart; IWER sends it on press, BEFORE — so a press aimed at the plane is
- * eaten either way @param {number} index */
+ * it on release, after our selectstart, and so does the e2e headset (IWER) now; an older IWER sent it on press,
+ * BEFORE. A press aimed at the plane is eaten either way @param {number} index */
 function swallow(index) {
 	if (!laser) return false;
 	const slots = index >= 0 ? [index] : [0, 1];

@@ -93,8 +93,9 @@ export function vrModuleTriggerEnd(index) {
 	});
 }
 /** 52-browser: `index` = the slot whose 'select' this is (-1 when the caller does not know), so a hook
- * can claim the select of ONE controller. NOTE the order differs by runtime: a headset fires selectstart on
- * press and select + selectend on release, while IWER (the e2e headset) fires select + selectstart on press.
+ * can claim the select of ONE controller. The order: selectstart on press, select + selectend on release. The
+ * e2e headset (IWER) sends the same order now; an older one sent select + selectstart on press, and the code
+ * still copes with both.
  * @param {number} [index] @returns {boolean} */
 export function vrModuleSelectSwallowed(index = -1) {
 	return triggerHooks.some((h) => {

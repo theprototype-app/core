@@ -251,6 +251,17 @@ describe('the VR card: a yes needs a fresh press', () => {
 		expect(answer(0, 'join:cccccc')).toBe(true);
 		expect(answer(1, 'join:cccccc')).toBe(false);
 	});
+	test('a card that takes a new place waits again', () => {
+		cardArm.noteShown('join:cccccc');
+		now += askArm.ASK_ARM_MS;
+		cardArm.notePressStart(0);
+		cardArm.rearmShown(); // it moved in front of the person under a ray that was already pressed
+		now += askArm.ASK_ARM_MS * 2;
+		expect(answer(0, 'join:cccccc')).toBe(false);
+		cardArm.notePressEnd(0);
+		cardArm.notePressStart(0);
+		expect(answer(0, 'join:cccccc')).toBe(true);
+	});
 	test('a controller that answers with no known press start does not count; a fresh press does', () => {
 		cardArm.noteShown('join:cccccc');
 		now += askArm.ASK_ARM_MS * 2;

@@ -10,12 +10,25 @@
 	import VRPeerApprove from './VRPeerApprove.svelte';
 	import VRMeasureLabels from '../VRMeasureLabels.svelte';
 	import TourVRPanel from '../tours/TourVRPanel.svelte';
+	import { vrMenuStyle } from '$lib/vr/prefs.js';
 
 	let { part, chains = [] }: { part: 'menu' | 'panels' | 'keyboard' | 'measure'; chains?: { id: string; points: number[][]; item: boolean }[] } = $props();
 </script>
 
 {#if part === 'menu'}
-	<VRMenu />
+	<!-- one list, many looks (vr/menuList.js): a style other than the round menu loads when it is chosen; while it
+	     loads, and if it cannot load, the round menu is there -->
+	{#if $vrMenuStyle === 'tablet'}
+		{#await import('./VRMenuTablet.svelte')}
+			<VRMenu />
+		{:then tablet}
+			<tablet.default />
+		{:catch}
+			<VRMenu />
+		{/await}
+	{:else}
+		<VRMenu />
+	{/if}
 	<VRStats />
 {:else if part === 'panels'}
 	<VRChatPanel />

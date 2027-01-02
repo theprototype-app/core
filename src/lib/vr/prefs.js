@@ -87,6 +87,13 @@ export const vrBothGripsWorld = persisted('vrBothGripsWorld', /** @type {'always
  * @type {import('svelte/store').Writable<'auto' | 'hand' | 'front'>} */
 export const vrMenuPlace = persisted('vrMenuPlace', /** @type {'auto' | 'hand' | 'front'} */ ('auto'), (r) => (r === 'hand' || r === 'front' ? r : 'auto'));
 
+/** the menu styles this app can draw; the round menu is the one every style falls back to */
+export const MENU_STYLES = /** @type {const} */ (['round', 'tablet']);
+/** @param {unknown} v @returns {'round' | 'tablet'} */
+export const menuStyleOf = (v) => (v === 'tablet' ? 'tablet' : 'round');
+/** how the VR menu looks, per device @type {import('svelte/store').Writable<'round' | 'tablet'>} */
+export const vrMenuStyle = persisted('vrMenuStyle', /** @type {'round' | 'tablet'} */ ('round'), menuStyleOf);
+
 /** @type {import('svelte/store').Writable<'off' | 'left' | 'right'>} */
 export const vrOneHanded = persisted('vrOneHanded', /** @type {'off' | 'left' | 'right'} */ ('off'), (r) => (r === 'left' || r === 'right' ? r : 'off'));
 

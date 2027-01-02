@@ -1,0 +1,2 @@
+- **New: Menu style in VR.** Settings, VR, Controls has a new row "Menu style": Round (the ring, as before) or Tablet, one panel on your hand with the pages at the side, Undo and Redo on top and large buttons. Round stays the style until you pick another; the choice is kept per device and switches at once.
+- **Fixed: a join request in VR wins the press.** While the card is up, the laser answers the card first, wherever a menu stands.

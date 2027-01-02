@@ -16,6 +16,9 @@ export const ringVersion = writable(0);
 let ringStack = ['root'];
 /** @param {string} ring */
 export function pushRing(ring) {
+	// a page the first page opens starts the way anew: a style that shows those pages all the time (the tablet's
+	// side) goes from one to the other, and Back does not walk through them. The round menu only reaches them from the first page
+	if (ringStack.length > 1 && (registry.get('root') ?? []).some((e) => e.ring === ring)) ringStack = ['root'];
 	ringStack.push(ring);
 	activeRing.set(ring);
 }
@@ -27,6 +30,10 @@ export function resetRings() {
 	ringStack = ['root'];
 	activeRing.set('root');
 }
+
+/** a style that is not a ring says which buttons it shows, so the stick can move a cursor over them (menuTablet.js tabletStep);
+ * null = the round menu, where the stick points at a sector @type {import('svelte/store').Writable<null | {side: string[], top: string[], grid: string[], out: string, more: boolean}>} */
+export const menuStickIds = writable(null);
 
 /** @type {Map<string, any[]>} group -> entries */
 export const registry = new Map();

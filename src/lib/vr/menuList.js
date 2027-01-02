@@ -3,9 +3,10 @@
 // and no power of its own. The items come from the one registry (menuRegistry.js), where the app and modules file them.
 import { ringEntries, hubEntry, ringTitle, entryLabel, entryIcon } from './vrRadialMenu';
 import { executeVRMenuAction } from './radial.js';
+import { MENU_SHAPES } from './menuShapeNames.js';
 
-/** the button shapes a style can draw @typedef {'square' | 'rounded' | 'round' | 'pill' | 'hexagon' | 'wedge'} MenuShape */
-export const MENU_SHAPES = /** @type {MenuShape[]} */ (['square', 'rounded', 'round', 'pill', 'hexagon', 'wedge']);
+/** the button shapes a style can draw (menuShapeNames.js) @typedef {import('./menuShapeNames.js').MenuShape} MenuShape */
+export { MENU_SHAPES };
 
 /**
  * @typedef {object} MenuItem

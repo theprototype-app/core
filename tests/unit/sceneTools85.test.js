@@ -84,6 +84,13 @@ describe('scene: sky', () => {
 		expect(scene.planSky({ preset: 'disco' }, NOW).error).toMatch(/one of studio, night/);
 		expect(scene.planSky({}, NOW).error).toMatch(/nothing to set/);
 	});
+	it('groundFade reaches the ground with its limits, and any other change keeps it', () => {
+		const now = { ...NOW, preset: 'custom', payload: { ...NOW.payload, ground: { color: '#334422', roughness: 0.9, fade: 0.5 } } };
+		for (const [asked, kept] of [[0, 0], [0.5, 0.5], [7, 1], [-3, 0]]) expect(scene.planSky({ groundFade: asked }, now).state.customPreset.ground).toEqual({ color: '#334422', roughness: 0.9, fade: kept });
+		expect(scene.planSky({ background: 'navy' }, now).state.customPreset.ground.fade).toBe(0.5);
+		expect(scene.planSky({ groundFade: 'all' }, now).error).toMatch(/groundFade/);
+		expect(scene.planSky({ groundFade: 1 }, NOW).error).toMatch(/no ground of its own/);
+	});
 	it('night with fog: a density becomes a linear fog reach, and the look goes custom', () => {
 		const r = scene.planSky({ background: 'navy', fog: { color: 'black', density: 0.05 }, exposure: 0.6 }, NOW);
 		expect(r.state.preset).toBe('custom');

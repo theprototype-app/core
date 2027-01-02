@@ -809,6 +809,9 @@ function createBakeMask(T, scene) {
 	const marked = new Set();
 	/** @param {any} m */
 	const isBaked = (m) => m?.lightMap?.userData?.bake === true;
+	/** the ground's far part writes depth in this view only: its shade is worked out from depth. Not where next to nothing is
+	 * left of it, there it would cut see-through things behind it @param {any} m @param {boolean} on */
+	const rimDepth = (m, on) => m.userData.groundRim && ((m.depthWrite = on), (m.alphaTest = on ? 0.02 : 0));
 	/** hair carries its own shade between the locks (hairCover.js `under`), as in the standard view: the screen AO on top
 	 * shaded it twice, and only the ribbons, never the lines laid over the picture @param {any} o */
 	const ownShade = (o) => o.name === 'hair-strands' && !!o.strandUniforms;
@@ -828,6 +831,7 @@ function createBakeMask(T, scene) {
 			for (const m of seen) {
 				if (marked.has(m)) continue;
 				m.mrtNode = m.userData.groundRim ? (rim ??= rimMrt(T)) : (node ??= bakedMrt(T));
+				rimDepth(m, true);
 				m.needsUpdate = true;
 				marked.add(m);
 				changed = true;
@@ -835,6 +839,7 @@ function createBakeMask(T, scene) {
 			for (const m of [...marked]) {
 				if (seen.has(m)) continue;
 				if (m.mrtNode === node || m.mrtNode === rim) delete m.mrtNode;
+				rimDepth(m, false);
 				m.needsUpdate = true;
 				marked.delete(m);
 				changed = true;
@@ -845,6 +850,7 @@ function createBakeMask(T, scene) {
 		undo() {
 			for (const m of marked) {
 				if (m.mrtNode === node || m.mrtNode === rim) delete m.mrtNode;
+				rimDepth(m, false);
 				m.needsUpdate = true;
 			}
 			marked.clear();

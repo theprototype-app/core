@@ -85,7 +85,7 @@ const shortName = (name) => (name.length > 24 ? name.slice(0, 23) + '…' : name
  */
 export function planSky(args, now) {
 	const a = args ?? {};
-	const keys = ['preset', 'hdri', 'sky', 'background', 'gradient', 'fog', 'exposure', 'rain'];
+	const keys = ['preset', 'hdri', 'sky', 'background', 'gradient', 'fog', 'exposure', 'rain', 'groundFade'];
 	if (!keys.some((k) => a[k] !== undefined)) return { error: 'nothing to set: give preset, hdri, background, fog, exposure, rain or wind' };
 	/** @type {string[]} */
 	const words = [];
@@ -237,6 +237,13 @@ export function planSky(args, now) {
 		custom = true;
 	}
 	let exposure = now.exposure;
+	if (a.groundFade !== undefined) {
+		if (!finite(a.groundFade)) return { error: 'groundFade: 0 (the ground ends in a hard line) to 1 (it runs out into the sky)' };
+		if (!payload.ground?.color) return { error: 'groundFade: this look has no ground of its own' };
+		payload.ground = { ...payload.ground, fade: clamp(a.groundFade, 0, 1) };
+		custom = true;
+		words.push('the ground fading into the sky at ' + Math.round(payload.ground.fade * 100) + ' %');
+	}
 	if (a.exposure !== undefined) {
 		if (!finite(a.exposure)) return { error: 'exposure: a number (1 = normal, 0.5 darker, 2 brighter)' };
 		exposure = clamp(a.exposure, 0.1, 4);
@@ -656,7 +663,7 @@ export function planNamedLook(args, layers) {
 		}
 	}
 	// planSky runs when there is more to set, or when nothing named was asked (it then says what to give)
-	const more = ['preset', 'hdri', 'sky', 'background', 'gradient', 'fog', 'exposure', 'rain'].some((k) => a[k] !== undefined) || (!base && !saveAs && a.storm === undefined);
+	const more = ['preset', 'hdri', 'sky', 'background', 'gradient', 'fog', 'exposure', 'rain', 'groundFade'].some((k) => a[k] !== undefined) || (!base && !saveAs && a.storm === undefined);
 	return { rest: a, base, words, saveAs, more };
 }
 

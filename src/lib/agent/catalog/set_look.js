@@ -479,6 +479,7 @@ export default {
 						}
 					},
 					exposure: { type: 'number', minimum: 0.1, maximum: 4 },
+					groundFade: { type: 'number', minimum: 0, maximum: 1, description: 'how far the ground of a look that has one runs out into the sky: 1 = no line, 0 = a hard edge' },
 					storm: {
 						type: ['string', 'object', 'null'],
 						description: 'lightning and thunder: distant, rolling, violent, off, or {style, fields}; best on a dark sky. One bolt on a trigger = a Lightning node',

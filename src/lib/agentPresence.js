@@ -17,7 +17,7 @@ import { userdata } from '../stores/appStore';
 import { globalScene, objectsGroup } from '../stores/sceneStore';
 import { safeStorage } from './safeStorage';
 import { markHelper } from './helperLayer';
-import { drawLucide } from './vr/icons.js';
+import { drawIconNodes, BOT_ICON } from './vr/iconDraw.js'; // not vr/icons.js: its list loads with the VR panels
 import { editTargetOf, isAgentRow, agentLabel, markerOpacity, markerPointOf, markerScale, isIdle } from './agentPresenceCore.js';
 
 export const MARKER_PREF = 'agents:cameraMarker';
@@ -174,7 +174,7 @@ function draw(m, objectName, idle) {
 	g.lineWidth = 2;
 	g.lineCap = 'round';
 	g.lineJoin = 'round';
-	drawLucide(g, 'bot');
+	drawIconNodes(g, BOT_ICON);
 	g.restore();
 	// name + what it is doing
 	g.textBaseline = 'alphabetic';

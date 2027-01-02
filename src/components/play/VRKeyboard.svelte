@@ -8,6 +8,7 @@
 	import { vrHovered, vrKeyboardGroup, controllerIndexFor } from '$lib/vr/vrControls'
 	import { vrKeyboardTarget, KEY_ROWS, keyLabel } from '$lib/vr/vrKeyboard'
 	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
+	import { drawAsOne } from '$lib/vr/panelDraw'
 	import { handMenuPose } from '$lib/vr/vrRadialMenu'
 
 	// VR keyboard (116, expert call: native key grid over an external dep). Key
@@ -55,6 +56,7 @@
 		if (!pose) return
 		// sits a little below the ring anchor so both hands can reach it
 		applyWindowPose(group, 'keyboard', pose)
+		drawAsOne(group)
 	})
 
 	function keyColor(id: string) {

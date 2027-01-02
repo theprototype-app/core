@@ -63,6 +63,8 @@ export function createFxCover(o) {
 	const noHair = new W.DataTexture(new Uint8Array(4), 1, 1);
 	noHair.needsUpdate = true;
 	const hairOver = texture(noHair);
+	/** how far the scene pass trembled this picture, in pixels (pipeline.js ownPass): its depth is of a point that much beside */
+	const jitter = uniform(new W.Vector2());
 	/** the water pass's own depth: waves hide the grid as the ground does (`waterOn` 0 = the scene has no water) */
 	const waterDepth = texture(placeholder);
 	const waterOn = uniform(0);
@@ -857,6 +859,7 @@ export function createFxCover(o) {
 		/** what else is drawn in the fx pass (the editor grid, gridTwin.js) and the depth it tests itself against */
 		guests,
 		sceneDepth,
+		jitter,
 		hairOver,
 		waterDepth,
 		waterOn,

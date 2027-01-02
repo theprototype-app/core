@@ -1,0 +1,2 @@
+- **Fixed: the Left-handed switch in VR settings stays on.** With the menu hand already set to Left, switching Left-handed on moved the menu back and the switch read off.
+- **Fixed: with one controller, that controller always points.** If One-handed named the hand that is not there, no panel could be pressed.

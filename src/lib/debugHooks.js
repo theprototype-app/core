@@ -324,6 +324,7 @@ export const DEBUG_HOOKS = [
 	['vrBindings', () => import('./vr/bindings.js')],
 	['cardArm', () => import('./vr/cardArm.js')],
 	['vrSettingsSchema', () => import('./vr/settingsSchema.js')],
+	['vrMyStyleState', () => import('./vr/myStyleState.js')],
 	['vrDollhouse', () => import('./vr/dollhouse.js')],
 	['vrWorldSnap', () => import('./vr/worldSnap.js')],
 	['vrSculpt', () => import('./vr/sculpt.js')],

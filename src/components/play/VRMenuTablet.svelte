@@ -22,6 +22,7 @@
 	import { TABLET as B, TABLET_MORE, tabletLayout, tabletPart, tabletWords, tabletLabel } from '$lib/vr/menuTablet.js'
 	import { shapeOutline, boxOutline } from '$lib/vr/menuShapes.js'
 	import { OWN_STYLES, buttonLook } from '$lib/vr/menuStyles.js'
+	import { myStyleActive } from '$lib/vr/myStyleState.js'
 	import { vrIconTexture } from '$lib/vr/icons.js'
 	import { vrSettingsVersion } from '$lib/vr/settingsSchema.js'
 
@@ -93,12 +94,16 @@
 	// tokens-ok-end
 	const WARN = new Set(['obj:delete'])
 	// the style this drawer draws: the app's own tablet style, as data (menuStyles.js)
-	const STYLE = OWN_STYLES.tablet
+	// the person's own style file when one is chosen and good (myStyles.js), else the app's tablet
+	$: STYLE = $myStyleActive?.style ?? OWN_STYLES.tablet
+	// a style's own outlines may change under one name: drop the plates cut for the last style
+	let styleRev = 0
+	$: styleRev = dropPlates(STYLE)
 
 	// a button's plate in its shape (menuShapes.js): one geometry per shape and size, shared by every button that has it.
 	// The laser hits these triangles, so the press area is the shape that is seen
 	const plates = new Map<string, THREE.ShapeGeometry>()
-	function plateOf(shape: string | null | undefined, w: number, h: number) {
+	function plateOf(shape: string | null | undefined, w: number, h: number, _rev = 0) {
 		const key = `${shape ?? 'rounded'}|${w}|${h}`
 		let geo = plates.get(key)
 		if (!geo) {
@@ -109,6 +114,16 @@
 		return geo
 	}
 	// the tablet's own plate: rounded corners, as tall as the page's buttons need; its top edge stays where it is
+	let revs = 0
+	function dropPlates(_style: unknown) {
+		// only the buttons' plates: the tablet's own boxes do not change with the style and stay in use
+		for (const [key, geo] of plates) {
+			if (key.startsWith('box|')) continue
+			geo.dispose()
+			plates.delete(key)
+		}
+		return ++revs
+	}
 	function boxOf(w: number, h: number) {
 		const key = `box|${w.toFixed(4)}|${h.toFixed(4)}`
 		let geo = plates.get(key)
@@ -139,7 +154,7 @@
 {#snippet button(id: string, label: string, icon: string | null, x: number, y: number, w: number, h: number, o: { on?: boolean; off?: boolean; colour?: string | null; warn?: boolean; nav?: boolean; value?: string; shape?: string | null; size?: number })}
 	{@const k = (o.size ?? B.WORDS) / B.WORDS}
 	{@const look = buttonLook(STYLE, { id, shape: o.shape, icon }, (name) => !!vrIconTexture(name))}
-	<T.Mesh name={`vrmenu-${id}`} position={[cx(x, w), cy(y, h), $vrHovered === id ? 0.003 : 0.001]} geometry={plateOf(look.shape, w, h)} oncreate={tourTag(id)}>
+	<T.Mesh name={`vrmenu-${id}`} position={[cx(x, w), cy(y, h), $vrHovered === id ? 0.003 : 0.001]} geometry={plateOf(look.shape, w, h, styleRev)} oncreate={tourTag(id)}>
 		<T.MeshBasicMaterial color={plate(id, $vrHovered, flashId, o)} transparent forceSinglePass opacity={0.96} side={THREE.DoubleSide} />
 	</T.Mesh>
 	{#if look.icon && vrIconTexture(look.icon)}

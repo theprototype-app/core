@@ -10,7 +10,12 @@
 	import VRPeerApprove from './VRPeerApprove.svelte';
 	import VRMeasureLabels from '../VRMeasureLabels.svelte';
 	import TourVRPanel from '../tours/TourVRPanel.svelte';
-	import { vrMenuStyle } from '$lib/vr/prefs.js';
+	import { vrMenuStyle, vrMyStyle } from '$lib/vr/prefs.js';
+	import { ensureMyStyles, myStyleAway } from '$lib/vr/myStyleState.js';
+	// a style file of the person's own is the chosen look: start its watcher (it loads the Explorer)
+	$effect(() => {
+		if ($vrMyStyle && $vrMenuStyle === 'tablet') void ensureMyStyles();
+	});
 
 	let { part, chains = [] }: { part: 'menu' | 'panels' | 'keyboard' | 'measure'; chains?: { id: string; points: number[][]; item: boolean }[] } = $props();
 </script>
@@ -18,7 +23,7 @@
 {#if part === 'menu'}
 	<!-- one list, many looks (vr/menuList.js): a style other than the round menu loads when it is chosen; while it
 	     loads, and if it cannot load, the round menu is there -->
-	{#if $vrMenuStyle === 'tablet'}
+	{#if $vrMenuStyle === 'tablet' && !($vrMyStyle && $myStyleAway)}
 		{#await import('./VRMenuTablet.svelte')}
 			<VRMenu />
 		{:then tablet}

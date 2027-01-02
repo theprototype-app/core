@@ -19,14 +19,23 @@ export function rearmShown() {
 const pressBegan = new Map();
 /** the controller whose `select` is being handled right now, or null (a stick press, a key, a direct call) */
 let answering = /** @type {number | null} */ (null);
+/** when a press last began or ended (any controller) */
+let lastPress = -Infinity;
 /** a controller's trigger or pinch went down @param {number} slot */
 export function notePressStart(slot) {
-	pressBegan.set(slot, performance.now());
+	pressBegan.set(slot, (lastPress = performance.now()));
 }
 /** ...and was let go @param {number} slot */
 export function notePressEnd(slot) {
 	pressBegan.delete(slot);
+	lastPress = performance.now();
 }
+/** the session ended: no press is held any more (a trigger let go outside VR sends no end) */
+export function clearPresses() {
+	pressBegan.clear();
+}
+/** read only: how many controllers hold a press now, and when one last began or ended */
+export const pressState = () => ({ held: pressBegan.size, last: lastPress });
 /** the `select` of this controller is being handled (null: done). A headset sends it when the press is let go. @param {number | null} slot */
 export function answeringPress(slot) {
 	answering = slot;

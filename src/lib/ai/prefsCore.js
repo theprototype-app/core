@@ -168,6 +168,7 @@ const NEVER_WHY = /** @type {Record<string, string>} */ ({
 	camspeed: 'motion comfort (camera speed): the person only',
 	toasts: 'it would hide connection requests from the person',
 	headset: 'headset entry and safety: the person only',
+	menustyle: 'the person picks it in Settings',
 	voice: 'voice: the person only',
 	sharing: 'sharing and who can do what: the person only',
 	confirm: 'it would remove a safety question',
@@ -233,7 +234,8 @@ const MAP_LINES = /** @type {Record<string, string[]>} */ ({
 		'r129 prepare Grab style', 'r130 ask Refresh rate', 'r131 ask Statistics card', 'r132 ask Peer hands', 'r133 prepare Passthrough',
 		'r134 never Turn on custom shaders !shaders', 'r135 ask Selection wireframe', 'r136 ask Reset panel positions', 'r137 ask Game HUD', 'r138 ask Game HUD size',
 		'r139 ask Button hints', 'r140 ask Hold to move vertex', 'r141 ask Sleeve palette', 'r142 ask Face edit limit', 'r143 ask Vertex edit limit',
-		'r144 prepare My hand model', 'r145 never Colocation probe (dev) !room', 'r146 never Colocation !room', 'r147 never Ghost hands !room'
+		'r144 prepare My hand model', 'r145 never Colocation probe (dev) !room', 'r146 never Colocation !room', 'r147 never Ghost hands !room',
+		'r184 never Menu style !menustyle', 'r185 never Menu style file !menustyle'
 	],
 	AI: [
 		'r148 never AI inside the app (your key) !keys', 'r149 never Chat providers !keys', 'r150 never Add chat provider !keys', 'r151 never Voice typing !keys',

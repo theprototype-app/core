@@ -81,14 +81,16 @@ function outlineOf(v, where) {
 /**
  * Check a style object. Never throws, never keeps `object`.
  * @param {any} object what JSON.parse gave
- * @param {Iterable<string>} knownIds the ids the menu's list has now
+ * @param {Iterable<string> | null} knownIds the ids the menu's list has now; null keeps every well-formed id (the menu's
+ *   list fills late, so a style read early is not cut down to what is there at that moment)
  * @param {{icons?: Iterable<string>}} [known] the icon names the app ships (left out: any well-formed name passes)
  * @returns {{ok: boolean, style: any, notes: string[]}} `style` is a new frozen object, or null with the reason as the one note
  */
 export function checkMenuStyle(object, knownIds, known = {}) {
 	/** @type {string[]} */ const notes = [];
 	try {
-		const ids = new Set(knownIds);
+		// null: no list to test against. Ids are then kept when well formed, and only an id that is drawn has any effect
+		const ids = knownIds ? new Set(knownIds) : null;
 		const icons = known.icons ? new Set(known.icons) : null;
 		let count = 0;
 		/** ids of a list the menu has now, none twice; the others are skipped with a note */
@@ -102,7 +104,7 @@ export function checkMenuStyle(object, knownIds, known = {}) {
 				if (seen.has(id)) refuse(`${where} names "${id}" twice`);
 				seen.add(id);
 				if (++count > LIMITS.ids) refuse(`the style names more than ${LIMITS.ids} ids`);
-				if (ids.has(id)) out.push(id);
+				if (!ids || ids.has(id)) out.push(id);
 				else notes.push(`${where}: "${id}" is not in the menu now, left out`);
 			});
 			return Object.freeze(out);
@@ -115,7 +117,7 @@ export function checkMenuStyle(object, knownIds, known = {}) {
 				if (++count > LIMITS.ids) refuse(`the style names more than ${LIMITS.ids} ids`);
 				const got = value(v[raw], `${where} "${id}"`);
 				if (got === undefined) continue;
-				if (ids.has(id)) out[id] = got;
+				if (!ids || ids.has(id)) out[id] = got;
 				else notes.push(`${where}: "${id}" is not in the menu now, left out`);
 			}
 			return Object.freeze(out);
@@ -197,7 +199,7 @@ export function checkMenuStyle(object, knownIds, known = {}) {
 }
 
 /**
- * From text: the size first, then JSON, then the checker. @param {string} text @param {Iterable<string>} knownIds
+ * From text: the size first, then JSON, then the checker. @param {string} text @param {Iterable<string> | null} knownIds
  * @param {{icons?: Iterable<string>}} [known] @returns {{ok: boolean, style: any, notes: string[]}}
  */
 export function readMenuStyle(text, knownIds, known) {

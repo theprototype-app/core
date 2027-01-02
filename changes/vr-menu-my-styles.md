@@ -1,0 +1,1 @@
+- **VR menu: your own style files.** A style file (.json) of your own in the Explorer is listed under Menu style. Pick it and the tablet takes its button shapes; each save is drawn at once, and a faulty save keeps the last good look.

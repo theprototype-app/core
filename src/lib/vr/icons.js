@@ -8,6 +8,10 @@
 // SSR context with no `document`, `vrIconTexture` returns null and callers simply show the label.
 import * as THREE from 'three';
 import { LUCIDE_NODES } from './iconData.js';
+import { drawIconNodes } from './iconDraw.js';
+
+// boot-diet-2111: the list is asked for HERE, never from iconData.js: one door = the two files stay one chunk
+export { LUCIDE_NODES };
 
 const SIZE = 128;
 /** @type {Map<string, THREE.CanvasTexture>} */
@@ -16,42 +20,6 @@ const cache = new Map();
 /** is there an icon of this name? @param {string | undefined | null} name */
 export function hasVrIcon(name) {
 	return !!name && Object.prototype.hasOwnProperty.call(LUCIDE_NODES, name);
-}
-
-/**
- * Draw one icon's elements on a 2D context in a 24-unit lucide box. Exported for the suites.
- * @param {CanvasRenderingContext2D} ctx @param {string} name
- */
-export function drawLucide(ctx, name) {
-	const nodes = LUCIDE_NODES[name];
-	if (!nodes) return false;
-	for (const [tag, a] of nodes) {
-		const n = (/** @type {string} */ k) => Number(a[k] ?? 0);
-		if (tag === 'path') {
-			ctx.stroke(new Path2D(a.d));
-			continue;
-		}
-		ctx.beginPath();
-		if (tag === 'circle') ctx.arc(n('cx'), n('cy'), n('r'), 0, Math.PI * 2);
-		else if (tag === 'ellipse') ctx.ellipse(n('cx'), n('cy'), n('rx'), n('ry'), 0, 0, Math.PI * 2);
-		else if (tag === 'line') {
-			ctx.moveTo(n('x1'), n('y1'));
-			ctx.lineTo(n('x2'), n('y2'));
-		} else if (tag === 'polyline' || tag === 'polygon') {
-			const pts = String(a.points ?? '')
-				.trim()
-				.split(/[\s,]+/)
-				.map(Number);
-			for (let i = 0; i + 1 < pts.length; i += 2) (i ? ctx.lineTo : ctx.moveTo).call(ctx, pts[i], pts[i + 1]);
-			if (tag === 'polygon') ctx.closePath();
-		} else if (tag === 'rect') {
-			const r = Math.min(n('rx') || n('ry'), n('width') / 2, n('height') / 2);
-			if (r > 0 && ctx.roundRect) ctx.roundRect(n('x'), n('y'), n('width'), n('height'), r);
-			else ctx.rect(n('x'), n('y'), n('width'), n('height'));
-		}
-		ctx.stroke();
-	}
-	return true;
 }
 
 /**
@@ -72,7 +40,7 @@ export function vrIconTexture(name) {
 	ctx.lineWidth = 2;
 	ctx.lineCap = 'round';
 	ctx.lineJoin = 'round';
-	drawLucide(ctx, key);
+	drawIconNodes(ctx, LUCIDE_NODES[key]);
 	const texture = new THREE.CanvasTexture(canvas);
 	texture.colorSpace = THREE.SRGBColorSpace;
 	texture.anisotropy = 4;

@@ -153,12 +153,12 @@ describe('readme renderer', () => {
 		expect(parseReadme('a'.repeat(README_MAX * 3))[0].spans[0].v.length).toBe(README_MAX);
 		expect(parseReadme('- x\n'.repeat(50000)).length).toBeLessThanOrEqual(600);
 		for (const odd of [null, undefined, 7, {}, [], '\u0000', '['.repeat(5000), '*'.repeat(5000), '[a]('.repeat(2000)]) expect(() => renderReadme(parseReadme(odd), fakeDoc())).not.toThrow();
-		const t0 = Date.now();
+		const t0 = performance.now();
 		parseReadme(('[' + 'a'.repeat(200) + '](' + 'b'.repeat(200)).repeat(40));
 		parseReadme('`'.repeat(README_MAX));
 		parseReadme('**a'.repeat(6000));
 		parseReadme('_'.repeat(README_MAX));
 		parseReadme('[' .repeat(README_MAX));
-		expect(Date.now() - t0).toBeLessThan(600);
+		expect(performance.now() - t0).toBeLessThan(600);
 	});
 });

@@ -4,7 +4,7 @@
 // reports what fired, then stops Play and puts back what the run changed. Refused on top of a running Play or
 // simulation, in a headset, and while anybody else is connected. Real showGrants / personAsk / gameState / hudDocs;
 // Play, physics and the walker are stand-ins with the real seams' shape.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 
@@ -147,6 +147,7 @@ describe('the pure half', () => {
 });
 
 describe('play_mode {do: "check"}', () => {
+	afterEach(() => vi.useRealTimers());
 	it('asks the play question with what it would do; No starts nothing', async () => {
 		const ask = await play({ do: 'check', seconds: 0.5, go: ['Crate'] });
 		expect(ask.needsConfirm).toBe(true);
@@ -309,13 +310,25 @@ describe('play_mode {do: "check"}', () => {
 	});
 	it('the person ending Play early ends the check; what it changed is still put back', async () => {
 		grants.setAlways(core.CHECK_KIND, true, 'Claude');
+		// a synthetic clock: no real second passes. The computer's own clock is set 2.6 s forward during the run (a time
+		// sync does that), which is no time spent in Play
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
 		P.onPlay = () => {
 			box.position.x = 50;
-			setTimeout(() => isLocked.set(null), 150);
+			setTimeout(() => {
+				vi.setSystemTime(Date.now() + 2600);
+				isLocked.set(null);
+			}, 150);
 		};
-		const r = await play({ do: 'check', seconds: 5, go: ['Crate', 'Pad'] });
+		let r = null;
+		const run = play({ do: 'check', seconds: 5, go: ['Crate', 'Pad'] }).then((v) => (r = v));
+		for (let i = 0; i < 1000 && !r; i++) {
+			await vi.advanceTimersByTimeAsync(10);
+			await new Promise((next) => setImmediate(next)); // a lazy import lands between the steps
+		}
+		await run;
 		expect(r, JSON.stringify(r)).toMatchObject({ checked: true, endedEarly: 'the person ended Play', playing: false, restored: { scene: true } });
-		expect(r.seconds).toBeLessThan(2);
+		expect(r.seconds).toBe(0.5); // the entry wait and the put-back, not the 5 s it was asked for
 		expect(P.exits).toBe(0);
 		expect(box.position.x).toBe(4);
 	});

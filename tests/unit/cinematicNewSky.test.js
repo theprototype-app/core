@@ -75,12 +75,12 @@ describe('work that needs the context', () => {
 	it('the view waits until such a job ends, also one that fails, but not for ever', async () => {
 		let end;
 		const job = contextJob(new Promise((_, no) => (end = no)));
-		const t0 = Date.now();
+		const t0 = performance.now();
 		await contextIdle(60);
-		expect(Date.now() - t0).toBeGreaterThanOrEqual(50);
+		expect(performance.now() - t0).toBeGreaterThanOrEqual(48); // a timer may fire a hair early on this clock
 		setTimeout(() => end(new Error('x')), 5);
 		await Promise.all([contextIdle(2000), job.catch(() => {})]);
-		expect(Date.now() - t0).toBeLessThan(1000);
+		expect(performance.now() - t0).toBeLessThan(1000);
 	});
 	it('the view hears it once at a time, and again as long as somebody waits', async () => {
 		const rounds = [];

@@ -1,0 +1,1 @@
+- **Play check says the right length.** When the computer set its own clock during a Play check, the check reported seconds that never passed.

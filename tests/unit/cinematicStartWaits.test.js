@@ -43,10 +43,10 @@ describe('a start whose programs never come back', () => {
 		void v.on(never());
 		await new Promise((r) => setTimeout(r, 20));
 		expect(v.mode()).toBe('entering');
-		const t = Date.now();
+		const t = performance.now();
 		await v.off();
 		expect(v.mode()).toBe('off');
-		expect(Date.now() - t).toBeLessThan(2000);
+		expect(performance.now() - t).toBeLessThan(2000);
 	});
 	it('gives up by itself at the limit, not before', async () => {
 		vi.useFakeTimers();

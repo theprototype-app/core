@@ -285,6 +285,10 @@ export function ingestVerdict(current, incoming, profile) {
 	};
 }
 
+/** An AI's own page (agentMode.agentRequested) has nobody to press the card: it loads every arriving object up to this
+ * many in the scene, and none of an arrival that goes past it. */
+export const AGENT_PAGE_OBJECTS = 10000;
+
 // --- is the scene heavy? (26-G's gate, 26-D's gate) --------------------------------
 
 /** The scene-size axes only — never frame time itself, which would make the rule

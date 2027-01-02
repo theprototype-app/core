@@ -191,5 +191,9 @@ export function startLoadGate(opts = {}) {
 		void whenLoadReleased(false).then(released);
 	}
 	sceneLoad.subscribe((job) => job && wake());
-	loading.subscribe((/** @type {any[]} */ list) => list.length && wake());
+	loading.subscribe((/** @type {any[]} */ list) => {
+		if (!list.length) return;
+		wake();
+		seen = true; // it may be over before the first tick (all of it here already): the line must still find its end
+	});
 }

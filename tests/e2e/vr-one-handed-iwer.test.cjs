@@ -7,7 +7,7 @@
 //      colour palette) stands in front, stays while the hand moves, and is pressed by the one controller
 //   4. the join request: a press held when the card comes up answers nothing; a card that just moved in front waits
 //   5. a panel open on the hand moves once; the second hand back moves nothing; the next opening is on the hand
-//   6. the setting: Menus automatic / on the hand / in front of me
+//   6. the setting: Menus automatic / on the hand / in front of me; One-handed naming the absent hand; Left-handed after a moved menu hand
 //   7. the place in front is carried with the play space (teleport, snap turn); walked away from it or with the
 //      back turned for three seconds, it comes in front once more and a join card waits again
 //   8. the second hand comes back: the hand that was pointing keeps pointing until the panel closes
@@ -207,6 +207,27 @@ h.run(async () => {
 	await closeAll();
 	h.check((await g(() => localStorage.getItem('vrMenuPlace'))) === 'hand', 'the choice is kept');
 	await g(() => window.__tp.test.v1.vrSettingsSchema.vrSettingRow('menuPlace').set('auto'));
+
+	// --- 6b. two settings that met one hand badly (found by the settings sweep) ---
+	const setRow = (id, v) => g(({ id, v }) => window.__tp.test.v1.vrSettingsSchema.vrSettingRow(id).set(v), { id, v });
+	const getRow = (id) => g((id) => window.__tp.test.v1.vrSettingsSchema.vrSettingRow(id).get(), id);
+	await both();
+	await setRow('oneHanded', 'right'); // the setting names the right hand, but only the LEFT one is there
+	await alone('left');
+	await open(1); await iwer.frames(page, 10);
+	h.check((await g(() => window.__tp.test.v1.vrBindings.pointerHand())) === 'left', 'One-handed set to Right, only the left controller there: the left one points');
+	const t6 = await aim('left', 'vr-chat-panel', 'vrchat-close');
+	await iwer.frames(page, 5);
+	await iwer.tap(page, 'left', 'trigger');
+	await h.eventually(() => worked(1), (v) => v === true, `and it presses the chat's control (${t6})`, 5000);
+	await closeAll();
+	await setRow('oneHanded', 'off');
+	await both();
+	await setRow('menuHand', 'left');
+	await setRow('leftHanded', true);
+	h.check((await getRow('leftHanded')) === true && (await getRow('menuHand')) === 'left', `menu hand Left, then Left-handed on: the switch reads on and the menu stays left (${await getRow('leftHanded')}, ${await getRow('menuHand')})`);
+	await setRow('leftHanded', false);
+	h.check((await getRow('leftHanded')) === false && (await getRow('menuHand')) === 'right', 'Left-handed off: back to the shipped hands');
 
 	// --- 8. the second hand comes back: the pointing hand does not switch under the panel ---
 	await g(() => window.__tp.test.v1.vrMenuHand.set('left')); // two-handed the RIGHT hand would point

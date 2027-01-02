@@ -31,5 +31,15 @@ export function bareHandPose(hand, head, side, lift = 0, aside = ASIDE) {
 	return { position, quaternion: facingEyes(position, head), bareHand: true };
 }
 
+/** a hand the headset calls a controller for less than this is still that hand (one put down nearby is picked up by mistake) */
+export const BARE_HOLD_MS = 500;
+/** hand -> when a panel last stood beside it bare @type {Map<string, number>} */
+const bareAt = new Map();
+/** Was this hand bare a moment ago? Its panel then stays where it is, it does not jump to the controller. @param {string} hand @param {boolean} bare it is now @param {number} now ms */
+export function justBare(hand, bare, now) {
+	if (bare) bareAt.set(hand, now);
+	return !bare && now - (bareAt.get(hand) ?? -Infinity) < BARE_HOLD_MS;
+}
+
 /** the eyes @param {any} renderer */
 export const eyesOf = (renderer) => new THREE.Vector3().setFromMatrixPosition(renderer.xr.getCamera().matrixWorld);

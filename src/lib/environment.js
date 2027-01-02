@@ -225,6 +225,7 @@ const RIG_HEMI = 'env-rig-hemi';
 const RIG_SUN = ENV_RIG_SUN;
 const CATCHER = 'env-shadow-catcher';
 const GROUND = 'env-ground';
+const RIM = 'env-ground-rim';
 const EXTRA_PREFIX = 'env-extra-';
 let userLightFactor = 1;
 
@@ -302,8 +303,9 @@ function shadowCatcher(scene, create) {
  *   gradient: {top, bottom}  — a vertical background gradient. `background` stays a plain
  *     colour beside it (the `backgroundColor` store and an older peer, which ignores the
  *     gradient, read that one — authors set it to the horizon colour).
- *   ground: {color, roughness?} — a solid ground disc under the scene that RECEIVES the sun's
- *     shadows (so the ShadowMaterial catcher stands down while it shows).
+ *   ground: {color, roughness?, fade?} — a solid ground disc under the scene that RECEIVES the sun's
+ *     shadows (so the ShadowMaterial catcher stands down while it shows). `fade` 0 to 1 (absent = 1): how
+ *     much of its outer part runs out into the sky.
  * Both are read through these two normalizers only — a malformed value reads as absent.
  * @param {any} preset @returns {{top: string, bottom: string} | null} */
 export function skyGradientOf(preset) {
@@ -311,11 +313,11 @@ export function skyGradientOf(preset) {
 	return g && typeof g.top === 'string' && typeof g.bottom === 'string' ? { top: g.top, bottom: g.bottom } : null;
 }
 
-/** @param {any} preset @returns {{color: string, roughness: number} | null} */
+/** @param {any} preset @returns {{color: string, roughness: number, fade: number} | null} */
 export function skyGroundOf(preset) {
 	const g = preset?.ground;
 	if (!g || typeof g.color !== 'string') return null;
-	return { color: g.color, roughness: Number.isFinite(g.roughness) ? g.roughness : 1 };
+	return { color: g.color, roughness: Number.isFinite(g.roughness) ? g.roughness : 1, fade: Number.isFinite(g.fade) ? Math.min(1, Math.max(0, g.fade)) : 1 };
 }
 
 export { skyStarsOf, starField };
@@ -449,6 +451,64 @@ function groundDisc(scene, create) {
 		root.add(disc);
 	}
 	return disc;
+}
+
+const RIM_ROWS = 24;
+/** How much of the ground is left at `q` of its radius, when it starts to go at `from`. Even as the eye sees it from
+ * above (by 1 / q), and nothing is left a little before the edge. @param {number} q @param {number} from */
+export function groundLeft(q, from) {
+	const end = from + (1 - from) * 0.9;
+	const x = Math.min(1, Math.max(0, (1 / q - 1 / end) / (1 / from - 1 / end)));
+	return x * x * (3 - 2 * x);
+}
+
+/**
+ * THE GROUND RUNS OUT INTO THE SKY. The disc fades to the fog's colour, and at the height where it ended the sky has its
+ * own: a hard line. So its outer part is a ring of its own that fades out (its vertices carry how much is left: no
+ * texture). The disc inside stays solid: reflections, bounce light and water need a ground that is not see-through.
+ * At full fade the ring starts at a quarter of the radius: never inside the scene, the disc is four times as wide.
+ * @param {any} scene @param {any} disc @param {number} fade 0 = the whole disc is solid @returns {number} how much of the radius is solid
+ */
+function groundRim(scene, disc, fade) {
+	let rim = scene.getObjectByName(RIM);
+	if (!rim && fade > 0) {
+		rim = new THREE.Mesh(
+			new THREE.RingGeometry(0.5, 1, 64, RIM_ROWS),
+			new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false }) // what is see-through behind it still shows
+		);
+		// grain of half a step either way, against bands in a dark sky (the effects' picture holds 8 bits). Over how much is
+		// left of the ring: three's own `dithering` fades with it, and the bands stayed where it is thinnest
+		rim.material.onBeforeCompile = (/** @type {any} */ shader) => {
+			shader.fragmentShader = shader.fragmentShader.replace(
+				'#include <dithering_fragment>',
+				'gl_FragColor.rgb += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0 / max(gl_FragColor.a, 0.02);'
+			);
+		};
+		rim.material.userData.groundRim = true; // no screen shade on it in the Cinematic view (cinematic/pipeline.js groundMrt)
+		rim.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(rim.geometry.attributes.position.count * 4).fill(1), 4));
+		rim.name = RIM;
+		rim.rotation.copy(disc.rotation);
+		rim.position.copy(disc.position);
+		rim.receiveShadow = true;
+		rim.renderOrder = -100; // it lies behind all else that is see-through
+		envRoot(scene).add(rim);
+	}
+	if (!rim) return 1;
+	rim.visible = disc.visible && fade > 0;
+	if (!rim.visible) return 1;
+	const from = 1 - 0.75 * fade;
+	if (rim.userData.from !== from) {
+		rim.userData.from = from;
+		const { position, color } = rim.geometry.attributes;
+		for (let i = 0; i < position.count; i++) {
+			const q = 1 / (1 / from + (1 - 1 / from) * (Math.floor(i / 65) / RIM_ROWS));
+			const k = q / Math.hypot(position.getX(i), position.getY(i));
+			position.setXY(i, position.getX(i) * k, position.getY(i) * k);
+			color.setW(i, groundLeft(q, from));
+		}
+		position.needsUpdate = color.needsUpdate = true;
+	}
+	return from;
 }
 
 /** Create/update/remove `env-extra-*` lights to mirror state.lights @param {any} scene @param {any[]} defs */
@@ -857,7 +917,15 @@ export function applyEnvironment() {
 			disc.material.roughness = ground.roughness;
 		}
 		const span = Math.max(200, sceneRadius() * 4);
-		disc.scale.set(span, span, span);
+		const solid = groundRim(scene, disc, ground?.fade ?? 0) * span;
+		disc.scale.set(solid, solid, solid);
+		disc.material.userData.groundRuns = solid < span;
+		const rim = scene.getObjectByName(RIM);
+		if (rim && ground) {
+			rim.scale.set(span, span, span);
+			rim.material.color.copy(disc.material.color);
+			rim.material.roughness = ground.roughness;
+		}
 	}
 	const catcher = shadowCatcher(scene, !!(preset.sun && !shadowsOff));
 	if (catcher) {

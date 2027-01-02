@@ -202,7 +202,7 @@ const fur = (label, spec, who = 'ball', pre) => ui('fur ' + label, (W) => W.fur.
 hair('on', { style: 'bob' });
 for (const [k, v] of Object.entries({ shine: 0.9, spread: 0.1, shift: 0.2, tint: '#ff8844', strands: 100, variation: 0.9, soft: 0.1, clump: 0.3, along: 'u', length: 0.8, density: 0.9, curl: 0.6, hold: 0.8, volume: 0.9, cover: 0.3, sway: 0.1, color: '#112211', comb: 'back' })) hair(k, { [k]: v }, 'ball', ['ui hair on']);
 for (const v of ['none', 'short', 'bob', 'long', 'curly', 'spiky']) hair('style ' + v, { style: v }, 'ball', ['ui hair length']);
-for (const v of ['natural', 'silky', 'coarse', 'fine', 'doll']) hair('preset ' + v, { preset: v }, 'ball', ['ui hair shine']);
+for (const v of ['natural', 'silky', 'deep', 'coarse', 'fine', 'doll']) hair('preset ' + v, { preset: v }, 'ball', ['ui hair shine']);
 hair('off', null, 'ball', ['ui hair on']);
 for (const who of ['rig', 'set', 'person']) hair('on ' + who, { style: 'long' }, who);
 fur('on', { preset: 'fox' });

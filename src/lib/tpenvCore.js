@@ -51,7 +51,7 @@ const SHAPES = {
 	hemi: { sky: COLOR, ground: COLOR, intensity: NUM },
 	sun: { color: COLOR, intensity: NUM, position: VEC3, castShadow: BOOL },
 	gradient: { top: COLOR, bottom: COLOR },
-	ground: { color: COLOR, roughness: NUM },
+	ground: { color: COLOR, roughness: NUM, fade: NUM },
 	hdri: {
 		src: STR,
 		name: STR,

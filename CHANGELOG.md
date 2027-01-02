@@ -6,6 +6,65 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 2.11.0: Fly like a bird, walls that hunt you, and calmer fur
+
+- **Added: fly like a bird.** A new Character Controller mode, glide: diving gains speed, climbing spends it. Space beats the wings, Shift dives, Q and E roll, C loops, R turns back; phones get a stick and buttons. Wind carries the bird, the ground never ends a flight and a hard wall hit sends it back to the last race gate.
+- **Added: a wall that hunts you.** With the Chase wall node a storm, smoke or an avalanche follows the players along a path and sends whoever it reaches back, in the same place for everyone.
+- **Added:** games can read the screen shape (upright, wide or VR), and a camera can have its own upright angle.
+- **Added:** a connected AI can set all of this up, and read flight speed with the new Read Flight node.
+
+### Hair and fur
+
+- **Added: more ways to colour hair.** New Highlights, One strand and Inside tools, Paint through all layers, and a slider for where two or three colours change.
+- **Added:** ready looks Ombre, Balayage, Front locks and Wide highlights. A connected AI can colour hair too.
+- **Changed:** soaked long hair hangs in heavy clumps, without the hard band of shine. Dry hair has a calmer hairline.
+- **Fixed:** painted colours come out as picked and painting no longer hitches.
+- **Fixed:** the old hair stays until a new cut is ready, with a small "Preparing hair" line.
+- **Improved:** painted hair and hair with highlights draw faster on phones, and the closest head gets its finer hair much sooner.
+- **Fixed:** an animal with several coats has fur on all of them.
+- **Fixed:** calmer fur without straw-like or stray hairs, whole whiskers, and silver coats that keep their black.
+- **Fixed:** in the Cinematic view, fur has no hard shadow edges and a coat's Shine setting works.
+- **Changed:** small built-in graphics chips start with a lighter coat, and the simplest fur on phones looks less spiky.
+- **Fixed:** fur and Cinematic keep their quality on screens that draw 30 pictures a second.
+- **Fixed:** **Add skeleton:** an ear moves alone.
+
+### Lights, water and the view
+
+- **Fixed: lights no longer stop the picture** when you hide, show or undo them, or another person changes one.
+- **Fixed: rivers lie on the ground** and move in the Cinematic view too.
+- **Fixed:** 3D labels with Japanese, Korean, emoji or other rare letters no longer stay invisible.
+
+### VR
+
+- **Fixed:** the first "Enter VR" from the browser no longer leaves the headset black. Plain VR asks for fewer permissions.
+- **Improved:** VR menus and panels are lighter to draw and look the same: with four panels open a Quest 3 draws 45 pictures a second, not 26.
+- **Fixed:** join card in VR: a yes needs a fresh press.
+- **Fixed:** thumb gestures with bare hands no longer press controller buttons. A thumb swipe could open the ring or switch between Edit and Interact, and the menu gesture could act as the talk button.
+
+### Working together
+
+- **Fixed:** a joining guest also gets what others or their assistants changed in that moment, even if the host leaves just then. Large models arrive whole.
+- **Added:** a play link that joins a session shows a slim line with real numbers while the host's scene arrives.
+- **Fixed:** a watcher hears hits about as loud as the person running the physics.
+- **Fixed:** a game request naming someone not in the session counts for its sender.
+
+### Loading, offline and the editor
+
+- **Fixed:** the loading screen always says when an object did not load, with its name.
+- **Fixed:** a window, panel or editor opened for the first time offline shows a short note and opens by itself once back online.
+- **Fixed:** a tab left open while a new version goes out can still autosave and share its scene.
+- **Improved:** a play link has a little less to download before it starts.
+- **Fixed:** a slow connection no longer loses your answer to 'Restore previous session?'.
+- **Changed:** Configure Scene and the Inspector need fewer Tab presses (a closed section is one stop). Step and hit sounds have their own section under Play.
+
+### Known limits
+
+- A Short or Spiky cut picked in the Cinematic view can show root colours on the scalp for a moment back in the standard view.
+- If the font server does not answer, a label with a rare letter appears only after about 20 seconds.
+- In VR a dialogue's talk panel without a place of its own can open to the side of your view (also in 2.10.2).
+- In VR with one hand or controller some panels, like the keyboard or a join card, cannot be pressed. Approve guests on the page.
+- In the night street example the street looks dry for its first seconds (also in 2.10.2). Play links do not show this.
+
 ## 2.10.2: A loading screen for play links, and a Cinematic view that starts or says why not
 
 - **Added:** play links show a loading screen from the first moment: the scene's name, one bar and one plain line in real numbers ("Downloading 12 of 43 MB", "Loading objects 34 of 120", "Getting the picture ready"). The game starts when the ground and everything near the start stand, and far things may arrive later. After 20 seconds there is a Start anyway button, and objects that did not load are named. The game's HUD, sounds and timers stay quiet until the start.

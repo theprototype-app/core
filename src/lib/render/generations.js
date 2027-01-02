@@ -15,7 +15,7 @@
 // WebGLProperties, so the next draw of that material adds it again.
 //
 // Generation 0 (the boot's WebGL context) drew before this module existed. For it: the three per-generation
-// closures (onGeometryDispose / onTextureDispose / onRenderTargetDispose) are learned from probe objects just
+// closures (onGeometryDispose / onTextureDispose / onRenderTargetDispose / onCubemapDispose) are learned from probe objects just
 // before the context goes, and removed from everything reachable (the scene, its materials' textures, the
 // environment, the registered render targets) and from any object later code touches. Its WebGLProperties
 // (programs, uniforms, texture handles per object) is cleared outright, which is the bulk of it either way.
@@ -116,8 +116,14 @@ function learnGeneration0(gl) {
 	const mat = new THREE.MeshBasicMaterial({ map: tex });
 	const scene = new THREE.Scene();
 	scene.add(new THREE.Mesh(geo, mat));
+	// a sky wrapped around (stars, an HDR picture) is drawn through a cube made from it, with a listener of its own: left
+	// on, putting that sky away later reached for the dead context's cube and threw, and the next sky never came
+	const sky = new THREE.DataTexture(new Uint8Array(8), 2, 1);
+	sky.mapping = THREE.EquirectangularReflectionMapping;
+	sky.needsUpdate = true;
+	scene.background = sky;
 	const cam = new THREE.OrthographicCamera();
-	const done = [watch(tex), watch(rt), watch(geo)];
+	const done = [watch(tex), watch(rt), watch(geo), watch(sky)];
 	const prevTarget = gl.getRenderTarget();
 	try {
 		gl.setRenderTarget(rt);
@@ -131,6 +137,7 @@ function learnGeneration0(gl) {
 		geo.dispose();
 		mat.dispose();
 		tex.dispose();
+		sky.dispose();
 		rt.dispose();
 	}
 	return found;

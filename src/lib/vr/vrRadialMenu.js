@@ -28,7 +28,7 @@ import { primitivesCatalog } from '../primitivesCatalog';
 import { startPeopleRing } from './peopleRing.js'; // 55 A9
 import { roomScanAvailable } from './roomScanEntry.js'; // 104 D1
 import * as THREE from 'three';
-import { bareHandPose, eyesOf, facingEyes } from './handMenuPose.js';
+import { bareHandPose, eyesOf, facingEyes, justBare } from './handMenuPose.js';
 import { askPlace, panelPlace, wantsFront, strayed, FRONT_M, FRONT_DROP_M, FRONT_SCALE, FRONT_LIFT_REF } from './menuPlaceCore.js';
 import { rearmShown } from './cardArm.js';
 import { vrMenuPlace } from './prefs.js';
@@ -180,7 +180,10 @@ export function handMenuPose(renderer, index, lift, panel) {
 	mine.take();
 	const controller = renderer.xr.getController(index);
 	controller.getWorldPosition(_p);
-	if (isTrackedHand(index)) return bareHandPose(_p, eyesOf(renderer), controller.userData?.handedness, lift);
+	const hand = controller.userData?.handedness;
+	const bare = isTrackedHand(index);
+	if (justBare(hand, bare, performance.now()) && mine.had) return null; // it keeps its place
+	if (bare) return bareHandPose(_p, eyesOf(renderer), hand, lift);
 	controller.getWorldQuaternion(_q);
 	const pose = menuPoseFromController(THREE, _p, _q);
 	if (lift) pose.position.add(_lift.set(0, lift, 0).applyQuaternion(_q));

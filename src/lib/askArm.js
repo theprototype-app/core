@@ -39,9 +39,38 @@ export function noteShown(key) {
 	if (key === shown.key) return;
 	shown = { key, at: key === null ? Infinity : performance.now() + ASK_ARM_MS };
 }
-/** is this the ask the panel shows, and has it been shown for the wait? @param {string} key */
+/** when each controller's press began (its slot): set at selectstart, cleared at selectend @type {Map<number, number>} */
+const pressBegan = new Map();
+/** the controller whose `select` is being handled right now, or null (a stick press, a key, a direct call) */
+let answering = /** @type {number | null} */ (null);
+/** a controller's trigger or pinch went down @param {number} slot */
+export function notePressStart(slot) {
+	pressBegan.set(slot, performance.now());
+}
+/** ...and was let go @param {number} slot */
+export function notePressEnd(slot) {
+	pressBegan.delete(slot);
+}
+/** the `select` of this controller is being handled (null: done). A headset sends it when the press is let go. @param {number | null} slot */
+export function answeringPress(slot) {
+	answering = slot;
+}
+/** when the press that answers now began; an answer with no open press began now */
+function pressBeganAt() {
+	const began = answering === null ? undefined : pressBegan.get(answering);
+	return began ?? performance.now();
+}
+/** is this the ask the panel shows, and did the answering press begin after its wait? @param {string} key */
 export function shownArmed(key) {
-	return shown.key === key && performance.now() >= shown.at;
+	return shown.key === key && pressBeganAt() >= shown.at;
+}
+/** armPassed for an answer by a controller press: the press must have begun after the entry's wait @param {any} entry */
+export function pressArmed(entry) {
+	return !entry || typeof entry.armAt !== 'number' || pressBeganAt() >= entry.armAt;
+}
+/** what the suites read: the ask on show and how long until a yes counts (ms, 0 or less = it counts) */
+export function shownDebug() {
+	return { key: shown.key, waitLeft: shown.at - performance.now() };
 }
 
 /** each armed button on screen: the time from which a press counts (never earlier than its entry's armAt) @type {WeakMap<object, number>} */

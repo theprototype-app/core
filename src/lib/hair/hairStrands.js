@@ -13,9 +13,10 @@ import { drawnAsPrepared } from '../render/shadowBetween.js';
 import { hairNumbers } from './hairCore.js';
 import { boneOf, hairBody } from './hairBody.js';
 import { strandFragment, strandVertex, phoneFragment, phoneVertex } from './hairShader.js';
-import { NO_MAP, waysOf } from './hairMapShader.js';
+import { NO_MAP, handDefines, handLevel, waysOf } from './hairMapShader.js';
 import { compileAsync } from '../render/compile.js';
 import { registerFrameObserver } from '../sceneBudget.js';
+import { closeHair } from './closeHair.js';
 import { growWetCurls } from './wetCurls.js';
 import { inWater } from './wetColour.js';
 import { curlNow, restSprings, springsOf, springy as springOf, stepSprings, stretch } from './hairSpring.js';
@@ -28,6 +29,8 @@ import { hangsBeside, fineOrder, fineWatch, SOAKED, SOAKED_UNTIL, seenSoaked, se
 
 /** the longest a head waits for its programs, ms: Windows takes 3 to 4 s where a Mac takes one */
 export const LONGEST = 8000;
+/** ... where other hair is on the head till then: a phone's strands, and on every screen the scalp's program that comes with a cut */
+export const LONGEST_CUT = 3000;
 /** how many heads are drawn with each kind of programs @type {Map<string, number>} */
 const drawnKinds = new Map();
 /** What joins the lines of a kind later, each when its own program is ready: the soft edge and the shadow. All heads of a kind get it at once
@@ -121,8 +124,8 @@ const NEAR_MOST = { curls: 230, long: 60, other: 240 };
 const NEAR_SPARE = 0.55;
 /** the one head a phone draws fine @type {object | null} */
 let fineHead = null;
-/** Is this the head to draw fine? The biggest in the picture, and another only once it is clearly bigger. @param {object} me @param {number} time ms @param {number} pixels @param {number} share its height in pixels @param {number} fills and of the picture's */
-const mayBeFine = (me, time, pixels, share, fills) => {
+/** Is this the head to draw fine? The biggest in the picture, and another only once it is clearly bigger. @param {object} me @param {number} time ms @param {number} pixels @param {number} share its height in pixels @param {boolean} costly long hair or curls: the picture gives way to them (closeHair.js) */
+const mayBeFine = (me, time, pixels, share, costly) => {
 	if (ALWAYS_FINE === '0') return false;
 	if (!heardFrames) heardFrames = !!registerFrameObserver((ms) => TIMES.frame(ms, performance.now()));
 	const holds = fineHead ? drawnHeads.get(fineHead) : undefined;
@@ -130,7 +133,7 @@ const mayBeFine = (me, time, pixels, share, fills) => {
 	if (fineHead !== me) return false;
 	if (ALWAYS_FINE === '1') return true;
 	const now = performance.now();
-	if (now - askedAt > 250) [askedAt, fineNow] = [now, TIMES.decide(now, pixels, fills > 0.6)];
+	if (now - askedAt > 250) [askedAt, fineNow] = [now, TIMES.decide(now, pixels, costly ? closeHair.picture(now) : undefined)];
 	return fineNow;
 };
 /** @param {object} me @param {number} time ms */
@@ -152,6 +155,8 @@ const SHADOW_SHARE = 0.25;
 const DEEP = 0.85; // (deeper, a dark strip came out at the temple when wind lifts the hair)
 /** hair beside a face that leans this much shades the skin less, and this much not at all: 0 = it hangs straight down the head, 1 = across (calm hair 0.02 to 0.05, in the wind 0.11 to 0.75) */
 const LIFTED = [0.06, 0.1];
+/** and leaning this much it is blown about: the colour inside is seen on what flew past the neck (hairMapShader.js) */
+const BLOWN = [0.14, 0.34];
 /** a step longer than this (m) is a move, not a motion */
 const JUMP = 1.5;
 /** and a turn wider than this in one picture is a snap turn: the cosine of 40 degrees */
@@ -180,6 +185,9 @@ function blowsOn(h) {
 }
 /** what makes the strands themselves; the rest is only numbers for the shader and the simulation */
 const SHAPE = /** @type {const} */ (['density', 'cover', 'comb']);
+
+/** soaked long hair hangs in about two thirds of so many clumps, all round the head (clumpLeaders makes them uneven) */
+const CLUMPS = 18;
 
 /** a guide further from a hair's root than this, in head heights, is not its guide */
 const FAR = 0.11;
@@ -682,6 +690,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		hsCut: { value: new THREE.Vector4(0, 1, crowd, 0) },
 		hsSkin: { value: new THREE.Color() },
 		hsWet: { value: 0 },
+		hsFalls: { value: tier === 'pc' && cutOf(hair) === 'long' ? 1 : 0 }, // 1 = long hair on a computer (hairShader.js; the Cinematic programs ask before the first picture)
+		hsClump: { value: 0 }, // how far soaked long hair hangs in its few heavy clumps (a computer)
 		hsSplit: { value: 0 }, // the same, on a bob alone: it opens into clumps from half way down (clumpLeaders)
 		hsMore: { value: new THREE.Vector2(1e6, 1) }, // long hair on a phone: how many hairs it has dry, and how much of the others is there
 		hsPiece: { value: new THREE.Vector2(bends.length - 1, apartBy) },
@@ -726,7 +736,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		hsGrey: { value: 0 },
 		// colours by hand (hairMapShader.js): the same for the scalp, which is told them (shade)
 		hsMap: { value: NO_MAP },
-		hsMapAt: { value: new THREE.Vector3(0, 0, 1), has: !!hair.map },
+		hsMapAt: { value: new THREE.Vector4(0, 0, 1, 0), has: !!hair.map },
 		hsMapOf: { value: new THREE.Matrix4() }
 	};
 	const material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.5 });
@@ -765,7 +775,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		m.customProgramCacheKey = () => 'hairstrands3' + (isDry() ? 'dry' : '') + (crop ? 'crop' : '') + (fewDry ? 'few' : sameShape(isDry()) ? 'same' : '');
 	};
 	program(material, () => dryNow);
-	if (hair.map) Object.assign(material, { defines: { ...material.defines, HS_HAND: '' } });
+	material.defines = handDefines(material.defines, handLevel(hair.map));
 	/** the program for wet hair, made beside the drawing when the first water comes; the hair is drawn dry for that long @type {any} */
 	let soaking = null;
 	let ready = false;
@@ -820,7 +830,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			const dry1 = light(q1);
 			on.hrMapAt.value.z = dry1 > 1e-4 ? light(inWater(q1, u.hsWet.value, isShort(), q1)) / dry1 : 1;
 			u.hsMap.value = on.hrMap.value;
-			u.hsMapAt.value.copy(on.hrMapAt.value);
+			const { x, y, z } = on.hrMapAt.value;
+			u.hsMapAt.value.set(x, u.hsLockWide.value / Math.max(1e-6, y * on.hrSpan.value.y), z, u.hsMapAt.value.w); // half a lock, seen from the middle of the head
 			u.hsMapAt.has = !!on.hrMapAt.has;
 			waysOf(on, on.hrMapAt.value.y, handsOf);
 			onHead();
@@ -831,17 +842,17 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		}
 		if (on?.hrHangs) {
 			// (only while it hangs down: wind lifts it, and the shade left behind was a stain on the cheek)
-			const on1 = nearShade > 0 && !cinema, tall1 = u.hsBelow.value;
+			const on1 = nearShade > 0 && !cinema, layers = u.hsMapAt.value.x > 1.5, tall1 = u.hsBelow.value;
 			/** @param {number} o a place in the guides @param {any} out where it was combed to, in the world */
 			const combedTo = (o, out) => out.fromArray(guides.rest, o).applyMatrix4(m4.fromArray(to, Math.floor(o / 3 / POINTS) * 16));
-			if (on1 && !beside) {
+			if ((on1 || layers) && !beside) {
 				const at = new Float32Array(guides.rest.length);
 				for (let o = 0; o < at.length; o += 3) combedTo(o, v3).toArray(at, o);
 				beside = hangsBeside(at, POINTS, q3.copy(topOf).applyMatrix4(m4.fromArray(to)), u.hsFace.value, tall1);
 			}
 			const moved = (beside ?? [[], []]).map((its) => {
 				let sum = 0;
-				for (const o of on1 ? its : []) {
+				for (const o of on1 || layers ? its : []) {
 					// from there to its tip: 0 = straight down the head, 1 = across
 					q3.fromArray(shownAt, (Math.floor(o / 3 / POINTS) * POINTS + POINTS - 1) * 3).sub(v3.fromArray(shownAt, o));
 					const along = (q3.x * tall1.x + q3.y * tall1.y + q3.z * tall1.z) / Math.max(q3.length() * Math.hypot(tall1.x, tall1.y, tall1.z), 1e-9);
@@ -849,6 +860,12 @@ export function growHair(mesh, holder, hair, tier, heads) {
 				}
 				return sum;
 			});
+			if (layers) {
+				// (only by wind: a head that turns fast swings its hair too, and a front lock went from one colour to the other. It comes and goes, wind may stop at once)
+				const at = performance.now(), w = u.hsMapAt.value.w;
+				u.hsMapAt.value.w = w + ((hasWind() ? smooth(BLOWN[0], BLOWN[1], Math.max(...moved)) : 0) - w) * (1 - Math.exp(-Math.min(1000, at - blownAt) / 300));
+				blownAt = at;
+			}
 			const [a, b] = moved.map((x) => nearShade * (1 - smooth(LIFTED[0], LIFTED[1], x)));
 			on.hrHangs.value.set(on1 ? a : 0, on1 ? b : 0, hair.curl > 0.5 ? 0.61 : 0.74); // (from further in front it was a stain on the cheek)
 		}
@@ -883,32 +900,37 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			made.send(shown && !r1.isWebGPURenderer && curlsHere > 0 ? Math.min(1, keep * Math.max(1, made.u.hsForm.value.x / u.hsForm.value.x)) : 0, high);
 		};
 	}
-	/** The programs that read colours, made beside the drawing when this head gets its first: it is drawn without them for that long. It keeps them when the colours go. @type {any[] | null} */
-	let coloured = hair.map ? [] : null;
+	/** The programs that read colours, made beside the drawing when this head gets its first, and once more when it gets a layer over the first one: it is drawn without them for that long.
+	 * It keeps them when the colours go. @type {any[]} */
+	const coloured = [];
+	/** which it has (hairMapShader.js handLevel), and are others on their way? */
+	let [handNow, handComes] = [handLevel(hair.map), false];
 	/** @param {any} renderer @param {any} drawnIn @param {any} camera */
 	function coloursFor(renderer, drawnIn, camera) {
-		if (coloured || renderer.isWebGPURenderer || !(u.hsMapAt.value.x > 0.5)) return;
+		const wants = handLevel(null, u.hsMapAt.value.x);
+		if (handComes || wants <= handNow || renderer.isWebGPURenderer) return;
 		const of = () => [material, ...(fringe?.materials ?? []), ...(curls ? [curls.mesh.material] : [])];
 		const done = () => {
 			if (gone1) return;
+			[handNow, handComes] = [wants, false];
 			for (const m of of()) {
-				m.defines.HS_HAND = '';
+				m.defines = handDefines(m.defines, wants);
 				m.needsUpdate = true;
 			}
 		};
-		coloured = [];
+		handComes = true;
 		if (!renderer.compileAsync) return done();
 		const target = renderer.getRenderTarget();
 		setTimeout(() => {
 			if (gone1) return;
 			const twins = of().map((m) => {
 				const twin = Object.assign(m.clone(), { onBeforeCompile: m.onBeforeCompile, customProgramCacheKey: m.customProgramCacheKey });
-				twin.defines = { ...m.defines, HS_HAND: '' };
+				twin.defines = handDefines(m.defines, wants);
 				const o = new THREE.Mesh(geometry, twin);
 				o.receiveShadow = true;
 				return o;
 			});
-			coloured = twins.map((o) => o.material);
+			coloured.push(...twins.map((o) => o.material));
 			const was = renderer.getRenderTarget();
 			renderer.setRenderTarget(target);
 			const made = twins.map((o) => compileAsync(renderer, o, camera, drawnIn));
@@ -927,8 +949,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	strands.raycast = () => {};
 	strands.castShadow = tier === 'pc';
 	strands.receiveShadow = true;
-	/** what programs it draws with: heads of one kind share them */
-	const kind = tier + (crop ? ' crop' : '') + (hair.map ? ' hand' : '');
+	/** what programs it draws with: heads of one kind share them (long, curly and the other cuts of a phone each have their own) */
+	const kind = tier + (crop ? ' crop' : '') + (!parts ? '' : fewDry ? ' few' : sameShape(true) ? ' same' : '') + ['', ' hand', ' layers'][handLevel(hair.map)];
 	let stands = false;
 	let gone1 = false;
 	/** a picture had it: only then may go what was there before */
@@ -990,13 +1012,15 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	};
 	/** Its programs are big. Waited for in the picture they were a freeze, at the first head of a visit the longest of all: they are made beside the drawing, after the next
 	 * picture of the head (a program is made for that picture's target and lights), and only then is the hair drawn. Is it to wait? @param {() => void} done
-	 * @param {any} [over] the hair that is on the head till then */
-	function later(done, over = null) {
+	 * @param {any} [over] the hair that is on the head till then @param {Promise<any> | null} [also] what else has to be ready before that hair goes (hairRuntime.js clipping) */
+	function later(done, over = null, also = null) {
 		whenSeen = done;
 		/** @type {any} */ (strands).takesOver = over;
 		// (the Cinematic view makes each head programs of its own)
-		// (a phone and a headset draw it at once, as ever: there the wait was longer than the stop it saves)
-		if (tier !== 'pc' || (drawnKinds.get(kind) && !viewOwnsFrame()) || here || filming()) {
+		// (a phone and a headset draw it at once, as ever: there the wait was longer than the stop it saves. But a phone that has other hair on the head till then misses nothing,
+		// and that stop was the longest of a cut: the page stood still until the card had linked the new program)
+		const mine = (tier !== 'pc' && !(tier === 'phone' && over)) || !!(drawnKinds.get(kind) && !viewOwnsFrame());
+		if (here || filming() || (mine && !(over && also))) {
 			stand();
 			seenBy();
 			return true;
@@ -1005,19 +1029,27 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		/** @type {any} */ (strands).waits = true; // a picture beside the view shows it all the same (showWaiting)
 		let asked = false;
 		let counted = false;
+		const turnOver = () => {
+			if (!counted) return;
+			counted = false;
+			finePicture.making--;
+			if (!--turn.count) for (const go of turn.next.splice(0)) go();
+		};
 		const up = () => {
 			clearTimeout(limit);
-			if (counted) {
-				counted = false;
-				finePicture.making--;
-				if (!--turn.count) for (const go of turn.next.splice(0)) go();
-			}
+			turnOver();
 			if (stands || gone1) return;
 			stand();
 			seenBy();
 		};
 		letGo = up;
-		const limit = setTimeout(up, LONGEST); // too slow, or nobody asks: drawn as it is, the picture waits for what is missing
+		/** the other program is there, or was waited for long enough @type {Promise<any> | null} */
+		const others = over && also ? Promise.race([also, new Promise((r) => setTimeout(r, LONGEST_CUT))]) : null;
+		const limit = setTimeout(up, mine || tier === 'phone' ? LONGEST_CUT : LONGEST); // too slow, or nobody asks: drawn as it is, the picture waits for what is missing
+		if (mine) {
+			others?.then(up);
+			return true;
+		}
 		begin = (renderer, drawnIn, camera, target, mrt) => {
 			if (asked || stands || gone1) return;
 			// (without this nobody says when a program is ready)
@@ -1029,22 +1061,22 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			turn.kind = kind;
 			turn.count++;
 			finePicture.making++;
-			if (parts)
-				try {
-					scene = strands.parent ?? drawnIn;
-					tick(filmMs()); // is it wet? A phone has a program for each
-					programFor(renderer, drawnIn, camera);
-				} catch {
-					/* its first picture says so */
-				}
 			setTimeout(() => {
 				if (gone1 || stands) return up(); // the limit came first: it is drawn already
+				if (parts)
+					try {
+						scene = strands.parent ?? drawnIn;
+						tick(filmMs()); // is it wet? A phone has a program for each (after the picture: the first step takes as long as half the growing)
+						programFor(renderer, drawnIn, camera);
+					} catch {
+						/* its first picture says so */
+					}
 				/** @type {any[]} */
 				let made = [];
 				// the lines alone: beside others in the card's driver they came late, and a head without its soft edge is a head with hair
 				const alone = new THREE.Mesh(geometry, material);
 				alone.receiveShadow = strands.receiveShadow;
-				const later1 = !mrt && !partsOf.has(kind);
+				const later1 = tier === 'pc' && !mrt && !partsOf.has(kind); // (the others have neither)
 				// (its turn may come later: render/compile.js)
 				const start = (/** @type {() => any} */ f) => {
 					if (gone1 || stands) return null;
@@ -1067,8 +1099,13 @@ export function growHair(mesh, holder, hair, tier, heads) {
 				} catch (e) {
 					console.log('hair programs were not prepared', e);
 				}
-				Promise.allSettled(made).then(() => {
+				const ready = Promise.allSettled(made).then(() => {
 					if (gone1) giveBack();
+					if (!others) return;
+					turnOver(); // the next kind need not wait for this head's scalp
+					return others;
+				});
+				ready.then(() => {
 					if (gone1 || stands || !later1 || partsOf.has(kind)) return up();
 					partsOf.set(kind, { edge: false, shadow: false, tell: new Set() });
 					up();
@@ -1106,7 +1143,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	/** What it has on the card. Once more when a preparation ends that began before it was gone: three puts there again whatever it still needs for it. */
 	const giveBack = () => {
 		soaking?.material.dispose();
-		coloured?.forEach((m) => m.dispose());
+		coloured.forEach((m) => m.dispose());
 		curls?.dispose();
 		geometry.dispose();
 		material.map = null;
@@ -1162,6 +1199,8 @@ export function growHair(mesh, holder, hair, tier, heads) {
 	let isNear = false;
 	/** and how far the skin behind what hangs beside its face is in the shade of it, 0 to 1 */
 	let nearShade = 0;
+	/** when `hsMapAt.w` was last told, in ms */
+	let blownAt = 0;
 	/** the places of its guides that hang furthest in front, on either side of the face @type {[number[], number[]] | null} */
 	let beside = null;
 	/** @param {any} at @param {number[]} which */
@@ -1499,7 +1538,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			v3.fromArray(guides.points, (i * POINTS + POINTS - 1) * 3).applyMatrix4(m4).sub(mid);
 			ends.push(v3.x, v3.z);
 		}
-		hung = clumpLeaders(ends, count);
+		hung = clumpLeaders(ends, count, cutOf(now) === 'long' ? CLUMPS : undefined);
 	}
 
 	const snipped = (/** @type {number} */ by) => 1 + (by - 1) * (1 - curledAt(now));
@@ -1776,14 +1815,17 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			}
 		}
 		if (wetRows) geometry.setIndex(seen > 0.5 ? (small && smallRows ? smallRows : wetRows) : dryRows);
-		const lead = now.soaked > 0 && hung && cutOf(now) === 'bob' ? hung : joined;
+		const clumped = tier === 'pc' && cutOf(now) === 'long';
+		const lead = now.soaked > 0 && hung && (clumped || cutOf(now) === 'bob') ? hung : joined;
 		const gloss = GLOSS[goesOver ? straightCutOf(now) : cutOf(now)] ?? [1, 0.35, 0], ropes = goesOver ? smooth(0.1, 0.3, now.curl) : 0;
 		// the same with any curl: with a shine of their own wet curls were lighter and as busy as dry ones. From a curl of 0.1 on each lock has one broad shine, not thin glints
 		[u.hsGlint.value, u.hsBand.value, u.hsDamp.value] = [gloss[0] * (1 - ropes), gloss[1] + (0.8 - gloss[1]) * ropes, gloss[2]];
 		u.hsSoaked.value = seen * soaks * asCurled(now, (cut) => soakedMost(now.soaked, cut));
 		if (lead !== told) for (let i = 0; i < count; i++) rows[(i * W + R) * 4 + 3] = lead[i];
 		told = lead;
-		u.hsSplit.value = lead === hung ? u.hsSoaked.value : 0;
+		u.hsFalls.value = clumped ? 1 : 0;
+		u.hsClump.value = lead === hung && clumped ? seen * smooth(0, 0.5, now.soaked) * (1 - smooth(0.3, 0.5, now.curl)) : 0;
+		u.hsSplit.value = lead === hung ? (clumped ? u.hsClump.value : u.hsSoaked.value) : 0;
 		u.hsThread.value = ['bob', 'curly', 'long', 'swept'].includes(cutOf(now)) ? asCurled(now, (cut) => +(cut !== 'bob')) : cutOf(now) === 'crop' ? 3 : 2; // on a bob the thread drew pale blobs at the temple. Without it a wet curl's thin hairs broke into dots
 		u.hsUneven.value = Math.max(0.5 * smooth(0.75, 1, now.curl), 0.45 * seen * smooth(0.4, 0.85, now.curl)); // wet, locks stand apart: two in step drew a diamond beside a face
 		const tall = height * scale;
@@ -2226,8 +2268,13 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			}
 			drawn = inList(sentAt(keep * u.hsFine.value.x, N, napes));
 			const big = (u.hsTall.value * u.hsView.value.x) / v3.distanceTo(around.center);
-			// (soaked waves and curls stay as they are: a lock is a few wide hairs with strands on them, narrow ones were a net with skin between)
-			if (parted) fineTo = !renderer.isWebGPURenderer && !target && !(wideWet && u.hsWet.value > 0) && mayBeFine(u, last, renderer.getPixelRatio?.() ?? 1, big, big / tall) ? 1 : target ? fineTo : 0;
+			// the view itself, on its way through the scene's effects or the outline of what is selected: nothing gets fine there, but what is fine is still watched
+			if (parted && renderer.isWebGPURenderer) fineTo = 0;
+			else if (parted && (!target || (renderer.getDrawingBufferSize?.(px).x === target.width && px.y === target.height))) {
+				// (soaked waves and curls stay as they are: a lock is a few wide hairs with strands on them, narrow ones were a net with skin between)
+				fineTo = (!target || fineTo) && !(wideWet && u.hsWet.value > 0) && mayBeFine(u, last, renderer.getPixelRatio?.() ?? 1, big, cost.spare > 0) ? 1 : 0;
+				if (cost.spare > 0 && (!fineHead || fineHead === u)) closeHair.seen(performance.now(), big / tall, fineTo === 1);
+			}
 			drawnHeads.set(u, { share: big, at: last });
 			// strands about a pixel wide are dots and stairs without samples (render/view.js samplesNow)
 			if (tier === 'pc' && !renderer.isWebGPURenderer) finePicture.headAt = performance.now(); // at any size: a limit (90 px, and 30 / 20 px too) showed as a step in sharpness when the camera moved away
@@ -2243,7 +2290,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 		/** @type {any} */ (strands).strandsShown = shown;
 		u.hsMark.value = finePicture.marks && shown && tier === 'pc' ? 0.5 : 1;
 		if (u.hsMark.value < 1) finePicture.hair = true;
-		if (crop) fringe?.keepMark(u.hsMark.value < 1);
+		fringe?.keepMark(u.hsMark.value < 1);
 		geometry.instanceCount = shown && !(renderer.isWebGPURenderer && linesFirst()) && (curlsHere < 1 || renderer.isWebGPURenderer) ? drawn : 0;
 		// its lines draw it (cinematic/hairLines.js), or come in over it: the last ones in the list leave first, each part of it is spread over the head
 		u.hsLeaving.value = renderer.isWebGPURenderer && /** @type {any} */ (strands).drawnAsLines ? (/** @type {any} */ (strands).ribbonsLeft ?? 0) : 1; // and each gets narrower
@@ -2345,7 +2392,7 @@ export function growHair(mesh, holder, hair, tier, heads) {
 			wide: (0.3 * 0.9 * 10 * covered * Math.PI * height) / (n * Math.min(Math.max(hair.length, 0.12), 0.8)) / 1.6
 		},
 		/** where its guides are now, the world, POINTS a guide from root to tip: what a brush looks for (hairBrush.js) */
-		guides: () => guides.points,
+		guides: () => (guides.ready ? guides.points : null), // (all zeros until the first picture combs them)
 		counts: () => (two ? { grid: onPage?.grid, places: onPage?.places, some, now: () => { counted = -Infinity; }, gone } : { grid, places, some, step: recount }),
 		/** the lowest guide tip, in metres, and what is drawn (tests) */
 		debug: () => {

@@ -1,4 +1,4 @@
-import { loadVRControls } from './vr/vrControlsLazy.js'; // play-diet-195 (svelte/store + the vrBootKeep.js list)
+import { loadVRControls } from './vr/vrControlsLazy.js'; // play-diet-195 (svelte/store + the short vrBootKeep.js list)
 import { derived, get, writable } from 'svelte/store';
 import { isLocked, isVRMode, vrOverride, vrPassthrough, globalScene } from '../stores/sceneStore';
 // appStore is a LEAF (svelte/store and nothing else — sceneStore already pulls in more
@@ -18,7 +18,7 @@ import { vrLeadsStartCard } from './hdri/hdriCore.js';
 import { appUrl } from './playOrigin.js';
 import { embedBoot, embedMode } from './playerPage.js';
 import { safeStorage } from './safeStorage';
-// 50 R1: a LEAF (svelte/store only) — the AR table's session is not a Play press
+// 50 R1: a LEAF (svelte/store + the short vrBootKeep.js list) — the AR table's session is not a Play press
 import { arTableActive } from './arTableState.js';
 // phone-polish: the editor's Back stack steps aside while play owns Back (W4 below)
 import { suspendBack } from './backStack.js';
@@ -337,7 +337,7 @@ function maybeSimOnPlay() {
 			// floors, sensors — so it starts with no flag: without it the walker stood on the flat
 			// ground plane and went through every wall. A scene WITH dynamic bodies keeps the
 			// author's choice (the flag), and Play says why walls do not stop you.
-			const walking = play.grounded === true || get(cc.charControl)?.mode === 'walk';
+			const walking = play.grounded === true || get(cc.charControl)?.mode === 'walk' || !!get(cc.charControl)?.glide;
 			if (!walking) return none();
 			// a module's play contract owns its world (the dungeon walks its own raster)
 			if (ps.playPublishers(get(globalScene)).length) return none();

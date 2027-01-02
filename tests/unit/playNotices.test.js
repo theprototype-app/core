@@ -154,7 +154,7 @@ describe('the inventory: which toasts reach Play is a decision, written down her
 	// update notes — stays a toast. A new `play:` call site fails this until it is added here ON PURPOSE.
 	const EXPECTED = {
 		'src/components/hud/SaveSlotList.svelte': 3, // a game save / load failed; a slot's new name was not stored
-		'src/lib/chunkReload.js': 1, // play-reload-card: the stale-code "A new version is ready - Reload" card (a lazy chunk gone after a deploy)
+		'src/lib/chunkReload.js': 2, // play-reload-card: the stale-code "A new version is ready" card; offline-parts: a part (a title screen, a pause menu) waits for the network
 		'src/lib/commandsHandler.svelte.js': 1, // <peer> disconnected
 		'src/lib/flowRuntime.js': 1, // the flow runtime paused after repeated errors (sticky, Resume)
 		'src/lib/gameLevels/checkpoints.js': 1, // the browser had no room for a checkpoint (said once)

@@ -44,6 +44,9 @@ const ALLOWED = {
 	'rig-bits': '*',
 	'shadow-bits': '*',
 	'vector-in-bits': '*',
+	'gizmo-bits': '*',
+	'npc-bits': '*',
+	'hair-map-bits': '*',
 	'vr-game-input': {
 		vrControls: 'the VR controls: Scene starts VR game input when they load (one fetch)',
 		pointer: 'the VR pointer reads the game surface rows',

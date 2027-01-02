@@ -1,0 +1,1 @@
+- **A ready look for hair: Wide highlights.** Broad lighter strands on brown hair, under Colour looks. A connected AI can use it by its name too.

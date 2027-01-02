@@ -7,6 +7,7 @@
 import { loosePiece } from './loosePiece.js';
 import { shortBend } from './shortBend.js';
 import { mendBends, testBends } from './bendMend.js';
+import { earHold } from './earHold.js';
 import { headOf, headStiff } from './headStiff.js';
 
 const EPS = 1e-9;
@@ -303,6 +304,8 @@ export function bodyWeights(parts, bones, opts = {}) {
 	const poses = testBends(bones, bones.map((b) => bones.findIndex((c) => c.name === b.parent)), opts.ladders ?? [], opts.halves ?? []);
 	const mend = (/** @type {number[]} */ points, /** @type {{tall: number[], foot: number[]}} */ t) => { const own = holds(); return mendBends({ Q, cur, B, points, near: nb, tris: t, poses, held: (v) => { rungs(v); return row; }, keep: keeper(own), own }); };
 	mend(body.filter((v) => !stiff[v]), tris);
+	// after the mending, so that it only moves hold between ear and head and the rest of the body stays as it was
+	earHold({ Q, cur, B, bones, points: body, near: nb, tall: tris.tall });
 	/** pieces that bend along with the skin under them */
 	const rides = /** @type {number[]} */ ([]);
 	// the holes in the skin: every closed run of open edges, the lips of a cut mouth left out

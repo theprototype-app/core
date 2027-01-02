@@ -11,6 +11,7 @@
 //              frame; those buffers are drawn as they are.
 //   bubbles    (water runtime: userData.bubbles + water-volume bubbles) — an analytic InstancedBufferGeometry
 //              shader, ported, same uniforms.
+//   flow       (sim/flowPaths.js): the streaks and edge foam that run along a plain river, on the river's own ribbon.
 //   deformers  (vertexDeform.js: jiggle, bodywave, windsway, waterflow) — each as a TSL `positionNode` on the
 //              deformer's own material clone, reading the uniforms its runtime writes every frame.
 //
@@ -32,8 +33,7 @@
 // `scan()` runs every frame (a burst fires and lives for half a second; a once-a-second pass would miss it whole).
 import { fxCoverKind, DEFORM_COVERED } from './cinematicCore.js';
 import { deformSpecsOf } from '../vertexDeform.js';
-import { strandNodes, scalpLook, softShadows, handJob, withHand } from './hairCover.js';
-import { wantsHand } from '../hair/hairMapShader.js';
+import { strandNodes, scalpLook, softShadows, handJob, partsAsked, withParts } from './hairCover.js';
 import { furNodes } from './furCover.js';
 /** windCore.js GUST_RATES (rad/s), as the GLSL carries them: an import here would fetch the wind with every Cinematic view */
 const GUST_RATES = [1.9477874, 0.84823];
@@ -52,7 +52,7 @@ export function createFxCover(o) {
 	const {
 		uniform, attribute, bufferAttribute, positionGeometry, modelViewMatrix, cameraProjectionMatrix, cameraViewMatrix,
 		varying, select, texture, screenUV, vec2, vec3, vec4, float, mix, clamp, pow, exp, sin, cos, sqrt, cross, length, dot, min, max,
-		smoothstep, fract, step, uv, normalize, reflect, uniformArray, abs, sign
+		smoothstep, fract, floor, step, uv, normalize, reflect, uniformArray, abs, sign, dFdx, dFdy
 	} = T;
 
 	/** the scene pass's depth (the pipeline hands its texture over: setSceneDepth), for the twins' own depth test */
@@ -70,7 +70,7 @@ export function createFxCover(o) {
 	const deforms = new Map();
 	/** @type {Set<any>} source materials hidden while the view is on */
 	const hidden = new Set();
-	const stats = { particles: 0, bursts: 0, bubbles: 0, drops: 0, rain: 0, deform: 0, scanMs: 0 };
+	const stats = { particles: 0, bursts: 0, bubbles: 0, drops: 0, rain: 0, flow: 0, deform: 0, scanMs: 0 };
 	let frame = 0;
 
 	/**
@@ -110,12 +110,17 @@ export function createFxCover(o) {
 	/**
 	 * The clip position and the opacity, with the depth test the pass itself cannot do (it has no scene depth): z and w
 	 * interpolate perspective-correct, so z / w per fragment is the depth the scene pass would compare.
-	 * @param {any} m @param {any} clip @param {any} opacity */
-	function place(m, clip, opacity) {
+	 * @param {any} m @param {any} clip @param {any} opacity
+	 * @param {boolean} [onGround] it lies on what is under it: the standard view's polygonOffset(-2, -2) as the slack. The fixed
+	 * slack is metres deep far away (near 0.05: 18 m at 300 m) and shows it through the ground; none at all flickers, since the
+	 * scene's depth is jittered by up to half a pixel and this pass is not: the slope term covers that */
+	function place(m, clip, opacity, onGround = false) {
 		m.vertexNode = clip;
 		const z = varying(clip.z);
 		const w = varying(clip.w);
-		const behind = m.userData.occlude.greaterThan(0.5).and(z.div(w).greaterThan(sceneDepth.sample(screenUV).x.add(1e-5)));
+		const d = z.div(w).toVar();
+		const slack = onGround ? max(abs(dFdx(d)), abs(dFdy(d))).mul(2).add(2.4e-7) : float(1e-5);
+		const behind = m.userData.occlude.greaterThan(0.5).and(d.greaterThan(sceneDepth.sample(screenUV).x.add(slack)));
 		m.opacityNode = select(behind, float(0), opacity);
 	}
 
@@ -418,6 +423,30 @@ export function createFxCover(o) {
 		return { m, map: null };
 	}
 
+	// ---- a plain river's moving surface: sim/flowPaths.js SURFACE_VS / SURFACE_FS ----------------------------------
+
+	/** @param {any} src the surface's ShaderMaterial */
+	function flowMaterial(src) {
+		const U = bridgeAll(src.uniforms);
+		const hash = (/** @type {any} */ p) => fract(sin(dot(p, vec2(127.1, 311.7))).mul(43758.5453));
+		const noise = (/** @type {any} */ p) => {
+			const i = floor(p);
+			const r = fract(p);
+			const f = r.mul(r).mul(float(3).sub(r.mul(2)));
+			return mix(mix(hash(i), hash(i.add(vec2(1, 0))), f.x), mix(hash(i.add(vec2(0, 1))), hash(i.add(vec2(1, 1))), f.x), f.y);
+		};
+		const at = uv();
+		const p = vec2(at.x.mul(4), at.y.mul(2).sub(U.uTime.mul(U.uFlow)));
+		const n = noise(p.mul(vec2(1, 1.6))).mul(0.6).add(noise(p.mul(3.1).add(7)).mul(0.4));
+		const streak = smoothstep(float(0.62), float(0.9), n);
+		const edge = smoothstep(float(0.38), float(0.5), abs(at.x.sub(0.5)));
+		const m = fxMaterial();
+		m.colorNode = mix(U.uColor, vec3(1), 0.75);
+		place(m, cameraProjectionMatrix.mul(modelViewMatrix).mul(vec4(positionGeometry, 1)), clamp(streak.mul(0.55).add(edge.mul(0.35)), 0, 1).mul(U.uOpacity), true);
+		m.fog = false;
+		return m;
+	}
+
 	// ---- deformers: vertexDeform.js specs as one positionNode ---------------------------------------------------
 
 	const BINOM = [[1], [1, 1], [1, 2, 1], [1, 3, 3, 1], [1, 4, 6, 4, 1]];
@@ -604,7 +633,7 @@ export function createFxCover(o) {
 			const g = src.geometry;
 			const n = g.getAttribute('position')?.count ?? 0;
 			rec.geometry.instanceCount = Math.max(0, Math.min(n, g.drawRange.count));
-		}
+		} else if (rec.twin.geometry !== src.geometry) rec.twin.geometry = src.geometry; // a river's path was changed
 	}
 
 	/** @param {any} rec */
@@ -654,16 +683,23 @@ export function createFxCover(o) {
 			const { m } = bubbleMaterial(sm);
 			return addTwin(obj, obj.geometry, m, null, kind);
 		}
+		if (kind === 'flow') return addTwin(obj, obj.geometry, flowMaterial(sm), null, kind);
 		if (kind === 'rain' && wet) return addTwin(obj, obj.geometry, wet.rainMaterial(sm, obj.name === 'rain-splashes', { material: fxMaterial, place }), null, kind);
 		return null;
 	}
 
-	/** A head's colours by hand: does its program read them yet (one that has some from the start, one that had them keeps it), and how it comes to
-	 * @param {any} m @param {() => string} key its program's name without @param {any} at hrMapAt or hsMapAt @param {boolean} [had] */
-	function handsOf(m, key, at, had = false) {
-		const over = (/** @type {any} */ to) => void withHand(to, key);
-		const hands = { at, over, has: had || wantsHand(at), waits: () => !hands.has && wantsHand(at) };
-		if (hands.has) over(m);
+	/** A head's colours by hand, and what only long hair has: are they in its program yet (what it has from the start or had before it keeps), and how they come to
+	 * @param {any} m @param {() => string} key its program's name without @param {any} at hrMapAt or hsMapAt @param {number} [had] @param {{ value: number }} [falls] hsFalls, of strands */
+	function handsOf(m, key, at, had = 0, falls) {
+		const hands = {
+			at,
+			has: had | partsAsked(at, falls),
+			/** all it needs by now */
+			all: () => hands.has | partsAsked(at, falls),
+			over: (/** @type {any} */ to, /** @type {number} */ parts) => void withParts(to, key, parts, !!falls),
+			waits: () => hands.all() !== hands.has
+		};
+		if (hands.has || falls) hands.over(m, hands.has);
 		return hands;
 	}
 
@@ -701,7 +737,7 @@ export function createFxCover(o) {
 	function undoDeform(m) {
 		const rec = deforms.get(m);
 		if (rec) m.customProgramCacheKey = rec.key;
-		for (const k of ['positionNode', 'normalNode', 'colorNode', 'roughnessNode', 'metalnessNode', 'maskNode', 'aoNode', 'receivedShadowPositionNode', 'handColours', 'setupLightingModel', 'softShadow', 'scalpNodes']) delete m[k];
+		for (const k of ['positionNode', 'normalNode', 'colorNode', 'roughnessNode', 'metalnessNode', 'maskNode', 'aoNode', 'receivedShadowPositionNode', 'handColours', 'plainHair', 'setupLightingModel', 'softShadow', 'scalpNodes']) delete m[k];
 		m.needsUpdate = true;
 		deforms.delete(m);
 	}
@@ -746,11 +782,11 @@ export function createFxCover(o) {
 					if (!deforms.has(m)) {
 						const key = m.customProgramCacheKey;
 						const d = m.defines ?? {};
-						const nodes = kind === 'fur' ? furNodes({ T }, obj.furUniforms, obj.name === 'fur-shells', 'FUR_SKIN' in d, 'FUR_FIELD' in d, 'FUR_FACE' in d) : strandNodes({ W, T }, obj.strandUniforms);
+						const nodes = kind === 'fur' ? furNodes({ T }, obj.furUniforms, obj.name === 'fur-shells', 'FUR_SKIN' in d, 'FUR_FIELD' in d, 'FUR_FACE' in d, 'FUR_THIN' in d) : strandNodes({ W, T }, obj.strandUniforms);
 						Object.assign(m, nodes);
 						m.customProgramCacheKey = () => key.call(m) + '|node' + nodes.positionNode.id; // as in coverDeform: each head its own guides, each animal its own coat
 						m.needsUpdate = true;
-						deforms.set(m, { mesh: obj, sig: kind, key, hands: kind === 'fur' ? null : handsOf(m, m.customProgramCacheKey, obj.strandUniforms.hsMapAt) });
+						deforms.set(m, { mesh: obj, sig: kind, key, hands: kind === 'fur' ? null : handsOf(m, m.customProgramCacheKey, obj.strandUniforms.hsMapAt, 0, obj.strandUniforms.hsFalls) });
 					}
 					liveDeform.add(m);
 					return;
@@ -764,13 +800,14 @@ export function createFxCover(o) {
 		});
 		for (const r of [...twins.values()]) if (r.seen !== frame) dropTwin(r);
 		for (const m of [...deforms.keys()]) if (!liveDeform.has(m)) undoDeform(m);
-		stats.particles = stats.bursts = stats.bubbles = stats.drops = stats.rain = 0;
+		stats.particles = stats.bursts = stats.bubbles = stats.drops = stats.rain = stats.flow = 0;
 		for (const r of twins.values()) {
 			if (r.kind === 'particles') stats.particles++;
 			else if (r.kind === 'burst') stats.bursts++;
 			else if (r.kind === 'bubbles') stats.bubbles++;
 			else if (r.kind === 'drops') stats.drops++;
 			else if (r.kind === 'rain') stats.rain++;
+			else if (r.kind === 'flow') stats.flow++;
 		}
 		stats.deform = deforms.size;
 		stats.scanMs = performance.now() - t0;
@@ -783,9 +820,12 @@ export function createFxCover(o) {
 
 	return {
 		scan,
-		/** the heads whose first colour came: what makes their programs (hairCover.js handJob) @param {(o: any) => Promise<any>} make */
+		/** the heads whose first colour came, or whose hair got long: what makes their programs (hairCover.js handJob) @param {(o: any) => Promise<any>} make */
 		handJobs: (make) =>
-			[...deforms].filter(([, rec]) => rec.hands?.waits()).map(([m, rec]) => handJob(rec.mesh, m, rec.hands.over, { here: () => deforms.get(m) === rec && !rec.hands.has, put: () => void (rec.hands.has = true), make })),
+			[...deforms].filter(([, rec]) => rec.hands?.waits()).map(([m, rec]) => {
+				const parts = rec.hands.all();
+				return handJob(rec.mesh, m, (to) => rec.hands.over(to, parts), { here: () => deforms.get(m) === rec && rec.hands.has !== parts, put: () => void (rec.hands.has = parts), make });
+			}),
 		/** a head waits for its programs, or its record has colours whose picture is not there yet (hairRuntime.js byHand loads what reads them) */
 		handsComing: () => [...deforms.values()].some((rec) => rec.hands && (rec.hands.waits() || (rec.hands.at.has && rec.hands.at.value.x < 0.5))),
 		layer: FX_LAYER,

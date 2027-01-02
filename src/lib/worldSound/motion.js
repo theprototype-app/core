@@ -88,6 +88,8 @@ export function kinks() {
 	let last = null;
 	/** the last three velocities @type {V3[]} */
 	const v = [];
+	/** the way of the last RECENT ms @type {{p: V3, t: number}[]} */
+	const way = [];
 	let quiet = 0;
 	return (p, now) => {
 		const before = last;
@@ -95,14 +97,20 @@ export function kinks() {
 		const dt = before ? (now - before.t) / 1000 : 0;
 		if (!before || dt > 0.4) {
 			v.length = 0; // it stood still, or the stream stopped
+			way.length = 0;
+			way.push(last);
 			return null;
 		}
 		if (dt <= 0) return null;
 		const next = { x: (p.x - before.p.x) / dt, y: (p.y - before.p.y) / dt, z: (p.z - before.p.z) / dt };
 		if (Math.hypot(next.x, next.y, next.z) > 60) {
 			v.length = 0; // put somewhere else
+			way.length = 0;
+			way.push(last);
 			return null;
 		}
+		way.push(last);
+		while (way.length > 2 && now - way[0].t > RECENT) way.shift();
 		v.push(next);
 		if (v.length > 3) v.shift();
 		if (v.length < 3 || now < quiet) return null;
@@ -114,9 +122,39 @@ export function kinks() {
 		const speed = -(v[0].x * push.x + v[0].y * push.y + v[0].z * push.z);
 		if (speed < 1.2) return null;
 		quiet = now + 150;
-		return { speed, push };
+		return { speed: Math.max(speed, fastest(way, push)), push };
 	};
 }
+
+/** how far back a hit looks for the speed it came in with, ms: two gaps of the ~10 Hz stream and a little */
+const RECENT = 260;
+/** measured over at least this long, ms: one short frame is no speed */
+const SPAN = 50;
+/**
+ * The bounce often falls between two sent poses, so the piece just before the kink is half before, half after and reads slow:
+ * the fastest it came towards what it hit is the honest one.
+ * @param {{p: V3, t: number}[]} way @param {V3} push
+ */
+function fastest(way, push) {
+	let best = 0;
+	for (let j = way.length - 1; j > 0; j--) {
+		let i = j - 1;
+		while (i > 0 && way[j].t - way[i].t < SPAN) i--;
+		const dt = (way[j].t - way[i].t) / 1000;
+		if (dt * 1000 < SPAN * 0.8) continue;
+		const a = way[i].p, b = way[j].p;
+		best = Math.max(best, -((b.x - a.x) * push.x + (b.y - a.y) * push.y + (b.z - a.z) * push.z) / dt);
+	}
+	return best;
+}
+
+/** between the middle of the last whole gap of the stream (sent every 100 ms) and the hit, seconds */
+const UNSEEN = 0.1;
+/**
+ * A speed read from sent poses is the middle of a gap; until the hit the thing kept falling. The speed it met the other one with.
+ * @param {{speed: number, push: V3}} hit from kinks() @param {number} gravity m/s2 along y, 0 when nothing pulls it (carried)
+ */
+export const arrival = (hit, gravity) => Math.max(0, hit.speed - gravity * hit.push.y * UNSEEN);
 
 /** how strong a hit sounds, 0..1, from its closing speed @param {number} speed m/s */
 export const strengthOf = (speed) => Math.min(1, Math.pow(Math.max(0, speed - 0.6) / 9, 0.6));

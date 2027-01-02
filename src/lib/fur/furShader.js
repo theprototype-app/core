@@ -120,10 +120,12 @@ varying vec2 vFuSoft; // how much of its pixels it covers, how pale it is
 attribute float aCorner; // the nearest corner of the mesh
 #endif
 uniform float fuSoft; // 1 = a fringe draws the last of every tip
+uniform float fuSpread; // 1 = its tips are far lighter than the coat
 uniform float fuSpan; // how long a packed way to a tuft is
 uniform vec4 hsForm; // width, 0, undercoat, the fewest pixels a hair is wide
 uniform vec4 hsView; // pixels per unit at 1 m, links, strands, 1 = no smooth edges (a thinner tip would break into dots)
 uniform float hsWet;
+vec4 fuKind; // aRand as it is drawn
 vec3 hsP, hsT, hsN;
 vec4 hsK;
 bool hsGone;
@@ -200,6 +202,14 @@ void hsStrand() {
 	stay *= fuHere;
 	float width = full / sqrt(keep) * max(1.0, hsForm.w / max(px / sqrt(keep), 1e-3)) * stay * mix(0.7, 1.2, aRand.w);
 	float taper = 1.0 - (grass > 0.5 ? pow(t, 2.6) : smoothstep(0.1, 1.0, t)) * 0.92;
+#ifdef FUR_THIN
+	// few hairs, each of them broad: a broad start lay on the skin like a nail, a broad end was a spike. It starts narrow, is whole at the second row of its ribbon
+	// (furRuntime.js THIN_ROWS) and soon gets narrow again
+	if (grass < 0.5) {
+		taper = t < 0.18 ? mix(0.1, 1.1, t / 0.18) : max(0.06, 1.1 * pow(max(0.0, 1.0 - (t - 0.18) / 0.82), 1.45));
+		p += normalize(toEye) * 0.35 * full; // off the skin, toward the eye: lying in it, its start was striped
+	}
+#endif
 	width *= max(taper, min(1.0, mix(0.64 * hsForm.w, 1.05, hsView.w) * far / max(width * hsView.x, 1e-6)));
 #ifdef FUR_FRINGE
 	// as thin as a hair is; under a pixel wide it is drawn a pixel wide and covers that much less of it: neither needles nor dots
@@ -220,6 +230,9 @@ void hsStrand() {
 	hsP = p + side * position.x * width;
 	hsT = T;
 	hsN = normalize(up + lay * 1.2 * hang + T * 0.25 * (1.0 - grass) - normalize(tuft + up * 1e-5) * t * (0.35 + 0.9 * hsWet));
+#ifdef FUR_THIN
+	hsN = normalize(mix(hsN, up, max(0.6, 1.0 - t / 0.58) * (1.0 - grass) * (1.0 - hang))); // lit as the skin under it
+#endif
 	hsK = vec4(t, position.x * 2.0, mix(mix(0.25, 0.42, grass), 1.0, t) * mix(0.8, 1.0, aRand.w) * (1.0 + hang * (0.3 + 0.9 * aRand.y)) * (1.0 + 0.7 * (1.0 - grass) * max(0.0, dot(up, fuFall))), px / sqrt(keep)); // long hair has light in it, lock by lock
 #ifdef FUR_FIELD
 	// far grass is on its way into the ground: its colour (soil() in furCore.js), its light
@@ -227,7 +240,16 @@ void hsStrand() {
 	hsK.x = mix(t, 0.66, plain);
 	hsK.z = mix(hsK.z, 0.95, plain);
 	hsN = normalize(mix(hsN, normalize(R * aOut), plain));
-	aRand = mix(aRand, vec4(0.5), plain);
+	fuKind = mix(aRand, vec4(0.5), plain);
+#else
+	// Thinner than a pixel, it stands for the hairs beside it that are not drawn, and many together differ less than one: it goes toward the
+	// middle of a hair by that much, in colour and in shade. What its lock shares (y) stays, and how wide it is drawn, or the outline went bald.
+	float share = mix(sqrt(keep), 1.0, grass);
+	// A black coat with white tips turns grey that way: near the eye its hairs keep their black and their white, a step away most of it fades.
+	float held = mix(share, 1.0, fuSpread * mix(0.2, 1.0, smoothstep(0.22, 0.36, share)));
+	hsK.x = mix(0.57, t, held);
+	hsK.z *= mix(0.6775 / mix(0.25, 1.0, t), 1.0, held);
+	fuKind = mix(vec4(0.5, aRand.y, 0.5, aRand.w), aRand, share);
 #endif
 }
 `;
@@ -379,20 +401,45 @@ const open = (s) =>
 		.replace(DARK, 'shade *= mix(1.0, mix(0.6, 1.0, smoothstep(0.0, 0.6, along)) * mix(0.92, 1.3, along), fuDeep);')
 		.replace(OPEN, OPEN + '\n\thrOpen = mix(1.0, hrOpen, fuDeep);');
 
+/** the least level's broad hairs: one starts in the colour and the light of the skin, and its end keeps near them, or each is a light splinter on it */
+const THIN_LIGHT = /* glsl */ `
+#ifdef FUR_THIN
+	if (fuTime.z < 0.5) {
+		fuBorn = 1.0 - smoothstep(0.12, 0.45, along);
+		shade = mix(mix(shade, clamp(shade, 0.9 * fuOwn, 1.05 * fuOwn), smoothstep(0.0, 0.5, along)), fuOwn, fuBorn);
+		material.diffuseColor = material.diffuseContribution = shade;
+		normal = normalize(mix(normal, out3, fuBorn));
+		hrGloss = mix(hrGloss * (1.0 - 0.7 * smoothstep(0.1, 0.8, along)), fuSkin.y, fuBorn);
+		hrWide = mix(hrWide, fuSkin.z, fuBorn);
+		hrT = normalize(hrT - normal * dot(hrT, normal) * fuBorn);
+	}
+#endif
+`;
+const LAMBERT = '	float d = saturate((dot(mix(geometryNormal, hrFacing(V, geometryNormal), 0.3), L)';
+const THIN_OPEN = 'hrOpen = mix(1.0, hrOpen, fuDeep);';
+/** where a hair starts it is lit as the painted coat under it, by that one's own numbers: as plain skin, without its soft light, it was a dark wedge @param {string} s */
+const born = (s) =>
+	s
+		.replace('#include <common>', '#include <common>\n#ifdef FUR_THIN\nuniform float fuMark;\nuniform vec4 fuSkin; // light of the painted coat: how soft, its gloss, how wide that is, how open\nfloat fuBorn = 0.0;\nvec3 fuOwn;\n#endif')
+		.replace(THIN_OPEN, THIN_OPEN + '\n#ifdef FUR_THIN\n\thrOpen = mix(hrOpen, fuSkin.w, fuBorn);\n#endif\n')
+		.replace(LAMBERT, '#ifdef FUR_THIN\n\twrap = mix(wrap, 0.5 * fuSkin.x * (1.0 - 0.6 * hrWet), fuBorn);\n#endif\n' + LAMBERT)
+		// corner shadows read one depth a pixel, and a hair a pixel wide had black dots: it marks its pixels for them (n8aoHalfRes.js spareHair)
+		.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n#ifdef FUR_THIN\n\tgl_FragColor.a *= fuMark;\n#endif');
+
 /** root to tip: the record's second colour @param {string} s */
 const tipped = (s) =>
 	open(s)
-		.replace('#include <common>', '#include <common>\nuniform vec4 fuTip;\nuniform vec4 fuTime;')
-		.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb += vec3(0.022, 0.017, 0.014) * (max(0.0, vHsK.z - 1.0) + (fuTime.z > 0.5 ? 0.0 : 0.55 * vHsR.x)); // black hair is never black\ndiffuseColor.rgb = mix(diffuseColor.rgb, fuTip.rgb, fuTip.a * smoothstep(0.25, 1.0, vHsK.x) * mix(0.6, 1.0, smoothstep(1.0, 4.0, vHsK.w)));' + BLADE);
+		.replace('#include <common>', '#include <common>\nuniform vec4 fuTip;\nuniform vec4 fuTime;\n#ifdef FUR_THIN\n#define FU_TIP (0.55 * fuTip.a)\n#else\n#define FU_TIP fuTip.a\n#endif')
+		.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb += vec3(0.022, 0.017, 0.014) * (max(0.0, vHsK.z - 1.0) + (fuTime.z > 0.5 ? 0.0 : 0.55 * vHsR.x)); // black hair is never black\ndiffuseColor.rgb = mix(diffuseColor.rgb, fuTip.rgb, FU_TIP * smoothstep(0.25, 1.0, vHsK.x) * mix(0.6, 1.0, smoothstep(1.0, 4.0, vHsK.w)));\n#if defined( FUR_THIN ) && ! defined( FUR_FIELD )\nfuOwn = diffuseColor.rgb;\n#endif' + BLADE);
 
 const SHADE_AT = 'worldPosition.xyz += normalize(hsN) * (hsForm.y + hsForm.x * 20.0);';
 /** @param {string} s @param {boolean} lit */
-export const coatVertex = (s, lit) => strandVertex(s, lit, COAT_VERTEX).replace(SHADE_AT, `$&
+export const coatVertex = (s, lit) => strandVertex(s, lit, COAT_VERTEX).replace('vHsR = aRand;', 'vHsR = fuKind;').replace(SHADE_AT, `$&
 // A coat's own shadow on itself is hsK.z. The map's is too coarse for hairs, and its soft filter turns it into dots: so the map is
-// asked just over the coat, where only other things throw a shadow.
-	worldPosition.xyz += (fuTime.z > 0.5 ? -fuFall * (1.2 - 0.7 * hsK.x) : normalize(hsN) * 0.7) * fuForm.x;`);
+// asked over the coat (fuTime.w, furCore.js shadeAsked), where only other things throw a shadow.
+	worldPosition.xyz += fuTime.z > 0.5 ? -fuFall * (1.2 - 0.7 * hsK.x) * fuForm.x : normalize(hsN) * fuTime.w;`);
 /** @param {string} s */
-export const coatFragment = (s) => tipped(strandFragment(s)).replace('hrOpen = mix(mix(0.13', 'hrGloss *= 1.0 - 0.65 * smoothstep(1.0, 1.2, vHsK.z); // a mane is coarse: with a coat\'s gloss black hair is grey\n	hrOpen = mix(mix(0.13');
+export const coatFragment = (s) => born(tipped(strandFragment(s))).replace('hrOpen = mix(mix(0.13', 'hrGloss *= 1.0 - 0.65 * smoothstep(1.0, 1.2, vHsK.z); // a mane is coarse: with a coat\'s gloss black hair is grey\n' + THIN_LIGHT + '	hrOpen = mix(mix(0.13');
 /** the soft edge: the coat's own light, see-through, its undercoat paler than the coat @param {string} s */
 export const fringeFragment = (s) =>
 	coatFragment(s)

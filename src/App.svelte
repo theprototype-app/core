@@ -16,7 +16,7 @@
   /** @type {Promise<any> | null} */
   let previewWinLoading = null
   function loadPreviewWin() {
-    previewWinLoading ??= (import.meta.env.SSR ? notOnServer() : import('./components/editors/FilePreviewWindow.svelte')).then(
+    previewWinLoading ??= (import.meta.env.SSR ? notOnServer() : loadPart(() => import('./components/editors/FilePreviewWindow.svelte'))).then(
       (m) => (FilePreviewWin = m.default),
       (e) => {
         previewWinLoading = null
@@ -138,7 +138,7 @@
   // 54i c: no WebGL 2 context at boot → this screen instead of the <Canvas> (and one report)
   import NoWebGLScreen from './components/NoWebGLScreen.svelte'
   import { probeWebGL2, reportNoWebGL } from '$lib/webglSupport.js'
-  import { installChunkReload, setReloadGuard } from '$lib/chunkReload.js'
+  import { installChunkReload, loadPart, setReloadGuard } from '$lib/chunkReload.js'
   import { installTouchSlider } from '$lib/touchSlider.js'
   // 26-G: the frame-freeze half of Stage 4 (the context-loss half is the overlay above)
   import RenderPausedOverlay from './components/RenderPausedOverlay.svelte'
@@ -154,6 +154,7 @@
   import { startSceneMusic } from '$lib/sceneMusic'
   import { startSceneBounds } from '$lib/sceneBounds'
   import { startShortcuts } from '$lib/shortcuts'
+  import '$lib/editorDoorParts.js' // boot-room-3: before any key or the Add menu: the window code and tool registry they call
   import { startSnapping } from '$lib/snapping'
   import { startMultiTransform } from '$lib/multiTransform'
   import { startLightParams } from '$lib/lightParams'

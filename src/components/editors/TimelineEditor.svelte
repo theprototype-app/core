@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { loadPart } from '$lib/chunkReload.js';
 	import Lazy from '../shared/Lazy.svelte';
 	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { ownMenu } from '$lib/ui/ownMenu.js';
@@ -176,9 +177,10 @@
 	const CURVE_GESTURE = { begin: beginSequenceGesture, end: endSequenceGesture, cancel: cancelSequenceGesture };
 	/** the component is a lazy chunk: loaded the first time a curve row opens */
 	let curveMod: Promise<any> | null = $state(null);
+	const loadCurve = () => (curveMod ??= loadPart(() => import('./CurveGraph.svelte')));
 	function toggleCurve(track: any) {
 		curveOpen = { ...curveOpen, [track.id]: !curveOpen[track.id] };
-		if (!curveMod) curveMod = import('./CurveGraph.svelte');
+		loadCurve();
 	}
 	function targetOf(uuid: string) {
 		return ($objectsGroup as any)?.getObjectByProperty?.('uuid', uuid) ?? null;
@@ -228,7 +230,7 @@
 		});
 		if (id) {
 			curveOpen = { ...curveOpen, [id]: true };
-			if (!curveMod) curveMod = import('./CurveGraph.svelte');
+			loadCurve();
 		}
 	}
 

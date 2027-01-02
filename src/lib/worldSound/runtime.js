@@ -25,8 +25,10 @@ import { OWN_SECONDS, ownSounds, secondsOf } from './ownSounds.js';
 import { loadTakes, packOf, takeOf, takesHere } from './takes.js';
 import { surfaceOf, surfaceOfColor, tuningOf, versionOf } from './surfaces.js';
 import { scenePhysicsState_ } from '../scenePhysics';
+import { bodyTuningOf } from '../physicsTuning.js';
+import { remoteHolderOf } from '../remoteHolds.js';
 import { PLAIN, stepHeard, tuned } from './tuned.js';
-import { footfall, kinks, paces, pitchOf, strengthOf, RUN_FROM } from './motion.js';
+import { arrival, footfall, kinks, paces, pitchOf, strengthOf, RUN_FROM } from './motion.js';
 import { worldSoundVolume } from './volume.js';
 
 /** nothing farther than this is played, metres */
@@ -355,9 +357,10 @@ function follow(group, now) {
 		const from = o.getWorldPosition(new THREE.Vector3());
 		const met = probe(from, new THREE.Vector3(-hit.push.x, -hit.push.y, -hit.push.z), radiusOf(o) * 1.3 + 0.15, o);
 		if (!met && hit.push.y < 0.6) continue;
+		const pull = remoteHolderOf(o.uuid, now) ? 0 : get(scenePhysicsState_).gravity * bodyTuningOf(o.userData.physics, null).gravityScale;
 		let other = met?.object ?? null;
 		while (other && other.parent !== group) other = other.parent;
-		strike(o, met?.object ?? null, pairKey(o.uuid, other?.uuid ?? ''), hit.speed, met?.point ?? from);
+		strike(o, met?.object ?? null, pairKey(o.uuid, other?.uuid ?? ''), arrival(hit, pull), met?.point ?? from);
 	}
 }
 

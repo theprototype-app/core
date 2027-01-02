@@ -10,6 +10,7 @@
 	//
 	// Not rendered in VR: DOM is invisible in a headset. The in-scene VR path is a later
 	// phase (the AnnotationPins / AnnotationMarkers split).
+	import { loadPart } from '$lib/chunkReload.js';
 	import { onMount } from 'svelte';
 	// 94 SP6: the top-anchored game HUD moves below the play chrome row when they would overlap
 	import { bottomFootprint, hudBottomLift, hudCenterFit, hudTopShift, playChromeRects, topFootprint } from '$lib/play/hudSafeArea.js';
@@ -204,14 +205,14 @@
 	/** @type {Promise<any> | null} */
 	let dialogueBox = $state(null);
 	$effect(() => {
-		if (talking && !dialogueBox) dialogueBox = import('./DialogueBox.svelte');
+		if (talking && !dialogueBox) dialogueBox = loadPart(() => import('./DialogueBox.svelte'));
 	});
 
 	// this device's best per game and level: the finish card, loaded with the first round somebody plays here
 	/** @type {Promise<any> | null} */
 	let roundCard = $state(null);
 	$effect(() => {
-		if (!roundCard && $gameFeelOn && $gameState.state === 'playing') roundCard = import('./RoundResult.svelte');
+		if (!roundCard && $gameFeelOn && $gameState.state === 'playing') roundCard = loadPart(() => import('./RoundResult.svelte'), { silent: true });
 	});
 
 	// ---- 21-E3: the MENU SUBSTATE - this component is the SINGLE WRITER ------------

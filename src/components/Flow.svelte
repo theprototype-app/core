@@ -24,7 +24,7 @@
 	import { safeStorage } from '$lib/safeStorage';
 	import { readPanelOpen } from '$lib/ui/handheldPanels.js';
 	import { registerDebugHook } from '$lib/debugHookRegistry.js';
-	import { quietly } from '$lib/chunkReload.js';
+	import { loadPart, quietly } from '$lib/chunkReload.js';
 
 	// nodes-panel-lazy: the canvas (Nodes.svelte + @xyflow + d3, editors/FlowCanvas.svelte) loads the first time the
 	// panel shows -- at once when a scene starts with it open -- and then stays loaded. This host (dock place, window
@@ -37,7 +37,10 @@
 	let canvasPending: Promise<any> | null = null;
 	function loadFlowCanvas(): Promise<any> {
 		if (FlowCanvas) return Promise.resolve(FlowCanvas);
-		canvasPending ??= import('./editors/FlowCanvas.svelte').then(
+		// `ask` apart from its .then: written as import().then(ok, failed), the build moves both into vite's preload step,
+		// and a lost STYLE file never reaches `failed` (the panel kept the first failure for good)
+		const ask = () => import('./editors/FlowCanvas.svelte');
+		canvasPending ??= ask().then(
 			(m) => (FlowCanvas = m.default),
 			(err) => {
 				canvasPending = null;
@@ -52,7 +55,7 @@
 	$effect(() => {
 		if (FlowCanvas || $flowGraphClose) return;
 		canvasFailed = false;
-		loadFlowCanvas().catch(() => {
+		loadPart(loadFlowCanvas).catch(() => {
 			if (!FlowCanvas) canvasFailed = true;
 		});
 	});

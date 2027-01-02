@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
-import { shadowCasters } from '../../src/lib/render/shadowPrograms.js';
+import { shadowCasters, warmShadows } from '../../src/lib/render/shadowPrograms.js';
 import { prepareSet } from '../../src/lib/render/lightArrival.js';
 import { warmPrograms } from '../../src/lib/render/warm.js';
 
@@ -97,5 +97,24 @@ describe('Normal view: a shadow that is switched on', () => {
 		expect(log.filter((l) => l[1] === 'MeshStandardMaterial').every((l) => l[2] === true && l[3] === 'fog' && l[4] === 'main')).toBe(true);
 		expect(log.at(-1)).toEqual(['Object3D', '', true, 'fog', 'main']); // the count, after the set is in
 		expect(target).toBe('main');
+	});
+});
+
+describe('a new coat of fur, not in the scene yet', () => {
+	it('its own shadow programs are made for a shadow map, nobody else\'s, and none without such a light', async () => {
+		const w = world();
+		const asked = [];
+		const warm = async (renderer, object, camera, scene, o) => object.traverse((x) => asked.push([x.name, x.material, scene.fog, o.target.isWebGLRenderTarget]));
+		const coat = new THREE.Group();
+		const hairs = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+		Object.assign(hairs, { name: 'coat', castShadow: true, customDepthMaterial: new THREE.MeshDepthMaterial(), customDistanceMaterial: new THREE.MeshDistanceMaterial() });
+		coat.children = [hairs];
+		await warmShadows(warm, { shadowMap: { enabled: true } }, coat, camera, w.scene, 100);
+		expect(asked).toEqual([]);
+		w.scene.add(Object.assign(new THREE.DirectionalLight(), { castShadow: true }));
+		await warmShadows(warm, { shadowMap: { enabled: false } }, coat, camera, w.scene, 100);
+		expect(asked).toEqual([]);
+		await warmShadows(warm, { shadowMap: { enabled: true } }, coat, camera, w.scene, 100);
+		expect(asked).toEqual([['coat', hairs.customDepthMaterial, null, true]]);
 	});
 });

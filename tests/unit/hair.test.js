@@ -6,7 +6,8 @@ import { vi } from 'vitest';
 vi.mock('$lib/geometries.svelte', () => ({}));
 import { hairOf, hairNumbers, hairPreset, hairPresetOf, HAIR_DEFAULTS, HAIR_PRESETS } from '../../src/lib/hair/hairCore.js';
 import { hairFragment } from '../../src/lib/hair/hairShader.js';
-import { scanHair, hairDebug } from '../../src/lib/hair/hairRuntime.js';
+import { scanHair, hairDebug, handProgram } from '../../src/lib/hair/hairRuntime.js';
+import { colourRegion, emptyMap, writeMap } from '../../src/lib/hair/hairMap.js';
 import { wetSpring } from '../../src/lib/weather/rainMath.js';
 import { addDeformer, deformersOf } from '../../src/lib/vertexDeform.js';
 
@@ -165,5 +166,111 @@ describe('a tuned style keeps its name', () => {
 		for (const { value, hair } of HAIR_STYLES.slice(1)) expect(hairStyleWords(hair)).toBe(value);
 		expect(hairStyleWords({ ...style('bob'), length: 1.3 })).toBe('custom (bob, tuned)');
 		expect(hairStyleWords({ ...style('curly'), hold: 0.2 })).toBe('custom (curly, tuned)');
+	});
+});
+
+describe('a scalp\'s program that reads colours by hand', () => {
+	const has = (m) => 'HS_HAND' in m.defines;
+	it('is all there is of them in the text: without it no map, no layers', () => {
+		const text = hairFragment(FRAG, true), at = text.indexOf('#ifdef HS_HAND'), other = text.lastIndexOf('#else', text.indexOf('void hrPaint(vec3 own) {}')), end = text.indexOf('#endif', other);
+		expect(text.slice(at, other)).toContain('hmAll(');
+		const without = text.slice(0, at) + text.slice(other + 5, end) + text.slice(end + 6);
+		expect(without).not.toMatch(/\bhm[A-Z]\w*|\bhrMap/);
+		expect(without).toContain('void hrPaint(vec3 own) {}');
+	});
+	it('comes with a head that has colours from the start, and with no other', () => {
+		const root = new THREE.Group(), [plain, colours] = [mesh(), mesh()], map = emptyMap(0.5);
+		colourRegion(map, 'all', { colour: '#e6397c' });
+		plain.userData.hair = { shine: 0.5 };
+		colours.userData.hair = { shine: 0.5, map: writeMap(map) };
+		root.add(plain, colours);
+		scanHair(root);
+		expect(has(plain.material)).toBe(false);
+		expect(has(colours.material)).toBe(true);
+		scanHair(null);
+		expect(has(colours.material)).toBe(false); // hair off: the object's own material again
+	});
+	it('is made beside the drawing for one that gets its first colour later, and stays when they go', async () => {
+		const o = mesh(), m = o.material, e = {}, made = [];
+		handProgram(o, e, 0, false);
+		expect(has(m)).toBe(false);
+		handProgram(o, e, 1, false);
+		handProgram(o, e, 1, false); // looked at again before the next picture
+		expect(has(m)).toBe(false); // drawn without for now
+		let ready;
+		const renderer = { getRenderTarget: () => 'view', setRenderTarget() {}, compileAsync: (x) => (made.push(x.material), new Promise((r) => (ready = r))) };
+		m.onBeforeRender(renderer, new THREE.Scene(), null);
+		m.onBeforeRender(renderer, new THREE.Scene(), null);
+		await vi.waitFor(() => expect(made.length).toBe(1));
+		expect(made[0]).not.toBe(m);
+		expect(has(made[0])).toBe(true);
+		expect(made[0].customProgramCacheKey).toBe(m.customProgramCacheKey);
+		expect([o.material === m, has(m)]).toEqual([true, false]);
+		ready();
+		await vi.waitFor(() => expect(has(m)).toBe(true));
+		handProgram(o, e, 0, false);
+		expect(has(m)).toBe(true);
+	});
+	it('is made once more when a layer over the first one comes, and the old one draws for that long', async () => {
+		const o = mesh(), m = o.material, e = {}, made = [], waits = [];
+		const layers = (x) => 'HS_LAYERS' in x.defines;
+		const renderer = { getRenderTarget: () => null, setRenderTarget() {}, compileAsync: (x) => (made.push(x.material), new Promise((r) => waits.push(r))) };
+		const look = (level) => (handProgram(o, e, level, false), m.onBeforeRender(renderer, new THREE.Scene(), null));
+		look(1);
+		await vi.waitFor(() => expect(made.length).toBe(1));
+		expect([has(made[0]), layers(made[0])]).toEqual([true, false]);
+		look(2); // the first highlight, while the first program is on its way
+		waits[0]();
+		await vi.waitFor(() => expect(has(m)).toBe(true));
+		expect(layers(m)).toBe(false);
+		look(2);
+		await vi.waitFor(() => expect(made.length).toBe(2));
+		expect([layers(made[1]), layers(m)]).toEqual([true, false]);
+		waits[1]();
+		await vi.waitFor(() => expect(layers(m)).toBe(true));
+		look(1); // taken back: it keeps it
+		expect([layers(m), made.length]).toEqual([true, 2]);
+	});
+	it('is another one while strands stand on a head with highlights, made beside the drawing both ways', async () => {
+		const o = mesh(), m = o.material, e = {}, made = [];
+		const which = (x) => ['HS_LAYERS', 'HS_LAID'].filter((d) => d in x.defines).join(' ');
+		const renderer = { getRenderTarget: () => null, setRenderTarget() {}, compileAsync: (x) => (made.push(which(x.material)), Promise.resolve()) };
+		const look = (laid) => (handProgram(o, e, 2, false, laid), m.onBeforeRender(renderer, new THREE.Scene(), null));
+		handProgram(o, e, 2, true, false);
+		expect(which(m)).toBe('HS_LAYERS'); // painted hair, its strands are on their way
+		look(true);
+		expect(which(m)).toBe('HS_LAYERS');
+		await vi.waitFor(() => expect(which(m)).toBe('HS_LAID'));
+		look(true);
+		look(false); // no strands any more
+		await vi.waitFor(() => expect(which(m)).toBe('HS_LAYERS'));
+		expect(made).toEqual(['HS_LAID', 'HS_LAYERS']);
+	});
+	it('that comes too late, after another cut, is not put on', async () => {
+		const o = mesh(), m = o.material, e = {}, waits = [];
+		const renderer = { getRenderTarget: () => null, setRenderTarget() {}, compileAsync: () => new Promise((r) => waits.push(r)) };
+		handProgram(o, e, 2, true, false);
+		handProgram(o, e, 2, false, true); // strands stand on it
+		m.onBeforeRender(renderer, new THREE.Scene(), null);
+		await vi.waitFor(() => expect(waits.length).toBe(1));
+		handProgram(o, e, 2, false, false); // cut, before that one is ready
+		waits[0]();
+		await new Promise((r) => setTimeout(r, 20));
+		expect(['HS_LAYERS' in m.defines, 'HS_LAID' in m.defines]).toEqual([true, false]);
+	});
+	it('is asked for again when the material was off the mesh for a moment', async () => {
+		const o = mesh(), m = o.material, e = {}, made = [];
+		const renderer = { getRenderTarget: () => null, setRenderTarget() {}, compileAsync: (x) => (made.push(x.material), Promise.resolve()) };
+		const draw = () => m.onBeforeRender(renderer, new THREE.Scene(), null);
+		handProgram(o, e, 1, false);
+		draw();
+		o.material = new THREE.MeshStandardMaterial(); // before its turn came
+		await new Promise((r) => setTimeout(r, 20));
+		expect(made.length).toBe(0);
+		o.material = m;
+		handProgram(o, e, 1, false);
+		draw();
+		await vi.waitFor(() => expect(has(m)).toBe(true));
+		expect(made.length).toBe(1);
 	});
 });

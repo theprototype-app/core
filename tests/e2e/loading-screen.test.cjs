@@ -26,6 +26,8 @@
 //  12. the drawn screen fails while it starts (a page whose markup is not what it expects): the same.
 //  13. the editor with the Cinematic view on (another renderer draws the pictures): the line ends.
 //  14. the editor with the Flow window maximized over the view (the view is not drawn): the line ends.
+//  15. the broken model's file is asked for AGAIN by a scene change just as the screen would end:
+//      the end still names it (it once closed as if all had loaded).
 //
 // The fixture is built here (no scenes or packs checkout): a ground, boxes, the bundled Duck as a
 // pack piece NEAR the start and the bundled logo model FAR from it, saved as a scene file with a
@@ -186,11 +188,13 @@ h.run(async () => {
 	/**
 	 * a play page on one of the fixture's files.
 	 * @param {string} name
-	 * @param {{file?: keyof typeof FILES | null, context?: any, dripMs?: number, cpu?: number, model?: (url: string) => number | 'missing' | 'never', noScreenFile?: boolean, brokenMarkup?: boolean}} o
+	 * @param {{file?: keyof typeof FILES | null, context?: any, dripMs?: number, cpu?: number, model?: (url: string) => number | 'missing' | 'never' | Promise<number | 'missing' | 'never'>, noScreenFile?: boolean, brokenMarkup?: boolean}} o
 	 */
 	async function playPage(name, o = {}) {
 		const ctx = await browser.newContext({ ignoreHTTPSErrors: true, ...(o.context ?? {}) });
 		await ctx.addInitScript(INIT, { dripMs: o.dripMs ?? 0 });
+		// LS_SLOW_HOOK=ms: the test hooks' own file (testFacade.js, dev server) comes that much later, as on a loaded machine
+		if (+(process.env.LS_SLOW_HOOK || 0)) await ctx.route(/\/testFacade\.js(\?|$)/, async (route) => { await new Promise((r) => setTimeout(r, +(process.env.LS_SLOW_HOOK || 0))); return route.continue().catch(() => {}); });
 		await ctx.route('**/e2e-scenes/*.tpscene', (route) => {
 			const key = /** @type {keyof typeof FILES} */ (path.basename(new globalThis.URL(route.request().url()).pathname, '.tpscene'));
 			return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: FILES[key] });
@@ -198,7 +202,7 @@ h.run(async () => {
 		/** @type {(() => void)[]} */
 		const held = [];
 		await ctx.route('**/library/default/**/*.glb', async (route) => {
-			const how = o.model ? o.model(route.request().url()) : 0;
+			const how = o.model ? await o.model(route.request().url()) : 0;
 			if (how === 'missing') return route.fulfill({ status: 404, body: 'gone' });
 			if (how === 'never') return new Promise((r) => held.push(() => r(route.abort().catch(() => {}))));
 			if (how) await new Promise((r) => setTimeout(r, how));
@@ -325,7 +329,8 @@ h.run(async () => {
 	// ------------------------------------------------ 3. one broken model, phone sideways
 	if (only('3')) {
 		const t0 = Date.now();
-		const P = await playPage('3', { context: SIDEWAYS, file: 'small', model: (u) => (/Duck/.test(u) ? 'missing' : 0) });
+		let asked = 0;
+		const P = await playPage('3', { context: SIDEWAYS, file: 'small', model: (u) => (/Duck/.test(u) ? (asked++, 'missing') : 0) });
 		await h.eventually(() => P.samples().then((s) => s.some((x) => x.vis && x.btn === 'Start')), (v) => v, '3.1 a model that cannot load ends the wait: the screen offers Start (no endless bar)', 90000);
 		const ms = Date.now() - t0;
 		if (process.env.LS_DEBUG) console.log('  3 debug: ' + JSON.stringify(await P.page.evaluate((r) => { const s = window.__tp.test.v1; return { job: eval(r)(s.sceneLoader.sceneLoad), paused: eval(r)(s.flowStore.flowPaused), state: /** @type {any} */ (window).tpPlay.state, view: eval(r)(s.loadHold.loadView), text: document.body.innerText.slice(0, 400) }; }, read)));
@@ -336,15 +341,45 @@ h.run(async () => {
 			const button = /** @type {HTMLElement} */ (r.querySelector('button')).getBoundingClientRect();
 			return { line: r.querySelector('.line')?.textContent, sr: r.querySelector('.sr')?.textContent, names: [...r.querySelectorAll('li')].map((li) => li.textContent), buttons: [...r.querySelectorAll('button')].filter((b) => !b.hidden).length, fits: box.left >= 0 && box.right <= innerWidth && button.bottom <= innerHeight && button.top >= 0, tall: Math.round(button.height), scroll: document.documentElement.scrollWidth <= innerWidth };
 		});
-		console.log(`  3: the end after ${ms} ms: ${JSON.stringify(end)}`);
+		console.log(`  3: the end after ${ms} ms, the broken file asked for ${asked} times: ${JSON.stringify(end)}`);
 		check(end.line === '1 object did not load' && JSON.stringify(end.names) === JSON.stringify(['Harbour duck']), `3.2 the end says "1 object did not load" and names it (${end.line}; ${JSON.stringify(end.names)})`);
 		check(end.sr === '1 object did not load', `3.3 the screen reader hears the same (${end.sr})`);
 		check(end.buttons === 1 && end.fits && end.tall >= 44 && end.scroll, `3.4 sideways: one Start, on screen, a finger's height (${end.tall} px), nothing wider than the phone`);
+		const oldRead = await heldNow(P.page);
+		const w0 = Date.now();
+		await P.page.waitForFunction(() => !!(/** @type {any} */ (window).__tp?.test?.v1?.loadHold), null, { timeout: 120000 }).catch((/** @type {any} */ e) => console.log('  3.5 wait failed: ' + String(e).slice(0, 120)));
 		const held = await heldNow(P.page);
+		console.log(`  3.5 read: at once ${JSON.stringify(oldRead)} · after waiting ${Date.now() - w0} ms for the test hooks ${JSON.stringify(held)}`);
 		check(held?.held === true, '3.5 the game is still held at the end, until the press');
 		await P.page.click('#tp-load button');
 		await playing(P.page, '3.6 Start plays (one press, no second start card)');
 		check(await P.page.evaluate(() => document.getElementById('tp-load')?.hidden === true), '3.7 the screen is gone');
+		await P.close();
+	}
+
+	// ------------------------------------------------ 15. the broken file is asked for again at the end
+	if (only('15')) {
+		let asked = 0;
+		/** @type {(v?: any) => void} */
+		let answer = () => {};
+		const ready = new Promise((r) => (answer = r));
+		// the first answer (404) waits until the page below watches; the second request gets none
+		const P = await playPage('15', { context: SIDEWAYS, file: 'small', model: async (u) => (!/Duck/.test(u) ? 0 : ++asked > 1 ? 'never' : (await ready, 'missing')) });
+		await P.page.waitForFunction(() => !!(/** @type {any} */ (window).__tp?.test?.v1?.loadStates && /** @type {any} */ (window).__tp.test.v1.objectsGroup), null, { timeout: 120000 });
+		await P.page.evaluate(() => {
+			const s = window.__tp.test.v1;
+			const t = setInterval(() => {
+				if (!s.loadStates.failedLoads().length) return;
+				clearInterval(t);
+				s.objectsGroup.update((/** @type {any} */ g) => g); // any scene change: the empty piece is filled again
+			}, 5);
+		});
+		answer();
+		await h.eventually(() => Promise.resolve(asked), (n) => n === 2, '15.0 (premise) the scene change asks for the broken file again', 20000);
+		await h.eventually(() => P.page.evaluate(() => { const r = document.getElementById('tp-load'); return { hidden: r?.hidden, line: r?.querySelector('.line')?.textContent, names: [...(r?.querySelectorAll('li') ?? [])].map((li) => li.textContent) }; }), (v) => v.hidden === false && v.line === '1 object did not load' && v.names.join() === 'Harbour duck', '15.1 the end still says "1 object did not load" and names it', 15000);
+		check((await heldNow(P.page))?.held === true, '15.2 the game is held until the press');
+		await P.page.click('#tp-load button');
+		await playing(P.page, '15.3 Start plays');
 		await P.close();
 	}
 

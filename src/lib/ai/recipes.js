@@ -12,7 +12,7 @@
 // goes in the scene graph too (an object is named there with an Object Selector).
 
 export const RECIPE_RULE =
-	'Library first: a value worked out of other values, a timer, a pickup or a count is a library node (describe_node_types {search}; its id is the type, "std/timer"). Rules, state, scoring and rounds the library has no node for: a behaviour (one JS module, replicated, late joiners get its state). Nodes wire it and show it (an event into a behaviour input, a behaviour output into Visibility / HUD Text / Set Game State). Edges stay in one graph: a behaviour lives in the scene graph, so the nodes wired to it go there too, with an Object Selector naming the object. A VALUE (latch, gate, compare) never fires an event input: an action needs an event.';
+	'Library first: a value worked out of others, a timer, a pickup or a count is a library node (describe_node_types {search}; its id is the type, "std/timer"). Rules, state, scoring and rounds the library has no node for: a behaviour (one JS module, replicated, late joiners get its state). Nodes wire it and show it (an event into its input, its output into Visibility / HUD Text / Set Game State). Edges stay in one graph: a behaviour lives in the scene graph, so nodes wired to it go there too, with an Object Selector naming the object. A VALUE (latch, gate, compare) never fires an event input: an action needs an event.';
 
 /** @typedef {{ call: string, args: Record<string, any>, note?: string }} RecipeCall a tool call: `args` is what to send */
 /** @typedef {{name: string, when: string, steps: (RecipeCall | string)[], rule?: false, module?: string}} Recipe `rule: false` = not a behaviour / nodes build (the rule is left out of its answer); `module` = its node types are that module's */
@@ -174,6 +174,33 @@ export const RECIPES = [
 				note: 'Start race left unwired only sets the rules: each player\'s clock starts on their own Play press. {t} shows seconds as 1:05.32. kit-race-lap, kit-race-laps, kit-race-lapTime and the events kit-race-finish / kit-race-lapDone are there for more'
 			},
 			{ call: 'set_play_camera', args: { mode: 'kart', topSpeed: 18 }, note: 'the player drives (gas, brake, steer); leave this step out for a foot race' }
+		]
+	},
+	{
+		name: 'chase-wall',
+		when: 'a storm, smoke or an avalanche that hunts the players along a course (a flight, a run, a race), with what they see and hear of it',
+		steps: [
+			'make a Path object along the course, from the start to the end (the wall comes from behind its first point)',
+			{
+				call: 'create_flow_nodes',
+				args: {
+					graph: 'scene',
+					text: code(
+						'p = objectselector {selected: "<path uuid>"}',
+						'w = kit-chase-start {kind: "storm", speed: 26, start: 230, near: 45, far: 250, back: 190, mercy: 0.5}',
+						'p -> w.path'
+					)
+				},
+				note: 'left unwired it starts behind the players at the first Play press; wire an event into trigger to start it again. speed: a little under the player\'s own (metres per second). Whom it catches goes back to the start or the last race gate'
+			},
+			{
+				call: 'create_flow_nodes',
+				args: {
+					graph: '<uuid of the object that shows the wall>',
+					text: code('f = kit-chase-front', 'one = number {value: 1}', 'm = moveto {space: "world"}', 'f -> m.to', 'one -> m.amount')
+				},
+				note: 'the wall has no look of its own: this carries a wide dark object (or a group with rain and a Wind Zone) with it. kit-chase-dark, kit-chase-sound, kit-chase-gust, kit-chase-bits and kit-chase-shake say how much of it this player should see, hear and feel; kit-chase-gap is the distance for a meter; kit-chase-caught is the event'
+			}
 		]
 	},
 	{

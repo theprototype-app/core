@@ -9,12 +9,12 @@
 	import { interactivity, OrbitControls } from '@threlte/extras';
 	// the transform gizmo: the editor hands it over at boot (App.svelte); /play loads it on first need (boot-diet-190)
 	import { gizmoComponent, loadGizmoComponent } from '$lib/gizmo/gizmoComponent.js';
-	import { XR, Controller, Hand, useHand } from '@threlte/xr'
+	import { XR, Controller, Hand, useHand, useXR, toggleXRSession } from '@threlte/xr'
 	import { spring } from 'svelte/motion';
 	import { peers, username, userdata, specatorMode, avatarConfig, viewportMenu, objectContextMenu, viewportMenuOpener, addMenu, addMenuOpener, showToast, multiSelectMode } from '../stores/appStore';
 	import { get } from 'svelte/store';
 	import { vrPostEnabled } from '$lib/viewportOverrides';
-	import { isLocked, editorMode, editorCam, isVRMode, globalScene, objectsGroup, showGrid, TControls, selectedObject, selectedObjects, lockedObjects, marqueeRect, worldRig, vrOverride, specators, globalCamera, globalRenderer, orbitControls, passthroughActive, sessionCompositesOverRoom, setSessionComposites, vrObjectsPanelOpen, vrPaletteOpen, vrPropsPanelOpen, vrPrefabsPanelOpen, vrChatPanelOpen, vrEditMenuOpen, vrSnapMenuOpen, vrSettingsPanelOpen, vrApprovePanelOpen, vrToolMode, viewMode, contextLost, contextLossShown, readVrOverride } from '../stores/sceneStore';
+	import { isLocked, editorMode, editorCam, isVRMode, vrPassthrough, globalScene, objectsGroup, showGrid, TControls, selectedObject, selectedObjects, lockedObjects, marqueeRect, worldRig, vrOverride, specators, globalCamera, globalRenderer, orbitControls, passthroughActive, sessionCompositesOverRoom, setSessionComposites, vrObjectsPanelOpen, vrPaletteOpen, vrPropsPanelOpen, vrPrefabsPanelOpen, vrChatPanelOpen, vrEditMenuOpen, vrSnapMenuOpen, vrSettingsPanelOpen, vrApprovePanelOpen, vrToolMode, viewMode, contextLost, contextLossShown, readVrOverride } from '../stores/sceneStore';
 	import { startContextLossGate } from '$lib/contextLoss.js';
 	import {
 		selectObject,
@@ -118,9 +118,11 @@
 	import { peerScenes } from '$lib/peerScenes';
 	// 37 R23/R22: presence extras on the camera stream (a walker's feet, the knocked-off idle)
 	import { localFeet, localKnockedOut, tickIdle } from '$lib/avatars/avatarState';
+	import { myWings } from '$lib/playViewSeam';
 	// play-diet-195: vrControls is the VR chunk (vrControlsLazy); its boot halves are static
 	import { initVRControls, worldToContentPose, shouldSendHands } from '$lib/vr/core.js';
 	import { vrModuleTriggerStart, vrModuleTriggerEnd, vrModuleSelectSwallowed } from '$lib/vr/hooks.js';
+	import { answeringPress, notePressStart, notePressEnd } from '$lib/askArm.js';
 	import { hapticKnock } from '$lib/vr/haptics.js';
 	import { vrControlsModule, loadVRControls, whenVRControls } from '$lib/vr/vrControlsLazy.js';
 	// 30b (vr-play): the game in your hands — hover/press haptics (P1), the sweep (P4)
@@ -160,7 +162,9 @@
 	import VRSelectionShell from './play/VRSelectionShell.svelte';
 	// 36 U3b: the VR welcome tour's world-space panel
 	// 36 A2: the headset browser's own "Enter VR" offer — decided by us, not threlte's default
-	import { xrOfferMode } from '$lib/xrOffer';
+	import { xrOfferMode, xrSessionHeld } from '$lib/xrOffer';
+	import { entryInit, entryMode } from '$lib/xrEntry.js';
+	import { awaitPicture, watchSessions } from '$lib/xrFirstPicture.js';
 	import MeasureOverlay from './MeasureOverlay.svelte';
 	import UnderlayLayer from './UnderlayLayer.svelte'; // 60 Q5
 	import AnnotationPins from './AnnotationPins.svelte';
@@ -503,6 +507,8 @@
 			}
 			tickIdle(camContentPos.toArray(), camContentQuat.toArray(), performance.now());
 			if (localKnockedOut()) camExtras.knocked = 1;
+			const wings = myWings(); // a gliding bird: what its wings do, for the peers' copy (flight/bird.js)
+			if (wings) camExtras.wings = wings;
 			worldToContentPose($worldRig, camContentPos, camContentQuat);
 			const camExtrasKey = JSON.stringify(camExtras);
 			// 27-E (audit H7): the camera stream is RATE-GATED now. It used to send on every
@@ -841,6 +847,23 @@
 
 	// 72 LK3: the scene's look in a headset (Outline is not mounted there)
 	onMount(() => installXrLook(renderer, scene));
+	onMount(watchSessions); // a session that shows no picture is ended
+	// an accepted offer may be switched off once threlte holds its session (xrOffer.js)
+	const { session: heldSession } = useXR();
+	$: if ($heldSession) {
+		xrSessionHeld($heldSession);
+		awaitPicture($heldSession, () => renderer.info.render.frame);
+	}
+	// a session the browser grants over a page change: the same mode and list as every other way in
+	onMount(() => {
+		const xr = /** @type {any} */ (navigator).xr;
+		const granted = () => {
+			const mode = entryMode(get(vrPassthrough));
+			toggleXRSession(mode, entryInit(mode), 'enter')?.catch(() => {});
+		};
+		xr?.addEventListener?.('sessiongranted', granted);
+		return () => xr?.removeEventListener?.('sessiongranted', granted);
+	});
 	// /play: the gizmo component loads the first time it would show, unlocked with something selected (the
 	// editor has it from boot); a gizmo made then takes the standing selection (reseatGizmo below)
 	$: if (!$gizmoComponent && !$isLocked && !$isVRMode && $selectedObjects.length) loadGizmoComponent();
@@ -1805,7 +1828,16 @@
 		initVRControls(renderer);
 		const tempMatrix = new THREE.Matrix4();
 		const xrControllers = [renderer.xr.getController(0), renderer.xr.getController(1)];
-		const onXRSelect = (event) => {
+		// the join card in VR: a yes needs a fresh press (askArm.js knows which controller answers and when its press began)
+		const onXRSelect = (event: any) => {
+			answeringPress(xrControllers.indexOf(event.target));
+			try {
+				onXRSelectOf(event);
+			} finally {
+				answeringPress(null);
+			}
+		};
+		const onXRSelectOf = (event) => {
 			// 50 R1: an AR table takes its taps from its overlay (arTable.js), never as a VR trigger
 			if (arTableActive()) return;
 			const vrm = $vrControlsModule; if (!vrm) return; // play-diet-195: not loaded = no VR session yet
@@ -1944,6 +1976,7 @@
 		// 182: hold-to-move a vertex — grab on trigger press, drop on release
 		// (the functions no-op unless in vertex mode with the hold setting on)
 		const onXRSelectStart = (event: any) => {
+			notePressStart(xrControllers.indexOf(event.target));
 			if (arTableActive()) return; // 50 R1
 			const vrm = $vrControlsModule; if (!vrm) return; // play-diet-195: not loaded = no VR session yet
 			const idx = xrControllers.indexOf(event.target);
@@ -1954,6 +1987,7 @@
 			vrm.boxSelectStart(idx); // 214: start a box-select marquee (no-op unless tool = box)
 		};
 		const onXRSelectEnd = (event: any) => {
+			notePressEnd(xrControllers.indexOf(event?.target));
 			if (arTableActive()) return; // 50 R1
 			const vrm = $vrControlsModule; if (!vrm) return; // play-diet-195: not loaded = no VR session yet
 			// K1: a held sleeve preview places on release
@@ -2303,6 +2337,7 @@ position={[0, 2, 3]}
 
 <XR
 	offerSession={$xrOfferMode}
+	enterGrantedSession={false}
 	onsessionstart={() => {
 		// play-diet-195: a session the Enter button did not start (a browser-offered one, a test emulator) may
 		// begin before the VR controls are loaded: the session-start half below then runs when they arrive

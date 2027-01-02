@@ -13,13 +13,17 @@
 //   · RESPECTS A DECLINE: a NotAllowedError from the offer is remembered on this device and
 //     nothing is offered again until the setting is switched off and on
 //   · a setting (`xrOfferSession`, default on) turns the whole thing off
-// The offer itself stays threlte's (it owns the session hand-off: setSession + its own state),
-// so the store must stay truthy until the offer SETTLES — flipping it early would run the
-// effect's cleanup, which drops an accepted session on the floor. We observe the outcome by
-// wrapping `navigator.xr.offerSession` once, at install.
+// The offer itself stays threlte's (it owns the session hand-off: setSession + its own state), so the
+// store must stay truthy until threlte HOLDS the session, not only until the person accepts: flipping it
+// while setSession runs is the effect's cleanup, and threlte then never takes the session. It ran with no
+// frame loop and no input: a black headset until a reload. Scene reports the hand-off (xrSessionHeld); a
+// session that never gets there is ended by xrFirstPicture. We observe the outcome by wrapping
+// `navigator.xr.offerSession` once, at install.
 
 import { writable, get } from 'svelte/store';
 import { safeStorage } from './safeStorage';
+import { entryInit, entryMode, noteAsked } from './xrEntry.js';
+import { expectPicture } from './xrFirstPicture.js';
 
 export const OFFER_SETTING_KEY = 'xrOfferSession';
 export const DECLINED_KEY = 'xrOfferDeclined';
@@ -29,13 +33,15 @@ export const xrOfferMode = writable(false);
 
 /** the user's switch (Settings ▸ Tours ▸ Offer Enter VR) */
 export const xrOfferEnabled = writable(safeStorage.getItem(OFFER_SETTING_KEY) !== 'false');
+/** @type {any} the session accepted in the browser's own UI that threlte does not hold yet */
+let accepted = null;
 let wasOff = safeStorage.getItem(OFFER_SETTING_KEY) === 'false';
 xrOfferEnabled.subscribe((on) => {
 	safeStorage.setItem(OFFER_SETTING_KEY, on ? 'true' : 'false');
 	// switching it (back) on forgets an earlier decline: the user asked for the offer again
 	if (on && wasOff) safeStorage.removeItem(DECLINED_KEY);
 	wasOff = !on;
-	if (!on) xrOfferMode.set(false);
+	if (!on && !accepted) xrOfferMode.set(false);
 });
 
 /**
@@ -47,11 +53,32 @@ xrOfferEnabled.subscribe((on) => {
  */
 export function offerDecision(s) {
 	if (!s.hasOffer || !s.supported || !s.enabled || s.declined || s.settled) return false;
-	return s.passthrough ? 'immersive-ar' : 'immersive-vr';
+	return entryMode(s.passthrough);
 }
 
 /** the page's own record (the suites read it) */
 const state = { installed: false, settled: false, outcome: /** @type {string | null} */ (null), offers: 0, mode: /** @type {string | null} */ (null) };
+
+/** the accepted session is held (or gone): only now may the offer be switched off */
+function letGo() {
+	accepted = null;
+	xrOfferMode.set(false);
+}
+
+/** threlte holds a session (Scene) @param {any} session */
+export function xrSessionHeld(session) {
+	if (accepted && accepted === session) letGo();
+}
+
+/** @param {any} session */
+function onAccepted(session) {
+	if (!session) return;
+	// nobody waits for it (the offer was withdrawn, our own button came first): a session without an owner is a black headset
+	if (!get(xrOfferMode)) return void Promise.resolve(session.end?.()).catch(() => {});
+	accepted = session;
+	expectPicture(session);
+	session.addEventListener?.('end', () => xrSessionHeld(session));
+}
 
 /**
  * Install once (Scene's onMount). `passthrough` is the Play preference's store; `vrMode` the
@@ -67,9 +94,14 @@ export function installXROffer({ passthrough, vrMode }) {
 	xr.offerSession = function (/** @type {any[]} */ ...args) {
 		state.offers++;
 		state.mode = args[0];
-		const promise = original.apply(xr, args);
+		const init = { ...entryInit(args[0]) };
+		const promise = original.call(xr, args[0], init);
 		Promise.resolve(promise).then(
-			() => settle('accepted'),
+			(session) => {
+				noteAsked(session, init);
+				onAccepted(session);
+				settle('accepted');
+			},
 			(/** @type {any} */ error) => {
 				if (error?.name === 'NotAllowedError') safeStorage.setItem(DECLINED_KEY, String(Date.now()));
 				settle(error?.name === 'NotAllowedError' ? 'declined' : 'cancelled');
@@ -81,14 +113,14 @@ export function installXROffer({ passthrough, vrMode }) {
 	function settle(outcome) {
 		state.settled = true;
 		state.outcome = state.outcome ?? outcome;
-		xrOfferMode.set(false);
+		if (!accepted) xrOfferMode.set(false);
 	}
 
 	let alive = true;
 	/** @type {Record<string, boolean>} */
 	const supported = {};
 	const decide = async () => {
-		const mode = get(passthrough) ? 'immersive-ar' : 'immersive-vr';
+		const mode = entryMode(get(passthrough));
 		if (!(mode in supported)) {
 			try {
 				supported[mode] = !!(await xr.isSessionSupported(mode));
@@ -105,8 +137,8 @@ export function installXROffer({ passthrough, vrMode }) {
 			settled: state.settled,
 			passthrough: get(passthrough)
 		});
-		// never swap the mode under a live offer (the effect's cleanup would orphan it)
-		if (get(xrOfferMode) && next) return;
+		// never swap the mode under a live offer, nor switch it off under an accepted one (the effect's cleanup would orphan it)
+		if (accepted || (get(xrOfferMode) && next)) return;
 		xrOfferMode.set(next);
 	};
 	const stops = [

@@ -84,7 +84,7 @@
 		<!-- backdrop -->
 		<T.Mesh position={[0, 0, -0.004]}>
 			<T.PlaneGeometry args={[WIDTH + 0.03, plateH + 0.02]} />
-			<T.MeshBasicMaterial color="#11151c" transparent opacity={0.92} side={THREE.DoubleSide} />
+			<T.MeshBasicMaterial color="#11151c" transparent forceSinglePass opacity={0.92} side={THREE.DoubleSide} />
 		</T.Mesh>
 		<!-- title -->
 		<Text
@@ -101,7 +101,7 @@
 			<T.MeshBasicMaterial color="#05070b" side={THREE.DoubleSide} />
 		</T.Mesh>
 		<Text
-			text={($vrKeyboardTarget.buffer || '') + '▏'}
+			text={($vrKeyboardTarget.buffer || '') + '|'}
 			color="#e8ecf2"
 			fontSize={0.013}
 			anchorX="left"

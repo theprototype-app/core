@@ -1,0 +1,1 @@
+- **The loading screen always says when an object did not load.** Sometimes a play link closed its loading screen as if everything stood, although one model's file was missing. Now it says "1 object did not load" with the name, and you press Start. The editor's loading line and a guest's line do the same.

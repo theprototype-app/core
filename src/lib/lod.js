@@ -149,7 +149,7 @@ export function registerLodPass(pass) {
 // batches pristine kit pieces into instanced draws, and it must see the geometry each mesh
 // will actually draw with — its LOD level, not its source). Its `after` runs FIRST on the
 // way out, so every bracket unwinds in reverse.
-/** @typedef {{before: (camera: any) => void, after: () => void}} BatchPass */
+/** @typedef {{before: (camera: any, renderer?: any) => void, after: () => void}} BatchPass */
 // sprites-one-draw: a LIST (kit pieces, then sprite sheets); each pass registers once under its own
 // name (a re-register replaces it), `before` runs in order and `after` in reverse.
 /** @type {{name: string, pass: BatchPass}[]} */
@@ -208,6 +208,12 @@ export function swapMaterialForPass(mesh, material) {
 export function swapGeometryForPass(mesh, geometry) {
 	swapped.push(mesh, mesh.geometry);
 	mesh.geometry = geometry;
+}
+
+/** A mesh's own geometry, also inside a render pass that draws another one. @param {any} mesh */
+export function ownGeometryOf(mesh) {
+	const i = swapped.indexOf(mesh);
+	return i < 0 ? mesh.geometry : swapped[i + 1];
 }
 
 /** A LOCAL forced level per explicit mesh (the explicit handle's `force(n)`). @type {WeakMap<any, number>} */
@@ -636,7 +642,7 @@ function beforeRender(renderer, scene, camera) {
 	twinPass?.after();
 	twinPass?.before(renderer);
 	swapLevels(camera, renderer);
-	if (camera?.matrixWorld) for (let i = 0; i < batchPasses.length; i++) batchPasses[i].pass.before(camera);
+	if (camera?.matrixWorld) for (let i = 0; i < batchPasses.length; i++) batchPasses[i].pass.before(camera, renderer);
 }
 
 const place = new THREE.Matrix4();

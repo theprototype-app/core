@@ -84,6 +84,20 @@ h.run(async () => {
 		const m = json(await call(ag, 'wait_for_message', { timeoutS: s }));
 		return m && m.text ? m : null;
 	};
+	// An agent that has asked for nothing for 20 s counts as away and takes no task (AWAY_AFTER_MS). On a loaded machine that
+	// time went by between A's join and the answer: "is not listening", four red rows. So each agent WAITS for a message, and
+	// the page has to show it as listening, before the task is given.
+	const listen = async (ag, label) => {
+		const got = wait(ag.agent, 60);
+		got.catch(() => {}); // read below, where the row is
+		await h.eventually(
+			() => page.evaluate((id) => { let t = []; window.__tp.test.v1.agentChat.agentTargets.subscribe((x) => (t = x))(); return t.find((x) => x.id.toLowerCase() === id.toLowerCase())?.status ?? null; }, ag.id),
+			(st) => st === 'listening' || st === 'working',
+			label,
+			30000
+		);
+		return { got };
+	};
 	// the page knows both as agents (the roster row) before the connector asks
 	await h.eventually(() => page.evaluate(() => { let t = []; window.__tp.test.v1.agentChat.agentTargets.subscribe((x) => (t = x))(); return t.length; }), (n) => n >= 2, 'the page lists both agents', 30000);
 	const me = await page.evaluate(() => { let p; window.__tp.test.v1.peers.subscribe((x) => (p = x))(); return p?.peer?.id ?? ''; });
@@ -112,10 +126,11 @@ h.run(async () => {
 	h.check(sub?.tags === 0, `2c markup shows as text: no element inside the task line (${short(sub?.tags)})`);
 	const inner = subText.slice(subText.indexOf('"') + 1, -1);
 	h.check([...inner].length === 200 && inner.endsWith('\u2026'), `2c the long task is trimmed to 200 characters with an ellipsis (${[...inner].length})`);
+	const forA = await listen(a, '2 the page sees agent A listening');
 	await press('This time');
 	const fin = await cc('show', { ...t1, confirmId: res(first).confirmId, wait: 10 });
 	h.check(res(fin).said === true && res(fin).to === a.id && res(fin).sentTo?.length === 1, `2 This time: sent to A only (${short(fin)})`);
-	const ma = await wait(a.agent, 20);
+	const ma = await forA.got;
 	h.check(!!ma && /red cube/.test(ma.text) && String(ma.text).includes(TAIL), `2 agent A's wait_for_message gets the whole task (${short(ma)})`);
 	h.check(ma?.from?.kind === 'app' && String(ma?.from?.id).toLowerCase() === me.toLowerCase(), `2 it reads from: kind app, the person's tab (${short(ma?.from)})`);
 	h.check(/AI app/.test(String(ma?.note ?? '')) && ma?.trust === 'session', `2 with the AI-app note and session trust (${short(ma?.note)})`);
@@ -123,13 +138,13 @@ h.run(async () => {
 	h.check(mb === null, `2 agent B got nothing (${short(mb)})`);
 
 	// 3 to "agents": not asked again; both get it
+	const forBoth = [await listen(a, '3 the page sees agent A'), await listen(b, '3 the page sees agent B listening')];
 	const all = await cc('show', { action: 'say', say: { to: 'agents', text: 'task: save the scene' } });
 	h.check(res(all).said === true && !res(all).needsConfirm && res(all).sentTo?.length === 2, `3 to: "agents" sent to both, not asked again (${short(all)})`);
 	h.check((await askButtons()) === 0, '3 no second question on screen (no This time button)');
 	const later = await page.evaluate(() => [...document.querySelectorAll('.tp-toast-sub, .notif-sub')].filter((e) => /save the scene/.test(e.textContent ?? '')).length);
 	h.check(later === 0, `3c a later task is not shown in a question or the history (4a) (${later})`);
-	const ma2 = await wait(a.agent, 20);
-	const mb2 = await wait(b.agent, 20);
+	const [ma2, mb2] = await Promise.all(forBoth.map((x) => x.got));
 	h.check(/save the scene/.test(ma2?.text ?? '') && /save the scene/.test(mb2?.text ?? ''), `3 both agents get it (${short([ma2?.text, mb2?.text])})`);
 
 	// 4 the reply goes back to the person's tab

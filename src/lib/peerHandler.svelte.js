@@ -1,6 +1,7 @@
 import Peer from 'peerjs';
 import { peerSerializers, setFrameRefusalHandler } from './peerCodec.js';
 import { backoffDelay } from '$lib/netBackoff';
+import { loadGltfWriter } from './gltfWriter.js';
 import { sceneCommand, checkLocks, sendObjects, healObjectTo, noteLoadFailed, handleDisconnected, ROSTER_GRACE_MS, quietLeaveOnce } from './commandsHandler.svelte';
 import { gateCreationBroadcast, gateDraftsOutbound, isViewer } from './objectPermissions';
 import { scrubOutbound } from './userDataKeys.js'; // fix-autosave-stamp: a leaf
@@ -1084,6 +1085,7 @@ export class PeerConnection {
 		// now (an outgoing conn already has its channel and RTCPeerConnection) and again on open
 		meterBytes();
 		conn.on('open', meterBytes);
+		conn.on('open', () => void loadGltfWriter()); // diet-2110: models are sent through it, soon after a link opens
 		conn.on('close', () => {
 			if (iceDropTimer) clearTimeout(iceDropTimer);
 			if (silenceTimer) clearInterval(silenceTimer);
@@ -1840,6 +1842,7 @@ export class PeerConnection {
 		clearMeshRevs(); // Q10 part 2: the stamps are the session's
 		clearEditStamps();
 		forgetAnswered(); // and so is who was answered
+		handshake.resetMissedAsks(); // ...and whom we asked about
 		// tell everyone we're leaving ON PURPOSE — otherwise their transient-drop
 		// reconnect redials our still-registered peer id and every attempt lands
 		// here as a fresh approval request

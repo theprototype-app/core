@@ -1,0 +1,1 @@
+- **Painted hair draws faster again on phones**: a head coloured in one layer no longer pays for highlights, inner colour and single strands it does not have.

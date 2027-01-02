@@ -270,6 +270,66 @@ describe('long hair in the Cinematic view', () => {
 		for (const k of ['positionNode', 'normalNode', 'colorNode', 'roughnessNode']) expect(h.mesh.material[k]).toBe(undefined);
 		h.dispose();
 	});
+	// light-programs: a head's program took a second longer over each new light than in 2.10.2: the clumps of soaked long hair were in everybody's, once for every light
+	describe('what only long hair has, and the line of shine', () => {
+		const text = (nodes, plainHair, lights, geometry) => wgsl(Object.assign(new THREE.MeshStandardMaterial(), nodes, { plainHair }), geometry, Array.from({ length: lights }, () => new W.PointLight()), { renderer: { lighting: { enabled: true } } });
+		it('is in no program of hair that is not long, and in the shadow of every head', () => {
+			const h = grown();
+			for (const lines of [false, true]) {
+				const { wide, ...nodes } = strandNodes({ W, T }, h.mesh.strandUniforms, lines);
+				const [plain, long, again] = [true, false, true].map((p) => text(nodes, p, 1, h.mesh.geometry));
+				expect(long.fragment).toContain('19.3'); // a clump's own ribbon
+				expect(plain.fragment).not.toContain('19.3');
+				expect(again.fragment).toBe(plain.fragment); // neither leaves anything in the other
+				expect(again.vertex).toBe(plain.vertex);
+				const shadow = new W.MeshBasicNodeMaterial();
+				shadow.positionNode = nodes.positionNode;
+				const numbers = (s) => (s.match(/struct renderStruct[\s\S]*?\}|struct objectStruct[\s\S]*?\}/g) ?? []).join().split(',').length;
+				expect(numbers(wgsl(shadow, h.mesh.geometry).vertex)).toBeGreaterThan(numbers(wgsl(Object.assign(new W.MeshBasicNodeMaterial(), { positionNode: nodes.positionNode, plainHair: true }), h.mesh.geometry).vertex));
+			}
+			h.dispose();
+		});
+		it('one more light adds little to it, long or not', () => {
+			const h = grown();
+			const { wide, ...nodes } = strandNodes({ W, T }, h.mesh.strandUniforms);
+			for (const plain of [true, false]) {
+				const [one, two, three] = [1, 2, 3].map((n) => text(nodes, plain, n, h.mesh.geometry).fragment);
+				expect(three.length - two.length).toBeLessThan(11000); // it was 20000
+				expect(three.split('13.7, 29.3').length - two.split('13.7, 29.3').length).toBeLessThanOrEqual(1); // (the line's own numbers once; a dry hair's glints are asked of each light)
+				expect(one.length).toBeLessThan(two.length);
+			}
+			h.dispose();
+		});
+		it('hair that gets long: its program is made beside the drawing, and it keeps it', async () => {
+			const h = grown(), scene = new THREE.Scene();
+			h.mesh.strandUniforms.hsFalls.value = 0;
+			scene.add(h.mesh);
+			const fx = createFxCover({ W, T, scene, glCanvas: { width: 100, height: 100 } });
+			fx.scan();
+			const plain = h.mesh.material.customProgramCacheKey();
+			expect(h.mesh.material.plainHair).toBe(true);
+			expect(fx.handJobs(async () => {})).toHaveLength(0);
+			h.mesh.strandUniforms.hsFalls.value = 1;
+			const made = [];
+			const [job] = fx.handJobs(async (o) => void made.push(o.material.customProgramCacheKey()));
+			await job.prepare();
+			expect(h.mesh.material.customProgramCacheKey()).toBe(plain);
+			job.put();
+			expect(h.mesh.material.plainHair).toBe(false);
+			expect([h.mesh.material.customProgramCacheKey()]).toEqual(made);
+			expect(made[0]).not.toBe(plain);
+			h.mesh.strandUniforms.hsFalls.value = 0;
+			expect(fx.handJobs(async () => {})).toHaveLength(0);
+			job.drop();
+			fx.undo();
+			expect(h.mesh.material.plainHair).toBeUndefined();
+			// long from the start: no other program first
+			h.mesh.strandUniforms.hsFalls.value = 1;
+			fx.scan();
+			expect(h.mesh.material.plainHair).toBe(false);
+			h.dispose();
+		});
+	});
 	// cine-colour-cost: every head paid for the colours by hand, 0.24 ms a picture with five long heads
 	describe('colours by hand', () => {
 		const maps = (vertex) => (vertex.match(/: texture_2d<f32>/g) ?? []).length;

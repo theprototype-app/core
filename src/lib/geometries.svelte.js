@@ -350,10 +350,12 @@ export function createGroup(command, uuid, groupuuid, name, groupparent, pos, ro
         const held = uuid ? sceneObjects.getObjectByProperty('uuid', uuid) : null;
         if (held) {
             if (override) {
-                // the heal: name and pose, in place. Never a re-parent — moving a group a
-                // peer is standing in would move its children out from under everything
-                // that addresses them, and the `groupparent` half is what the sender's
-                // recursion asserts through the children's own messages.
+                // the heal: name and pose, in place. guest-gap: and WHERE it sits, when the sender's parent
+                // for it is one we hold (absent = the top level): somebody grouped it, or took it out of a
+                // group, while we were joining. The numbers below are its pose under that parent. A parent
+                // we do not hold, or one inside this very group, leaves it where it is.
+                const want = groupparent ? sceneObjects.getObjectByProperty('uuid', groupparent) : sceneObjects;
+                if (want && want !== held.parent && pos && rot && scale && !held.getObjectByProperty('uuid', want.uuid)) want.add(held);
                 if (name) held.name = name;
                 if (pos && rot && scale) {
                     held.position.set(pos[0], pos[1], pos[2]);
@@ -534,6 +536,7 @@ export function moveCamera(data) {
     peerMesh.userData.feet = Number.isFinite(data.feet) ? data.feet : null;
     peerMesh.userData.poseAt = performance.now(); // play-viewer-plays: how old the pose this peer holds is
     peerMesh.userData.knocked = data.knocked === 1;
+    peerMesh.userData.wings = Number.isInteger(data.wings) ? data.wings : 0; // a gliding bird's wings (flight/birdCore.js WINGS)
 }
 
 /**

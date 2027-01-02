@@ -1,0 +1,2 @@
+- **Changed:** long hair has no hard, toothed band of shine across the back any more, each lock is lit from its own height; soaked, the shine runs on down over the next layer (computer).
+- **Changed:** in Cinematic soaked long hair is glossier, without thin pale lines beside the face (computer).

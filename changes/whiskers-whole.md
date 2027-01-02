@@ -1,0 +1,1 @@
+- **An animal's whiskers stay whole lines.** Thinner than a pixel they used to break into dots and dashes, most of all on a phone and from a few steps away. Now they get fainter with distance, never thicker. It is automatic, on your own screen only; the model is not changed.

@@ -386,7 +386,7 @@ describe('a screen full of hair', () => {
 		h.dispose();
 		twin.dispose();
 	});
-	it('programs that are never ready: the hair is there at the limit, counted once from its start; a phone never waits', () => {
+	it('programs that are never ready: the hair is there at the limit, counted once from its start; a phone does not wait on a head without hair', () => {
 		const m = ball();
 		const parent = new THREE.Scene();
 		parent.add(m);
@@ -409,6 +409,109 @@ describe('a screen full of hair', () => {
 		c.later(() => {});
 		expect(c.mesh.visible).toBe(true);
 		for (const h of [a, b, c]) h.dispose();
+	});
+	describe('another cut on a head with hair, on a phone', () => {
+		let m, parent, asked, renderer, all;
+		const grow = (cut, tier = 'phone') => {
+			const h = growHair(m, m, hairOf(HAIR_STYLES.find((s) => s.value === cut).hair), tier, 1);
+			parent.add(h.mesh);
+			all.push(h);
+			return h;
+		};
+		const picture = () => (m.onBeforeRender(renderer, parent, new THREE.PerspectiveCamera()), vi.advanceTimersByTime(20));
+		const settle = async () => {
+			for (let i = 0; i < 12; i++) await Promise.resolve();
+		};
+		beforeEach(() => {
+			[m, parent, asked, all] = [ball(), new THREE.Scene(), [], []];
+			parent.add(m);
+			renderer = { compileAsync: (o) => new Promise((f) => asked.push([o, f])), getRenderTarget: () => null, setRenderTarget: () => {} };
+		});
+		afterEach(() => all.forEach((h) => h.dispose()));
+		it('its program is made beside the drawing while the old hair stands; one that is drawn already is not waited for', async () => {
+			const old = grow('long');
+			old.later(() => {});
+			let swaps = 0;
+			const next = grow('short');
+			next.later(() => swaps++, old.mesh);
+			expect([old.mesh.visible, next.mesh.visible]).toEqual([true, false]);
+			picture();
+			vi.advanceTimersByTime(600);
+			expect([asked.length, asked[0]?.[0].material === next.mesh.material, next.mesh.visible, swaps]).toEqual([1, true, false, 0]);
+			asked[0][1]();
+			await settle();
+			expect([next.mesh.visible, asked.length]).toEqual([true, 1]); // no soft edge and no shadow to make there
+			vi.advanceTimersByTime(600);
+			expect(swaps).toBe(1);
+			const same = grow('short');
+			same.later(() => {}, next.mesh);
+			expect(same.mesh.visible).toBe(true);
+		});
+		it('waits three seconds at most', () => {
+			const old = grow('long');
+			old.later(() => {});
+			const next = grow('short');
+			next.later(() => {}, old.mesh);
+			picture();
+			vi.advanceTimersByTime(2900);
+			expect(next.mesh.visible).toBe(false);
+			vi.advanceTimersByTime(100);
+			expect(next.mesh.visible).toBe(true);
+		});
+		it('a card that cannot say when a program is ready: drawn with the next picture', () => {
+			const old = grow('long');
+			old.later(() => {});
+			renderer.extensions = { has: () => false };
+			const next = grow('short');
+			next.later(() => {}, old.mesh);
+			picture();
+			expect([next.mesh.visible, asked.length]).toEqual([true, 0]);
+		});
+		it.each(['phone', 'pc', 'quest'])('the scalp\'s program is waited for too, the strands\' own is there (%s); three seconds at most', async (tier) => {
+			const old = grow('long', tier);
+			grow('short', tier).later(() => {}); // the kind is drawn on another head
+			vi.advanceTimersByTime(9000);
+			let there;
+			const [next, never] = [grow('short', tier), grow('short', tier)];
+			next.later(() => {}, old.mesh, new Promise((f) => (there = f)));
+			never.later(() => {}, old.mesh, new Promise(() => {}));
+			vi.advanceTimersByTime(1000);
+			expect([next.mesh.visible, never.mesh.visible]).toEqual([false, false]);
+			there();
+			await settle();
+			expect([next.mesh.visible, never.mesh.visible]).toEqual([true, false]);
+			vi.advanceTimersByTime(1990);
+			expect(never.mesh.visible).toBe(false);
+			vi.advanceTimersByTime(20);
+			expect(never.mesh.visible).toBe(true);
+			const bare = grow('short', tier);
+			bare.later(() => {}, null, new Promise(() => {}));
+			expect(bare.mesh.visible).toBe(true); // no hair to keep: as ever
+		});
+		it('gone while it waits (another cut, undo, the page left): never drawn, never swapped, and the next one has its turn', async () => {
+			const old = grow('long');
+			old.later(() => {});
+			let swaps = 0;
+			const first = grow('short');
+			first.later(() => swaps++, old.mesh);
+			picture();
+			first.dispose();
+			const last = grow('bob');
+			last.later(() => {}, old.mesh);
+			asked.forEach(([, f]) => f());
+			await settle();
+			vi.advanceTimersByTime(4000);
+			expect([first.mesh.visible, swaps, old.mesh.visible, last.mesh.visible]).toEqual([false, 0, true, true]);
+		});
+		it('a headset does not wait, nor does a phone on a head without hair', () => {
+			const old = grow('long', 'quest');
+			old.later(() => {});
+			const next = grow('short', 'quest');
+			next.later(() => {}, old.mesh);
+			const bare = grow('short');
+			bare.later(() => {});
+			expect([next.mesh.visible, bare.mesh.visible]).toEqual([true, true]);
+		});
 	});
 });
 
@@ -436,6 +539,14 @@ describe('one head, drawn', () => {
 		expect(draw(h, camera(0))).toBe(0);
 		m.visible = false;
 		expect(draw(h, camera(60))).toBe(0);
+		h.dispose();
+	});
+	it('until it hangs on the head it says it has no guides: a brush then paints the head, not a heap of zeros', () => {
+		const m = ball();
+		const h = growHair(m, m, hairOf({ length: 1, density: 0 }), 'quest', 1);
+		expect(h.guides()).toBe(null);
+		draw(h, camera(0));
+		expect(h.guides()?.some((x) => x !== 0)).toBe(true);
 		h.dispose();
 	});
 	it('put elsewhere, the hair comes along; a longer hair stays finite', () => {

@@ -1,0 +1,1 @@
+- **3D labels always show**: a name, note or VR keyboard line with Japanese, Korean, emoji or other rare letters could stay invisible for good; now the letters load every time, and when they cannot (offline or blocked) the rest of the label still draws with a box for each missing one.

@@ -4,7 +4,7 @@
 	"pages": {
 		"play": {
 			"html": "play.html",
-			"maxJsGzBytes": 1754112,
+			"maxJsGzBytes": 1695641,
 			"maxStartLazyGzBytes": 37888,
 			"maxCssGzBytes": 35840,
 			"maxFirstFrameMs": 20000
@@ -482,6 +482,39 @@
 			"lane": "2.10.2 cut",
 			"play": "line 1714.0 KB -> 1713.0 KB (1754112 B): set back down to the measured release head + 0.5 KB after the last 2.10.2 merge (#1560)",
 			"note": "the room raised once by #1544 is handed back, so 2.11.0 starts from what 2.10.2 really uses"
+		},
+		{
+			"date": "2026-12-29",
+			"lane": "claude:2 (QLAB1160)",
+			"play": "1668.5 KB measured by the CI build job on 155e53b01 (release/2.11.0 after #1522 + #1535) -> line 1708.0 -> 1673.5 KB (+5 KB)",
+			"note": "2.11.0 after the start diet (#1522): the line follows the measure + 5 KB so new boot code cannot slip in unseen; the eagle takes about 3.8 KB of the 5. At the 2.10.1 -> 2.11.0 merge it is measured again on the merged head and set once more to measured + 5."
+		},
+		{
+			"date": "2026-12-31",
+			"lane": "2.10.2 into 2.11.0",
+			"play": "1677.3 KB measured on the merged head (Node 24) -> line 1682.5 KB (1722880 B, +5 KB), was 1673.5 on 2.11.0 and 1713.0 on 2.10.2",
+			"note": "the line of 2.11.0 follows the measure + 5 KB (QLAB1160): the 2.10.2 repairs and the loading screen came in, the start diet stays. The start-lazy line is the 37.0 KB of 2.10.2, because the loading screen must be there before the first frame."
+		},
+		{
+			"date": "2027-01-01",
+			"lane": "boot-room-3",
+			"play": "1682.0 KB -> 1653.3 KB (-28.7, Node 24) -> line 1682.5 -> 1654.3 KB (measured + 1 KB)",
+			"editor": "2463.5 KB, unchanged, line unchanged",
+			"note": "the editor's window code and tool registry left the play start (src/lib/editorDoor.js). The line comes down with it so the room is not eaten unseen (QLAB1417): a feature that needs more raises it in its own PR, with a reason."
+		},
+		{
+			"date": "2027-01-01",
+			"lane": "label-fonts-hang",
+			"play": "1653.1 KB -> 1654.2 KB (+1.1, Node 24) -> line 1654.3 -> 1655.4 KB (raised by exactly what this adds)",
+			"editor": "+1.1 KB, line unchanged",
+			"note": "our own font step for the 3D labels (src/lib/troikaFonts.js): it must be set before the first label, so it cannot load later. Without it a label with a letter we do not ship stays invisible for ever."
+		},
+		{
+			"date": "2027-01-01",
+			"lane": "vr-join-yes-press",
+			"play": "measured 1655.8 KB in CI (+0.4) -> line 1655.9 KB",
+			"editor": "line unchanged",
+			"note": "the fresh-press rule of the join card sits in the trigger handlers every start loads"
 		}
 	],
 	"throttle": {

@@ -55,10 +55,10 @@
 	import { titleScreen, gameMenus, pauseRefused, menuPause } from '$lib/gameMenus';
 	import { pendingApprovals } from '../../stores/appStore';
 	import { sessionHost } from '$lib/connectionState';
-	import { retryImport } from '$lib/chunkReload';
+	import { loadPart, retryImport } from '$lib/chunkReload';
 	// the lazy half (title, slots, join requests, the in-game card): one chunk, retried once like every lazy chunk,
 	// and a failure is SAID (an {#await} with no catch would draw nothing and say nothing)
-	const loadParts = () => import('./GameMenusParts.svelte').catch((e) => retryImport(() => import('./GameMenusParts.svelte'), e));
+	const loadParts = () => loadPart(() => import('./GameMenusParts.svelte').catch((e) => retryImport(() => import('./GameMenusParts.svelte'), e)));
 	/** @param {any} error */
 	const lazyFailed = (error) => (console.error('game menus: a part did not load', error), '');
 

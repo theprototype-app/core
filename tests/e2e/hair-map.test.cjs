@@ -5,6 +5,9 @@
 //   4. who joins later sees them
 //   5. they are in a save, and there again after a real reload
 //   6. all colours off: the picture from before
+//   7. a head coloured in one layer has the program without the others; the first highlight brings that one, and is drawn
+//   8. (a dev server) what the skin under strands reads, worked out beforehand, is what the shader of all layers makes of each place
+//   9. a long head with pink tips and highlights, cut to Short: in the first picture with the new strands alone its scalp has the program for clipped hair
 //   APP_URL=https://theprototype.app:7208/ e2e-slot --dev $PWD 7208 -- node tests/e2e/hair-map.test.cjs
 const h = require('./helpers.cjs');
 
@@ -180,6 +183,116 @@ h.run(async () => {
 	}, id);
 	await h.eventually(() => mapOf(A.page), (m) => m === tips, '5. a save brings the same string back after a reload', 20000);
 	await h.eventually(() => seen(A.page), (x) => x.pink > 150, '5. and it is drawn', 60000);
+	}
+
+	// ---- 7 (before 6, which takes the colours away)
+	if (part(7)) {
+	await A.page.evaluate(() => {
+		let g;
+		window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+		window.__id = g.getObjectByName('test-head').uuid;
+	});
+	/** of the strands and of the skin under them: do they read colours, and the layers over the first one */
+	const reads = () => A.page.evaluate(() => {
+		let g, scene, hair;
+		window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+		window.__tp.test.v1.globalScene.subscribe((x) => (scene = x))();
+		scene.traverse((o) => o.name === 'hair-strands' && (hair = o));
+		return [hair?.material, [g.getObjectByName('test-head').material].flat()[0]].map((m) => ['HS_HAND', 'HS_LAYERS', 'HS_LAID'].filter((d) => d in (m?.defines ?? {})).length).join(' ');
+	});
+	await h.eventually(reads, (x) => x === '1 1', '7. one layer: nothing of the others is in the programs', 30000);
+	h.check(await colour(A.page, [{ region: 'all', colour: BLUE, strength: 0.9, layer: 'lights' }]), '7. the first highlights go on');
+	await h.eventually(reads, (x) => x === '2 2', '7. the programs that read them come', 30000);
+	await h.eventually(() => seen(A.page), (x) => x.blue > 100, '7. and they are drawn', 30000);
+	await undo(A.page);
+	await h.eventually(() => seen(A.page), (x) => x.blue < 20 && x.pink > 150, '7. undo: the picture from before', 20000);
+	}
+
+	// ---- 8
+	if (part(8)) {
+	const apart = () => A.page.evaluate(async () => {
+		const s = window.__tp.test.v1, { THREE } = s;
+		let r;
+		s.globalRenderer.subscribe((x) => (r = x))();
+		const from = (/** @type {string} */ f) => import(/* @vite-ignore */ '/src/lib/hair/' + f);
+		const [{ MAP_READ }, { mapLook }, { emptyMap, colourRegion, writeMap }] = [await from('hairMapShader.js'), await from('hairMapLook.js'), await from('hairMap.js')];
+		const t = new THREE.WebGLRenderTarget(48, 96, { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }), old = r.getRenderTarget(), out = {};
+		const m = new THREE.ShaderMaterial({ defines: { HS_LAYERS: '' }, depthTest: false, uniforms: { map: { value: null }, more: { value: 2 } }, vertexShader: 'void main() { gl_Position = vec4(position.xy * 2.0, 0.0, 1.0); }',
+			fragmentShader: MAP_READ + `uniform sampler2D map; uniform float more;
+			void main() {
+				bool veil = gl_FragCoord.y > 48.0;
+				vec2 p = vec2(gl_FragCoord.x, mod(gl_FragCoord.y, 48.0)) / 48.0 - 0.5;
+				float r = length(p), down = min(1.0, 2.0 * r) * 2.51327412;
+				vec3 way = vec3(sin(down) * p.x / r, cos(down), sin(down) * p.y / r);
+				gl_FragColor = hmAll(map, way, veil ? 0.3 : 0.0, 1.0, more, 0.5, veil ? 1.0 : hmLow(way, 0.0, 0.0), vec2(0.5), 0.08, vec2(0.5, 0.0));
+			}` });
+		const scene = new THREE.Scene(), quad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m), px = new Float32Array(48 * 96 * 4);
+		quad.frustumCulled = false;
+		scene.add(quad);
+		for (const [wide, name] of ['fine', 'medium', 'wide'].entries()) {
+			const map = emptyMap();
+			map.wide = wide;
+			colourRegion(map, 'tips', { colour: '#ff2090', strength: 0.8 });
+			colourRegion(map, 'left', { colour: '#1060ff', strength: 0.6 });
+			colourRegion(map, 'lengths', { colour: '#ffe0a0', strength: 0.9, layer: 'lights' });
+			colourRegion(map, 'face', { colour: '#ffffff', strength: 0.8, layer: 'lights' });
+			colourRegion(map, 'all', { colour: '#20ff60', strength: 0.7, layer: 'inner' });
+			colourRegion(map, 'front', { colour: '#ff8000', strength: 0.9, layer: 'strand' });
+			const look = mapLook({}, writeMap(map)), laid = look.laid.image.data;
+			m.uniforms.map.value = look.texture;
+			m.uniforms.more.value = 1 + look.more;
+			r.setRenderTarget(t);
+			r.render(scene, new THREE.Camera());
+			r.readRenderTargetPixels(t, 0, 0, 48, 96, px);
+			r.setRenderTarget(old);
+			const light = (/** @type {number} */ x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4), back = (/** @type {number} */ x) => (x <= 0.0031308 ? x * 12.92 : 1.055 * x ** (1 / 2.4) - 0.055);
+			let most = 0, places = 0, most2 = 0;
+			for (let i = 0; i < 48 * 96; i++) {
+				if (Math.hypot((i % 48) - 23.5, (Math.floor(i / 48) % 48) - 23.5) > 24) continue;
+				const a = px[i * 4 + 3], b = laid[i * 4 + 3] / 255;
+				if (a > 0.1) places++;
+				most2 = Math.max(most2, Math.abs(a - b) * 255);
+				for (let k = 0; k < 3; k++) most = Math.max(most, Math.abs((a > 0.004 ? back(px[i * 4 + k] / a) * a * 255 : 0) - laid[i * 4 + k]));
+			}
+			out[name] = { places, most: +most.toFixed(1), much: +most2.toFixed(1) };
+		}
+		t.dispose();
+		m.dispose();
+		return out;
+	});
+	const got = await apart();
+	for (const [name, x] of Object.entries(got)) h.check(x.places > 2000 && x.most <= 3 && x.much <= 3, `8. ${name}: the skin's own picture is what the shader of all layers makes of each place ${JSON.stringify(x)}`);
+	}
+
+	// ---- 9
+	if (part(9)) {
+	h.check(await colour(A.page, [{ region: 'tips', colour: PINK }, { region: 'all', colour: '#ffe0a0', strength: 0.5, layer: 'lights' }]), '9. pink tips and highlights go on');
+	const scalp = () => A.page.evaluate(() => {
+		let g;
+		window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+		return ['HS_LAYERS', 'HS_LAID'].filter((d) => d in ([g.getObjectByName('test-head').material].flat()[0].defines ?? {})).join(' ');
+	});
+	await h.eventually(scalp, (x) => x === 'HS_LAID', '9. premise: under long strands the scalp has the program of its own', 30000);
+	await A.page.evaluate(() => {
+		const s = window.__tp.test.v1, read = (st) => { let v; st.subscribe((x) => (v = x))(); return v; };
+		const scene = read(s.globalScene), head = read(s.objectsGroup).getObjectByName('test-head');
+		const strands = () => scene.children.filter((o) => o.name === 'hair-strands' && o.visible);
+		const [old] = strands(), log = (window.__cut = { frames: [], swap: 0 }), from = performance.now();
+		// every picture of the scalp: whose hair is on it, and which program draws it
+		const mesh = head, was = mesh.onAfterRender;
+		mesh.onAfterRender = function (r, sc, cam, g, m) {
+			was.apply(this, arguments);
+			if (!m?.defines || r.isWebGPURenderer) return;
+			const on = strands(), text = r.properties.get(m).currentProgram?.cacheKey ?? '';
+			log.frames.push({ at: Math.round(performance.now() - from), alone: on.length > 0 && !on.includes(old), defines: ['HS_LAYERS', 'HS_LAID'].filter((d) => d in m.defines).join(' '), drawn: ['HS_LAYERS', 'HS_LAID'].filter((d) => text.includes(d)).join(' ') });
+		};
+		s.hairActions.setObjectHair(head.uuid, { style: 'short' });
+	});
+	await h.eventually(() => A.page.evaluate(() => window.__cut.frames.filter((f) => f.alone).length), (n) => n >= 5, '9. the short hair is on the head', 40000);
+	const frames = await A.page.evaluate(() => window.__cut.frames), at = frames.findIndex((f) => f.alone), first = frames[at];
+	h.check(at > 0 && frames[at - 1].drawn === 'HS_LAID', `9. premise: until then the long hair's program draws (${JSON.stringify(frames[at - 1])})`);
+	h.check(first?.defines === 'HS_LAYERS' && first.drawn === 'HS_LAYERS', `9. the first picture with the short strands has the scalp of clipped hair ${JSON.stringify(first)}`);
+	h.check(frames.slice(at).every((f) => f.drawn === 'HS_LAYERS'), '9. and every one after it');
 	}
 
 	// ---- 6

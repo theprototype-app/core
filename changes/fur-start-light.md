@@ -1,0 +1,1 @@
+- **Fur costs a small graphics chip half as much.** A computer with a known built-in chip (Steam Deck, Intel HD, UHD, Iris and Graphics, AMD Radeon Graphics) now starts with a coat of about 70,000 wider hairs an animal. Every other computer starts as before.

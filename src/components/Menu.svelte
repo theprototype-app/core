@@ -38,12 +38,12 @@
 	import { editingObject } from '$lib/meshEdit';
 	import { faceEditObject } from '$lib/faceEditState';
 	import { lazyPanels, loadPanel } from '$lib/lazyPanels';
-	import { quietly } from '$lib/chunkReload.js';
+	import { loadPart, quietly } from '$lib/chunkReload.js';
 	import { onMount } from 'svelte';
 	const MeshEditPopup = $derived(($lazyPanels as Record<string, any>).meshToolbox ?? null);
 	const loadMeshEditPopup = () => void loadPanel('meshToolbox').catch(() => {}); // a failure retries on the next session
 	$effect(() => {
-		if ($editingObject || $faceEditObject) loadMeshEditPopup();
+		if ($editingObject || $faceEditObject) void loadPart(() => loadPanel('meshToolbox')).catch(() => {});
 	});
 	// ...and (Q3 = b) the five dock editors' modules: $lib/panelPrefetch waits for the page's load event and idle,
 	// skips embeds, Save-Data and 2G, and is silent on failure
@@ -76,7 +76,7 @@
 	registerDebugHook('menuModalsLazy', { load: loadMenuModals, loaded: () => !!MenuModals });
 	$effect(() => {
 		if (MenuModals || !($sessionsOpen || $templatesModalOpen || $characterModalOpen || $meshGenModalOpen || $kitInstallWanted)) return;
-		loadMenuModals().catch(() => {
+		loadPart(loadMenuModals).catch(() => {
 			if (MenuModals) return;
 			sessionsOpen.set(false);
 			templatesModalOpen.set(false);
@@ -113,9 +113,9 @@
 	let GizmoOrientChip: any = $state(null);
 	$effect(() => {
 		if (GizmoOrientChip || !$gizmoSelection?.length) return;
-		Promise.all([import('./menu/GizmoOrientChip.svelte'), warmOrientation()])
+		loadPart(() => Promise.all([import('./menu/GizmoOrientChip.svelte'), warmOrientation()]), { silent: true })
 			.then(([m]) => (GizmoOrientChip = m.default))
-			.catch(() => {}); // not loaded (no network): the next selection asks again
+			.catch(() => {}); // not loaded: the next selection asks again
 	});
 	import NotesDrawer from './menu/NotesDrawer.svelte';
 	import LayoutsMenu from './menu/LayoutsMenu.svelte'; // 37 R14

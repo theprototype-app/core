@@ -254,6 +254,87 @@ h.run(async () => {
 	await g(() => window.__tp.test.v1.vrSettingsSchema.vrSettingRow('menuHand').set('right'));
 	await iwer.pose(page, 'left', HOME.left); await iwer.pose(page, 'right', HOME.right); await iwer.frames(page, 6);
 
+	// --- 8b. a card appears while the stick holds a tablet button lit: the stick lets go once ---
+	await g(() => { const s = window.__tp.test.v1; s.pendingApprovals.set([]); s.vrMenuOpen.set(true); s.vrRadialMenu.resetRings(); }); await iwer.frames(page, 10);
+	await iwer.pose(page, 'left', [-0.5, 0.9, 0.3], { pitch: 1.2 }); await iwer.frames(page, 6); // the laser on nothing
+	await flick(0, 1); await flick(-1, 0);
+	const heldBefore = await g(() => window.__tp.test.v1.vrControls.radialStickSelection());
+	h.check(!!heldBefore && (await rayOn('left')) === null, `premise: the stick holds a tablet button lit, the laser is on nothing (${heldBefore})`);
+	await g(() => window.__tp.test.v1.pendingApprovals.set([{ peerId: 'peer-card-wins-03' }])); await iwer.frames(page, 8);
+	const heldAfter = await g(() => window.__tp.test.v1.vrControls.radialStickSelection());
+	const ringBefore = await ringNow();
+	await press('left'); // a trigger that misses the card
+	h.check(heldAfter === null && (await ringNow()) === ringBefore && (await asks()) === 1, `a card appears: the stick's button lets go, and a trigger that misses the card presses nothing (held ${heldAfter}, page ${await ringNow()})`);
+	await flick(0, 1);
+	h.check(!!(await g(() => window.__tp.test.v1.vrControls.radialStickSelection())), 'a new flick lights a button again');
+	await g(() => { const s = window.__tp.test.v1; s.pendingApprovals.set([]); s.vrMenuOpen.set(false); }); await iwer.frames(page, 8);
+	await iwer.pose(page, 'left', HOME.left); await iwer.frames(page, 4);
+
+	// --- 8c. no page may vanish: something selected (the cube made above still is) and two pages from modules on the first page ---
+	await g(() => {
+		const s = window.__tp.test.v1, R = s.vrRadialMenu;
+		for (const n of [1, 2]) {
+			R.registerVRMenuEntry({ id: 'nav:mod' + n, label: 'Module ' + n, order: 2.1 + n / 10, ring: 'mod' + n });
+			R.registerVRMenuEntry({ id: 'mod' + n + ':job', group: 'mod' + n, label: 'Job ' + n, action: () => {} });
+		}
+	});
+	await openMenu(); await toPage('root'); await iwer.frames(page, 12);
+	m = await menu();
+	const rootNow = await list('root', true);
+	const rootPages = rootNow.items.filter((i) => i.page).map((i) => i.id);
+	const missing = ['nav:object', ...rootPages].filter((id) => !m.ids.includes(id));
+	const sideX = Math.min(...m.tiles.map((t) => t.local[0]));
+	const atSide = m.tiles.filter((t) => Math.abs(t.local[0] - sideX) < 0.01).map((t) => t.id);
+	h.check(rootNow.out === 'nav:object' && rootPages.length >= 6 && missing.length === 0, `with a selection and two module pages every page is still on the tablet (${rootPages.length + 1} pages, missing: ${missing.join() || 'none'})`);
+	h.check(atSide.includes('nav:settings') && atSide.includes('nav:object') && atSide.length === 5, `Settings and Selected are at the side (${atSide.join()})`);
+	const overflow = ['nav:object', ...rootPages].find((id) => !atSide.includes(id));
+	h.check(!!overflow && (await aimAt('left', overflow)) === overflow, `premise: a page that did not fit stands on the first page as a button (${overflow})`);
+	await press('left');
+	h.check((await ringNow()) === rootNow.items.find((i) => i.id === overflow).page && (await menu()).ids.includes('back'), `and it opens its page, with Back to the first page (${await ringNow()})`);
+	await g(() => { const s = window.__tp.test.v1, R = s.vrRadialMenu; for (const n of [1, 2]) { R.unregisterVRMenuEntry('nav:mod' + n, 'root'); R.unregisterVRMenuEntry('mod' + n + ':job', 'mod' + n); } });
+
+	// --- 8d. the smallest words on every page: at least 0.88 degrees at the hand distance (0.42 m), and inside their button ---
+	await toPage('root'); await iwer.frames(page, 6);
+	const seenPages = new Set(['root', 'object']); const queue = ['root', 'object']; const table = [];
+	while (queue.length) {
+		const ring = queue.shift();
+		await g(() => window.__tp.test.v1.vrMenuOpen.set(true)); await toPage(ring); await iwer.frames(page, 8);
+		for (let n = 0; n < 40 && (await menu())?.style !== 'tablet'; n++) { await page.waitForTimeout(200); await iwer.frames(page, 2); }
+		for (const item of (await list(ring)).items) if (item.page && !seenPages.has(item.page)) { seenPages.add(item.page); queue.push(item.page); }
+		let guard = 0, first = null;
+		for (;;) {
+			await page.waitForTimeout(250); await iwer.frames(page, 4);
+			const words = await g(() => {
+				const s = window.__tp.test.v1; let sc; s.globalScene.subscribe((v) => (sc = v))();
+				const menuG = sc.getObjectByName('vr-quick-menu'), out = [];
+				menuG.traverse((o) => {
+					if (!o.name?.startsWith('vrwords-') || !o.text) return;
+					const id = o.name.slice(8).replace(/-value$/, ''), tile = menuG.getObjectByName('vrmenu-' + id), bb = o.textRenderInfo?.blockBounds;
+					tile.geometry.computeBoundingBox(); const tb = tile.geometry.boundingBox;
+					// the words' block against the button's plate, both in the menu's own metres
+					const spill = bb ? Math.max(o.position.x + bb[2] - (tile.position.x + tb.max.x), tile.position.y + tb.min.y - (o.position.y + bb[1]), o.position.y + bb[3] - (tile.position.y + tb.max.y)) : null;
+					out.push({ id: o.name.slice(8), text: o.text, size: o.fontSize, spill });
+				});
+				return out;
+			});
+			const part = words.map((w) => w.id).sort().join();
+			if (first === null) first = part;
+			else if (part === first) break; // More came round to the first part
+			const least = words.reduce((a, w) => (w.size < a.size ? w : a), words[0]);
+			const worst = words.reduce((a, w) => ((w.spill ?? -1) > (a.spill ?? -1) ? w : a), words[0]);
+			table.push({ ring, n: words.length, cut: words.filter((w) => w.text.endsWith('…')).map((w) => w.text), deg: (Math.atan(least.size / 0.42) * 180) / Math.PI, word: least.text, spill: worst.spill, spilled: worst.text, unsynced: words.filter((w) => w.spill === null).length });
+			if (!(await menu()).ids.includes('tablet:more') || guard++ > 6) break;
+			await aimAt('left', 'tablet:more'); await press('left');
+		}
+	}
+	for (const r of table) console.log(`TABLE | ${r.ring} | ${r.n} | ${r.deg.toFixed(2)} | ${r.word.replace(/\n/g, ' ')} |`);
+	const tiny = table.filter((r) => r.deg < 0.88), spills = table.filter((r) => r.spill > 0.0015), blind = table.reduce((a, r) => a + r.unsynced, 0);
+	h.check(table.length >= 8 && tiny.length === 0, `on every page the smallest words are at least 0.88 degrees (${table.length} pages and parts, smallest ${Math.min(...table.map((r) => r.deg)).toFixed(2)}; under: ${tiny.map((r) => r.ring + ' ' + r.word).join() || 'none'})`);
+	h.check(blind === 0 && spills.length === 0, `and no words reach out of their button (${spills.map((r) => `${r.ring}: "${r.spilled}" by ${(r.spill * 1000).toFixed(1)} mm`).join('; ') || 'none'}; not measured: ${blind})`);
+	const cuts = table.flatMap((r) => r.cut);
+	h.check(cuts.length === 0, `and no label of the app is cut short (${cuts.join(' | ') || 'none'})`);
+	await toPage('root'); await g(() => window.__tp.test.v1.vrMenuOpen.set(false)); await iwer.frames(page, 6);
+
 	// --- 9. back to Round from the tablet's own Settings page ---
 	await openMenu(); await toPage('root'); await iwer.frames(page, 8);
 	h.check((await aimAt('left', 'nav:settings')) === 'nav:settings', 'premise: Settings is on the side of the tablet');

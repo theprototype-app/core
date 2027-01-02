@@ -19,7 +19,7 @@
 	import { activeRing, ringVersion, handMenuPose, vrMenuPressed, radialTourId, registerVRMenuEntry, unregisterVRMenuEntry } from '$lib/vr/vrRadialMenu'
 	import { menuStickIds } from '$lib/vr/menuRegistry.js'
 	import { menuPage } from '$lib/vr/menuList.js'
-	import { TABLET as B, TABLET_MORE, tabletLayout, tabletPart, tabletWordsSize } from '$lib/vr/menuTablet.js'
+	import { TABLET as B, TABLET_MORE, tabletLayout, tabletPart, tabletWords, tabletLabel } from '$lib/vr/menuTablet.js'
 	import { shapeOutline } from '$lib/vr/menuShapes.js'
 	import { vrIconTexture } from '$lib/vr/icons.js'
 	import { vrSettingsVersion } from '$lib/vr/settingsSchema.js'
@@ -89,7 +89,6 @@
 	const words = (id: string, hovered: string | null, off?: boolean) => (off ? '#6b7280' : hovered === id ? '#ffffff' : '#f2f5f9')
 	// tokens-ok-end
 	const WARN = new Set(['obj:delete'])
-	const wordsSize = tabletWordsSize
 
 	// a button's plate in its shape (menuShapes.js): one geometry per shape and size, shared by every button that has it.
 	// The laser hits these triangles, so the press area is the shape that is seen
@@ -125,31 +124,38 @@
 		<T.MeshBasicMaterial color={plate(id, $vrHovered, flashId, o)} transparent forceSinglePass opacity={0.96} side={THREE.DoubleSide} />
 	</T.Mesh>
 	{#if icon && vrIconTexture(icon)}
-		<T.Mesh name={`vricon-${id}`} position={[cx(x, w) - w / 2 + 0.011, cy(y, h), 0.0045]}>
-			<T.PlaneGeometry args={[0.013, 0.013]} />
+		<T.Mesh name={`vricon-${id}`} position={[cx(x, w) - w / 2 + 0.01, cy(y, h), 0.0045]}>
+			<T.PlaneGeometry args={[0.012, 0.012]} />
 			<T.MeshBasicMaterial map={vrIconTexture(icon)} color={words(id, $vrHovered, o.off)} transparent forceSinglePass depthWrite={false} side={THREE.DoubleSide} />
 		</T.Mesh>
 	{/if}
+	{@const room = w - (icon ? 0.021 : 0.008)}
+	{@const main = tabletLabel(o.nav ? label + '\u00a0›' : label, room, !!o.value)}
 	<Text
-		text={o.nav ? label + '\u00a0›' : label}
+		name={`vrwords-${id}`}
+		text={main.text}
 		color={words(id, $vrHovered, o.off)}
-		fontSize={wordsSize(o.nav ? label + ' ›' : label, w - (icon ? 0.024 : 0.008), o.value ? 1 : 2, o.value ? B.WORDS * 0.86 : B.WORDS)}
-		maxWidth={w - (icon ? 0.024 : 0.008)}
+		fontSize={main.size}
+		overflowWrap="break-word"
+		maxWidth={room}
 		textAlign="left"
 		lineHeight={1.02}
 		anchorX="left"
-		anchorY={o.value ? 'bottom' : 'middle'}
-		position={[cx(x, w) - w / 2 + (icon ? 0.02 : 0.005), cy(y, h) + (o.value ? 0.0005 : 0), 0.004]}
+		anchorY={o.value ? 'top' : 'middle'}
+		position={[cx(x, w) - w / 2 + (icon ? 0.018 : 0.005), cy(y, h) + (o.value ? h / 2 - 0.002 : 0), 0.004]}
 	/>
 	{#if o.value}
+		{@const second = tabletWords(o.value, room, 1, B.WORDS * 0.8)}
 		<Text
-			text={o.value}
+			name={`vrwords-${id}-value`}
+			text={second.text}
 			color={$vrHovered === id || o.on ? '#ffffff' : '#b7c2d0'}
-			fontSize={wordsSize(o.value, w - (icon ? 0.024 : 0.008), 1, B.WORDS * 0.8)}
-			maxWidth={w - (icon ? 0.024 : 0.008)}
+			fontSize={second.size}
+			maxWidth={room}
 			anchorX="left"
-			anchorY="top"
-			position={[cx(x, w) - w / 2 + (icon ? 0.02 : 0.005), cy(y, h) - 0.001, 0.004]}
+			whiteSpace="nowrap"
+			anchorY="bottom"
+			position={[cx(x, w) - w / 2 + (icon ? 0.018 : 0.005), cy(y, h) - h / 2 + 0.002, 0.004]}
 		/>
 	{/if}
 {/snippet}

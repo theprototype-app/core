@@ -127,17 +127,61 @@ describe('button shapes', () => {
 	});
 });
 
-describe('words stay inside their button', () => {
-	it('short words keep their size, long ones shrink, never under 60 %', async () => {
-		const { tabletWordsSize } = await import('../../src/lib/vr/menuTablet.js');
+describe('words stay inside their button and are never too small', () => {
+	it('short words keep their size, long ones shrink, none under 0.88 degrees at the hand distance', async () => {
+		const { tabletWords, TABLET } = await import('../../src/lib/vr/menuTablet.js');
+		const deg = (/** @type {number} */ size) => (Math.atan(size / 0.42) * 180) / Math.PI;
+		expect(deg(TABLET.WORDS_MIN)).toBeGreaterThanOrEqual(0.88);
 		const W = 0.046; // a grid button's room beside its icon
-		expect(tabletWordsSize('Cube', W, 2, 0.0105)).toBe(0.0105);
-		const long = tabletWordsSize('Architecture ›', W, 2, 0.0105);
-		expect(long).toBeLessThan(0.0105);
-		expect('Architecture'.length * 0.56 * long).toBeLessThanOrEqual(W + 1e-9); // the longest word fits the width
-		const line = tabletWordsSize('Push to talk', W, 1, 0.009);
-		expect('Push to talk'.length * 0.56 * line).toBeLessThanOrEqual(W + 1e-9); // one line: the whole text fits
-		expect(tabletWordsSize('x'.repeat(80), W, 2, 0.0105)).toBeCloseTo(0.0063, 6);
-		expect(tabletWordsSize('', W, 2, 0.0105)).toBe(0.0105);
+		expect(tabletWords('Cube', W, 2, 0.0105)).toEqual({ size: 0.0105, text: 'Cube', cut: false });
+		const long = tabletWords('Architecture\u00a0›', W, 2, 0.0105);
+		expect(long.size).toBeLessThan(0.0105);
+		expect(long.text).toBe('Architecture\u00a0›');
+		// every label, value line and any length: never under the least size, and what is drawn fits at that size
+		for (const words of ['Architecture\u00a0›', 'Microphone', 'Push to talk', 'Scan my room', 'x'.repeat(80), 'a very long label from some module that goes on and on', ''])
+			for (const [lines, wish] of [[2, 0.0105], [1, 0.00903], [1, 0.0084]]) {
+				const got = tabletWords(words, W, lines, wish);
+				expect(deg(got.size), words).toBeGreaterThanOrEqual(0.88);
+				expect(got.size).toBeLessThanOrEqual(wish);
+				expect(got.text.length * 0.62 * got.size, words).toBeLessThanOrEqual(W * lines + 1e-9);
+			}
+		// a label gets a third line at the smallest size before a word is cut; with a value line it stays on two
+		const { tabletLabel } = await import('../../src/lib/vr/menuTablet.js');
+		const wall = tabletLabel('Wall with door and window', 0.049, false);
+		expect(wall.cut).toBe(false);
+		expect(wall.size).toBe(TABLET.WORDS_MIN);
+		expect(tabletLabel('Cube', 0.049, false).size).toBe(TABLET.WORDS);
+		expect(tabletLabel('Hold to open menu', 0.049, true)).toMatchObject({ cut: false });
+		expect(tabletLabel('Both grips scale the world', 0.049, true)).toMatchObject({ cut: false, size: TABLET.WORDS_MIN });
+		// three lines of the smallest words and a value line stand in a grid button
+		expect(3 * TABLET.WORDS_MIN * 1.02 + TABLET.WORDS_MIN * 1.15 + 0.004).toBeLessThanOrEqual(TABLET.GRID.h);
+		expect(deg(tabletLabel('Hold to open menu', 0.049, true).size)).toBeGreaterThanOrEqual(0.88);
+		const cut = tabletWords('x'.repeat(80), W, 2, 0.0105);
+		expect(cut.text.endsWith('…')).toBe(true);
+		expect(cut.text.length).toBeLessThan(80);
+	});
+});
+
+describe('no page may vanish from the tablet', () => {
+	it('something selected and two module pages: every page of the first page can still be reached, Settings at the side', async () => {
+		const { tabletLayout, TABLET, TABLET_KEEP } = await import('../../src/lib/vr/menuTablet.js');
+		/** @param {string} id @param {string | null} [page] @returns {any} */
+		const it_ = (id, page = null) => ({ id, words: id, icon: null, shape: null, value: '', page, colour: null, on: false, off: false, press: () => {} });
+		const rootItems = [it_('objects'), it_('nav:add', 'add'), it_('nav:scene', 'scene'), it_('nav:tools', 'tools'), it_('nav:mod1', 'mod1'), it_('nav:mod2', 'mod2'), it_('undo'), it_('chat'), it_('nav:settings', 'settings')];
+		/** @param {string} page @param {boolean} sel @returns {any} */
+		const pageOf = (page, sel) => ({ page, title: page, out: page !== 'root' ? { id: 'back', words: 'Back', icon: 'arrow-left' } : sel ? { id: 'nav:object', words: 'Selected', icon: 'box' } : { id: 'close', words: 'Close', icon: 'x' }, items: page === 'root' ? rootItems : page === 'object' ? [it_('obj:delete')] : [it_(page + ':one')] });
+		const l = tabletLayout(pageOf, 'root', true, 0);
+		expect(l.side.length).toBe(TABLET.SIDE.max);
+		expect(l.side[0].id).toBe('nav:object');
+		expect(l.side.map((s) => s.id)).toContain(TABLET_KEEP); // the way out of VR and to the microphone stays at the side
+		const reach = new Set([...l.side.map((s) => s.id), ...l.grid.map((i) => i.id)]);
+		for (const want of ['nav:object', ...rootItems.filter((i) => i.page).map((i) => i.id)]) expect(reach.has(want), want).toBe(true);
+		const over = l.grid.filter((i) => i.page).map((i) => i.id);
+		expect(over.length).toBe(2); // seven pages, five at the side
+		// a page that stands in the grid goes Back to the first page; one at the side closes
+		expect(tabletLayout(pageOf, /** @type {string} */ (l.grid.find((i) => i.page)?.page), true, 0).out.id).toBe('back');
+		expect(tabletLayout(pageOf, 'settings', true, 0).out.id).toBe('close');
+		// with room for all, nothing moves into the grid
+		expect(tabletLayout(pageOf, 'root', false, 0).grid.filter((i) => i.page).length).toBe(1); // six pages without Selected: one over
 	});
 });

@@ -586,6 +586,21 @@ export function updateVRControls() {
 		let hovered = onCard ?? (pointerIndex >= 0 ? raycastMenu(pointerIndex) : null);
 		S.radialStickHover = null;
 		const shown = get(menuStickIds);
+		// a card that asks has just appeared: what a stick had lit lets go once, so a trigger that just misses the card
+		// presses nothing. A stick lights again after it was let go (back in the middle).
+		const cardUp = get(vrApprovePanelOpen);
+		if (cardUp && !S.cardWasUp) {
+			S.menuCursor = null;
+			S.stickMuted = true;
+		}
+		S.cardWasUp = cardUp;
+		if (S.stickMuted) {
+			const pushed = [menuHand, otherHand].some((hand) => {
+				const axes = sources.find((s) => s.handedness === hand)?.gamepad?.axes ?? [];
+				return Math.hypot(axes[2] ?? 0, axes[3] ?? 0) > 0.3;
+			});
+			if (!pushed) S.stickMuted = false;
+		}
 		if (!hovered && shown) {
 			// a style that is not a ring (the tablet): a flick of either stick moves a cursor over its buttons
 			let x = 0;
@@ -597,7 +612,7 @@ export function updateVRControls() {
 			}
 			const now = Date.now();
 			const flick = Math.max(Math.abs(x), Math.abs(y)) > 0.6;
-			if (flick && now - S.panelScrollAt > 220) {
+			if (flick && !S.stickMuted && now - S.panelScrollAt > 220) {
 				S.panelScrollAt = now;
 				const wide = Math.abs(x) > Math.abs(y);
 				S.menuCursor = tabletStep(shown, S.menuCursor, wide ? Math.sign(x) : 0, wide ? 0 : Math.sign(y));
@@ -609,7 +624,7 @@ export function updateVRControls() {
 			S.radialStickHover = hovered;
 		} else if (shown) {
 			S.menuCursor = null; // the laser is on a button: the stick's cursor lets go
-		} else if (!hovered) {
+		} else if (!hovered && !S.stickMuted) {
 			const entries = ringEntries(get(activeRing));
 			// 31 R1: each stick is read from ITS OWN inputSource, found by handedness — the
 			// pointer's used to be `sources[<controller slot>]`, which is the other hand's

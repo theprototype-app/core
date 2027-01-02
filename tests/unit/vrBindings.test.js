@@ -232,6 +232,19 @@ describe('left-handed + reset', () => {
 		vrOneHanded.set('off');
 		resetMenuPlace();
 	});
+	it('One-handed naming the absent hand: the hand that is really alone is the one hand', () => {
+		resetMenuPlace();
+		vrOneHanded.set('right');
+		expect(bindingOf('menu').hand).toBe('right');
+		noteTracked(1000, ['left']);
+		noteTracked(1000 + LONE_MS, ['left']);
+		expect(bindingOf('menu')).toEqual({ hand: 'left', control: 'secondary' }); // the menu button is on the hand that is there
+		expect(bindingOf('move').hand).toBe('left');
+		noteTracked(2000 + LONE_MS, ['left', 'right']);
+		expect(bindingOf('menu').hand).toBe('right'); // both back: as set
+		vrOneHanded.set('off');
+		resetMenuPlace();
+	});
 	it('reset restores every action', () => {
 		setBinding('ping', { hand: 'left' });
 		resetBindings();

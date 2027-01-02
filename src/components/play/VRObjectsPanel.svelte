@@ -86,7 +86,7 @@
 
 	useTask(() => {
 		if (!group || !$vrObjectsPanelOpen || !renderer.xr.isPresenting) return
-		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand), LIFT) // 194/210: by handedness, reorder-safe
+		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand), LIFT, 'objects') // 194/210: by handedness, reorder-safe
 		if (!pose) return
 		// the panel floats a hand-width above the ring anchor, same tilt; a
 		// user offset from a window grab (111) composes on top

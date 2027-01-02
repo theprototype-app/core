@@ -44,6 +44,11 @@ export function noteTracked(now, tracked) {
 	return lone.hand;
 }
 
+/** the one hand that is tracked alone (after the wait), nothing kept from an earlier panel @returns {'left' | 'right' | null} */
+export function aloneHand() {
+	return lone.hand === 'left' || lone.hand === 'right' ? lone.hand : null;
+}
+
 /** the hand that points alone: the one tracked hand (alone for LONE_MS), and after the second hand came back
  * still that hand for as long as the panel it was pointing at stands in front @returns {'left' | 'right' | null} */
 export function loneHand() {
@@ -54,10 +59,13 @@ export function loneHand() {
 /**
  * Should a panel that opens now stand in front?
  * @param {MenuPlace} pref @param {boolean} oneHandedPref the One-handed setting is on
+ * @param {string} [menuHand] the hand the menus ride
  */
-export function wantsFront(pref, oneHandedPref) {
+export function wantsFront(pref, oneHandedPref, menuHand) {
 	if (pref === 'front') return true;
-	if (pref === 'hand') return false;
+	// On the hand: also with the menu hand alone. Only when that hand is the one that is gone (the other one
+	// alone for the wait) is there no hand to be on: then in front, like any opening, until it closes
+	if (pref === 'hand') return !!lone.hand && !!menuHand && lone.hand !== menuHand;
 	return oneHandedPref || !!lone.hand;
 }
 
@@ -80,6 +88,19 @@ export function askPlace(want) {
 let placeNo = 0;
 export const placeCount = () => placeNo;
 
+/** panel name -> the frame it last had a place */
+const placed = new Map();
+/**
+ * Has THIS panel had a place (in front or on the hand)? One opening can hold several panels: a panel that comes
+ * while the hand it rides is not there has none yet and is not drawn, the ones that had keep theirs. A panel that
+ * stopped asking (closed) starts without a place again.
+ * @param {string} name the panel's own name @returns {{had: boolean, take: () => void}} take: it has its place this frame
+ */
+export function panelPlace(name) {
+	const last = placed.get(name);
+	return { had: last !== undefined && frameNo - last <= EPISODE_FRAMES, take: () => void placed.set(name, frameNo) };
+}
+
 /** does a panel stand in front of the person right now? */
 export function frontStands() {
 	return episode.front && !!episode.anchor && frameNo - episode.last <= EPISODE_FRAMES;
@@ -100,6 +121,7 @@ export function strayed(now, dist, behind) {
 /** tests: forget everything */
 export function resetMenuPlace() {
 	frameNo = 0;
+	placed.clear();
 	lone = { cand: null, since: 0, hand: null };
 	episode = { front: false, last: -Infinity, anchor: null, pointer: null, behindSince: null };
 }

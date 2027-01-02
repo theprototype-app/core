@@ -40,7 +40,7 @@
 
 	useTask(() => {
 		if (!group || !$vrChatPanelOpen || !renderer.xr.isPresenting) return
-		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand), LIFT) // 194/210: by handedness, reorder-safe
+		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand), LIFT, 'chat') // 194/210: by handedness, reorder-safe
 		if (!pose) return
 		applyWindowPose(group, 'chat', pose)
 	})

@@ -97,7 +97,7 @@
 
 	useTask(() => {
 		if (!$vrEditMenuOpen) return
-		const pose = group && handMenuPose(renderer, controllerIndexFor($vrMenuHand), 0.14)
+		const pose = group && handMenuPose(renderer, controllerIndexFor($vrMenuHand), 0.14, 'editmenu')
 		if (pose) applyWindowPose(group, 'editmenu', pose) // 194/210: by handedness, reorder-safe
 	})
 

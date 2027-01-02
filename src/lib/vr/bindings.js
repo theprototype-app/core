@@ -20,7 +20,7 @@ import { vrMenuHand } from '../../stores/sceneStore';
 import { safeStorage } from '../safeStorage';
 // 53 (A7): one-handed play (a leaf)
 import { vrOneHanded } from './prefs.js';
-import { loneHand } from './menuPlaceCore.js';
+import { loneHand, aloneHand } from './menuPlaceCore.js';
 
 /** @typedef {'left' | 'right'} Hand */
 /** @typedef {'stick' | 'trigger' | 'grip' | 'stickClick' | 'primary' | 'secondary'} Control */
@@ -265,7 +265,10 @@ let oneHand = /** @type {'off' | 'left' | 'right'} */ ('off');
 vrOneHanded.subscribe((v) => (oneHand = v));
 /** the one controller in use, or null @returns {Hand | null} */
 export function oneHandedHand() {
-	return oneHand === 'left' || oneHand === 'right' ? oneHand : null;
+	if (oneHand !== 'left' && oneHand !== 'right') return null;
+	// the hand that is really alone is the one hand: a setting that names the absent one would put the menu
+	// button, walking and turning on a controller that is not there
+	return aloneHand() ?? oneHand;
 }
 const ONE_HANDED = /** @type {Record<string, Control>} */ ({ move: 'stick', turn: 'stick', teleport: 'stick', menu: 'secondary', ptt: 'primary', worldPan: 'grip' });
 

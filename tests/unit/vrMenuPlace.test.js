@@ -1,6 +1,6 @@
 // where a hand panel stands (vr/menuPlaceCore.js): the lone hand, the choice, an opening keeps its place
 import { describe, it, expect, beforeEach } from 'vitest';
-import { noteTracked, loneHand, wantsFront, askPlace, frontStands, strayed, resetMenuPlace, menuPlaceOf, LONE_MS, EPISODE_FRAMES, STRAY_M, BEHIND_MS } from '../../src/lib/vr/menuPlaceCore.js';
+import { noteTracked, loneHand, wantsFront, askPlace, panelPlace, frontStands, strayed, resetMenuPlace, menuPlaceOf, LONE_MS, EPISODE_FRAMES, STRAY_M, BEHIND_MS } from '../../src/lib/vr/menuPlaceCore.js';
 
 beforeEach(() => resetMenuPlace());
 
@@ -43,6 +43,34 @@ describe('the choice', () => {
 		expect(wantsFront('auto', false)).toBe(true);
 		expect(wantsFront('hand', true)).toBe(false);
 		expect(wantsFront('front', false)).toBe(true);
+	});
+	it('On the hand: in front only while the hand that carries the menus is the one that is gone', () => {
+		expect(wantsFront('hand', false, 'right')).toBe(false); // both hands there
+		noteTracked(0, ['left']);
+		expect(wantsFront('hand', false, 'right')).toBe(false); // the right one just lost: not yet
+		noteTracked(LONE_MS, ['left']);
+		expect(wantsFront('hand', false, 'right')).toBe(true); // the menu hand is gone: nothing to be on
+		expect(wantsFront('hand', false, 'left')).toBe(false); // the menu hand alone: stays on the hand
+		expect(wantsFront('hand', true, 'left')).toBe(false); // also with One-handed on
+		noteTracked(LONE_MS + 1, ['left', 'right']);
+		expect(wantsFront('hand', false, 'right')).toBe(false);
+	});
+	it('each panel knows whether it had a place, whatever the other panels of the opening had', () => {
+		noteTracked(0, ['left', 'right']);
+		expect(panelPlace('chat').had).toBe(false);
+		panelPlace('chat').take();
+		noteTracked(1, ['left', 'right']);
+		expect(panelPlace('chat').had).toBe(true);
+		expect(panelPlace('approve').had).toBe(false); // a card that comes later has none yet
+		panelPlace('approve').take();
+		for (let i = 2; i <= EPISODE_FRAMES + 3; i++) {
+			noteTracked(i, ['left']);
+			panelPlace('chat').take(); // the chat stays open, the card closed
+		}
+		expect(panelPlace('chat').had).toBe(true);
+		expect(panelPlace('approve').had).toBe(false); // opened again: without a place again
+		resetMenuPlace();
+		expect(panelPlace('chat').had).toBe(false);
 	});
 	it('reads an unknown stored value as automatic', () => {
 		expect(menuPlaceOf('front')).toBe('front');

@@ -32,7 +32,7 @@
 
 	useTask(() => {
 		if (!group || !$vrPaletteOpen || !renderer.xr.isPresenting) return
-		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand), LIFT) // 194/210: by handedness, reorder-safe
+		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand), LIFT, 'palette') // 194/210: by handedness, reorder-safe
 		if (!pose) return
 		// a user offset from a window grab (111) composes on top
 		applyWindowPose(group, 'palette', pose)

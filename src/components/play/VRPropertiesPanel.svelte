@@ -96,7 +96,7 @@
 			}
 		}
 		if (!renderer.xr.isPresenting) return
-		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand), LIFT) // 194/210: by handedness, reorder-safe
+		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand), LIFT, 'props') // 194/210: by handedness, reorder-safe
 		if (!pose) return
 		// floats above the ring anchor; a user offset from a window grab (111)
 		// composes on top

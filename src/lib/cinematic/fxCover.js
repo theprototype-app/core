@@ -63,6 +63,9 @@ export function createFxCover(o) {
 	const noHair = new W.DataTexture(new Uint8Array(4), 1, 1);
 	noHair.needsUpdate = true;
 	const hairOver = texture(noHair);
+	/** the water pass's own depth: waves hide the grid as the ground does (`waterOn` 0 = the scene has no water) */
+	const waterDepth = texture(placeholder);
+	const waterOn = uniform(0);
 
 	/** the WebGL canvas's drawing-buffer size: gl_PointSize is in its pixels */
 	const viewPx = uniform(new W.Vector2(1, 1));
@@ -853,6 +856,13 @@ export function createFxCover(o) {
 		guests,
 		sceneDepth,
 		hairOver,
+		waterDepth,
+		waterOn,
+		/** @param {any} tex the water pass's depth, null without water */
+		setWaterDepth(tex) {
+			waterDepth.value = tex ?? placeholder;
+			waterOn.value = tex ? 1 : 0;
+		},
 		/** each rebuild: the lines' picture, or none @param {any} tex */
 		setHair(tex) {
 			hairOver.value = tex ?? noHair;

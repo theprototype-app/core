@@ -237,6 +237,8 @@ export {
 } from './tools.js';
 export {
 	raycastMenu,
+	noteRingPress,
+	ringPressFresh,
 	radialStickSelection,
 	executeVRMenuAction,
 	vrPingArmed,

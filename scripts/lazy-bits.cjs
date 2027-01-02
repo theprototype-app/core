@@ -23,7 +23,8 @@ const LAZY_BITS = {
 	'vector-in-bits': ['vector/vectorSvgSafety', 'vector/traceCore'],
 	'gizmo-bits': ['gizmo/chipDock', 'gizmo/gizmoOrientationHook', 'gizmo/orientationActions'],
 	'npc-bits': ['npcEntry', 'moduleInstallJobs'],
-	'hair-map-bits': ['hair/hairMapLook', 'hair/hairMapActions', 'hair/hairLooks']
+	'hair-map-bits': ['hair/hairMapLook', 'hair/hairMapActions', 'hair/hairLooks'],
+	'vr-panel-bits': ['vr/icons', 'vr/iconData', 'vr/vrMeasureCore']
 };
 
 /** vite.config.ts `codeSplitting.groups[]` entries */

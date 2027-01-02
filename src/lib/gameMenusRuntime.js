@@ -127,7 +127,8 @@ function openTitleInVR() {
 	if (arTableActive() || vrUiStandsDown()) return skipTitleInVR();
 	if (!get(titleScreen).open) openTitleScreen(get(embedMode) ? 'start' : 'play');
 	// quietly: a lost file must not reload the page under a headset, the game starts without its title instead
-	vrPart ??= quietly(() => import('./vr/vrTitle.js')).then((m) => m.startVrTitle());
+	// (startVrTitle asks for two more files: they are inside the quiet part too)
+	vrPart ??= quietly(() => import('./vr/vrTitle.js').then((m) => m.startVrTitle()));
 	vrPart.catch(() => {
 		vrPart = null; // the next session asks again
 		if (get(isVRMode) && get(titleScreen).open) skipTitleInVR();

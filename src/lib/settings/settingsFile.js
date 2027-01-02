@@ -141,7 +141,7 @@ export const SECTIONS = [
 		label: 'VR',
 		keys: [
 			'vrOverride', 'vrSmoothTurn', 'vrSnapAngle', 'vrSnapAngleLast', 'vrSmoothTurnSpeed', 'vrMirrorSnapTurn', 'vrComfortVignette',
-			'vrTeleportEnabled', 'vrFlying', 'vrStance', 'vrHeightOffset', 'vrMenuHand', 'vrMenuHold', 'vrBindings', 'vrOneHandedMenuPrev',
+			'vrTeleportEnabled', 'vrFlying', 'vrStance', 'vrHeightOffset', 'vrMenuHand', 'vrMenuPlace', 'vrMenuHold', 'vrBindings', 'vrOneHandedMenuPrev',
 			'vrGrabStyle', 'vrStats', 'peerHandStyle', 'vrPassthrough', 'vrWireframe', 'vr:hudPlacement', 'vr:hudSize', 'vr:hudHints',
 			'vr:gameStrip', 'vrSnapMode', 'vrVertexHold', 'vrSleeveEnabled', 'vrsleeve-slots-v1', 'myHandModel', 'colocatedGhostHands'
 		]

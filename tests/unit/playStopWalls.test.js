@@ -23,7 +23,7 @@ vi.mock('$lib/physics', () => ({ physicsRuntime: () => rt, playerWorldRuntime: (
 import { createSlowStepWatch, createStreakWatch, PHYSICS_SLOW_MS, PHYSICS_SLOW_STEPS, PHYSICS_GAP_MS } from '../../src/lib/overloadGuard.js';
 import { nextFrameEma, catchUpFeed, FRAME_GAP_MS, BASE_FEED, paceLimits } from '../../src/lib/simPace.js';
 import { resolveWalk, walkFrame, collideRigStep, resetWalker, worldHold, holdWalker, releaseWalker, walkerState, expectWorld } from '../../src/lib/charController.js';
-import { isLocked } from '../../src/stores/sceneStore';
+import { isLocked, vrPlaying } from '../../src/stores/sceneStore';
 import { setScenePhysics } from '../../src/lib/scenePhysics.js';
 
 beforeAll(async () => {
@@ -243,6 +243,16 @@ describe('a world the app stopped by itself during Play holds the player', () =>
 		rig.translateZ(-3);
 		expect(collideRigStep(rig, again)).toBe(true);
 		expect(worldOf(rig).z).toBeGreaterThan(-2.85 + 0.25);
+	});
+
+	it('a headset player (vr/modes.js says who plays there) is held too; leaving frees', () => {
+		isLocked.set(null);
+		expect(holdWalker('too slow')).toBe(false);
+		vrPlaying.set(true);
+		expect(holdWalker('too slow')).toBe(true);
+		vrPlaying.set(false);
+		expect(get(worldHold)).toBe(null);
+		expect(holdWalker('too slow')).toBe(false);
 	});
 
 	it('leaving Play frees it', () => {

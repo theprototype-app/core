@@ -1,0 +1,2 @@
+- **Entering VR while a shared scene is still arriving.** The game now starts when the scene is here: in Interact, on its start place, with its physics. Before, it could stay in Edit with nothing running.
+- **No walking through walls in VR when physics stops by itself.** You are held in place, as on a screen, and the headset says why.

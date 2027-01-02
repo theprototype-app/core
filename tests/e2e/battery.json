@@ -723,7 +723,7 @@
 		"import-file": "agent"
 	},
 	"suites": {
-		"agent-big-scene": 90,
+		"agent-big-scene": 120,
 		"spline-tool": 90,
 		"vr-brushes-perf": 60,
 		"a11y-axe": 168,

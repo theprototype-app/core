@@ -273,11 +273,13 @@ describe('status()', () => {
 	it('status says in words that a scene past the page\'s ceiling was not loaded', () => {
 		const app = fakeApp();
 		/** @type {any} */
-		let big = { total: 12000, limit: 10000 };
+		let big = { total: 12000, limit: 10000, more: 12000, here: 0 };
 		const { agent } = createAgentCore({ ...app.deps, loading: () => null, sceneTooBig: () => big });
 		const st = agent.status();
 		expect(st.loading).toBe(false);
 		expect(st.sceneTooBig).toMatch(/12000 objects.*up to 10000.*none of it was loaded/);
+		big = { total: 10100, limit: 10000, more: 600, here: 9500 };
+		expect(agent.status().sceneTooBig).toBe("600 more objects were not loaded here: the scene would have 10100, an AI's own page takes up to 10000. What list_scene shows is not all of it.");
 		big = null;
 		expect(agent.status().sceneTooBig).toBeUndefined();
 	});

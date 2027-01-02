@@ -126,7 +126,7 @@ export function toolName(tool) {
  * @property {() => string|null} host
  * @property {() => {node: string, message: string}[]} [scriptErrors] mcp-fix: Script nodes that are failing now
  * @property {() => {name: string, where: string, message: string}[]} [behaviourErrors] 1.2: the scene's failing behaviours
- * @property {() => {total: number, limit: number} | null} [sceneTooBig] a scene this page did not load: it has more objects than an AI's own page takes
+ * @property {() => {here: number, more: number, total: number, limit: number} | null} [sceneTooBig] what this page did not load: more objects than an AI's own page takes
  * @property {() => {line: string, failed: string[]} | null} [loadingLine] the loading line shown now (play/loadHold.js loadView), or null
  * @property {() => any} [sceneBudget] 1.6.0 (mcp-shapes): the compact scene budget status carries
  * @property {() => any[]} [recentLogs] (roadmap 85, R3) the newest errors / warnings / toasts status carries as `logs`
@@ -425,9 +425,10 @@ export function createAgentCore(deps) {
 		return now ? { loading: true, objects: { arrived: now.arrived, total: now.total }, ...said, ...failed } : { loading: false, ...said, ...failed };
 	}
 
-	/** `{sceneTooBig}` when the scene was past what an AI's own page loads, else nothing */
+	/** `{sceneTooBig}` when the scene, or a part of it, was past what an AI's own page loads, else nothing */
 	function tooBig() {
 		const t = deps.sceneTooBig?.();
+		if (t?.here) return { sceneTooBig: t.more + ' more objects were not loaded here: the scene would have ' + t.total + ', an AI\'s own page takes up to ' + t.limit + '. What list_scene shows is not all of it.' };
 		return t ? { sceneTooBig: 'This scene has ' + t.total + ' objects. An AI\'s own page loads scenes of up to ' + t.limit + ', so none of it was loaded here: what list_scene shows is not the scene. Ask for a smaller scene, or work in the person\'s own tab.' } : {};
 	}
 

@@ -168,7 +168,7 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  *   list_scene shows is partial until it is false
  * @property {{arrived: number, total: number}} [objects] 1.2: while `loading`, how many of the scene's objects are here
  * @property {string} [loadingLine] the loading line a person reads now, in the same words ("Loading objects 34 of 120")
- * @property {string} [sceneTooBig] 1.25: the scene was not loaded here, as it has more objects than an AI's own page takes; says both numbers. `loading` is false then
+ * @property {string} [sceneTooBig] 1.25: the scene, or a part that came later, was not loaded here: more objects than an AI's own page takes; says the numbers. `loading` is false then
  * @property {string[]} [notLoaded] names of objects whose model never came (at most 10); they stand as placeholder boxes
  * @property {{host: string, since: number, until: number, expired: boolean}} [hostAway] 1.2: the host LEFT and no person
  *   is here: the agent is paused (edits refused, `withHost` false), knocks on the host's door until `until`, never

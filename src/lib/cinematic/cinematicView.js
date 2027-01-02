@@ -33,6 +33,7 @@ import { strandNodes } from './hairCover.js';
 import { drawnPicture } from '../render/readCanvas.js';
 import { mainViewFailed } from '../render/startAgain.js';
 import { keepLastPicture, dropLastPicture, lastPicture } from './lastPicture.js';
+import { createGridTwin } from './gridTwin.js';
 import { classifyMaterial, standInLook, fluidLevel, SEE_THROUGH, notShownText, effectiveQuality, createDropWatch, isOpening, OPENING_MS, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError, FIRST_PICTURE_MS, NO_PICTURE, BAD_PICTURES, firstWait, rebuildWait, pictureWatch } from './cinematicCore.js';
 import { HEIGHT_FOG } from '../fogModes.js';
 import { filming } from '../filmClock.js';
@@ -125,6 +126,7 @@ export function createSwapper(W, scene, fx = null, T = null) { // exported for t
 	};
 	/** every frame: a tank fills, drains and is refilled while the view is on */
 	function tick() {
+		followGrids();
 		for (const o of tanks) {
 			const v = o.userData.visual;
 			const h = fluidLevel(v.positions, v.geometry.drawRange.count, v.size[1]);
@@ -158,25 +160,26 @@ export function createSwapper(W, scene, fx = null, T = null) { // exported for t
 
 	/** @param {any} g the editor grid (threlte's Grid: a plane with a ShaderMaterial) */
 	function gridTwin(g) {
-		const u = g.material?.uniforms ?? {};
-		const cell = Math.max(0.01, Number(u.cellSize?.value) || 1);
-		const section = Math.max(cell, Number(u.sectionSize?.value) || 10);
-		const fade = Math.max(10, Number(u.fadeDistance?.value) || 100);
-		const size = Math.min(2000, Math.ceil((fade * 2) / section) * section);
-		const twin = new THREE.GridHelper(size, Math.min(400, Math.max(1, Math.round(size / cell))), u.sectionColor?.value?.isColor ? u.sectionColor.value.clone() : new THREE.Color('#666666'), u.cellColor?.value?.isColor ? u.cellColor.value.clone() : new THREE.Color('#444444'));
-		twin.name = 'cinematic-grid';
-		twin.userData.localOnly = true;
-		twin.raycast = () => {};
-		for (const mm of Array.isArray(twin.material) ? twin.material : [twin.material]) {
-			mm.transparent = true;
-			mm.opacity = 0.5;
-			mm.depthWrite = false;
-		}
-		twin.position.copy(g.position);
-		twin.renderOrder = g.renderOrder;
+		const twin = createGridTwin(W, T, g);
 		g.parent?.add(twin);
 		g.visible = false;
 		grids.push({ g, twin });
+		followGrids();
+	}
+	/** the twin stands where the real one does (it follows the view), and goes with it: Play and "Show grid" off take the real one away */
+	function followGrids() {
+		for (const rec of [...grids]) {
+			const { g, twin } = rec;
+			if (g.parent) {
+				twin.position.copy(g.position);
+				twin.renderOrder = g.renderOrder;
+				twin.geometry = g.geometry;
+				continue;
+			}
+			twin.removeFromParent();
+			twin.material.dispose();
+			grids.splice(grids.indexOf(rec), 1);
+		}
 	}
 
 	function scan() {
@@ -185,7 +188,7 @@ export function createSwapper(W, scene, fx = null, T = null) { // exported for t
 		scene.traverse((/** @type {any} */ o) => {
 			if (o.isSkinnedMesh) padSkeleton(o.skeleton);
 			if (o.name === 'editor-grid') {
-				if (o.visible && !grids.some((x) => x.g === o)) gridTwin(o);
+				if (T && o.visible && !grids.some((x) => x.g === o)) gridTwin(o);
 				return;
 			}
 			// 102: Spark's splat meshes are never swapped (a stand-in material on its quads draws garbage, and
@@ -264,8 +267,7 @@ export function createSwapper(W, scene, fx = null, T = null) { // exported for t
 			for (const { g, twin } of grids) {
 				g.visible = true;
 				twin.removeFromParent();
-				twin.geometry.dispose();
-				for (const mm of Array.isArray(twin.material) ? twin.material : [twin.material]) mm.dispose();
+				twin.material.dispose(); // the geometry is the real grid's
 			}
 			grids.length = 0;
 		}

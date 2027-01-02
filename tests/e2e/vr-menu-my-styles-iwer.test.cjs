@@ -8,6 +8,7 @@
 //   7. only the person picks: the AI's preference tool and its press are both tried
 //   8. the Explorer away for a moment: Round is drawn and the choice is kept
 //   9. the file is deleted: the choice ends
+//  10. also when it was the person's only style file
 // Run: APP_URL=https://localhost:7700/ node tests/e2e/vr-menu-my-styles-iwer.test.cjs
 const h = require('./helpers.cjs');
 const iwer = require('./iwer.cjs');
@@ -167,6 +168,20 @@ h.run(async () => {
 	r = await row();
 	h.check((back ?? '') === '' && round !== 'tablet' && (await ls('vrMenuStyle')) === 'round', `the chosen file is deleted: the choice ends and the round menu is drawn (${round})`);
 	h.check(!r.options.some((o) => o.value === 'my:' + mine), 'and the deleted file is no longer in the selector');
+
+	// ── 10. the chosen file is the ONLY style file and is deleted: the choice ends all the same ──
+	await g((id) => window.__tp.test.v1.explorer.deleteItem(id), other);
+	const only = await file('only menu.json', style({ name: 'The only one', shape: 'hexagon' }));
+	r = await poll(row, (v) => v.options.some((o) => o.value === 'my:' + only) && !v.options.some((o) => o.value === 'my:' + other));
+	const ownLeft = r.options.filter((o) => o.value.startsWith('my:')).map((o) => o.value);
+	h.check(ownLeft.join() === 'my:' + only, `premise: it is the person's only style file (${ownLeft.length} listed)`);
+	await setStyle('my:' + only);
+	await poll(() => cut('objects'), (c) => c?.style === 'tablet' && c.points === hex.points);
+	h.check((await ls('vrMyStyle')) === only, 'premise: it is the chosen style');
+	await g((id) => window.__tp.test.v1.explorer.deleteItem(id), only);
+	const ended = await poll(() => ls('vrMyStyle'), (v) => (v ?? '') === '', 6000);
+	r = await row();
+	h.check((ended ?? '') === '' && (await ls('vrMenuStyle')) === 'round' && r.value === 'round', `the only style file is deleted: the choice ends (${r.value}; note "${r.note.slice(0, 60)}")`);
 	h.check(h.pageErrors(A).length === 0, `no page error (${h.pageErrors(A).slice(0, 2).join(' | ') || 'none'})`);
 
 	await iwer.exit(page).catch(() => {});

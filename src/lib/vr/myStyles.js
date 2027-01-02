@@ -20,22 +20,26 @@ const reads = new Map();
 let waiting;
 /** @type {any} */ let timer = null;
 let run = 0;
+/** how long after a file left the list its bytes are looked for a second time */
+const AGAIN_MS = 1000;
 
 /** one try per file: a file that cannot be read is that file's fault, never the list's @param {{id: string, hash: string}} item */
 async function readOf(item) {
 	const hit = reads.get(item.id);
 	if (hit && hit.hash === item.hash) return hit;
-	/** @type {{hash: string, ok: boolean, style: any, notes: string[]}} */ let read;
+	// a read that fails, or bytes that are not there, is this moment's trouble: it is told but not kept, so the next
+	// change of the list tries again
+	const trouble = (/** @type {string} */ why) => ({ hash: item.hash, ok: false, style: null, notes: [why] });
 	try {
 		const blob = await itemBlob(item.id);
+		if (!blob) return trouble('the file cannot be read now');
 		// the size before the text: a large file is never read into a string
-		const text = blob && blob.size <= 4 * 16384 ? await blob.text() : null;
-		read = { hash: item.hash, ...(text === null ? { ok: false, style: null, notes: ['the file is too large or cannot be read'] } : readMenuStyle(text, null)) };
+		const read = blob.size > 4 * 16384 ? trouble('the file is too large for a style') : { hash: item.hash, ...readMenuStyle(await blob.text(), null) };
+		reads.set(item.id, read);
+		return read;
 	} catch {
-		read = { hash: item.hash, ok: false, style: null, notes: ['the file cannot be read'] };
+		return trouble('the file cannot be read now');
 	}
-	reads.set(item.id, read);
-	return read;
 }
 
 /** draw `next` now, or when the hands have been quiet long enough */
@@ -85,11 +89,18 @@ async function refresh() {
 	}
 	const item = items.find((i) => i.id === chosen);
 	if (!item) {
-		const gone = await reallyGone(chosen);
-		if (mine !== run || get(vrMyStyle) !== chosen) return;
 		// not on the list: Round is drawn. Only a real delete ends the choice
 		myStyleAway.set(true);
 		show(null);
+		let gone = await reallyGone(chosen);
+		if (mine !== run || get(vrMyStyle) !== chosen) return;
+		if (!gone) {
+			// a delete takes the row off the list first and the bytes after: look once more a moment later
+			await new Promise((done) => setTimeout(done, AGAIN_MS));
+			if (mine !== run || get(vrMyStyle) !== chosen) return;
+			gone = await reallyGone(chosen);
+			if (mine !== run || get(vrMyStyle) !== chosen) return;
+		}
 		if (gone) {
 			// deleted for real: the choice ends and Round is the style again
 			vrMyStyle.set('');

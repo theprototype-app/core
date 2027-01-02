@@ -90,11 +90,6 @@ export function ringEntries(group) {
 		.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 }
 
-/** every id the list has now, on every page @returns {string[]} */
-export function allMenuIds() {
-	return [...registry.values()].flatMap((list) => list.map((e) => e.id));
-}
-
 /** Find an entry by id across all rings @param {string} id */
 export function findMenuEntry(id) {
 	for (const list of registry.values()) {

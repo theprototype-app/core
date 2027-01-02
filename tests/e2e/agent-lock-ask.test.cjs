@@ -61,14 +61,16 @@ h.run(async () => {
 	// ---- 3 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 3. unanswered for 60 s: the person gets the lock ===');
 	await A.page.waitForTimeout(3500); // the holder takes one request per asker and object per 3 s
-	const t0 = Date.now();
+	// the page's clock: the limit is the app's own timer, and the test process's clock can run slow or jump beside it (WSL)
+	const pageNow = () => A.page.evaluate(() => performance.now());
+	const t0 = await pageNow();
 	await A.page.evaluate((u) => window.__tp.test.v1.lockControl.requestControl(u), X);
 	await h.eventually(listed, (o) => !!o, '3. B lists the second ask', 15000);
-	await A.page.waitForTimeout(55000);
+	await A.page.evaluate(() => new Promise((r) => setTimeout(r, 55000)));
 	// 55 s after this ask (and over 60 s after the answered first one, whose wait must not count)
-	h.check(has(await locks(A.page), B.id, X), '3. 55 s on, B still holds X (' + Math.round((Date.now() - t0) / 1000) + ' s)');
+	h.check(has(await locks(A.page), B.id, X), '3. 55 s on, B still holds X (' + Math.round(((await pageNow()) - t0) / 1000) + ' s)');
 	await h.eventually(() => locks(A.page), (l) => !has(l, B.id, X), '3. after 60 s B has let go of X', 40000);
-	const after = Math.round((Date.now() - t0) / 1000);
+	const after = Math.round(((await pageNow()) - t0) / 1000);
 	h.check(after >= 59, '3. released no earlier than 60 s after the ask (' + after + ' s)');
 	await h.eventually(() => locks(B.page), (l) => has(l, A.id, X), '3. and A holds X (B sees A\'s lock)', 15000);
 	h.check(!(await listed()), '3. the offer is gone from B\'s list');

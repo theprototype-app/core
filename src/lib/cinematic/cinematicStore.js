@@ -11,11 +11,11 @@ const KEY = 'cinematicView';
 const COSTS_KEY = 'cinematicCosts';
 
 /** @typedef {import('./cinematicOffer.js').LightMode} LightMode */
-/** @typedef {{ on: boolean, quality: import('./cinematicOffer.js').Quality, reflections: LightMode, globalLight: LightMode }} Prefs */
+/** @typedef {{ on: boolean, quality: import('./cinematicOffer.js').Quality, reflections: LightMode, globalLight: LightMode, ownLook: boolean }} Prefs `ownLook`: the scene's own curve and bloom instead of the view's */
 
 /** @param {any} v @returns {Prefs} */
 function clean(v) {
-	return { on: v?.on === true, quality: asQuality(v?.quality), reflections: asLightMode(v?.reflections), globalLight: asLightMode(v?.globalLight) };
+	return { on: v?.on === true, quality: asQuality(v?.quality), reflections: asLightMode(v?.reflections), globalLight: asLightMode(v?.globalLight), ownLook: v?.ownLook === true };
 }
 
 /** @returns {Prefs} */

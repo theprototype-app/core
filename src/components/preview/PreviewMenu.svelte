@@ -17,7 +17,7 @@
 	import Segmented from '../ui/Segmented.svelte';
 	import { viewMode, objectsGroup } from '../../stores/sceneStore';
 	import { openSceneSection } from '../../stores/appStore';
-	import { cinematicState, cinematicPrefs, cinematicCosts, probeCinematic, setCinematic, setCinematicQuality, setCinematicLight } from '$lib/cinematic/cinematicState.js';
+	import { cinematicState, cinematicPrefs, cinematicCosts, probeCinematic, setCinematic, setCinematicQuality, setCinematicLight, setCinematicOwnLook } from '$lib/cinematic/cinematicState.js';
 	import { QUALITY, QUALITY_HINT, QUALITY_STEPS, HIGH_MAX_PIXELS, LIGHT_SWITCHES, LIGHT_LABEL, LIGHT_HINT, costText } from '$lib/cinematic/cinematicCore.js';
 	import { drawAs, DRAW_ROWS, DRAW_AS_LABEL, DRAW_AS_HINT, drawRowOf, pickDrawRow } from '$lib/drawAs.js';
 	import { qualityPreset, gameQualityState } from '$lib/qualityGovernor';
@@ -82,6 +82,14 @@
 		const state = lightNow(k) ? 'On' : 'Off';
 		return cost ? `${state} · costs ${cost}` : state;
 	}
+
+	// ---- the scene's own Look in the Cinematic view (this device) ----
+	const OWN_LOOK = [
+		{ value: 'on', label: 'On', title: 'The colour curve and bloom this scene was made with' },
+		{ value: 'off', label: 'Off', title: 'The Cinematic view’s own colours' }
+	];
+	const hasLook = $derived($scenePost.enabled && $scenePost.effects.some((/** @type {any} */ e) => e.enabled && (e.kind === 'tonemapping' || e.kind === 'bloom')));
+	const lookNote = $derived(!lightOk ? 'Turn the Cinematic view on to change it' : !hasLook ? 'This scene has none' : $cinematicPrefs.ownLook ? 'On' : 'Off');
 
 	// ---- 106 S2b: Contact shadows (this device; half resolution on phones and headsets) ----
 	const CONTACT_MODES = [
@@ -177,6 +185,13 @@
 				<Segmented id={'preview-light-' + k + '-mode'} labelledby={'pm-light-' + k} full disabled={!lightOk} options={LIGHT_MODES} value={$cinematicPrefs[k]} onchange={(/** @type {any} */ v) => setCinematicLight(k, v)} />
 			</div>
 		{/each}
+		<div class="pm-light" id="preview-own-look" data-on={lightOk && hasLook && $cinematicPrefs.ownLook ? '1' : '0'} title="The scene’s own colour curve and bloom, as in the standard view">
+			<div class="pm-light-head">
+				<span class="pm-grow" id="pm-own-look">Scene’s own look</span>
+				<span class="pm-light-note" id="preview-own-look-note">{lookNote}</span>
+			</div>
+			<Segmented id="preview-own-look-mode" labelledby="pm-own-look" full disabled={!lightOk} options={OWN_LOOK} value={$cinematicPrefs.ownLook ? 'on' : 'off'} onchange={(/** @type {any} */ v) => setCinematicOwnLook(v === 'on')} />
+		</div>
 	{:else if $cinematicState.why}
 		<p class="pm-g" id="pm-g-cine">Cinematic view</p>
 		<div class="pm-rows" id="preview-cinematic-off">

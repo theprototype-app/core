@@ -94,8 +94,18 @@ h.run(async () => {
 	const acts = root.items.filter((i) => !i.page).map((i) => i.id);
 	h.check(pages.length >= 4 && pages.every((id) => m.ids.includes(id)), `the side holds the first page's pages (${pages.join()})`);
 	h.check(acts.every((id) => m.ids.includes(id)) && m.ids.includes('close'), `the rest of the first page is on it as buttons, and Close (${acts.join()})`);
-	const extra = m.ids.filter((id) => !root.items.some((i) => i.id === id) && !['close', 'obj:duplicate', 'tablet:more'].includes(id));
+	// the first page has few items of its own: under them stand the first of Add, one press nearer
+	const addFirst = (await list('add')).items.filter((i) => !i.page).map((i) => i.id);
+	const quick = m.ids.filter((id) => addFirst.includes(id));
+	h.check(quick.length >= 3 && quick.length <= 6 && quick.join() === addFirst.slice(0, quick.length).join(), `the first page also shows the first items of Add, in their order (${quick.join()})`);
+	const extra = m.ids.filter((id) => !root.items.some((i) => i.id === id) && !quick.includes(id) && !['close', 'obj:duplicate', 'tablet:more'].includes(id));
 	h.check(extra.length === 0, `it shows no button that is not in the list (${extra.join() || 'none'})`);
+	const q0 = await count();
+	h.check((await aimAt('left', quick[0])) === quick[0], `premise: the ray is on a quick item (${quick[0]})`);
+	await press('left');
+	await h.eventually(count, (n) => n === q0 + 1, 'a press on a quick item does its job from the first page (one more object)', 6000);
+	await openMenu(); await toPage('root'); await iwer.frames(page, 8);
+	m = await menu();
 	await toPage('add'); await iwer.frames(page, 10);
 	m = await menu();
 	const add = (await list('add')).items.map((i) => i.id);

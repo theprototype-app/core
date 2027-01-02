@@ -32,7 +32,7 @@ export function resetRings() {
 }
 
 /** a style that is not a ring says which buttons it shows, so the stick can move a cursor over them (menuTablet.js tabletStep);
- * null = the round menu, where the stick points at a sector @type {import('svelte/store').Writable<null | {side: string[], top: string[], grid: string[], out: string, more: boolean}>} */
+ * null = the round menu, where the stick points at a sector @type {import('svelte/store').Writable<null | {side: string[], top: string[], grid: string[], out: string, more: boolean, cols?: number, quick?: string[]}>} */
 export const menuStickIds = writable(null);
 
 /** @type {Map<string, any[]>} group -> entries */

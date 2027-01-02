@@ -599,6 +599,17 @@ h.run(async () => {
 		if (built) {
 			const card = P.page.getByText('A new version is ready').first();
 			await h.eventually(() => card.count(), (v) => v > 0, '11.4 the Reload notice is there', 20000);
+			if (!(await card.count()) || process.env.LS_DEBUG)
+				console.log('  11 why: ' + JSON.stringify(await P.page.evaluate(() => {
+					const w = /** @type {any} */ (window);
+					return {
+						up: w.__tpAppUp ?? null,
+						bootCard: !!document.getElementById('stale-boot'),
+						online: navigator.onLine,
+						retry: { ...(w.__tp?.test?.v1?.chunkReload?.chunkReloadDebug ?? {}) },
+						notice: [...document.querySelectorAll('[role=alert],[role=status]')].map((e) => (e.textContent ?? '').trim().slice(0, 60)).filter(Boolean)
+					};
+				})) + `, refused ${P.refused.n}`);
 			// its text lets presses through to the view: what must be reachable is its Reload button
 			const reload = P.page.getByRole('button', { name: 'Reload', exact: true }).first();
 			const top = () =>

@@ -50,3 +50,14 @@ export function outlineFill(points) {
 	}
 	return Math.abs(sum) / 2;
 }
+
+/**
+ * A box with corners of radius `r` (same unit as w and h), as an outline in 0..1: a panel's plate.
+ * @param {number} w @param {number} h @param {number} r @returns {number[][]}
+ */
+export function boxOutline(w, h, r) {
+	const H = Math.PI / 2;
+	const rx = Math.min(0.5, r / w);
+	const ry = Math.min(0.5, r / h);
+	return [...arc(1 - rx, ry, rx, ry, -H, 0, 5), ...arc(1 - rx, 1 - ry, rx, ry, 0, H, 5), ...arc(rx, 1 - ry, rx, ry, H, 2 * H, 5), ...arc(rx, ry, rx, ry, 2 * H, 3 * H, 5)];
+}

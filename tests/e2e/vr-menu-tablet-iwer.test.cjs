@@ -305,7 +305,9 @@ h.run(async () => {
 
 	// --- 8d. the smallest words on every page: at least 0.88 degrees at the hand distance (0.42 m), and inside their button ---
 	await toPage('root'); await iwer.frames(page, 6);
-	const seenPages = new Set(['root', 'object']); const queue = ['root', 'object']; const table = [];
+	// a module's label of twenty letters stands on a page of the walk
+	await g(() => window.__tp.test.v1.vrRadialMenu.registerVRMenuEntry({ id: 't:long', group: 'scene', label: 'Procedural buildings', order: -1, action: () => {} }));
+	const seenPages = new Set(['root', 'object']); const queue = ['root', 'object']; const table = []; const drawn = [];
 	while (queue.length) {
 		const ring = queue.shift();
 		await g(() => window.__tp.test.v1.vrMenuOpen.set(true)); await toPage(ring); await iwer.frames(page, 8);
@@ -323,13 +325,14 @@ h.run(async () => {
 					tile.geometry.computeBoundingBox(); const tb = tile.geometry.boundingBox;
 					// the words' block against the button's plate, both in the menu's own metres
 					const spill = bb ? Math.max(o.position.x + bb[2] - (tile.position.x + tb.max.x), tile.position.y + tb.min.y - (o.position.y + bb[1]), o.position.y + bb[3] - (tile.position.y + tb.max.y)) : null;
-					out.push({ id: o.name.slice(8), text: o.text, size: o.fontSize, spill });
+					out.push({ id: o.name.slice(8), text: o.text, size: o.fontSize, spill, lines: bb ? Math.max(1, Math.round((bb[3] - bb[1]) / (o.fontSize * 1.2))) : 0 });
 				});
 				return out;
 			});
 			const part = words.map((w) => w.id).sort().join();
 			if (first === null) first = part;
 			else if (part === first) break; // More came round to the first part
+			drawn.push(...words);
 			const least = words.reduce((a, w) => (w.size < a.size ? w : a), words[0]);
 			const worst = words.reduce((a, w) => ((w.spill ?? -1) > (a.spill ?? -1) ? w : a), words[0]);
 			table.push({ ring, n: words.length, cut: words.filter((w) => w.text.endsWith('…')).map((w) => w.text), deg: (Math.atan(least.size / 0.42) * 180) / Math.PI, word: least.text, spill: worst.spill, spilled: worst.text, unsynced: words.filter((w) => w.spill === null).length });
@@ -341,6 +344,12 @@ h.run(async () => {
 	const tiny = table.filter((r) => r.deg < 0.88), spills = table.filter((r) => r.spill > 0.0015), blind = table.reduce((a, r) => a + r.unsynced, 0);
 	h.check(table.length >= 8 && tiny.length === 0, `on every page the smallest words are at least 0.88 degrees (${table.length} pages and parts, smallest ${Math.min(...table.map((r) => r.deg)).toFixed(2)}; under: ${tiny.map((r) => r.ring + ' ' + r.word).join() || 'none'})`);
 	h.check(blind === 0 && spills.length === 0, `and no words reach out of their button (${spills.map((r) => `${r.ring}: "${r.spilled}" by ${(r.spill * 1000).toFixed(1)} mm`).join('; ') || 'none'}; not measured: ${blind})`);
+	// measured on the drawn text itself (its own bounds), not on the estimate that sized it
+	const named = ['Architecture', 'Microphone', 'Mic', 'Procedural buildings'].map((want) => drawn.find((w) => w.text.replace(/\u00a0›$/, '') === want)).filter(Boolean);
+	h.check(named.length >= 3 && named.some((w) => w.text === 'Procedural buildings') && named.every((w) => w.spill !== null && w.spill <= 0.0015), `the long words stay inside their button as drawn: ${named.map((w) => `${w.text.replace(/\u00a0›$/, '')} ${(w.spill * 1000).toFixed(1)} mm`).join(', ')} (over the edge if above 0)`);
+	const topWords = drawn.filter((w) => ['Undo', 'Redo', 'Duplicate', 'Close'].includes(w.text));
+	h.check(topWords.length >= 4 && topWords.every((w) => w.lines === 1), `the top row's words stand on one line (${[...new Set(topWords.filter((w) => w.lines !== 1).map((w) => w.text))].join() || 'all'})`);
+	await g(() => window.__tp.test.v1.vrRadialMenu.unregisterVRMenuEntry('t:long', 'scene'));
 	const cuts = table.flatMap((r) => r.cut);
 	h.check(cuts.length === 0, `and no label of the app is cut short (${cuts.join(' | ') || 'none'})`);
 	await toPage('root'); await g(() => window.__tp.test.v1.vrMenuOpen.set(false)); await iwer.frames(page, 6);

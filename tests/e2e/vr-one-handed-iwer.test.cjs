@@ -7,7 +7,8 @@
 //      colour palette) stands in front, stays while the hand moves, and is pressed by the one controller
 //   4. the join request: a press held when the card comes up answers nothing; a card that just moved in front waits
 //   5. a panel open on the hand moves once; the second hand back moves nothing; the next opening is on the hand
-//   6. the setting: Menus automatic / on the hand / in front of me
+//   6. the setting: Menus automatic / on the hand / in front of me; One-handed naming the absent hand; Left-handed after a moved menu hand;
+//      the menu hand gone with On the hand; a panel with no place yet is not drawn
 //   7. the place in front is carried with the play space (teleport, snap turn); walked away from it or with the
 //      back turned for three seconds, it comes in front once more and a join card waits again
 //   8. the second hand comes back: the hand that was pointing keeps pointing until the panel closes
@@ -207,6 +208,126 @@ h.run(async () => {
 	await closeAll();
 	h.check((await g(() => localStorage.getItem('vrMenuPlace'))) === 'hand', 'the choice is kept');
 	await g(() => window.__tp.test.v1.vrSettingsSchema.vrSettingRow('menuPlace').set('auto'));
+
+	// --- 6b. two settings that met one hand badly (found by the settings sweep) ---
+	const setRow = (id, v) => g(({ id, v }) => window.__tp.test.v1.vrSettingsSchema.vrSettingRow(id).set(v), { id, v });
+	const getRow = (id) => g((id) => window.__tp.test.v1.vrSettingsSchema.vrSettingRow(id).get(), id);
+	await both();
+	await setRow('oneHanded', 'right'); // the setting names the right hand, but only the LEFT one is there
+	await alone('left');
+	await open(1); await iwer.frames(page, 10);
+	h.check((await g(() => window.__tp.test.v1.vrBindings.pointerHand())) === 'left', 'One-handed set to Right, only the left controller there: the left one points');
+	const t6 = await aim('left', 'vr-chat-panel', 'vrchat-close');
+	await iwer.frames(page, 5);
+	await iwer.tap(page, 'left', 'trigger');
+	await h.eventually(() => worked(1), (v) => v === true, `and it presses the chat's control (${t6})`, 5000);
+	await closeAll();
+	await setRow('oneHanded', 'off');
+	await both();
+	await setRow('menuHand', 'left');
+	await setRow('leftHanded', true);
+	h.check((await getRow('leftHanded')) === true && (await getRow('menuHand')) === 'left', `menu hand Left, then Left-handed on: the switch reads on and the menu stays left (${await getRow('leftHanded')}, ${await getRow('menuHand')})`);
+	await setRow('leftHanded', false);
+	h.check((await getRow('leftHanded')) === false && (await getRow('menuHand')) === 'right', 'Left-handed off: back to the shipped hands');
+
+	// --- 6c. the hand that carries the menus is not there ---
+	const shownAt = (name) => where(name, 'left');
+	const drawn = (w) => !!w && w.scale > 0.5 && w.at[1] > -10;
+	await both();
+	await setRow('menuPlace', 'hand');
+	await alone('left'); // the menu hand (right) has been gone for the wait
+	await open(1); await iwer.frames(page, 10);
+	const g6c1 = await shownAt('vr-chat-panel');
+	h.check(drawn(g6c1) && g6c1.scale > 1.2 && Math.abs(g6c1.flat - 0.65) < 0.12, `On the hand, the menu hand gone: the chat stands in front (${JSON.stringify(g6c1)})`);
+	const g6t7 = await aim('left', 'vr-chat-panel', 'vrchat-close');
+	await iwer.frames(page, 5);
+	await iwer.tap(page, 'left', 'trigger');
+	await h.eventually(() => worked(1), (v) => v === true, `and the hand that is there presses it (${g6t7})`, 5000);
+	await closeAll();
+	await both();
+	await open(1); await iwer.frames(page, 10);
+	const g6c2 = await where('vr-chat-panel');
+	h.check(g6c2.fromHand < 0.5 && g6c2.scale === 1, `both hands back: the next opening is on the hand (${g6c2.fromHand} m from it)`);
+	await closeAll();
+	await setRow('menuPlace', 'auto');
+	// a panel opened while its hand is missing and the wait is not over has no place yet: it is not drawn
+	await connect('right', false); await iwer.frames(page, 4);
+	await open(1); await iwer.frames(page, 6);
+	const g6n1 = await shownAt('vr-chat-panel');
+	h.check(!drawn(g6n1), `the menu hand just lost, a panel opened at once: not drawn until it has a place (${JSON.stringify(g6n1 && { at: g6n1.at, scale: g6n1.scale })})`);
+	await page.waitForTimeout(2400); await iwer.frames(page, 10);
+	const g6n2 = await shownAt('vr-chat-panel');
+	h.check(drawn(g6n2) && g6n2.scale > 1.2, `after the wait it takes its place in front (${JSON.stringify(g6n2 && { flat: g6n2.flat, scale: g6n2.scale })})`);
+	await closeAll();
+	await both();
+	// the join card the same way: the ask waits from the moment it can be seen
+	await connect('right', false); await iwer.frames(page, 4);
+	await open(0); await iwer.frames(page, 6);
+	const g6j1 = await shownAt('vr-approve-panel');
+	h.check(!drawn(g6j1), 'the join card opened with its hand missing: not drawn');
+	// read the wait in the moment the card appears: it must start then, not when the hidden card was made
+	let g6j2 = null, g6wait2 = -1;
+	for (let n = 0; n < 80 && !drawn(g6j2); n++) {
+		await iwer.frames(page, 2);
+		[g6j2, g6wait2] = [await shownAt('vr-approve-panel'), await g(() => window.__tp.test.v1.cardArm.shownDebug().waitLeft)];
+	}
+	h.check(drawn(g6j2) && g6wait2 > 200, `it takes its place, and its Approve waits from then (${Math.round(g6wait2)} ms left)`);
+	await closeAll();
+	// ...and when its hand comes back before the two seconds: on the hand, and the wait starts then as well
+	await both();
+	await connect('right', false); await iwer.frames(page, 4);
+	await open(0); await iwer.frames(page, 4);
+	h.check(!drawn(await shownAt('vr-approve-panel')), 'premise: the card is made while its hand is missing, not drawn');
+	await page.waitForTimeout(1000); // longer than the card's own wait, shorter than the two seconds
+	await connect('right', true); await iwer.pose(page, 'right', HOME.right);
+	let g6j3 = null, g6wait3 = -1;
+	for (let n = 0; n < 60 && !drawn(g6j3); n++) {
+		await iwer.frames(page, 1);
+		[g6j3, g6wait3] = [await where('vr-approve-panel'), await g(() => window.__tp.test.v1.cardArm.shownDebug().waitLeft)];
+	}
+	h.check(drawn(g6j3) && g6j3.fromHand < 0.5 && g6wait3 > 200, `its hand back: the card is on the hand and its Approve waits from then (${Math.round(g6wait3)} ms left, ${g6j3?.fromHand} m from the hand)`);
+	await closeAll();
+	// one opening, two panels: the chat has its place on the hand, then the hand is lost and the join card comes
+	for (const gone of [['right'], ['left', 'right']]) {
+		const how = gone.length === 2 ? 'both hands gone' : 'the menu hand lost';
+		await both();
+		await open(1); await iwer.frames(page, 10);
+		const g6before = await where('vr-chat-panel');
+		h.check(drawn(g6before) && g6before.fromHand < 0.5, `premise (${how}): the chat is open on the hand`);
+		for (const hnd of gone) await connect(hnd, false);
+		await iwer.frames(page, 4);
+		await open(0); await iwer.frames(page, 6);
+		const [g6card, g6chat] = [await shownAt('vr-approve-panel'), await shownAt('vr-chat-panel')];
+		h.check(!drawn(g6card), `${how}, the join card comes beside an open chat: the card is not drawn (${JSON.stringify(g6card && { at: g6card.at, scale: g6card.scale })})`);
+		h.check(drawn(g6chat) && Math.hypot(...g6chat.at.map((v, i) => v - g6before.at[i])) < 0.05, `the chat that had a place keeps it meanwhile (${JSON.stringify(g6chat && g6chat.at)})`);
+		await page.waitForTimeout(1000); // longer than the card's own wait, shorter than the two seconds
+		for (const hnd of gone) await connect(hnd, true);
+		await iwer.pose(page, 'left', HOME.left); await iwer.pose(page, 'right', HOME.right);
+		let g6back = null, g6left = -1;
+		for (let n = 0; n < 60 && !drawn(g6back); n++) {
+			await iwer.frames(page, 1);
+			[g6back, g6left] = [await where('vr-approve-panel'), await g(() => window.__tp.test.v1.cardArm.shownDebug().waitLeft)];
+		}
+		h.check(drawn(g6back) && g6back.fromHand < 0.5 && g6left > 200, `${how} and back before the two seconds: the card is on the hand, its Approve waits from then (${Math.round(g6left)} ms left)`);
+		await closeAll();
+	}
+	// no hand at all: nothing is drawn at the floor origin
+	await connect('left', false); await connect('right', false); await iwer.frames(page, 6);
+	await open(1); await iwer.frames(page, 8);
+	const g6z1 = await shownAt('vr-chat-panel');
+	h.check(!drawn(g6z1), `no hand at all: the chat is not drawn (${JSON.stringify(g6z1 && { at: g6z1.at, scale: g6z1.scale })})`);
+	await closeAll();
+	await both();
+	// One-handed names the right hand, only the left one is there: its menu button opens the ring
+	await setRow('oneHanded', 'right');
+	await alone('left');
+	h.check((await g(() => window.__tp.test.v1.vrBindings.bindingOf('menu').hand)) === 'left', 'One-handed set to Right, only the left controller there: the menu button is on the left one');
+	await iwer.button(page, 'left', 'y-button', true); await iwer.frames(page, 6);
+	await iwer.button(page, 'left', 'y-button', false); await iwer.frames(page, 6);
+	h.check((await g(() => { let v; window.__tp.test.v1.vrMenuOpen.subscribe((x) => (v = x))(); return v; })) === true, 'and it opens the ring');
+	await closeAll();
+	await setRow('oneHanded', 'off');
+	await both();
 
 	// --- 8. the second hand comes back: the pointing hand does not switch under the panel ---
 	await g(() => window.__tp.test.v1.vrMenuHand.set('left')); // two-handed the RIGHT hand would point

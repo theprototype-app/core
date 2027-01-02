@@ -52,7 +52,7 @@
 
 	useTask(() => {
 		if (!group || !$vrKeyboardTarget || !renderer.xr.isPresenting) return
-		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand), LIFT) // 194/210: by handedness, reorder-safe
+		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand), LIFT, 'keyboard') // 194/210: by handedness, reorder-safe
 		if (!pose) return
 		// sits a little below the ring anchor so both hands can reach it
 		applyWindowPose(group, 'keyboard', pose)

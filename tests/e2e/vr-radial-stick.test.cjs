@@ -106,7 +106,8 @@ h.run(async () => {
 	await page.evaluate((i) => {
 		const r = window.__fakeXR.renderer;
 		const c = r.xr.getController(i);
-		c.dispatchEvent({ type: 'select', target: c });
+		// a whole press, as a headset sends it: start, select, end (the ring wants to have seen its start)
+		for (const type of ['selectstart', 'select', 'selectend']) c.dispatchEvent({ type, target: c });
 	}, menuHandIndex);
 	await settle();
 	st = await read();

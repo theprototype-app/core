@@ -8,7 +8,8 @@ import {
 	vrSnapMenuOpen,
 	vrToolMode,
 	worldRig,
-	editorMode
+	editorMode,
+	vrMenuHand
 } from '../../stores/sceneStore';
 import { playingHere } from '../playHere'; // 60 Q1 (a near-leaf: playSpawn / playMode / stores)
 import { environment, setEnvironment, ENVIRONMENT_PRESETS } from '../environment';
@@ -28,7 +29,7 @@ import { startPeopleRing } from './peopleRing.js'; // 55 A9
 import { roomScanAvailable } from './roomScanEntry.js'; // 104 D1
 import * as THREE from 'three';
 import { bareHandPose, eyesOf, facingEyes } from './handMenuPose.js';
-import { askPlace, wantsFront, strayed, FRONT_M, FRONT_DROP_M, FRONT_SCALE, FRONT_LIFT_REF } from './menuPlaceCore.js';
+import { askPlace, panelPlace, wantsFront, strayed, FRONT_M, FRONT_DROP_M, FRONT_SCALE, FRONT_LIFT_REF } from './menuPlaceCore.js';
 import { rearmShown } from './cardArm.js';
 import { vrMenuPlace } from './prefs.js';
 import { oneHandedHand } from './bindings.js';
@@ -141,16 +142,22 @@ function frontAnchor(renderer) {
 	return { position, quaternion: facingEyes(position, eyes.setY(position.y)) };
 }
 
+/** the pose of a panel with no place yet: far under the floor and too small to see or to hit */
+const NO_PLACE = { position: new THREE.Vector3(0, -1000, 0), quaternion: new THREE.Quaternion(), bareHand: true, scale: 1e-6 };
+
 /**
  * The menu pose at a controller slot, for applyWindowPose. Null without a live session or slot.
- * @param {any} renderer @param {number} index controllerIndexFor(hand) @param {number} [lift] metres over the ring's place
+ * @param {any} renderer @param {number} index controllerIndexFor(hand) @param {number} lift metres over the ring's place
+ * @param {string} panel the asking panel's own name: each panel knows whether it had a place
  * @returns {{position: any, quaternion: any, bareHand?: boolean, front?: boolean, scale?: number} | null}
  */
-export function handMenuPose(renderer, index, lift = 0) {
+export function handMenuPose(renderer, index, lift, panel) {
 	if (!renderer.xr.isPresenting || !renderer.xr.getSession()) return null;
 	// the one rule of where a hand panel stands (menuPlaceCore.js): with one hand only, in front and staying
-	const place = askPlace(wantsFront(get(vrMenuPlace), !!oneHandedHand()));
+	const place = askPlace(wantsFront(get(vrMenuPlace), !!oneHandedHand(), get(vrMenuHand)));
+	const mine = panelPlace(panel);
 	if (place.front) {
+		mine.take();
 		let at = place.anchor && carried(renderer, place.anchor);
 		if (at) {
 			// left behind (walked away from it, or turned the back on it): it comes in front once more
@@ -166,7 +173,11 @@ export function handMenuPose(renderer, index, lift = 0) {
 		}
 		return { position: at.position.clone().setY(at.position.y + (lift - FRONT_LIFT_REF) * FRONT_SCALE), quaternion: at.quaternion.clone(), bareHand: true, front: true, scale: FRONT_SCALE };
 	}
-	if (index < 0) return null;
+	// the hand it rides is not there: a panel that never had a place is not drawn (it sat at the floor origin),
+	// one that had keeps it
+	if (index < 0) return mine.had ? (mine.take(), null) : NO_PLACE;
+	if (!mine.had) rearmShown(); // an ask nobody could see until now waits from here
+	mine.take();
 	const controller = renderer.xr.getController(index);
 	controller.getWorldPosition(_p);
 	if (isTrackedHand(index)) return bareHandPose(_p, eyesOf(renderer), controller.userData?.handedness, lift);

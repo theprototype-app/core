@@ -1,0 +1,1 @@
+- **VR tablet menu: a tidier plate.** Rounded corners with a light edge, a plate only as tall as the page needs, icons in the top row with full-size words, and the microphone button reads "Mic" with its mode right under it.

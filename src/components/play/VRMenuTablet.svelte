@@ -20,7 +20,7 @@
 	import { menuStickIds } from '$lib/vr/menuRegistry.js'
 	import { menuPage } from '$lib/vr/menuList.js'
 	import { TABLET as B, TABLET_MORE, tabletLayout, tabletPart, tabletWords, tabletLabel } from '$lib/vr/menuTablet.js'
-	import { shapeOutline } from '$lib/vr/menuShapes.js'
+	import { shapeOutline, boxOutline } from '$lib/vr/menuShapes.js'
 	import { OWN_STYLES, buttonLook } from '$lib/vr/menuStyles.js'
 	import { vrIconTexture } from '$lib/vr/icons.js'
 	import { vrSettingsVersion } from '$lib/vr/settingsSchema.js'
@@ -108,6 +108,18 @@
 		}
 		return geo
 	}
+	// the tablet's own plate: rounded corners, as tall as the page's buttons need; its top edge stays where it is
+	function boxOf(w: number, h: number) {
+		const key = `box|${w.toFixed(4)}|${h.toFixed(4)}`
+		let geo = plates.get(key)
+		if (!geo) {
+			geo = new THREE.ShapeGeometry(new THREE.Shape(boxOutline(w, h, B.CORNER).map(([x, y]) => new THREE.Vector2((x - 0.5) * w, (y - 0.5) * h))))
+			plates.set(key, geo)
+		}
+		return geo
+	}
+	// a shorter word where the usual one would have to shrink
+	const SHORT: Record<string, string> = { 'set:mic': 'Mic' }
 	onDestroy(() => plates.forEach((geo) => geo.dispose()))
 
 	let openedAt = 0
@@ -137,7 +149,11 @@
 		</T.Mesh>
 	{/if}
 	{@const room = w - (look.icon ? 0.021 * k : 0.008)}
-	{@const main = tabletLabel(o.nav ? label + '\u00a0›' : label, room, !!o.value, o.size)}
+	{@const said = o.value && SHORT[id] ? SHORT[id] : label}
+	{@const main = tabletLabel(o.nav ? said + '\u00a0›' : said, room, !!o.value, o.size)}
+	{@const second = o.value ? tabletWords(o.value, room, 1, (o.size ?? B.WORDS) * 0.8) : null}
+	{@const pair = !!second && 'oneLine' in main}
+	{@const split = pair && second ? (second.size - main.size) * 0.55 : 0}
 	<Text
 		name={`vrwords-${id}`}
 		text={main.text}
@@ -148,11 +164,10 @@
 		textAlign="left"
 		lineHeight={1.02}
 		anchorX="left"
-		anchorY={o.value ? 'top' : 'middle'}
-		position={[cx(x, w) - w / 2 + (look.icon ? 0.018 * k : 0.005), cy(y, h) + (o.value ? h / 2 - 0.002 : 0), 0.004]}
+		anchorY={pair ? 'bottom' : o.value ? 'top' : 'middle'}
+		position={[cx(x, w) - w / 2 + (look.icon ? 0.018 * k : 0.005), cy(y, h) + (pair ? split + 0.0004 : o.value ? h / 2 - 0.002 : 0), 0.004]}
 	/>
-	{#if o.value}
-		{@const second = tabletWords(o.value, room, 1, (o.size ?? B.WORDS) * 0.8)}
+	{#if second}
 		<Text
 			name={`vrwords-${id}-value`}
 			text={second.text}
@@ -161,29 +176,30 @@
 			maxWidth={room}
 			anchorX="left"
 			whiteSpace="nowrap"
-			anchorY="bottom"
-			position={[cx(x, w) - w / 2 + (look.icon ? 0.018 * k : 0.005), cy(y, h) - h / 2 + 0.002, 0.004]}
+			anchorY={pair ? 'top' : 'bottom'}
+			position={[cx(x, w) - w / 2 + (look.icon ? 0.018 * k : 0.005), cy(y, h) + (pair ? split - 0.0004 : -h / 2 + 0.002), 0.004]}
 		/>
 	{/if}
 {/snippet}
 
 {#if $vrMenuOpen}
 	<T.Group bind:ref={group} name="vr-quick-menu" userData={{ menuStyle: 'tablet' }}>
-		<T.Mesh name="vrtablet-plate" position={[0, 0, -0.002]}>
-			<T.PlaneGeometry args={[B.W, B.H]} />
-			<T.MeshBasicMaterial color="#11151c" transparent forceSinglePass opacity={0.94} side={THREE.DoubleSide} />
+		<T.Mesh name="vrtablet-edge" position={[0, cy(0, lay.height), -0.003]} geometry={boxOf(B.W + 0.003, lay.height + 0.003)}>
+			<T.MeshBasicMaterial color="#465266" transparent forceSinglePass opacity={0.96} side={THREE.DoubleSide} />
 		</T.Mesh>
-		<T.Mesh name="vrtablet-side" position={[cx(0, B.SIDE_W), 0, -0.001]}>
-			<T.PlaneGeometry args={[B.SIDE_W, B.H]} />
+		<T.Mesh name="vrtablet-plate" position={[0, cy(0, lay.height), -0.002]} geometry={boxOf(B.W, lay.height)}>
+			<T.MeshBasicMaterial color="#141922" transparent forceSinglePass opacity={0.96} side={THREE.DoubleSide} />
+		</T.Mesh>
+		<T.Mesh name="vrtablet-side" position={[cx(0, B.SIDE_W), cy(0, lay.height), -0.001]} geometry={boxOf(B.SIDE_W, lay.height)}>
 			<T.MeshBasicMaterial color="#0b0e13" transparent forceSinglePass opacity={0.96} side={THREE.DoubleSide} />
 		</T.Mesh>
 		{#each lay.side as s, i (s.id)}
 			{@render button(s.id, s.words, s.icon, B.SIDE.x, B.SIDE.y + i * B.SIDE.step, B.SIDE.w, B.SIDE.h, { on: lay.sideOn === s.id, size: sideWords })}
 		{/each}
 		{#each lay.top as t, i (t.item.id)}
-			{@render button(t.item.id, t.item.words, null, B.TOP.x + i * B.TOP.step, B.TOP.y, B.TOP.w, B.TOP.h, { off: t.item.off || (t.needsSelection && !lay.hasSelection), warn: WARN.has(t.item.id), shape: t.item.shape })}
+			{@render button(t.item.id, t.item.words, t.item.icon, lay.topAt[i].x, B.TOP.y, lay.topAt[i].w, B.TOP.h, { off: t.item.off || (t.needsSelection && !lay.hasSelection), warn: WARN.has(t.item.id), shape: t.item.shape })}
 		{/each}
-		{@render button(lay.out.id, lay.out.words, null, B.OUT.x, B.OUT.y, B.OUT.w, B.OUT.h, {})}
+		{@render button(lay.out.id, lay.out.words, lay.out.icon, lay.topAt[lay.top.length].x, B.TOP.y, lay.topAt[lay.top.length].w, B.TOP.h, {})}
 		<Text text={lay.title} color="#f2f5f9" fontSize={0.012} anchorX="left" anchorY="middle" position={[cx(B.GRID.x, 0) + 0.004, cy(B.TITLE_Y, 0), 0.004]} />
 		{#each lay.cells as c (c.item.id)}
 			{@render button(c.item.id, c.item.words, c.item.icon, c.x, c.y, lay.gridBox.w, lay.gridBox.h, { size: lay.gridBox.words, on: c.item.on, off: c.item.off, colour: c.item.colour, warn: WARN.has(c.item.id), nav: !!c.item.page, value: c.item.value, shape: c.item.shape })}

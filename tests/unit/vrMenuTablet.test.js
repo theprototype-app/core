@@ -58,18 +58,16 @@ describe('the tablet: what stands where', () => {
 		expect(tabletLayout(pageOf, 'scene', false, 5).more).toBe(false);
 	});
 	it('every button keeps the least size and the least space between', () => {
-		for (const k of [TABLET.SIDE, TABLET.TOP, TABLET.OUT]) expect(Math.min(k.w, k.h)).toBeGreaterThanOrEqual(0.022);
-		expect(Math.min(TABLET.GRID.w, TABLET.GRID.h)).toBeGreaterThanOrEqual(0.022);
+		for (const k of [TABLET.SIDE, TABLET.GRID, TABLET.BIG]) expect(Math.min(k.w, k.h)).toBeGreaterThanOrEqual(0.022);
+		expect(Math.min(TABLET.TOP.least, TABLET.TOP.h)).toBeGreaterThanOrEqual(0.022);
+		expect(TABLET.TOP.gap).toBeGreaterThanOrEqual(0.012);
 		expect(TABLET.SIDE.step - TABLET.SIDE.h).toBeGreaterThanOrEqual(0.012 - 1e-9);
-		expect(TABLET.TOP.step - TABLET.TOP.w).toBeGreaterThanOrEqual(0.012 - 1e-9);
 		expect(TABLET.GRID.stepX - TABLET.GRID.w).toBeGreaterThanOrEqual(0.012 - 1e-9);
 		expect(TABLET.GRID.stepY - TABLET.GRID.h).toBeGreaterThanOrEqual(0.012 - 1e-9);
 		// nothing stands outside the tablet
 		expect(TABLET.GRID.x + (TABLET.GRID.cols - 1) * TABLET.GRID.stepX + TABLET.GRID.w).toBeLessThanOrEqual(TABLET.W);
 		expect(TABLET.GRID.y + (TABLET.GRID.rows - 1) * TABLET.GRID.stepY + TABLET.GRID.h).toBeLessThanOrEqual(TABLET.H);
 		expect(TABLET.SIDE.y + (TABLET.SIDE.max - 1) * TABLET.SIDE.step + TABLET.SIDE.h).toBeLessThanOrEqual(TABLET.H);
-		expect(TABLET.TOP.x + (TABLET.TOP.max - 1) * TABLET.TOP.step + TABLET.TOP.w).toBeLessThanOrEqual(TABLET.OUT.x - 0.012 + 1e-9);
-		expect(TABLET.OUT.x + TABLET.OUT.w).toBeLessThanOrEqual(TABLET.W);
 	});
 });
 
@@ -320,5 +318,47 @@ describe('the first page: quick items of Add under its own few', () => {
 		expect(step(ids, 'q0', -1, 0)).toBe('s1'); // the side button beside that row
 		expect(step(ids, 'q3', -1, 0)).toBe('s2');
 		expect(step({ ...ids, quick: [] }, 'objects', 0, 1)).toBe('objects'); // without quick items the bottom stays the bottom
+	});
+});
+
+describe('the top row and the plate', () => {
+	it('each top button is as wide as its words need, the way out at the right edge, never nearer than 12 mm', async () => {
+		const { topBoxes, TABLET: T } = await import('../../src/lib/vr/menuTablet.js');
+		const at = topBoxes(['Undo', 'Redo', 'Duplicate', 'Close']);
+		expect(at[2].w).toBeGreaterThan(at[0].w); // the longer word has the wider button
+		expect(at[3].x + at[3].w).toBeCloseTo(T.W - T.SIDE.x, 9);
+		for (let i = 1; i < at.length; i++) expect(at[i].x - (at[i - 1].x + at[i - 1].w)).toBeGreaterThanOrEqual(0.012 - 1e-9);
+		// full-size words fit beside the icon in each
+		// the usual four are not shrunk: each keeps the room its own words asked for
+		const { wordsWidth } = await import('../../src/lib/vr/menuTablet.js');
+		for (const [i, w] of ['Undo', 'Redo', 'Duplicate', 'Close'].entries()) expect(at[i].w, w).toBeCloseTo(Math.max(T.TOP.least, wordsWidth(w, T.WORDS) + 0.025), 9);
+		expect(wordsWidth('Undo', 1)).toBeGreaterThan(wordsWidth('till', 1)); // letters count by their kind
+		// words that cannot all fit shrink their buttons alike, still inside the tablet and apart
+		const tight = topBoxes(['A very long first job', 'Another long job here', 'And a third long one', 'Close']);
+		expect(tight[3].x + tight[3].w).toBeLessThanOrEqual(T.W - T.SIDE.x + 1e-9);
+		for (let i = 1; i < tight.length; i++) expect(tight[i].x - (tight[i - 1].x + tight[i - 1].w)).toBeGreaterThanOrEqual(0.012 - 1e-9);
+		expect(topBoxes(['Close'])[0].w).toBeGreaterThanOrEqual(0.022);
+	});
+	it('the plate is as tall as its buttons need, never shorter than the side column, never taller than the tablet', async () => {
+		const { tabletLayout: lay, TABLET: T } = await import('../../src/lib/vr/menuTablet.js');
+		const it_ = (/** @type {string} */ id, /** @type {string | null} */ page = null) => /** @type {any} */ ({ id, words: id, icon: null, shape: null, value: '', page, colour: null, on: false, off: false, press: () => {} });
+		const pages = /** @type {Record<string, any[]>} */ ({ root: [it_('objects'), it_('nav:add', 'add'), it_('nav:few', 'few'), it_('nav:p3', 'p3'), it_('nav:p4', 'p4'), it_('nav:settings', 'settings'), it_('chat')], add: Array.from({ length: 30 }, (_, i) => it_('a' + i)), few: [it_('one')], object: [] });
+		const pageOf = (/** @type {string} */ page) => /** @type {any} */ ({ page, title: page, out: { id: 'close', words: 'Close', icon: 'x' }, items: pages[page] ?? [] });
+		const few = lay(pageOf, 'few', false, 0);
+		const sideFoot = T.SIDE.y + (few.side.length - 1) * T.SIDE.step + T.SIDE.h + T.FOOT;
+		expect(few.side.length).toBe(T.SIDE.max);
+		expect(sideFoot).toBeGreaterThan(T.BIG.y + T.BIG.h + T.FOOT); // premise: the one button alone would need less
+		const full = lay(pageOf, 'add', false, 0);
+		expect(few.height).toBeCloseTo(sideFoot, 9); // one button: the side column decides
+		expect(full.height).toBeGreaterThan(few.height); // twelve buttons need more
+		expect(full.height).toBeCloseTo(T.GRID.y + (T.GRID.rows - 1) * T.GRID.stepY + T.GRID.h + T.FOOT, 9);
+		for (const l of [few, full, lay(pageOf, 'root', false, 0)]) expect(l.height).toBeLessThanOrEqual(T.H + 1e-9);
+	});
+	it('beside a value line a label stays one line at full size when it fits', async () => {
+		const { tabletLabel, TABLET: T } = await import('../../src/lib/vr/menuTablet.js');
+		const room = T.GRID.w - 0.021;
+		expect(tabletLabel('Mic', room, true)).toMatchObject({ size: T.WORDS, oneLine: true, cut: false });
+		expect(tabletLabel('Both grips scale the world', room, true)).not.toHaveProperty('oneLine');
+		expect(tabletLabel('One-handed', room, true)).not.toHaveProperty('oneLine'); // ten letters with a capital draw wider than the room
 	});
 });

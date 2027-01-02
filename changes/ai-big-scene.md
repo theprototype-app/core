@@ -1,1 +1,2 @@
 - **Fixed:** an AI that joins a scene of more than 3,000 objects gets it. It used to wait without end, because the question "Load all?" stood on its own page, where nobody could answer. Past 10,000 objects nothing is loaded there, and the AI is told so.
+- **Fixed:** the line "Loading" no longer stays up when somebody rejoins and everything is there already.

@@ -59,6 +59,7 @@ h.run(async () => {
 	await B.page.waitForTimeout(1500);
 	const st = await status(B);
 	h.check(st.loading === false && !st.objects, `2.2 and nothing loads (${JSON.stringify({ loading: st.loading, objects: st.objects, line: st.loadingLine })})`);
+	await h.eventually(() => status(B), (s) => !s.loadingLine, '2.2b and no loading line stays up', 8000);
 	h.check((await names(B)).length === 0, `2.3 nothing of it is in the scene, not half of it either (${JSON.stringify(await names(B))})`);
 
 	console.log('\n=== 3. afterwards ===');

@@ -39,12 +39,12 @@ const GROUP_ALIASES = /** @type {Record<string, string>} */ ({ system: 'settings
  * @param {{id: string, group?: string, label: string | (() => string), order?: number,
  *   ring?: string, action?: () => void, active?: () => boolean,
  *   color?: string, closes?: boolean, visible?: () => boolean,
- *   disabled?: () => boolean, icon?: string | (() => string), value?: () => string}} entry
+ *   disabled?: () => boolean, icon?: string | (() => string), value?: () => string, shape?: string}} entry
  * `ring` makes it a navigation sector into that sub-ring; `color` renders the
  * sector as a swatch; `closes` closes the menu after the action runs;
  * `disabled` greys the sector out and blocks activation (D4). 36: `icon` = a lucide name (the
  * desktop menu's icon for the same command, drawn above the label); `value` = a second, smaller
- * line (a setting's current value).
+ * line (a setting's current value). `shape` = the button shape it asks a menu style for (menuList.js MENU_SHAPES).
  */
 export function registerVRMenuEntry(entry) {
 	const group = GROUP_ALIASES[entry.group ?? 'root'] ?? entry.group ?? 'root';

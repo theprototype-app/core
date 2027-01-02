@@ -320,6 +320,7 @@ export const DEBUG_HOOKS = [
 	['toolbarSlots', () => import('./toolbarSlots')],
 	['textSelection', () => import('./textSelection')],
 	['vrRadialMenu', () => import('./vr/vrRadialMenu')],
+	['menuList', () => import('./vr/menuList.js')],
 	['vrBindings', () => import('./vr/bindings.js')],
 	['cardArm', () => import('./vr/cardArm.js')],
 	['vrSettingsSchema', () => import('./vr/settingsSchema.js')],

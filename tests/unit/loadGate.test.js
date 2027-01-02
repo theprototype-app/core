@@ -155,6 +155,18 @@ describe('a play link that only joins a session', () => {
 		expect(seen.view).toBe(null);
 	});
 
+	it('a list that is announced and closed in the same moment leaves no line behind (all of it here already, or not loaded)', async () => {
+		source.broken = false;
+		const { gate, seen } = await page();
+		const { loading, loadingcount } = /** @type {any} */ (await import('../../src/stores/appStore'));
+		gate.startLoadGate();
+		loading.set(['a', 'b']);
+		loadingcount.set(2);
+		loading.set([]);
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(seen.view).toBe(null);
+	});
+
 	it('the play page draws that line, for a joined player only and never over the screen or a scene file', () => {
 		const src = readFileSync(new URL('../../src/PlayApp.svelte', import.meta.url), 'utf8');
 		expect(src).toMatch(/<Lazy load=\{loadSceneLoadBar\} when=\{!\$loadHeld && !\$sceneLoad && \(!!\$sessionHost \|\| \$waitingForApproval\.length > 0\)\} \/>/);

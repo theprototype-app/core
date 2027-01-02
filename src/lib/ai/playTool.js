@@ -482,7 +482,8 @@ async function runCheck(plan, places, by, owner) {
 		const gameBefore = structuredClone(get(gs.gameState));
 		const hudBefore = structuredClone(get(hud.hudRuntime));
 		const hudValuesBefore = structuredClone(get(hud.hudValues));
-		const startedAt = Date.now();
+		const startedAt = Date.now(); // the diagnostics' clock
+		const t0Ms = performance.now(); // the length: a clock set during the run does not count
 		const t0 = structuredClone(get(flowStore.flowTriggers));
 		const began = await startPlay(false, by, null);
 		if (!began.changed) return began;
@@ -587,7 +588,7 @@ async function runCheck(plan, places, by, owner) {
 		return {
 			checked: true,
 			playing: playing(),
-			seconds: Math.round((Date.now() - startedAt) / 100) / 10,
+			seconds: Math.round((performance.now() - t0Ms) / 100) / 10,
 			...(endedEarly ? { endedEarly: joined ? 'someone joined the session' : 'the person ended Play' } : {}),
 			...(stops.length ? { stops } : {}),
 			screen: screenShape(),

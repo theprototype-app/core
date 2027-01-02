@@ -126,6 +126,7 @@ export function toolName(tool) {
  * @property {() => string|null} host
  * @property {() => {node: string, message: string}[]} [scriptErrors] mcp-fix: Script nodes that are failing now
  * @property {() => {name: string, where: string, message: string}[]} [behaviourErrors] 1.2: the scene's failing behaviours
+ * @property {() => {here: number, more: number, total: number, limit: number} | null} [sceneTooBig] what this page did not load: more objects than an AI's own page takes
  * @property {() => {line: string, failed: string[]} | null} [loadingLine] the loading line shown now (play/loadHold.js loadView), or null
  * @property {() => any} [sceneBudget] 1.6.0 (mcp-shapes): the compact scene budget status carries
  * @property {() => any[]} [recentLogs] (roadmap 85, R3) the newest errors / warnings / toasts status carries as `logs`
@@ -424,6 +425,13 @@ export function createAgentCore(deps) {
 		return now ? { loading: true, objects: { arrived: now.arrived, total: now.total }, ...said, ...failed } : { loading: false, ...said, ...failed };
 	}
 
+	/** `{sceneTooBig}` when the scene, or a part of it, was past what an AI's own page loads, else nothing */
+	function tooBig() {
+		const t = deps.sceneTooBig?.();
+		if (t?.here) return { sceneTooBig: t.more + ' more objects were not loaded here: the scene would have ' + t.total + ', an AI\'s own page takes up to ' + t.limit + '. What list_scene shows is not all of it.' };
+		return t ? { sceneTooBig: 'This scene has ' + t.total + ' objects. An AI\'s own page loads scenes of up to ' + t.limit + ', so none of it was loaded here: what list_scene shows is not the scene. Ask for a smaller scene, or work in the person\'s own tab.' } : {};
+	}
+
 	/** mcp-fix: `{scriptErrors}` when a Script node is failing, else nothing */
 	function scriptErrors() {
 		try {
@@ -504,6 +512,7 @@ export function createAgentCore(deps) {
 			...(room ? { scene: room.scene, hostScene: room.hostScene, withHost: room.withHost, following: room.following } : {}),
 			// 1.2 (41): right after a join the snapshot is still arriving — say so until it has landed
 			...loadingState(),
+			...tooBig(),
 			// 1.2 (41): the host left and nobody is here — paused, and until when it waits for them
 			...(hostAwayNow() ? { hostAway: hostAwayNow(), withHost: false } : {}),
 			// 55 (41's gem test): a behaviour that throws says so here, not only in the runtime's instance list

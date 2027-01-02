@@ -7,7 +7,7 @@ import { loadSoft } from '../softbody/softProps.js';
 import { busyHooks, heardBeforeHeal } from '$lib/lockHeld'; // plan 90 A2
 import { sessionNow } from '$lib/sessionClock';
 import { stampsClearedAt, editedAt, KNOWN_SENT } from '$lib/editStamps'; // an agent's drop-time edits
-import { sendObjects, lockRestore, userData, spectator, cameraSettings, createObject, objectParameters, applyClearScene, deleteObject, dropQueuedObject, colorObject, createLoader, handleDisconnected } from '../commandsHandler.svelte';
+import { sendObjects, lockRestore, userData, spectator, cameraSettings, createObject, objectParameters, applyClearScene, deleteObject, dropQueuedObject, colorObject, createLoader, handleDisconnected, partOfTooBig } from '../commandsHandler.svelte';
 import { createGroup, changeName, moveGeometry, moveCamera } from '$lib/geometries.svelte';
 import { applySeed } from '$lib/sessionSeedSync.js';
 import { markLatticesDirty } from '$lib/lattice/latticeMark.js'; // 111 deform
@@ -290,6 +290,7 @@ export const APPLY = {
 		addMessage({message: data.message, type: data.type, sender: data.sender});
 	},
 	group(self, conn, data, dispatch) {
+		if (partOfTooBig(data.uuid, data.groupparent)) return; // an AI's page does not load this scene
 		// `override` (R22 round 32) rides an ARRIVAL HEAL only — see sendObject
 		// protocol 2 (NET-10): a group arrives as its record (name, parent, pose), never as a command
 		createGroup(undefined, data.uuid, data.group, data.name, data.groupparent, data.pos, data.rot, data.scale, data.override);
@@ -823,6 +824,7 @@ export const APPLY = {
 		if (ok()) sendMissed(self.connections[conn.peer] ?? conn, data.from, data.known, data.again, ok); // (the link we keep for them, not the one it came in on)
 	},
 	objectfile(self, conn, data, dispatch) {
+		if (partOfTooBig(data.uuid, data.groupuuid)) return; // as with group
 		applyObjectFile(data, { inbound: true });
 	},
 	behavior(self, conn, data, dispatch) {

@@ -479,9 +479,9 @@ describe('set_post', () => {
 		asAgent();
 		const asked = await call('set_post', { enabled: false });
 		setTimeout(() => confirmGate.handleConfirmRelay('h', { type: 'agentconfirmans', id: asked.confirmId, allow: false }), 20);
-		const t0 = Date.now();
+		const t0 = performance.now();
 		const denied = await call('set_post', { confirmId: asked.confirmId, wait: 30 });
-		expect(Date.now() - t0).toBeLessThan(5000);
+		expect(performance.now() - t0).toBeLessThan(5000);
 		expect(denied.denied).toBe(true);
 		expect(denied.status).toBe('denied');
 		expect(stack().length).toBe(0);

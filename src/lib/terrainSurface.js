@@ -832,18 +832,20 @@ function layoutScatter(object, holder, sets) {
 				// (a primitive, a low-poly rock) stays ONE draw call per source, as the lane built it.
 				const lodded = trianglesOfGeo(part.geometry) >= EXPLICIT_MIN_TRIANGLES;
 				for (const cell of lodded ? cellsOf(mine.map((k) => all[k]), b).map((ids) => ids.map((i) => mine[i])) : [mine]) {
-					const mesh = new THREE.InstancedMesh(part.geometry, part.material, cell.length);
+					// the matrices go in as one array: three's constructor and setMatrixAt write 2 000 of them in 3 ms and more,
+					// every frame of a brush stroke
+					const at = new Float32Array(cell.length * 16);
+					cell.forEach((k, i) => at.set(matrices[k].elements, i * 16));
+					const mesh = new THREE.InstancedMesh(part.geometry, part.material, 0);
+					mesh.instanceMatrix = new THREE.InstancedBufferAttribute(at, 16);
+					mesh.count = cell.length;
 					mesh.name = 'terrain-scatter:' + set.id;
 					mesh.castShadow = true;
 					mesh.receiveShadow = true;
 					mesh.userData.scatterSet = set.id;
 					// 51: which instance each slot of this mesh draws ('g12' / 'p3') — the edit tools pick by it
 					mesh.userData.instanceIds = cell.map((k) => all[k].id);
-					cell.forEach((k, i) => {
-						mesh.setMatrixAt(i, matrices[k]);
-						if (colors) mesh.setColorAt(i, colors[k]);
-					});
-					mesh.instanceMatrix.needsUpdate = true;
+					if (colors) cell.forEach((k, i) => mesh.setColorAt(i, colors[k]));
 					if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
 					mesh.computeBoundingSphere();
 					holder.add(mesh);

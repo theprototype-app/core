@@ -95,6 +95,34 @@ h.run(async () => {
 	const label = await read('vr-mode-label', 0);
 	h.check(label && label.level < 0.01 && label.front > 0.99, `2. the mode label over a hand: upright, facing the eyes (${JSON.stringify(label)})`);
 
+	console.log('\n=== 2b. a controller lying beside a bare hand: the hand stays a hand ===');
+	// a headset can list a second source with the same hand name (a controller put down, still tracked). The slot holds the hand.
+	for (const side of ['right', 'left']) {
+		await set('vrMenuHand', side);
+		await g((side) => {
+			let r; window.__tp.test.v1.globalRenderer.subscribe((v) => (r = v))();
+			const session = r.xr.getSession(), proto = Object.getPrototypeOf(session), own = Object.getOwnPropertyDescriptor(proto, 'inputSources');
+			const lying = { handedness: side, hand: null, targetRayMode: 'tracked-pointer', profiles: ['lying-controller'], gamepad: { axes: [0, 0, 0, 0], buttons: Array.from({ length: 7 }, () => ({ pressed: false, touched: false, value: 0 })) } };
+			Object.defineProperty(session, 'inputSources', { configurable: true, get() { return [lying, ...own.get.call(this)]; } });
+		}, side);
+		const listed = await g(() => window.__tp.test.v1.vrHands.handInputDebug().sources.join());
+		h.check(listed.startsWith(side + ':controller') && listed.includes(side + ':hand'), `premise: the list names a ${side} controller first and the ${side} hand after it (${listed})`);
+		for (const [name, store, lift] of [MENUS[4], MENUS[0], MENUS[3]]) {
+			await open(store);
+			const bad = [];
+			for (const [yaw, pitch, roll] of WRISTS) {
+				await pose('hands', side, at[side], yaw, pitch, roll);
+				await iwer.frames(page, 5);
+				const m = await read(name, lift);
+				if (!m || m.up < 0.7 || m.level > 0.01 || m.front < 0.995 || m.away > 0.45) bad.push(JSON.stringify(m));
+			}
+			h.check(!bad.length, `2b. ${name}, ${side} hand with a controller lying beside it: upright and facing the eyes (${bad.join(' ') || 'all ' + WRISTS.length})`);
+			await set(store, false);
+		}
+		h.check((await g((side) => window.__tp.test.v1.vrHands.isTrackedHand(side), side)) === true, `2b. the ${side} hand counts as a bare hand`);
+		await g(() => { let r; window.__tp.test.v1.globalRenderer.subscribe((v) => (r = v))(); delete r.xr.getSession().inputSources; });
+	}
+
 	console.log('\n=== 3. back to controllers ===');
 	await g(() => (window.__iwer.device.primaryInputMode = 'controller'));
 	await g(() => window.__tp.test.v1.vrWindowPoses?.resetWindowPoses());

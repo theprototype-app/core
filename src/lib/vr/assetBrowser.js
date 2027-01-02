@@ -34,6 +34,7 @@ import { pointerHand, oneHandedHand } from './bindings.js';
 import { hapticPulse } from './haptics.js';
 import { beginVRPlace, cancelVRPlace, vrPlacing, rayPlace } from './placeRay.js';
 import { drawAssetPanel, hitAtUv, PANEL_PX, PAGE_SIZE } from './assetBrowserDraw.js';
+import { sourceOfHand } from './core.js';
 
 /** the radial entry: Add ▸ Assets */
 export const RADIAL_ENTRY = { id: 'assets', group: 'add', order: 6.5 };
@@ -326,11 +327,7 @@ async function loadTab() {
 // ---- actions -------------------------------------------------------------------------------------------
 /** what a hand is: a tracked hand (no controller) @param {string | null | undefined} hand */
 function sourceIsHand(hand) {
-	const r = /** @type {any} */ (get(globalRenderer));
-	const session = r?.xr?.getSession?.();
-	if (!session || !hand) return false;
-	for (const s of session.inputSources) if (s.handedness === hand) return !!s.hand;
-	return false;
+	return !!sourceOfHand(hand, /** @type {any} */ (get(globalRenderer)))?.hand;
 }
 
 /** the handedness of controller slot `index` @param {number} index @returns {'left' | 'right'} */

@@ -124,8 +124,23 @@ export function shouldSendHands(s) {
  * slot order after a hands<->controllers swap (194), so match by the slot's stamped
  * handedness rather than indexing inputSources by the slot. @param {number} slot */
 export function axesForSlot(slot) {
-	const session = renderer?.xr.getSession();
-	const hand = renderer?.xr.getController(slot)?.userData?.handedness;
-	const src = session && hand ? [...session.inputSources].find((s) => s.handedness === hand) : null;
-	return src?.gamepad?.axes ?? [];
+	return sourceOfHand(renderer?.xr.getController(slot)?.userData?.handedness)?.gamepad?.axes ?? [];
+}
+
+/**
+ * The input source of a hand: the one its controller SLOT holds (stamped at 'connected'). A headset can list two
+ * sources with one handedness (a tracked hand, and a controller lying beside it); the first of the list by name was
+ * then the wrong one part of the time, and a panel beside a bare hand took the controller's tilt. Falls back to the
+ * list while no slot is stamped. @param {string | null | undefined} hand @param {any} [r] a renderer (default: the VR one)
+ * @returns {any}
+ */
+export function sourceOfHand(hand, r = renderer) {
+	const session = r?.xr?.getSession?.();
+	if (!session || !hand) return null;
+	const live = Array.from(session.inputSources);
+	for (let i = 0; i < 2; i++) {
+		const data = r.xr.getController(i)?.userData;
+		if (data?.handedness === hand && data.source && live.includes(data.source)) return data.source;
+	}
+	return live.find((/** @type {any} */ s) => s.handedness === hand) ?? null;
 }

@@ -1,0 +1,1 @@
+- **No more hard line where the ground meets the sky.** A scene with its own ground ended in a sharp pale edge against the blue. The far part of the ground now runs out into the sky, in the normal and the Cinematic view, and the ground inside your scene stays as it was. How much is up to you: Environment, Ground, "Fade into the sky", and 0 is the old look.

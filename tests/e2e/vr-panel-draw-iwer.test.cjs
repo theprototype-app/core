@@ -213,10 +213,11 @@ h.run(async () => {
 	}
 	console.log('\n=== 7. freed ===');
 	const memory = () => g(() => { let r; window.__tp.test.v1.globalRenderer.subscribe((v) => (r = v))(); return [r.info.memory.geometries, r.info.memory.textures]; });
-	const all = (v) => g((v) => { for (const k of ['vrPropsPanelOpen', 'vrSettingsPanelOpen', 'vrMenuOpen']) window.__tp.test.v1[k].set(v); }, v);
-	await all(true), await settle(), await all(false), await settle();
+	// Settings and Properties share one place, so each is opened by itself
+	const round = async (n) => { for (const k of ['vrPropsPanelOpen', 'vrSettingsPanelOpen', 'vrMenuOpen']) for (const v of [true, false]) await g(([k, v]) => window.__tp.test.v1[k].set(v), [k, v]), await iwer.frames(P, v ? n : 4); };
+	await round(30), await settle();
 	const before = await memory();
-	for (let i = 0; i < 10; i++) await all(true), await iwer.frames(P, 12), await all(false), await iwer.frames(P, 4);
+	for (let i = 0; i < 10; i++) await round(12);
 	await settle();
 	const after = await memory();
 	h.check(after[0] <= before[0] && after[1] <= before[1], `7. ten times open and closed: geometries, textures ${before} then ${after}`);

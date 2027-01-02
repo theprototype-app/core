@@ -36,13 +36,15 @@ import * as THREE from 'three';
 import { compileAsync } from '../render/compile.js';
 import { QUALITY, SSR_MIN_SIDE } from './cinematicCore.js';
 import { lightFilter } from './lightFilter.js';
+import { get } from 'svelte/store';
+import { objectsGroup } from '../../stores/sceneStore';
 import { HELPER_LAYER } from '../helperLayer.js';
 
 /** the lighting numbers per step (100-light presets "medium" / "high"; GI intensity as tuned there) */
 const LIGHT = { slices: 2, steps: 8, giIntensity: 10, aoIntensity: 1, radius: 12, thickness: 1, ssrMaxDistance: 6, ssrIntensity: 1, dielectric: 0.25 };
 
 /**
- * @param {{ W: any, T: any, renderer: any, scene: any, camera: any, quality: import('./cinematicCore.js').Quality, smallTargets?: boolean, lighting?: { gi: boolean, ssr: boolean, scale: number }, baked?: boolean, outline?: () => { selected: any[], locked: any[], colors?: { selected?: any, locked?: any } }, fx?: { layer: number, count: number, setSceneDepth: (tex: any) => void, setHair: (tex: any) => void, setWaterDepth: (tex: any) => void } | null, water?: { layer: number, count: number, under: Record<string, any>, setSceneTextures: (color: any, depth: any) => void } | null, lines?: { texture: any, render: (camera: any, depth: any) => void } | null }} o
+ * @param {{ W: any, T: any, renderer: any, scene: any, camera: any, quality: import('./cinematicCore.js').Quality, smallTargets?: boolean, lighting?: { gi: boolean, ssr: boolean, scale: number }, baked?: boolean, outline?: () => { selected: any[], locked: any[], colors?: { selected?: any, locked?: any } }, fx?: { layer: number, count: number, drawn: () => any[], setSceneDepth: (tex: any) => void, setHair: (tex: any) => void, setWaterDepth: (tex: any) => void } | null, water?: { layer: number, count: number, under: Record<string, any>, setSceneTextures: (color: any, depth: any) => void } | null, lines?: { texture: any, render: (camera: any, depth: any) => void } | null }} o
  */
 export async function buildPipeline(o) {
 	const { W, T, renderer, scene, camera } = o;
@@ -206,9 +208,13 @@ export async function buildPipeline(o) {
 	 * UN-JITTERED camera (TRAA jitters the camera for the whole pipeline through its view offset; these twins are not
 	 * accumulated by it, so a jittered twin would shimmer by a sub-pixel every frame); skipped while there are none (one
 	 * empty render clears what the last one left). Returns the pass's colour, premultiplied.
-	 * @param {number} layer @param {() => number} count @param {string} key */
-	function ownPass(layer, count, key) {
-		const own = pass(scene, camera);
+	 * `drawn` = exactly what it draws: then it walks these alone. Walking the whole scene a second time, with its hooks
+	 * (lod.js swaps every pack model in and out), cost more than a millisecond of processor time in a town.
+	 * @param {number} layer @param {() => number} count @param {string} key @param {(() => any[]) | null} [drawn] */
+	function ownPass(layer, count, key, drawn = null) {
+		const root = drawn ? new W.Scene() : scene;
+		if (drawn) root.matrixWorldAutoUpdate = false; // the scene pass has just moved everything
+		const own = pass(root, camera);
 		const layers = new W.Layers();
 		layers.set(layer);
 		own.setLayers(layers);
@@ -217,14 +223,23 @@ export async function buildPipeline(o) {
 		own.lighting = new renderer.lighting.constructor();
 		const clear = new W.Color();
 		let empty = false;
+		let used = false;
+		const size = new W.Vector2();
 		const draw = own.updateBefore.bind(own);
 		own.updateBefore = (/** @type {any} */ frame) => {
 			if (!count()) {
 				if (empty) return;
 				empty = true;
 			} else empty = false;
-			// the render that clears must see nothing: the marks are still there when the camera stops seeing them
-			empty ? layers.disableAll() : layers.set(layer);
+			used ||= !empty;
+			if (drawn) {
+				root.children = empty ? [] : drawn().filter((o) => shownIn(o, scene));
+				root.fog = scene.fog;
+				root.overrideMaterial = scene.overrideMaterial;
+			}
+			// until there is something to draw it takes no memory: a few pixels, cleared
+			renderer.getDrawingBufferSize(size);
+			own.setResolutionScale(used ? 1 : Math.min(1, 4 / Math.max(1, Math.min(size.x, size.y))));
 			const bg = scene.background;
 			renderer.getClearColor(clear);
 			const alpha = renderer.getClearAlpha();
@@ -250,7 +265,10 @@ export async function buildPipeline(o) {
 	 * away it is, or 0 when it shows through everything (depthTest off). Not asked for by a camera that does not see them
 	 * (Play, a photo, a cover): then nothing is drawn. @param {any} under */
 	function marksOver(under) {
-		const c = ownPass(HELPER_LAYER, () => (seesMarks(camera) ? 1 : 0), 'marksPass');
+		const find = marksFinder(scene, () => get(objectsGroup));
+		/** @type {any[]} */
+		let marks = [];
+		const c = ownPass(HELPER_LAYER, () => (marks = seesMarks(camera) ? find() : []).length, 'marksPass', () => marks);
 		const own = nodes.marksPass;
 		own.setMRT(mrt({ output, away: markDepth(T) }));
 		const away = own.getTexture('away');
@@ -267,7 +285,7 @@ export async function buildPipeline(o) {
 		fx.setSceneDepth(scenePass.getTexture('depth'));
 		fx.setHair(o.lines?.texture ?? null);
 		fx.setWaterDepth(nodes.waterPass?.getTexture('depth') ?? null);
-		const c = ownPass(fx.layer, () => fx.count, 'fxPass');
+		const c = ownPass(fx.layer, () => fx.count, 'fxPass', () => fx.drawn());
 		return { img: vec4(under.rgb.mul(c.a.oneMinus()).add(c.rgb), under.a), a: c.a };
 	}
 
@@ -456,10 +474,39 @@ const velocityOut = (T, baked) => T.vec4(T.velocity.xy, T.float(baked), T.metaln
 const MARKS = 1 << HELPER_LAYER;
 /** the layers of the scene pass: all the camera sees but the editor's marks @param {any} camera */
 export const sceneMask = (camera) => camera.layers.mask & ~MARKS;
+/**
+ * The editor's marks in a scene, for every picture: they stand beside the person's objects, so only what is beside is
+ * walked each time; among the objects (a module's) they are looked for once in a while.
+ * @param {any} scene @param {() => any} objects the group of the person's objects @returns {() => any[]} */
+export function marksFinder(scene, objects) {
+	/** @type {any[]} */
+	let inside = [];
+	let n = 0;
+	const walk = (/** @type {any} */ o, /** @type {any[]} */ out, /** @type {any} */ leave) => {
+		if (!o.visible || o === leave) return out;
+		if (o.layers.mask & MARKS && (o.isMesh || o.isLine || o.isPoints || o.isSprite)) out.push(o); // what hangs on it is drawn with it
+		else for (const c of o.children) walk(c, out, leave);
+		return out;
+	};
+	return () => {
+		const group = objects();
+		if (n++ % 30 === 0) inside = group ? walk(group, [], null) : [];
+		return [...walk(scene, [], group), ...inside];
+	};
+}
 /** @param {any} camera */
 export const seesMarks = (camera) => (camera.layers.mask & MARKS) !== 0;
 /** a mark's depth as the scene's depth buffer counts it, 0 for one that is drawn through everything @param {any} T */
 const markDepth = (T) => T.Fn((/** @type {any} */ b) => T.vec4(b.material.depthTest === false ? T.float(0) : T.viewZToPerspectiveDepth(T.positionView.z, T.cameraNear, T.cameraFar), 0, 0, 1))();
+
+/** is it in this scene, with nothing above it hidden @param {any} o @param {any} scene */
+export function shownIn(o, scene) {
+	for (let p = o; p; p = p.parent) {
+		if (!p.visible) return false;
+		if (p === scene) return true;
+	}
+	return false;
+}
 
 /** how much of the pixel a surface covers: its opacity, 1 for every opaque material @param {any} T */
 const coverage = (T) => T.Fn((/** @type {any} */ b) => (b.isOpaque() ? T.float(1) : T.diffuseColor.a))();

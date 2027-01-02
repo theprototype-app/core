@@ -33,6 +33,7 @@ describe('the editor grid in the Cinematic view', () => {
 		expect(twin().isMesh).toBe(true);
 		expect(twin().layers.mask).toBe((1 << 27) | 0);
 		expect([...fx.guests]).toEqual([twin()]);
+		/** @type {any[]} */
 		const depth = [];
 		twin().material.opacityNode.traverse((/** @type {any} */ n) => n.isTextureNode && depth.push(n.value));
 		expect(depth).toContain(fx.sceneDepth.value);

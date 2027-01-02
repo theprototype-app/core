@@ -160,7 +160,7 @@ export function createSwapper(W, scene, fx = null, T = null) { // exported for t
 
 	/** @param {any} g the editor grid (threlte's Grid: a plane with a ShaderMaterial) */
 	function gridTwin(g) {
-		const twin = createGridTwin(W, T, g, fx?.guests && fx);
+		const twin = createGridTwin(W, T, g, fx?.guests ? /** @type {any} */ (fx) : undefined);
 		fx?.guests?.add(twin);
 		g.parent?.add(twin);
 		g.visible = false;

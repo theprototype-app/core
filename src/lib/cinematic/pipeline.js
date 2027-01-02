@@ -36,6 +36,9 @@ import * as THREE from 'three';
 import { compileAsync } from '../render/compile.js';
 import { QUALITY, SSR_MIN_SIDE } from './cinematicCore.js';
 import { lightFilter } from './lightFilter.js';
+import { get } from 'svelte/store';
+import { objectsGroup } from '../../stores/sceneStore';
+import { HELPER_LAYER } from '../helperLayer.js';
 
 /** the lighting numbers per step (100-light presets "medium" / "high"; GI intensity as tuned there) */
 const LIGHT = { slices: 2, steps: 8, giIntensity: 10, aoIntensity: 1, radius: 12, thickness: 1, ssrMaxDistance: 6, ssrIntensity: 1, dielectric: 0.25 };
@@ -69,6 +72,12 @@ export async function buildPipeline(o) {
 	scenePass.setMRT(targets);
 	scenePass.getTexture('normal').type = W.UnsignedByteType;
 	if (gi) scenePass.getTexture('diffuseColor').type = W.UnsignedByteType;
+	// the editor's own marks (light balls, camera frames) are not part of the scene: no reflection, bounced light or soft shadow has them
+	const sceneLayers = new W.Layers();
+	scenePass.setLayers(sceneLayers);
+	/** before each picture: what the camera sees, without the marks @returns {void} */
+	const withoutMarks = () => void (sceneLayers.mask = sceneMask(camera));
+	withoutMarks();
 	const color = scenePass.getTextureNode('output');
 	const depth = scenePass.getTextureNode('depth');
 	// a post node runs on the full-screen quad's own camera: the scene camera's matrices go in as uniforms (the same
@@ -162,6 +171,7 @@ export async function buildPipeline(o) {
 		shown = f.img;
 		drawn = drawn ? max(drawn, f.a) : f.a;
 	}
+	shown = marksOver(shown);
 	// only light brighter than white paper glows: at 0.85 every lit white surface did, and its haze lay over the blacks as milk
 	const glow = bloom(shown, 0.25, 0.4, 1.5);
 	nodes.bloom = glow;
@@ -259,6 +269,26 @@ export async function buildPipeline(o) {
 		};
 		nodes[key] = own;
 		return own.getTextureNode('output');
+	}
+
+	/**
+	 * The editor's marks over the lit picture, each pixel tested against the scene's depth: a mark says itself how far
+	 * away it is, or 0 when it shows through everything (depthTest off). Not asked for by a camera that does not see them
+	 * (Play, a photo, a cover): then nothing is drawn. @param {any} under */
+	function marksOver(under) {
+		const find = marksFinder(scene, () => get(objectsGroup));
+		/** @type {any[]} */
+		let marks = [];
+		const c = ownPass(HELPER_LAYER, () => (marks = seesMarks(camera) ? find() : []).length, 'marksPass', () => marks);
+		const own = nodes.marksPass;
+		own.setMRT(mrt({ output, away: markDepth(T) }));
+		const away = own.getTexture('away');
+		[away.type, away.format] = [W.FloatType, W.RedFormat];
+		const ground = depth.sample(T.screenUV).x;
+		const front = nodes.waterPass ? T.min(ground, nodes.waterPass.getTextureNode('depth').sample(T.screenUV).x) : ground;
+		const seen = own.getTextureNode('away').x.lessThanEqual(front.add(1e-6));
+		const a = T.select(seen, c.a, T.float(0));
+		return vec4(under.rgb.mul(a.oneMinus()).add(T.select(seen, c.rgb, vec3(0, 0, 0))), under.a);
 	}
 
 	/** the fx pass (particles, bursts, bubbles: fxCover.js) over `under` @param {any} fx @param {any} under */
@@ -388,6 +418,7 @@ export async function buildPipeline(o) {
 				if (s.colors?.selected) selColor.value.copy(s.colors.selected);
 				if (s.colors?.locked) lockColor.value.copy(s.colors.locked);
 			}
+			withoutMarks();
 			pipeline.render();
 		},
 		dispose() {
@@ -450,6 +481,34 @@ export function bakedMrt(T) {
 
 /** the velocity target: motion (xy), 1 on baked light (z), metalness (w) @param {any} T @param {0 | 1} baked */
 const velocityOut = (T, baked) => T.vec4(T.velocity.xy, T.float(baked), T.metalness);
+
+const MARKS = 1 << HELPER_LAYER;
+/** the layers of the scene pass: all the camera sees but the editor's marks @param {any} camera */
+export const sceneMask = (camera) => camera.layers.mask & ~MARKS;
+/**
+ * The editor's marks in a scene, for every picture: they stand beside the person's objects, so only what is beside is
+ * walked each time; among the objects (a module's) they are looked for once in a while.
+ * @param {any} scene @param {() => any} objects the group of the person's objects @returns {() => any[]} */
+export function marksFinder(scene, objects) {
+	/** @type {any[]} */
+	let inside = [];
+	let n = 0;
+	const walk = (/** @type {any} */ o, /** @type {any[]} */ out, /** @type {any} */ leave) => {
+		if (!o.visible || o === leave) return out;
+		if (o.layers.mask & MARKS && (o.isMesh || o.isLine || o.isPoints || o.isSprite)) out.push(o); // what hangs on it is drawn with it
+		else for (const c of o.children) walk(c, out, leave);
+		return out;
+	};
+	return () => {
+		const group = objects();
+		if (n++ % 30 === 0) inside = group ? walk(group, [], null) : [];
+		return [...walk(scene, [], group), ...inside];
+	};
+}
+/** @param {any} camera */
+export const seesMarks = (camera) => (camera.layers.mask & MARKS) !== 0;
+/** a mark's depth as the scene's depth buffer counts it, 0 for one that is drawn through everything @param {any} T */
+const markDepth = (T) => T.Fn((/** @type {any} */ b) => T.vec4(b.material.depthTest === false ? T.float(0) : T.viewZToPerspectiveDepth(T.positionView.z, T.cameraNear, T.cameraFar), 0, 0, 1))();
 
 /** is it in this scene, with nothing above it hidden @param {any} o @param {any} scene */
 export function shownIn(o, scene) {

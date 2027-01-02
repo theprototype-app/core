@@ -147,7 +147,8 @@ export const STAND_IN_LABELS = Object.freeze({
 	deform: 'Jiggle and sway',
 	custom: 'Custom materials',
 	splats: 'Gaussian splats', // 102: Spark's GLSL cannot run on the WebGPU renderer; the splats stand down
-	heightfog: 'Height fog' // 102b-papercuts: the WebGPU view draws distance fog, not the ground layer
+	heightfog: 'Height fog', // 102b-papercuts: the WebGPU view draws distance fog, not the ground layer
+	volumetricfog: 'Volumetric fog' // a post effect of the scene's Look (ownLook.js)
 });
 
 /** @typedef {keyof typeof STAND_IN_LABELS} StandInKind */
@@ -194,6 +195,39 @@ export function standInKind(o, m, shader = true, hints = {}) {
 	}
 	if (o?.isPoints) return 'particles';
 	return shader ? 'custom' : null;
+}
+
+/** how solid the view draws a see-through surface whose real alpha only its own GLSL knows */
+export const SEE_THROUGH = 0.2;
+
+/**
+ * What stands in for a material only the WebGL view can draw. It never covers more than the real thing:
+ *   an open fluid (an emitter: its box is the AREA it may flow in) and an overlay the app draws itself get nothing,
+ *   the chip still names them; a tank is filled up to its level; a person's own object always keeps something to
+ *   see, see-through when the real one is.
+ * @param {any} o the drawn object @param {any} m its real material @param {StandInKind | null} kind
+ * @param {boolean} own is it a person's object (in the scene's content), not something the app draws beside it
+ * @returns {{ draw: boolean, opacity: number, fill?: boolean }}
+ */
+export function standInLook(o, m, kind, own) {
+	const fluid = kind === 'fluid' ? o?.userData?.visual : null;
+	if (fluid) return fluid.open ? { draw: false, opacity: 0 } : { draw: true, opacity: 0.7, fill: true };
+	if (kind === 'fluid' || (kind === 'water' && o?.name !== 'water-underwater')) return { draw: true, opacity: 0.7 };
+	if (!m?.transparent) return { draw: true, opacity: 1 };
+	return own ? { draw: true, opacity: SEE_THROUGH } : { draw: false, opacity: 0 };
+}
+
+/**
+ * How high a tank's fluid stands over its floor, in the tank's own metres: twice the mean height of its particles
+ * (exact for a level fill, and a splash hardly moves it). 0 = empty.
+ * @param {ArrayLike<number>} positions x y z per particle, the tank's middle at 0 @param {number} count @param {number} height the tank's inside
+ */
+export function fluidLevel(positions, count, height) {
+	const step = Math.max(1, Math.floor(count / 512));
+	let sum = 0;
+	let n = 0;
+	for (let i = 0; i < count; i += step, n++) sum += positions[i * 3 + 1];
+	return n ? Math.min(height, Math.max(0, 2 * (sum / n + height / 2))) : 0;
 }
 
 /**

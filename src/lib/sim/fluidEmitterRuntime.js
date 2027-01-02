@@ -202,7 +202,7 @@ function initEmitter(em) {
 	const { min, max, walls } = domainOf(spec);
 	em.gen++;
 	em.visual?.dispose();
-	em.visual = new FluidVisual({ capacity: em.cap, radius: spec.particleSize * 0.62, size: spec.area.size });
+	em.visual = new FluidVisual({ capacity: em.cap, radius: spec.particleSize * 0.62, size: spec.area.size, open: true });
 	em.pending = false;
 	em.count = 0;
 	em.spare = null;

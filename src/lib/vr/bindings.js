@@ -220,12 +220,34 @@ export function mirrorBindings() {
 	syncMenuHandOut();
 }
 
-/** Is the current map the mirror image of the defaults? (the "Left-handed" toggle's state) */
+/** The Left-handed switch: on puts every remappable action on the hand opposite its default, off puts it back;
+ * each keeps its button unless that would put two actions on one button. Not a blind mirror of the map as it stands: with the menu hand already moved, a mirror
+ * moved the menu back and the switch read off after being switched on. @param {boolean} on */
+export function setLeftHanded(on) {
+	/** @type {Record<string, Binding>} */
+	const next = {};
+	const build = (/** @type {boolean} */ ownButtons) => {
+		for (const a of VR_ACTIONS) {
+			const b = current[a.id];
+			const other = a.default.hand === 'left' ? 'right' : 'left';
+			next[a.id] = a.kind === 'locked' ? { ...b } : { hand: on ? other : a.default.hand, control: ownButtons ? b.control : a.default.control };
+		}
+	};
+	build(true);
+	// a moved button can land on another action's button once the hands change: then the shipped buttons on the
+	// wanted hands (two actions on one button would also make the next load throw the whole map away)
+	if (bindingConflicts(next).length) build(false);
+	vrBindings.set(next);
+	save();
+	syncMenuHandOut();
+}
+
+/** Is every remappable action on the hand opposite its default? (the "Left-handed" toggle's state) */
 export function isLeftHanded() {
 	return VR_ACTIONS.every((a) => {
 		if (a.kind === 'locked') return true;
 		const b = current[a.id];
-		return b.control === a.default.control && b.hand !== a.default.hand;
+		return b.hand !== a.default.hand; // hands only: a moved button does not switch Left-handed off
 	});
 }
 
@@ -258,11 +280,12 @@ export function bindingOf(id) {
 	}
 	return current[id] ?? BY_ID.get(id)?.default ?? { hand: 'right', control: 'trigger' };
 }
-/** 53 (A7): the hand whose laser points at panels — the one controller when one-handed, the one hand that
- * is tracked when the other is gone (menuPlaceCore.js), else the hand
+/** 53 (A7): the hand whose laser points at panels — the one hand that is tracked when the other is gone
+ * (menuPlaceCore.js; it comes first: a One-handed setting that names the absent hand must not leave nobody
+ * pointing), the one controller when one-handed, else the hand
  * opposite the radial menu (the rule every panel always used) @returns {Hand} */
 export function pointerHand() {
-	return oneHandedHand() ?? loneHand() ?? (get(vrMenuHand) === 'right' ? 'left' : 'right');
+	return loneHand() ?? oneHandedHand() ?? (get(vrMenuHand) === 'right' ? 'left' : 'right');
 }
 /** the hand an action lives on ('right' for a both-hands row) @param {string} id @returns {Hand} */
 export function handOf(id) {

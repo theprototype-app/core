@@ -11,6 +11,11 @@ const ICON = 128; // icons.js draws every icon at this size
 /** @type {Map<any, number>} icon texture -> layer */
 const layers = new Map();
 
+/** icon pictures read back so far, and the ms that took (a canvas on the graphics card can be slow to read) */
+const read = { icons: 0, ms: 0 };
+/** @type {Map<string, {ms: number, icons: number, iconMs: number}>} panel name -> its first build since the page loaded */
+const firsts = new Map();
+
 /** The layer an icon picture is in. @param {any} map */
 function layerOf(map) {
 	const known = layers.get(map);
@@ -29,7 +34,10 @@ function layerOf(map) {
 		for (let k = 0; k < n; k++) icons.addLayerUpdate(k); // once one layer is named, only named ones are sent
 	}
 	icons.addLayerUpdate(n);
+	const t0 = performance.now();
 	const px = map.image.getContext('2d').getImageData(0, 0, ICON, ICON).data;
+	read.ms += performance.now() - t0;
+	read.icons++;
 	// a canvas is uploaded upside down (flipY), a layer is not
 	for (let y = 0; y < ICON; y++) /** @type {any} */ (icons.image.data).set(px.subarray(y * ICON * 4, (y + 1) * ICON * 4), n * one + (ICON - 1 - y) * ICON * 4);
 	icons.needsUpdate = true;
@@ -100,7 +108,11 @@ function makeMaterial() {
 const isText = (node) => 'textRenderInfo' in node;
 /** troika takes '5%' too; the panels give metres @param {any} v */
 const plain = (v) => v == null || typeof v === 'number';
-/** can the one mesh draw this part exactly as it draws itself? @param {any} node */
+/**
+ * Can the one mesh draw this part exactly as it draws itself?
+ * To switch a part OFF take it out with {#if}, never visible={false}: a part the mesh draws is invisible anyway, so the
+ * mesh cannot tell and would go on drawing it. @param {any} node
+ */
 function fits(node) {
 	if (isText(node))
 		return !node.curveRadius && !node.clipRect && !node.strokeWidth && !node.outlineBlur && !node.outlineOffsetX && !node.outlineOffsetY && !node.colorRanges && !node.depthOffset && plain(node.outlineWidth) && (!node.orientation || node.orientation === '+x+y');
@@ -131,7 +143,9 @@ class PanelDraw {
 		this.box = new THREE.Box3();
 		/** @type {{node: any, matrix: THREE.Matrix4, above: THREE.Matrix4 | null, z: number, v: number, i: number, corners: number, indices: number}[]} */ this.parts = [];
 		/** @type {Map<any, any>} */ this.partOf = new Map();
-		this.mesh.userData.work = { builds: 0, patches: 0, ms: 0 }; // for the suites: how often, and how long the last took
+		// for the suites and the headset: how often, how long the last took, the longest, icons read back while this panel is
+		// open, and this panel's very first build since the page loaded (kept when it is opened again)
+		this.mesh.userData.work = { builds: 0, patches: 0, ms: 0, worst: 0, icons: 0, iconMs: 0, first: firsts.get(group.name) };
 		group.add(this.mesh);
 		const off = () => {
 			group.removeEventListener('removed', off);
@@ -194,12 +208,17 @@ class PanelDraw {
 		if (!this.anew && !this.changed.length) return;
 		const t0 = performance.now();
 		const { work } = this.mesh.userData;
+		const { icons: had, ms: hadMs } = read;
 		if (!this.anew && this.changed.every((node) => this.patch(node))) work.patches++;
 		else this.build(), work.builds++;
 		this.refs.length = this.r;
 		this.anew = false;
 		this.box.getBoundingSphere(/** @type {any} */ (this.mesh.geometry.boundingSphere));
 		work.ms = performance.now() - t0;
+		work.worst = Math.max(work.worst, work.ms);
+		work.icons += read.icons - had;
+		work.iconMs += read.ms - hadMs;
+		if (!work.first) firsts.set(this.group.name, (work.first = { ms: work.ms, icons: work.icons, iconMs: work.iconMs }));
 	}
 	/** how many corners and indices a part takes: words get room for a few letters more @param {any} node */
 	room(node) {

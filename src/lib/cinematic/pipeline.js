@@ -488,6 +488,9 @@ const velocityOut = (T, baked) => T.vec4(T.velocity.xy, T.float(baked), T.metaln
  * @param {any} W @param {any} T @param {any} bloom @param {any} img @param {import('./ownLook.js').LookStep[]} look */
 export function withLook(W, T, bloom, img, look) {
 	const MODES = /** @type {Record<string, number>} */ ({ AGX: W.AgXToneMapping, ACES_FILMIC: W.ACESFilmicToneMapping, NEUTRAL: W.NeutralToneMapping, REINHARD: W.ReinhardToneMapping, CINEON: W.CineonToneMapping, LINEAR: W.LinearToneMapping });
+	// the standard view folds the effects into one pass: wherever the bloom stands in the list it is gathered from the picture
+	// BEFORE them (sky-run's white floor glows, though its curve takes it below the threshold), and that one ends at white
+	const before = T.vec4(img.rgb.clamp(0, 1), img.a);
 	/** @type {any} */
 	let glow = null;
 	/** @type {((s: any) => void)[]} */
@@ -508,7 +511,7 @@ export function withLook(W, T, bloom, img, look) {
 			} else rgb = T.toneMapping(MODES[step.mode] ?? W.AgXToneMapping, T.toneMappingExposure, img.rgb);
 			img = T.vec4(rgb, img.a);
 		} else {
-			const b = (glow = bloom(img, step.strength, step.radius, step.threshold));
+			const b = (glow = bloom(before, step.strength, step.radius, step.threshold));
 			b.smoothWidth.value = step.smooth;
 			sets.push((s) => ([b.strength.value, b.radius.value, b.threshold.value, b.smoothWidth.value] = [s.strength, s.radius, s.threshold, s.smooth]));
 			img = T.vec4(img.rgb.add(b.rgb).sub(img.rgb.mul(b.rgb).min(1)), img.a);

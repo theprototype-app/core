@@ -69,7 +69,7 @@ h.run(async () => {
 			return { kind: c.userData.sleeveKind, segments: (line?.geometry.attributes.position.count ?? 0) / 2, lineHit: hits.some((x) => x.object.isLineSegments), meshHit: hits.some((x) => x.object === c) };
 		});
 	});
-	h.check(outlines.length === 6 && outlines.filter((o) => o.segments >= 2).length >= 5, `the strip's shapes carry an outline (${outlines.map((o) => o.kind + ' ' + o.segments).join(', ')})`);
+	h.check(outlines.length === 6 && outlines.every((o) => o.segments >= 2) && outlines.find((o) => o.kind === 'Sphere')?.segments === 96 && outlines.find((o) => o.kind === 'Torus')?.segments === 64, `all six of the strip's shapes carry an outline; the sphere three rings, the torus two (${outlines.map((o) => o.kind + ' ' + o.segments).join(', ')})`);
 	h.check(outlines.every((o) => !o.lineHit && o.meshHit), 'a ray takes the shape, not its outline');
 
 	/** the app's controller (target ray) of a hand: world origin + ray dir, and its slot index */

@@ -96,10 +96,34 @@ let handledAt = 0;
 let registered = false;
 let slotsLoaded = false;
 
-/** @param {number} hex */
 /** the outline of a strip ghost (one material for all six) */
 const edgeMaterial = new THREE.LineBasicMaterial({ color: 0xe6efff, transparent: true, opacity: 0.9, depthTest: false });
 
+/** Rings as line segments, for the round shapes whose faces meet too flat to have edges.
+ * @param {[number, 'xy' | 'xz' | 'yz'][]} rings radius and plane of each */
+function ringLines(rings) {
+	const N = 32;
+	const points = [];
+	for (const [r, plane] of rings)
+		for (let i = 0; i < N; i++)
+			for (const a of [(i / N) * Math.PI * 2, ((i + 1) / N) * Math.PI * 2]) {
+				const u = Math.cos(a) * r;
+				const v = Math.sin(a) * r;
+				points.push(plane === 'yz' ? 0 : u, plane === 'xz' ? 0 : plane === 'yz' ? u : v, plane === 'xy' ? 0 : v);
+			}
+	return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+}
+
+/** The outline of a strip shape: its edges; a sphere gets three rings (equator and two upright), a torus its
+ * outer and inner ring (the edges of its many-sided tube would be a tangle). @param {string} kind @param {any} geometry */
+function outlineFor(kind, geometry) {
+	const p = DEFAULT_PARAMS[kind] ?? [];
+	if (kind === 'Sphere') return ringLines([[p[0] ?? 1, 'xz'], [p[0] ?? 1, 'xy'], [p[0] ?? 1, 'yz']]);
+	if (kind === 'Torus') return ringLines([[(p[0] ?? 1) + (p[1] ?? 0.4), 'xy'], [(p[0] ?? 1) - (p[1] ?? 0.4), 'xy']]);
+	return new THREE.EdgesGeometry(geometry, 25);
+}
+
+/** @param {number} hex */
 function ghostMaterial(hex = 0x8ab4ff) {
 	return new THREE.MeshBasicMaterial({
 		color: hex,
@@ -198,7 +222,7 @@ export function ensureSleeveGroup() {
 	SLEEVE_KINDS.forEach((kind, i) => {
 		const mesh = new THREE.Mesh(geometryFor(kind), ghostMaterial());
 		// a flat see-through fill reads as a blot: its edges drawn on top tell a box from a cylinder from a cone
-		const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 25), edgeMaterial);
+		const edges = new THREE.LineSegments(outlineFor(kind, mesh.geometry), edgeMaterial);
 		edges.raycast = () => {}; // the fill is what a ray or a hand takes
 		mesh.add(edges);
 		mesh.name = 'vrsleeve-' + kind;

@@ -134,7 +134,7 @@
 
 	useTask(() => {
 		if (!group || !$vrMenuOpen || !renderer.xr.isPresenting) return
-		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand)) // 194/210: by handedness, reorder-safe
+		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand), 0, 'menu') // 194/210: by handedness, reorder-safe
 		if (!pose) return
 		// expand FROM the controller on open (~120ms ease-out)
 		if (!openedAt) openedAt = performance.now()

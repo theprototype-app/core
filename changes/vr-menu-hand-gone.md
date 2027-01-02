@@ -1,0 +1,2 @@
+- **Fixed: menus in VR no longer sit on the floor when their hand is not there.** With Menus set to On the hand and the hand that carries them gone, they stand in front of you until closed. A menu is not drawn before it has a place.
+- **Fixed: One-handed works when it names the controller that is not there.** The controller you really hold gets the menu button, walking and turning.

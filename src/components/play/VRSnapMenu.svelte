@@ -55,7 +55,7 @@
 
 	useTask(() => {
 		if (!$vrSnapMenuOpen) return
-		const pose = group && handMenuPose(renderer, controllerIndexFor($vrMenuHand), 0.14)
+		const pose = group && handMenuPose(renderer, controllerIndexFor($vrMenuHand), 0.14, 'snapmenu')
 		if (pose) applyWindowPose(group, 'snapmenu', pose) // 194/210: by handedness, reorder-safe
 	})
 

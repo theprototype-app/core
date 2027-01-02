@@ -252,7 +252,7 @@ export const VR_SETTINGS = [
 		get: () => get(vrMenuPlace),
 		set: (v) => vrMenuPlace.set(menuPlaceOf(v)),
 		keywords: ['menu place', 'panel', 'one hand', 'single controller', 'in front', 'accessibility'],
-		note: 'Automatic: on your hand, and standing in front of you while only one hand or controller is in use'
+		note: 'Automatic: on your hand, and standing in front of you while only one hand or controller is in use. On the hand: in front only while the hand that carries the menus is not there'
 	},
 	{ id: 'menuHold', page: 'controls', label: 'Hold to open menu', icon: 'circle-dot', kind: 'toggle', get: () => get(vrMenuHold), set: (v) => put(vrMenuHold, 'vrMenuHold', !!v), keywords: ['radial', 'press and hold'], note: 'Hold the menu button, release over a sector to pick it' },
 	{ id: 'leftHanded', page: 'controls', label: 'Left-handed', icon: 'arrow-left-right', kind: 'toggle', get: () => isLeftHanded(), set: (v) => setLeftHanded(!!v), keywords: ['handedness', 'mirror', 'swap hands'], note: 'Mirrors every button to the other hand' },

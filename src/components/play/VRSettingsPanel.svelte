@@ -103,7 +103,7 @@
 
 	useTask(() => {
 		if (!group || !$vrSettingsPanelOpen || !renderer.xr.isPresenting) return
-		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand), LIFT) // 194/210: by handedness, reorder-safe
+		const pose = handMenuPose(renderer, controllerIndexFor($vrMenuHand), LIFT, 'settingspanel') // 194/210: by handedness, reorder-safe
 		if (!pose) return
 		applyWindowPose(group, 'settingspanel', pose)
 		drawAsOne(group)

@@ -255,6 +255,12 @@ export function raycastSnap(index) {
 	return control ? control.object.name.slice('vrsnap-'.length) : null;
 }
 
+// One panel at a time on the menu hand: Settings stands where these do, and only the AI panel (aiPanel.js) and the ring's
+// own Settings sector knew it. The edit and snap menus end Settings, but it does not end them: an edit goes on.
+const beside = [vrPropsPanelOpen, vrPaletteOpen, vrObjectsPanelOpen, vrChatPanelOpen];
+for (const other of [...beside, vrEditMenuOpen, vrSnapMenuOpen]) other.subscribe((open) => open && get(vrSettingsPanelOpen) && vrSettingsPanelOpen.set(false));
+vrSettingsPanelOpen.subscribe((open) => open && beside.forEach((other) => get(other) && other.set(false)));
+
 /** the VR Settings panel group (187) @type {import('svelte/store').Writable<any>} */
 export const vrSettingsGroup = writable(null);
 /** Raycast the Settings panel (187) — control names carry the FULL action

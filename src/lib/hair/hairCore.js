@@ -45,6 +45,8 @@ export const HAIR_STYLES = Object.freeze([
 export const HAIR_PRESETS = Object.freeze([
 	{ value: 'natural', label: 'Natural', hair: { ...HAIR_DEFAULTS } },
 	{ value: 'silky', label: 'Silky', hair: { ...HAIR_DEFAULTS, shine: 0.85, spread: 0.18, strands: 320, variation: 0.3 } },
+	// dark hair keeps its own colour: at the natural shine the two highlights lie over it like a pale veil
+	{ value: 'deep', label: 'Deep colour', hair: { ...HAIR_DEFAULTS, shine: 0.3 } },
 	{ value: 'coarse', label: 'Coarse', hair: { ...HAIR_DEFAULTS, shine: 0.3, spread: 0.6, strands: 140, variation: 0.85 } },
 	{ value: 'fine', label: 'Fine and soft', hair: { ...HAIR_DEFAULTS, shine: 0.35, spread: 0.5, strands: 420, variation: 0.4, soft: 0.9 } },
 	{ value: 'doll', label: 'Doll', hair: { ...HAIR_DEFAULTS, shine: 1, spread: 0.1, shift: 0.2, strands: 180, variation: 0.15, soft: 0.15 } }

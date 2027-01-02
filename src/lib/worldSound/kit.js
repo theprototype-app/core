@@ -245,11 +245,12 @@ function snow(h) {
 	// under it the snow gives, soft and dull
 	grains(ctx, out, { t0, r, count: Math.round(420 * long), dur: 0.34 * long, thin: 1.1, fade: 0.02, ms: 1.2, wild: 0.4, rise: hit ? 0.025 : deep ? 0.03 : 0.05, peak: 0.55 * g, bands: [['bandpass', 520 * pitch * j(r, 0.15), 0.8, 1], ['bandpass', 1400 * pitch * j(r, 0.12), 0.9, 0.45]] });
 	// it is pressed together in steps: each creak is a little squeeze of its own, unevenly spaced, strongest while the weight comes on
+	// (a step's first one is never a faint one: the step would start late)
 	const creaks = Math.round((hit ? mix(8, 13, s) : kind === 'run' ? 10 : 14) * j(r, deep ? 0.2 : 0.25));
 	const [from, climb, until, gap] = deep ? [0.45, 5, kind === 'land' ? 0.3 : 0.2, 0.013] : [0.2, 3.5, 0.35, 0.015];
-	for (let i = 0, at = deep ? 0.01 : 0.012; i < creaks; i++) {
+	for (let i = 0, at = deep ? 0.01 : hit ? 0.012 : 0.003; i < creaks; i++) {
 		const x = i / creaks;
-		const loud = Math.min(1, from + x * climb) * Math.pow(0.02, Math.max(0, x - until)) * (hit && deep ? 0.6 + 0.4 * r() : 0.35 + 0.9 * r());
+		const loud = Math.min(1, from + x * climb) * Math.pow(0.02, Math.max(0, x - until)) * (hit && deep ? 0.6 + 0.4 * r() : i || hit || deep ? 0.35 + 0.9 * r() : 2.4);
 		grains(ctx, out, { t0: t0 + at * long, r, count: 34, dur: 0.022 * j(r, 0.4), thin: 1, fade: 0.2, ms: 0.9, wild: 0.4, rise: 0.005, peak: 1.5 * loud * g, bands: [['bandpass', mix(1000, 2300, r()) * pitch, 1.3, 1], ['highpass', 4800 * pitch, 0.5, -0.12]] });
 		at += 0.015 + gap * r();
 	}

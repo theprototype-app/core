@@ -37,7 +37,9 @@ import { pivotMode } from '../multiTransform'; // 37 R1: the selection's pivot p
 import { openVRKeyboard } from './vrKeyboard';
 import { renderer } from './core.js';
 import { menuPlaceOf } from './menuPlaceCore.js';
-import { vrMenuPlace, vrMenuStyle, menuStyleOf } from './prefs.js';
+import { vrMenuPlace, vrMenuStyle, vrMyStyle, menuStyleOf } from './prefs.js';
+import { myStyleFiles, myStyleActive, ensureMyStyles } from './myStyleState.js';
+import { myOptions, myChoice, myIdOf } from './myStylesCore.js';
 import { vrControlsModule } from './vrControlsLazy.js'; // vr-editor-chunk: the schema is editor boot (Settings), the controls it acts on are not
 import { vrSmoothTurn, vrSmoothTurnSpeed, vrComfortVignette, vrStance, vrHeightOffset, vrSnapAngleLast, vrWorldSnap, vrBothGripsWorld, vrOneHanded, clampHeight, SMOOTH_SPEEDS, SNAP_ANGLES, HEIGHT_LIMIT } from './prefs.js';
 import { vrHudPlacement, vrHudSize, vrHudHints, setVrHudPlacement, setVrHudSize, setVrHudHints } from './vrHudPrefs';
@@ -244,14 +246,27 @@ export const VR_SETTINGS = [
 		label: 'Menu style',
 		icon: 'grid-2x2',
 		kind: 'choice',
-		options: [
-			{ value: 'round', label: 'Round' },
-			{ value: 'tablet', label: 'Tablet' }
-		],
-		get: () => get(vrMenuStyle),
-		set: (v) => vrMenuStyle.set(menuStyleOf(v)),
+		// the app's own styles, then the person's own files ("My styles": myStyles.js lists them once this row is shown)
+		get options() {
+			void ensureMyStyles();
+			return [{ value: 'round', label: 'Round' }, { value: 'tablet', label: 'Tablet' }, ...myOptions(get(myStyleFiles)).map(({ value, label }) => ({ value, label }))];
+		},
+		get: () => (get(vrMyStyle) && get(vrMenuStyle) === 'tablet' ? myChoice(get(vrMyStyle)) : get(vrMenuStyle)),
+		// the PERSON's press only (Settings here or in the headset): no AI tool, scene or module writes this row
+		set: (v) => {
+			const file = myIdOf(v);
+			// a file the list does not offer (gone, shared, not the person's own) is never chosen
+			if (file && !get(myStyleFiles).some((f) => f.id === file)) return;
+			vrMyStyle.set(file);
+			vrMenuStyle.set(file ? 'tablet' : menuStyleOf(v));
+		},
+		get note() {
+			const active = get(myStyleActive);
+			const listed = get(myStyleFiles).find((f) => f.id === get(vrMyStyle));
+			const problem = active?.problem || (listed && !listed.ok ? listed.problem : '');
+			return problem ? `This style file has a fault, so the last good look stays: ${problem}` : 'Round: the ring on your hand. Tablet: one panel with the pages at the side and large buttons. A style file of your own in the Explorer is listed here too';
+		},
 		keywords: ['menu look', 'radial', 'ring', 'tablet', 'layout', 'big buttons'],
-		note: 'Round: the ring on your hand. Tablet: one panel with the pages at the side and large buttons'
 	},
 	// where the hand panels stand (menuPlaceCore.js): with one hand only nothing can point at a panel on that hand
 	{
@@ -534,7 +549,7 @@ export function activateVRSetting(id, dir = 1) {
 export const vrSettingsTick = writable(0);
 /** 36-vr-ai (B9): what the in-headset Search page filters by (typed on the VR keyboard) */
 export const vrSettingsQuery = writable('');
-const watched = [vrMenuStyle, vrSnapAngle, vrMirrorSnapTurn, vrTeleportEnabled, vrFlying, vrMenuHand, vrMenuHold, vrGrabStyle, vrTargetHz, vrStatsOpen, peerHandStyle, vrPassthrough, vrWireframeSelection, vrVertexHold, vrSleeveEnabled, perfStatsShown, vrMicMode, vrFaceCap, vrVertexCap, vrSmoothTurn, vrSmoothTurnSpeed, vrComfortVignette, vrStance, vrHeightOffset, vrWorldSnap, vrBothGripsWorld, vrOneHanded, vrBindings, vrSettingsQuery, customShadersOnQuest];
+const watched = [vrMenuStyle, vrMyStyle, myStyleFiles, myStyleActive, vrSnapAngle, vrMirrorSnapTurn, vrTeleportEnabled, vrFlying, vrMenuHand, vrMenuHold, vrGrabStyle, vrTargetHz, vrStatsOpen, peerHandStyle, vrPassthrough, vrWireframeSelection, vrVertexHold, vrSleeveEnabled, perfStatsShown, vrMicMode, vrFaceCap, vrVertexCap, vrSmoothTurn, vrSmoothTurnSpeed, vrComfortVignette, vrStance, vrHeightOffset, vrWorldSnap, vrBothGripsWorld, vrOneHanded, vrBindings, vrSettingsQuery, customShadersOnQuest];
 /** one derived over every watched store: any change re-renders whatever shows a setting */
 let version = 0;
 export const vrSettingsVersion = derived([vrSettingsTick, ...watched], () => ++version);

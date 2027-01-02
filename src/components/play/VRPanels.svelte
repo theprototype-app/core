@@ -10,7 +10,12 @@
 	import VRPeerApprove from './VRPeerApprove.svelte';
 	import VRMeasureLabels from '../VRMeasureLabels.svelte';
 	import TourVRPanel from '../tours/TourVRPanel.svelte';
-	import { vrMenuStyle } from '$lib/vr/prefs.js';
+	import { vrMenuStyle, vrMyStyle } from '$lib/vr/prefs.js';
+	import { ensureMyStyles } from '$lib/vr/myStyleState.js';
+	// a style file of the person's own is the chosen look: start its watcher (it loads the Explorer)
+	$effect(() => {
+		if ($vrMyStyle && $vrMenuStyle === 'tablet') void ensureMyStyles();
+	});
 
 	let { part, chains = [] }: { part: 'menu' | 'panels' | 'keyboard' | 'measure'; chains?: { id: string; points: number[][]; item: boolean }[] } = $props();
 </script>

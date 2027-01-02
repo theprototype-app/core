@@ -93,6 +93,9 @@ export const MENU_STYLES = /** @type {const} */ (['round', 'tablet']);
 export const menuStyleOf = (v) => (v === 'tablet' ? 'tablet' : 'round');
 /** how the VR menu looks, per device @type {import('svelte/store').Writable<'round' | 'tablet'>} */
 export const vrMenuStyle = persisted('vrMenuStyle', /** @type {'round' | 'tablet'} */ ('round'), menuStyleOf);
+/** the person's own style file that is drawn over the tablet ('' = none): an Explorer file id, per device. Written only
+ * by the Menu style row (the person's press); see myStyles.js */
+export const vrMyStyle = persisted('vrMyStyle', '', (raw) => (/^[\w-]{1,80}$/.test(raw) ? raw : ''));
 
 /** @type {import('svelte/store').Writable<'off' | 'left' | 'right'>} */
 export const vrOneHanded = persisted('vrOneHanded', /** @type {'off' | 'left' | 'right'} */ ('off'), (r) => (r === 'left' || r === 'right' ? r : 'off'));

@@ -448,10 +448,10 @@ export function linesOver(W, T, lines, camera, depth) {
 export function bakedMrt(T) {
 	return T.mrt({ output: T.output, '': T.output, velocity: velocityOut(T, 1) });
 }
-/** The ground's outer ring (environment.js groundRim): as much of its shade goes as of itself. With all of it, a ground
- * nobody sees was shaded in the sky: a faint arc; with none, the ring was lighter than the ground it goes on from. @param {any} T */
-export function rimMrt(T) {
-	return T.mrt({ output: T.output, '': T.output, velocity: velocityOut(T, T.diffuseColor.a.oneMinus()) });
+/** The solid ground inside its see-through ring (environment.js groundRim). The ring writes no depth, or it would cut what is
+ * see-through behind it, so it gets no screen shade; the ground gives its own up towards the ring, or there is a step. @param {any} T */
+export function groundMrt(T) {
+	return T.mrt({ output: T.output, '': T.output, velocity: velocityOut(T, T.smoothstep(0.7, 1, T.positionLocal.xy.length())) });
 }
 
 /** the velocity target: motion (xy), 1 on baked light (z), metalness (w) @param {any} T @param {0 | 1} baked */

@@ -476,7 +476,7 @@ function groundRim(scene, disc, fade) {
 			new THREE.RingGeometry(0.5, 1, 64, RIM_ROWS),
 			new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false }) // what is see-through behind it still shows
 		);
-		rim.material.userData.groundRim = true; // the Cinematic view fades its shade with it (cinematic/pipeline.js rimMrt)
+		rim.material.userData.groundRim = true; // no screen shade on it in the Cinematic view (cinematic/pipeline.js groundMrt)
 		rim.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(rim.geometry.attributes.position.count * 4).fill(1), 4));
 		rim.name = RIM;
 		rim.rotation.copy(disc.rotation);
@@ -911,6 +911,7 @@ export function applyEnvironment() {
 		const span = Math.max(200, sceneRadius() * 4);
 		const solid = groundRim(scene, disc, ground?.fade ?? 0) * span;
 		disc.scale.set(solid, solid, solid);
+		disc.material.userData.groundRuns = solid < span;
 		const rim = scene.getObjectByName(RIM);
 		if (rim && ground) {
 			rim.scale.set(span, span, span);

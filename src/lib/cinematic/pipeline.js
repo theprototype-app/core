@@ -223,6 +223,8 @@ export async function buildPipeline(o) {
 				if (empty) return;
 				empty = true;
 			} else empty = false;
+			// the render that clears must see nothing: the marks are still there when the camera stops seeing them
+			empty ? layers.disableAll() : layers.set(layer);
 			const bg = scene.background;
 			renderer.getClearColor(clear);
 			const alpha = renderer.getClearAlpha();

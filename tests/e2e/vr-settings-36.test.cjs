@@ -268,6 +268,8 @@ h.run(async () => {
 	await settle(500);
 	await page.locator('#settings-nav .sn-row', { hasText: 'VR' }).first().click();
 	await settle(500);
+	// the page comes later after the long headset part: wait for the table, then count (a missing one still fails the row)
+	await page.locator('[data-tour="settings-vr-controls"]').first().waitFor({ state: 'attached', timeout: 15000 }).catch(() => {});
 	const tables = await page.locator('[data-tour="settings-vr-controls"]').count();
 	const dump = await g(() => [...document.querySelectorAll('[data-tour="settings-vr-controls"]')].map((e) => (e.closest('dialog,[role=dialog],.setting-search,[data-search]')?.tagName ?? '-') + ':' + (e.offsetParent ? 'shown' : 'hidden')).join(' '));
 	h.check(tables >= 1, `the Controls table is in Settings ▸ VR (${tables}: ${dump})`);

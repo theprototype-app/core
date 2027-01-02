@@ -122,10 +122,10 @@ describe('library rows: what a stranger can do with them', () => {
 		expect(libraryVersion({ id: 'v', version: '1.0.0', readme: '# A\rtext\r\n- b' })?.readme).toBe('# A\ntext\n- b');
 	});
 	it('only the first part of an over-long value is read, and counts must be believable', () => {
-		const t0 = Date.now();
+		const t0 = performance.now();
 		expect(plainText('a\u200b'.repeat(4e6), 80).length).toBe(80);
 		const big = kitContents({ contents: { nodes: Array(5000).fill({}), objects: 1e21, assets: [{ bytes: 1e300 }] }, needs: { modules: Array.from({ length: 200000 }, (_, i) => ({ id: 'm' + 'x'.repeat(500) + i, version: '1.0.0' })) } });
-		expect(Date.now() - t0).toBeLessThan(1500);
+		expect(performance.now() - t0).toBeLessThan(1500);
 		expect(big).toMatchObject({ nodes: 0, objects: 0, assets: 1, bytes: 0 });
 		expect(big.needs.length).toBeLessThanOrEqual(20);
 		expect(insideWords(big)).toBe('1 file');

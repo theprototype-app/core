@@ -226,10 +226,10 @@ describe('while the Cinematic view is on', () => {
 
 		cine.answer = () => new Promise(() => {});
 		const slow = buildSessionPayload('c');
-		const t0 = Date.now();
+		const t0 = performance.now();
 		await addPicture(slow);
 		expect(slow.thumbnail ?? null).toBe(null);
-		expect(Date.now() - t0).toBeLessThan(2000);
+		expect(performance.now() - t0).toBeLessThan(2000);
 	});
 
 	it('the view goes off and another scene is opened while a save waits: the normal renderer does not draw that one', async () => {

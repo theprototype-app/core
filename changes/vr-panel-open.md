@@ -1,0 +1,1 @@
+- **Menus in a headset open more smoothly.** The longest hitch the first time you open a menu is clearly shorter: ring menu 64 to 39 ms, VR Settings 80 to 41, Properties 67 to 42 (measured on a computer slowed down four times). A press that started while a menu was still opening does not pick anything in it.

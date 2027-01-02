@@ -36,7 +36,8 @@ import { keepLastPicture, dropLastPicture, lastPicture } from './lastPicture.js'
 import { createGridTwin } from './gridTwin.js';
 import { classifyMaterial, standInLook, fluidLevel, SEE_THROUGH, notShownText, effectiveQuality, createDropWatch, isOpening, OPENING_MS, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError, FIRST_PICTURE_MS, NO_PICTURE, BAD_PICTURES, firstWait, rebuildWait, pictureWatch } from './cinematicCore.js';
 import { HEIGHT_FOG } from '../fogModes.js';
-import { volumetricFogOn } from './ownLook.js';
+import { volumetricFogOn, lookForView, lookKey } from './ownLook.js';
+import { lookCameraUuid } from '../filmLook';
 import { filming } from '../filmClock.js';
 import { arraysChanged, hairComing, tickArraysLazy } from '../arrayTick.js';
 import { objectsGroup } from '../../stores/sceneStore';
@@ -789,8 +790,9 @@ async function build(pl) {
 	// pipeline it had before C2-3, unchanged (draw() rebuilds when water appears or goes)
 	const withWater = !!live.water && live.water.count > 0;
 	const withLines = !!live.lines && pl.quality !== 'basic';
-	const b = await buildPipeline({ W: live.W, T: live.T, renderer: live.r, scene: live.scene, camera: live.camera, quality: pl.quality, lighting: pl, baked, outline: viewSelection, smallTargets: testFault === 'unsized', fx: live.fx, water: withWater ? live.water : null, lines: withLines ? live.lines : null });
-	return Object.assign(b, { key: planKey(pl, baked), plan: pl, withWater, withLines });
+	const look = lookForView();
+	const b = await buildPipeline({ look, W: live.W, T: live.T, renderer: live.r, scene: live.scene, camera: live.camera, quality: pl.quality, lighting: pl, baked, outline: viewSelection, smallTargets: testFault === 'unsized', fx: live.fx, water: withWater ? live.water : null, lines: withLines ? live.lines : null });
+	return Object.assign(b, { key: planKey(pl, baked), plan: pl, withWater, withLines, look: lookKey(look) });
 }
 
 /**
@@ -1002,6 +1004,7 @@ function draw(_delta) {
 	if (g.lines?.scan()) g.mask?.scan(); // before its programs are made, not a second later
 	// the first hair (or baked light) came, or the last went: the picture is put together with its mask, or without. Left out, the screen's shade lay on the hair's own: spikes were pale and flat
 	if (g.built.baked !== bakedNow() && !g.rebuilding) void rebuild();
+	if (g.lookCamera !== undefined && g.lookCamera !== lookCameraUuid()) void followLook(); // a cut to a camera with a Look of its own
 	g.relief?.scan();
 	g.swap?.tick();
 	colourHeads(g);
@@ -1086,6 +1089,7 @@ function rescan(g) {
 	g.mask?.scan(); // a bake applied or removed while the view is on: draw() puts the mask in or takes it out
 	g.labels?.scan(g.scene);
 	const after = notShownText(shownKinds(g.swap));
+	void followLook();
 	if (after !== (get(cinematicState).notShown ?? '')) patchState({ notShown: after }); // against what stands there: a fog switched on between two looks was never named
 }
 
@@ -1205,6 +1209,16 @@ export function requalify() {
 	if (!live) return;
 	live.drops = 0;
 	return rebuild();
+}
+
+/** the scene's own Look came, went or changed, or its switch was pressed: another program only for another curve or order */
+export function followLook() {
+	const g = live;
+	if (!g?.built) return;
+	g.lookCamera = lookCameraUuid();
+	const look = lookForView();
+	if (lookKey(look) !== (g.built.look ?? '')) return g.rebuilding ? undefined : rebuild(); // (being put together: the next look at it finds it)
+	if (look) g.built.setLook(look);
 }
 
 /**
@@ -1336,7 +1350,7 @@ async function shotOf(o) {
 	/** @type {any} */
 	let built = null;
 	try {
-		built = await buildPipeline({ W, T, renderer: r, scene: g.scene, camera: o.camera, quality, baked: bakedNow(), fx: g.fx, water });
+		built = await buildPipeline({ look: lookForView(), W, T, renderer: r, scene: g.scene, camera: o.camera, quality, baked: bakedNow(), fx: g.fx, water });
 		readFrom(g.built); // before the view's next picture
 		if (!o.plain && live === g && !g.compiling) {
 			const hairBack = showWaiting(g.scene); // what is to be made is noted down at once

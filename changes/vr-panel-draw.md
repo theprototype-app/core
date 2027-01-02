@@ -1,0 +1,1 @@
+- **Menus in a headset cost much less.** The ring menu, VR Settings, Properties and the keyboard are each drawn in one go now, no longer in up to 100 small parts. Their icons also stay visible when you see a panel from the side.

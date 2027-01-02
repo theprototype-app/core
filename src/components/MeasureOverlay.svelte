@@ -5,7 +5,8 @@
 	import { chainLabels, layoutLabels } from '$lib/measureCore'
 	import { isMeasurement, worldPointsOf } from '$lib/measureItems'
 	import { isVRMode, isLocked, objectsGroup, selectedObjects } from '../stores/sceneStore'
-	import VRMeasureLabels from './VRMeasureLabels.svelte'
+	import { vrControlsModule } from '$lib/vr/vrControlsLazy.js'
+	import Lazy from './shared/Lazy.svelte'
 
 	// 47 M1 + 48 B2: the measure chains in the 3D view — the one being drawn (with a dashed rubber
 	// band to where the next click would land) and every measurement ITEM in the scene (48 B2:
@@ -162,8 +163,9 @@
 		/>
 	</T.Points>
 {/each}
-{#if $isVRMode}
-	<VRMeasureLabels {chains} />
+<!-- boot-diet-2111: with the VR panels' own file, which Scene asks for as soon as the VR controls are there -->
+{#if $isVRMode && $vrControlsModule}
+	<Lazy load={() => import('./play/VRPanels.svelte')} part="measure" {chains} />
 {/if}
 {#if preview}
 	<T.Line geometry={preview} renderOrder={997}>

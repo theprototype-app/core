@@ -1,0 +1,2 @@
+- **Quick clicks place spline points.** With the Spline tool, two clicks within half a second counted as a double-click wherever they were, which ended the spline or threw it away. Now only a double-click in one spot finishes it.
+- **Smoother Rotate, Scale and Relax brushes on scattered things.** A stroke over 2 000 scattered objects takes less than half the time per frame.

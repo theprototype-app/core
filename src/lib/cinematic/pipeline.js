@@ -177,9 +177,8 @@ export async function buildPipeline(o) {
 	/** @type {any} */
 	let final;
 	if (o.look) {
-		const own = withLook(W, T, bloom, shown, o.look);
+		const own = withLook(W, T, bloom, shown, o.look, nodes);
 		[final, setLook] = [own.img, own.set];
-		if (own.glow) nodes.bloom = own.glow;
 	} else {
 		// only light brighter than white paper glows: at 0.85 every lit white surface did, and its haze lay over the blacks as milk
 		const glow = bloom(shown, 0.25, 0.4, 1.5);
@@ -496,14 +495,14 @@ const velocityOut = (T, baked) => T.vec4(T.velocity.xy, T.float(baked), T.metaln
 /**
  * The scene's own curve and bloom, in the scene's order, as the standard view's effects do them: the bloom is laid over by
  * "screen". With a curve of its own the renderer's is off (environment.js), so none comes twice.
- * @param {any} W @param {any} T @param {any} bloom @param {any} img @param {import('./ownLook.js').LookStep[]} look */
-export function withLook(W, T, bloom, img, look) {
+ * @param {any} W @param {any} T @param {any} bloom @param {any} img @param {import('./ownLook.js').LookStep[]} look
+ * @param {Record<string, any>} nodes every bloom goes in here (`bloom`, `bloom2`, ...): what is in it is given back with the pipeline */
+export function withLook(W, T, bloom, img, look, nodes) {
 	const MODES = /** @type {Record<string, number>} */ ({ AGX: W.AgXToneMapping, ACES_FILMIC: W.ACESFilmicToneMapping, NEUTRAL: W.NeutralToneMapping, REINHARD: W.ReinhardToneMapping, CINEON: W.CineonToneMapping, LINEAR: W.LinearToneMapping });
 	// the standard view folds the effects into one pass: wherever the bloom stands in the list it is gathered from the picture
 	// BEFORE them (sky-run's white floor glows, though its curve takes it below the threshold), and that one ends at white
 	const before = T.vec4(img.rgb.clamp(0, 1), img.a);
-	/** @type {any} */
-	let glow = null;
+	let glows = 0;
 	/** @type {((s: any) => void)[]} */
 	const sets = [];
 	for (const step of look) {
@@ -522,13 +521,14 @@ export function withLook(W, T, bloom, img, look) {
 			} else rgb = T.toneMapping(MODES[step.mode] ?? W.AgXToneMapping, T.toneMappingExposure, img.rgb);
 			img = T.vec4(rgb, img.a);
 		} else {
-			const b = (glow = bloom(before, step.strength, step.radius, step.threshold));
+			const b = bloom(before, step.strength, step.radius, step.threshold);
+			nodes[++glows > 1 ? 'bloom' + glows : 'bloom'] = b;
 			b.smoothWidth.value = step.smooth;
 			sets.push((s) => ([b.strength.value, b.radius.value, b.threshold.value, b.smoothWidth.value] = [s.strength, s.radius, s.threshold, s.smooth]));
 			img = T.vec4(img.rgb.add(b.rgb).sub(img.rgb.mul(b.rgb).min(1)), img.a);
 		}
 	}
-	return { img, glow, set: (/** @type {any[]} */ next) => next.forEach((s, i) => sets[i]?.(s)) };
+	return { img, set: (/** @type {any[]} */ next) => next.forEach((s, i) => sets[i]?.(s)) };
 }
 
 const MARKS = 1 << HELPER_LAYER;

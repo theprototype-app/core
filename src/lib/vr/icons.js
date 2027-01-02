@@ -30,7 +30,8 @@ export function vrIconTexture(name) {
 	if (hit) return hit;
 	const canvas = document.createElement('canvas');
 	canvas.width = canvas.height = SIZE;
-	const ctx = canvas.getContext('2d');
+	// read back once by panelDraw.js: a canvas on the graphics card makes the first opening of a panel wait for it
+	const ctx = canvas.getContext('2d', { willReadFrequently: true });
 	if (!ctx) return null;
 	ctx.scale(SIZE / 24, SIZE / 24);
 	ctx.strokeStyle = '#ffffff';

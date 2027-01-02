@@ -297,15 +297,17 @@ h.run(async () => {
 		const c = r.xr.getController(1);
 		T.aim(1, new THREE.Vector3(0, 1.4, 0), target);
 		s.objectActions.deselectObject?.();
+		// a whole press, as a headset sends it: start, select, end
+		const press = () => ['selectstart', 'select', 'selectend'].forEach((type) => c.dispatchEvent({ type, target: c }));
 		const sel = () => {
 			let v;
 			s.selectedObjects.subscribe((x) => (v = x))();
 			return [...v];
 		};
-		c.dispatchEvent({ type: 'select', target: c });
+		press();
 		const inInteract = sel();
 		s.objectActions.setEditorMode('edit');
-		c.dispatchEvent({ type: 'select', target: c });
+		press();
 		const inEdit = sel();
 		s.objectActions.deselectObject?.();
 		s.objectActions.setEditorMode('interact');

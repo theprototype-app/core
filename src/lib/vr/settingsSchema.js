@@ -41,7 +41,7 @@ import { vrMenuPlace } from './prefs.js';
 import { vrControlsModule } from './vrControlsLazy.js'; // vr-editor-chunk: the schema is editor boot (Settings), the controls it acts on are not
 import { vrSmoothTurn, vrSmoothTurnSpeed, vrComfortVignette, vrStance, vrHeightOffset, vrSnapAngleLast, vrWorldSnap, vrBothGripsWorld, vrOneHanded, clampHeight, SMOOTH_SPEEDS, SNAP_ANGLES, HEIGHT_LIMIT } from './prefs.js';
 import { vrHudPlacement, vrHudSize, vrHudHints, setVrHudPlacement, setVrHudSize, setVrHudHints } from './vrHudPrefs';
-import { vrBindings, resetBindings, mirrorBindings, isLeftHanded, VR_ACTIONS, CONTROLS_FOR, bindingOf, setBinding, actionInfo, controlName } from './bindings.js';
+import { vrBindings, resetBindings, setLeftHanded, isLeftHanded, VR_ACTIONS, CONTROLS_FOR, bindingOf, setBinding, actionInfo, controlName } from './bindings.js';
 
 /** @typedef {{value: any, label: string}} Option */
 /**
@@ -255,7 +255,7 @@ export const VR_SETTINGS = [
 		note: 'Automatic: on your hand, and standing in front of you while only one hand or controller is in use'
 	},
 	{ id: 'menuHold', page: 'controls', label: 'Hold to open menu', icon: 'circle-dot', kind: 'toggle', get: () => get(vrMenuHold), set: (v) => put(vrMenuHold, 'vrMenuHold', !!v), keywords: ['radial', 'press and hold'], note: 'Hold the menu button, release over a sector to pick it' },
-	{ id: 'leftHanded', page: 'controls', label: 'Left-handed', icon: 'arrow-left-right', kind: 'toggle', get: () => isLeftHanded(), set: (v) => v !== isLeftHanded() && mirrorBindings(), keywords: ['handedness', 'mirror', 'swap hands'], note: 'Mirrors every button to the other hand' },
+	{ id: 'leftHanded', page: 'controls', label: 'Left-handed', icon: 'arrow-left-right', kind: 'toggle', get: () => isLeftHanded(), set: (v) => setLeftHanded(!!v), keywords: ['handedness', 'mirror', 'swap hands'], note: 'Mirrors every button to the other hand' },
 	{
 		id: 'grabStyle',
 		page: 'controls',

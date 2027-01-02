@@ -1,0 +1,1 @@
+- **Changed: the VR sleeve palette shows its shapes with outlines.** The six shapes on your forearm were flat see-through blots; now you can tell a box from a cylinder from a sphere.

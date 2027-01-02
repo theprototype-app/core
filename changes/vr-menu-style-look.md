@@ -1,0 +1,1 @@
+- **Groundwork: VR menu styles as data.** The tablet now takes each button's shape and icon from a style object, and the app's own tablet style is written as such data. No visible change.

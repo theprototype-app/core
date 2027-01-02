@@ -17,7 +17,7 @@ hand, see its header); `gpu` `local` `software` `built` `built-also` `built-serv
 `lock.json`; `quarantine` has a check in `quarantine.json`; `host-skip:<platform>` and
 `host-only:<platform>` come from `battery-host-skip.json`. No tag: an ordinary battery suite.
 
-1662 suites.
+1663 suites.
 
 ## a11y (8)
 a11y-250: ACCESSIBILITY PASS over the UI new since v2.3.0, one...
@@ -1471,7 +1471,7 @@ viewport-scale: THE BOTTOM DOCK IS A LAYOUT REGION, NOT AN OVERLAY
 viewport-selection [exclude]: viewport selection & outline: K1 the outline follows the...
 viewport-tools-menu [exclude]: the viewport menu's Tools submenu gains "Node editor"
 
-## vr (109)
+## vr (110)
 vr-ai-panel [exclude]: the VR AI chat panel: Tools ▸ AI opens it; it renders...
 vr-ai-voice [exclude]: voice typing for the AI assistant
 vr-asset-browser-iwer: the Asset Browser on the wrist, the drag-to-place ghost...

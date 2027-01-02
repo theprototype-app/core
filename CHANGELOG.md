@@ -9,7 +9,7 @@
 ## 2.11.0: Fly like a bird, walls that hunt you, and calmer fur
 
 - **Added: fly like a bird.** A new Character Controller mode, glide: diving gains speed, climbing spends it. Space beats the wings, Shift dives, Q and E roll, C loops, R turns back; phones get a stick and buttons. Wind carries the bird, the ground never ends a flight and a hard wall hit sends it back to the last race gate.
-- **Added: a wall that hunts you.** With the Chase wall node a storm, smoke or an avalanche follows the players along a path and sends whoever it reaches back. Everyone sees it in the same place.
+- **Added: a wall that hunts you.** With the Chase wall node a storm, smoke or an avalanche follows the players along a path and sends whoever it reaches back, in the same place for everyone.
 - **Added:** games can read the screen shape (upright, wide or VR), and a camera can have its own upright angle.
 - **Added:** a connected AI can set all of this up, and read flight speed with the new Read Flight node.
 
@@ -37,33 +37,33 @@
 ### VR
 
 - **Fixed:** the first "Enter VR" from the browser no longer leaves the headset black. Plain VR asks for fewer permissions.
-- **Improved:** VR menus and panels are lighter to draw and look the same: with the menu, settings, properties and notes open a Quest 3 draws about 70 % more pictures a second (26 to 45).
+- **Improved:** VR menus and panels are lighter to draw and look the same: with four panels open a Quest 3 draws 45 pictures a second, not 26.
 - **Fixed:** join card in VR: a yes needs a fresh press.
 - **Fixed:** thumb gestures with bare hands no longer press controller buttons. A thumb swipe could open the ring or switch between Edit and Interact, and the menu gesture could act as the talk button.
 
 ### Working together
 
-- **Fixed:** a guest who is joining also gets what other people or their assistants changed in that moment, even when the host leaves just then. Large models arrive whole.
+- **Fixed:** a joining guest also gets what others or their assistants changed in that moment, even if the host leaves just then. Large models arrive whole.
 - **Added:** a play link that joins a session shows a slim line with real numbers while the host's scene arrives.
-- **Fixed:** somebody who only watches hears hits about as loud as the person running the physics.
-- **Fixed:** a game request that names a person who is not in the session counts for the one who sent it.
+- **Fixed:** a watcher hears hits about as loud as the person running the physics.
+- **Fixed:** a game request naming someone not in the session counts for its sender.
 
 ### Loading, offline and the editor
 
 - **Fixed:** the loading screen always says when an object did not load, with its name.
-- **Fixed:** opening a window, panel or editor for the first time without a network shows a short note, and it opens by itself when the network is back.
+- **Fixed:** a window, panel or editor opened for the first time offline shows a short note and opens by itself once back online.
 - **Fixed:** a tab left open while a new version goes out can still autosave and share its scene.
 - **Improved:** a play link has a little less to download before it starts.
 - **Fixed:** a slow connection no longer loses your answer to 'Restore previous session?'.
-- **Changed:** Configure Scene and the Inspector need fewer Tab presses: a closed section is one Tab stop. Step and hit sounds have their own section under Play.
+- **Changed:** Configure Scene and the Inspector need fewer Tab presses (a closed section is one stop). Step and hit sounds have their own section under Play.
 
 ### Known limits
 
-- A cut to Short or Spiky picked inside the Cinematic view can show root colours on the scalp for a moment after you return to the standard view.
-- Where the font server does not answer at all, a label with a rare letter appears only after about 20 seconds.
-- In VR the talk panel of a dialogue, if it has no place of its own, can open to the side of your view (also in 2.10.2).
-- In VR with only one hand or controller some panels cannot be pressed, such as the keyboard or a join request card. Approve guests on the page.
-- In the night street example the street looks dry for the first few seconds, until the wet look is ready (also in 2.10.2). Play links do not show this.
+- A Short or Spiky cut picked in the Cinematic view can show root colours on the scalp for a moment back in the standard view.
+- If the font server does not answer, a label with a rare letter appears only after about 20 seconds.
+- In VR a dialogue's talk panel without a place of its own can open to the side of your view (also in 2.10.2).
+- In VR with one hand or controller some panels, like the keyboard or a join card, cannot be pressed. Approve guests on the page.
+- In the night street example the street looks dry for its first seconds (also in 2.10.2). Play links do not show this.
 
 ## 2.10.2: A loading screen for play links, and a Cinematic view that starts or says why not
 

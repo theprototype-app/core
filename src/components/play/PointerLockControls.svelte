@@ -15,7 +15,7 @@
     import { lookTuning } from '$lib/gameSettings' // 92 (GC2): per-game look speed + invert
     import { playCode } from '$lib/playerAccess' // 53 (A6): the player's key remap
     import { inputClaims, getGamepadAxes } from '$lib/inputRuntime'
-    import { gamepadPrefs } from '$lib/gamepadPrefs'
+    import { gamepadPrefs, padSlot } from '$lib/gamepadPrefs'
     // 92-correct row 4: every built-in move is per SECOND (real time, not threlte's 0.1 s-clamped delta)
     import { makeRealClock, frameDistance } from '$lib/realStep'
     import { coarsePointer } from '$lib/inputDevice'
@@ -103,7 +103,10 @@
     // capability the device does not have. The touch overlay is the input path there,
     // so every lock request stands down. Read ONCE: a device does not grow a mouse
     // mid-session, and matchMedia is unavailable during the SSR prerender.
-    const noPointerLock = coarsePointer()
+    const touchFirst = coarsePointer()
+    // A window with a pad of its own (two players side by side on one computer) never takes the mouse: the
+    // lock is lost the moment somebody clicks the OTHER window, and a lost lock pauses or leaves the game.
+    const noPointerLock = () => touchFirst || $padSlot > 0
 
     // W4: ONE place the yaw/pitch write lives. It was three near-identical copies (the
     // mouse, the pad in walk mode, the pad while flying) with the same clamp spelled
@@ -138,7 +141,7 @@
           // 31 K3: through the RETRY path — a menu closed by Escape (not an activation-
           // triggering key) straight after a user Esc is refused for ~1s, and a single
           // attempt left the player unlocked until their next click
-          if (!noPointerLock && !playCursorFree() && $isLocked === true && document.pointerLockElement !== domElement) requestLock(true)
+          if (!noPointerLock() && !playCursorFree() && $isLocked === true && document.pointerLockElement !== domElement) requestLock(true)
         }
       })
     })
@@ -183,7 +186,7 @@
      * menu toggle and re-request the lock the menu had just released.
      */
     function requestLock(first: boolean) {
-      if (noPointerLock) return cancelLockRetry()   // W4: nothing to lock on a touch device
+      if (noPointerLock()) return cancelLockRetry()   // W4: nothing to lock on a touch device
       // 30 P3: a FREE-CURSOR game (`play.cursor: 'free'`) enters play without a lock: the
       // cursor stays visible and aims (playCursor.playAimNdc), movement keys still walk or
       // fly, and Escape still leaves — PLC's Escape branch already handles "no lock held"
@@ -657,7 +660,7 @@
     // IS a gesture, so recapture there. (Chromium allows the gesture-free re-lock after
     // a programmatic exit, so this stays idle.)
     function onCanvasPointerDown() {
-      if (noPointerLock) return   // W4: a touch tap is the look/interact gesture, not a re-lock
+      if (noPointerLock()) return   // W4: a touch tap is the look/interact gesture, not a re-lock
       if (playCursorFree()) return   // 30 P3: a click in a free-cursor game is the game's
       if ($isLocked === true && !$playPointerFree && document.pointerLockElement !== domElement) {
         const again: any = domElement.requestPointerLock({ unadjustedMovement: true })

@@ -1,0 +1,1 @@
+- **Fixed:** when a part of the app you are waiting for can no longer be loaded (a new version came out meanwhile), the "A new version is ready" notice always comes. It stayed away when something else was loading in the background at that moment.

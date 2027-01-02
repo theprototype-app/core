@@ -195,6 +195,11 @@
 			"desc": ""
 		},
 		{
+			"name": "Controller for this window",
+			"kind": "segment",
+			"desc": "First, 1, 2, 3, 4; kept for this window only; the connected controllers are listed below it and the pressed one lights up"
+		},
+		{
 			"name": "Swap sticks",
 			"kind": "toggle",
 			"desc": ""

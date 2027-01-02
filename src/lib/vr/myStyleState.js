@@ -8,6 +8,8 @@ import { writable } from 'svelte/store';
 export const myStyleFiles = writable([]);
 /** the chosen file as it is drawn now (myStylesCore.js: Active), or null @type {import('svelte/store').Writable<import('./myStylesCore.js').Active | null>} */
 export const myStyleActive = writable(null);
+/** a file is chosen but is not on the list now (or the list is not read yet): Round is drawn, the choice is kept */
+export const myStyleAway = writable(true);
 
 /** @type {Promise<any> | null} */ let started = null;
 /** start the watcher once (it loads the Explorer): when the selector is shown, or a file is the chosen style */

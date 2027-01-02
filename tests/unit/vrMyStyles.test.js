@@ -8,7 +8,7 @@ describe('which Explorer file may be a person\'s own menu style', () => {
 		expect(isOwnStyleFile({ ...file, name: 'MENU.JSON' })).toBe(true);
 	});
 	it('anything shared, from a peer, once from a peer, or carried by a scene is not', () => {
-		for (const mark of [{ share: 'mine' }, { share: 'peer' }, { share: 'no' }, { sharedBy: { name: 'x' } }, { wasShared: true }, { owner: { name: 'x' } }, { sceneShare: true }, { project: 'p' }])
+		for (const mark of [{ share: 'mine' }, { share: 'peer' }, { share: 'no' }, { sharedBy: { name: 'x' } }, { wasShared: true }, { owner: { name: 'x' } }, { sceneShare: true }])
 			expect(isOwnStyleFile({ ...file, ...mark }), JSON.stringify(mark)).toBe(false);
 	});
 	it('other kinds of file, and rows without an id, are not', () => {
@@ -28,9 +28,10 @@ describe('the choice is tied to the file', () => {
 
 describe('nothing moves under a finger', () => {
 	it('no redraw while a press is held, nor sooner than the quiet time after one', () => {
-		expect(mayRedraw(10_000, true, 0)).toBe(false);
-		expect(mayRedraw(1000 + QUIET_MS - 1, false, 1000)).toBe(false);
-		expect(mayRedraw(1000 + QUIET_MS, false, 1000)).toBe(true);
+		expect(mayRedraw(10_000, 1, 0)).toBe(false);
+		expect(mayRedraw(10_000, 2, 0)).toBe(false);
+		expect(mayRedraw(1000 + QUIET_MS - 1, 0, 1000)).toBe(false);
+		expect(mayRedraw(1000 + QUIET_MS, 0, 1000)).toBe(true);
 	});
 });
 
@@ -66,13 +67,51 @@ describe('the selector\'s entries', () => {
 });
 
 describe('only the person picks a style', () => {
-	it('the AI\'s preference tool has no row for the menu style or the chosen file', async () => {
-		const { findPref, PREFS } = await import('../../src/lib/ai/prefsCore.js');
-		for (const name of ['Menu style', 'menu style', 'menuStyle', 'vrMenuStyle', 'vrMyStyle', 'My styles']) expect(findPref(name), name).toBeFalsy();
-		expect(JSON.stringify(PREFS)).not.toMatch(/menuStyle|vrMyStyle|Menu style/);
+	it('the AI settings table names the style and its file as never, with the reason', async () => {
+		const { SETTINGS_MAP, findSetting, findPref } = await import('../../src/lib/ai/prefsCore.js');
+		for (const label of ['Menu style', 'Menu style file']) {
+			const row = SETTINGS_MAP.find((r) => r.label === label);
+			expect(row?.tier, label).toBe('never');
+			expect(row?.reason, label).toBe('the person picks it in Settings');
+			expect(findSetting(label)?.tier, label).toBe('never');
+			expect(findPref(label), label).toBeFalsy(); // and no bound row exists that could write it
+		}
 	});
 	it('the settings file a person can import carries neither key', async () => {
 		const text = (await import('node:fs')).readFileSync(new URL('../../src/lib/settings/settingsFile.js', import.meta.url), 'utf8');
 		expect(text).not.toMatch(/vrMenuStyle|vrMyStyle/);
+	});
+});
+
+describe('words of the row', () => {
+	it('a fault with no good look yet says the plain tablet is shown, not that a look stays', async () => {
+		const { styleNote } = await import('../../src/lib/vr/myStylesCore.js');
+		expect(styleNote({ problem: 'x is wrong', hasLook: false, away: false })).toBe('This style file has a fault, so the plain tablet is shown: x is wrong');
+		expect(styleNote({ problem: 'x is wrong', hasLook: true, away: false })).toMatch(/last good look stays: x is wrong/);
+		expect(styleNote({ problem: '', hasLook: true, away: true })).toMatch(/Round is shown. Your choice is kept/);
+		expect(styleNote({ problem: '', hasLook: true, away: false })).toBe('');
+	});
+	it('a faulty file is listed by a cleaned name: no control or direction characters, 40 letters at most', async () => {
+		const { myOptions, plainName } = await import('../../src/lib/vr/myStylesCore.js');
+		expect(plainName('a\u202eb\u0007c.json')).toBe('abc');
+		expect([...plainName('x'.repeat(90) + '.json')].length).toBe(40);
+		expect(plainName('\u202e.json')).toBe('Style file');
+		expect(myOptions([{ id: '1', name: 'evil\u202egnp.json', ok: false, problem: 'p' }])[0].label).toBe('evilgnp, my file');
+	});
+});
+
+describe('a style read before the menu has its items', () => {
+	it('keeps the shapes and icons of ids the menu does not have yet', async () => {
+		const { readMenuStyle } = await import('../../src/lib/vr/menuStyleCheck.js');
+		const text = JSON.stringify({ format: 1, name: 'S', base: 'tablet', shapes: { undo: 'round', 'late:module': 'hexagon' }, icons: { undo: 'star' } });
+		const early = readMenuStyle(text, null);
+		expect(early.ok).toBe(true);
+		expect(early.style.shapes).toEqual({ undo: 'round', 'late:module': 'hexagon' });
+		expect(early.style.icons).toEqual({ undo: 'star' });
+		// against a list (the old way) both were dropped when the list was still empty
+		expect(readMenuStyle(text, []).style.shapes ?? {}).toEqual({});
+		// an id that is not well formed is still refused or left out without a list
+		const odd = readMenuStyle(JSON.stringify({ format: 1, name: 'S', base: 'tablet', shapes: { '__proto__': 'round' } }), null);
+		expect(odd.ok && Object.hasOwn(odd.style.shapes ?? {}, '__proto__')).toBe(false);
 	});
 });

@@ -269,4 +269,4 @@ import * as vrControlsSelf from './vrControls.js';
 import { vrControlsModule } from './vrControlsLazy.js';
 vrControlsModule.set(vrControlsSelf);
 // the VR card's wait: the scene's select handlers tell it which controller answers and when its press began
-export { notePressStart, notePressEnd, answeringPress } from './cardArm.js';
+export { notePressStart, notePressEnd, answeringPress, clearPresses } from './cardArm.js';

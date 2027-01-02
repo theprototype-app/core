@@ -20,26 +20,26 @@ beforeEach(() => {
 describe('114: the one tier table', () => {
 	// play-hud-options (6 Dec): +2 rows on the Touch controls page (r182 Show the exit button, r183 Show the centre dot),
 	// both ask once like every row of that page; the approved 182 keep their ids and tiers
-	it('184 Settings rows + 6 agent rows, tiers exactly as approved', () => {
+	it('186 Settings rows + 6 agent rows, tiers exactly as approved', () => {
 		const settings = SETTINGS_MAP.filter((r) => r.id.startsWith('r'));
 		const agent = SETTINGS_MAP.filter((r) => r.id.startsWith('a'));
-		expect(settings.length).toBe(184);
+		expect(settings.length).toBe(186);
 		expect(agent.length).toBe(6);
-		expect(settings.map((r) => r.id).sort((a, b) => +a.slice(1) - +b.slice(1))).toEqual(Array.from({ length: 184 }, (_, i) => 'r' + i));
+		expect(settings.map((r) => r.id).sort((a, b) => +a.slice(1) - +b.slice(1))).toEqual(Array.from({ length: 186 }, (_, i) => 'r' + i));
 		// the approved 182 in the page's order; the new rows sit on their own page
 		expect(settings.map((r) => r.id).filter((id) => +id.slice(1) < 182)).toEqual(Array.from({ length: 182 }, (_, i) => 'r' + i));
 		/** @type {Record<string, number>} */
 		const n = {};
 		for (const r of settings) n[r.tier] = (n[r.tier] ?? 0) + 1;
-		expect(n).toEqual({ ask: 119, prepare: 21, never: 37, read: 7 });
+		expect(n).toEqual({ ask: 119, prepare: 21, never: 39, read: 7 }); // r184 + r185: the menu style and its file, the person only
 		// agent-tooling-l2 (d): the count per tier is printed (a red run shows where a row moved) and the whole map is pinned too
 		/** @type {Record<string, number>} */
 		const all = {};
 		for (const r of SETTINGS_MAP) all[r.tier] = (all[r.tier] ?? 0) + 1;
 		console.log('tier counts: settings ' + JSON.stringify(n) + ', whole map ' + JSON.stringify(all));
 		expect(Object.keys(all).every((t) => SETTINGS_TIERS.includes(/** @type {any} */ (t)))).toBe(true);
-		expect(Object.values(all).reduce((x, y) => x + y, 0)).toBe(190);
-		expect(all).toEqual({ ask: 121, free: 2, never: 39, prepare: 21, read: 7 }); // the 6 agent rows: 2 ask, 2 never, 2 free
+		expect(Object.values(all).reduce((x, y) => x + y, 0)).toBe(192);
+		expect(all).toEqual({ ask: 121, free: 2, never: 41, prepare: 21, read: 7 }); // the 6 agent rows: 2 ask, 2 never, 2 free
 		expect(SETTINGS_MAP.filter((r) => r.id === 'r182' || r.id === 'r183').map((r) => [r.section, r.label, r.tier, r.pref ?? ''])).toEqual([
 			['Touch controls', 'Show the exit button', 'ask', ''],
 			['Touch controls', 'Show the centre dot', 'ask', '']

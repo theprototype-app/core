@@ -942,6 +942,7 @@
 		});
 		// tell peers our controllers are gone when the VR session ends
 		const onSessionEnd = () => {
+			$vrControlsModule?.clearPresses(); // no press is held outside VR (cardArm.js)
 			if (xrAutoClearWas !== null) renderer.autoClear = xrAutoClearWas; // fix-film
 			xrAutoClearWas = null;
 			exitEditMode(); // leave vertex edit mode cleanly (113)

@@ -116,8 +116,12 @@
 	// the tablet's own plate: rounded corners, as tall as the page's buttons need; its top edge stays where it is
 	let revs = 0
 	function dropPlates(_style: unknown) {
-		plates.forEach((geo) => geo.dispose())
-		plates.clear()
+		// only the buttons' plates: the tablet's own boxes do not change with the style and stay in use
+		for (const [key, geo] of plates) {
+			if (key.startsWith('box|')) continue
+			geo.dispose()
+			plates.delete(key)
+		}
 		return ++revs
 	}
 	function boxOf(w: number, h: number) {

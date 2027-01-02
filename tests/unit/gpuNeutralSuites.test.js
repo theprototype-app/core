@@ -13,17 +13,17 @@ describe('renderer-neutral suites (101 F5)', () => {
 	});
 	// the SAFE direction only: a suite tagged neutral that now takes a picture fails; an untagged
 	// neutral suite (a lane added one and did not rerun the script) is merely run twice later
-	test('every suite tagged "gpu": false is still renderer-neutral', () => {
+	test('every suite tagged rendererNeutral is still renderer-neutral', () => {
 		const battery = JSON.parse(fs.readFileSync('tests/e2e/battery.json', 'utf8'));
 		const neutral = new Set(classify().neutral);
-		const stale = Object.keys(battery.gpu ?? {}).filter((n) => !neutral.has(n));
+		const stale = Object.keys(battery.rendererNeutral ?? {}).filter((n) => !neutral.has(n));
 		expect(stale, 'rerun node scripts/ci/gpu-neutral-suites.cjs --write').toEqual([]);
-		expect(Object.keys(battery.gpu ?? {}).length).toBeGreaterThan(300);
-		expect(Object.values(battery.gpu).every((v) => v === false)).toBe(true);
-		for (const name of Object.keys(battery.gpu)) expect(battery.suites[name], name).toBeTypeOf('number');
+		expect(Object.keys(battery.rendererNeutral ?? {}).length).toBeGreaterThan(300);
+		expect(Object.values(battery.rendererNeutral).every((v) => v === true)).toBe(true);
+		for (const name of Object.keys(battery.rendererNeutral)) expect(battery.suites[name], name).toBeTypeOf('number');
 	});
 	test('a suite that screenshots is never tagged', () => {
 		const battery = JSON.parse(fs.readFileSync('tests/e2e/battery.json', 'utf8'));
-		expect(battery.gpu['render-seam']).toBeUndefined();
+		expect(battery.rendererNeutral['render-seam']).toBeUndefined();
 	});
 });

@@ -1,4 +1,5 @@
 <script>
+	import { TEXTURE_CAP_HINT } from '$lib/textureCap.js';
 	// 72 LK1: Inspector ▸ Material ▸ Maps. One row per map slot, the strengths that belong to them, then
 	// tiling / offset / rotation for the whole material. Own file so the Inspector carries one line for it.
 	// Every write goes through materialMaps.js, which replicates it and makes it one undo step over the set.
@@ -8,7 +9,9 @@
 	import { showToast } from '../../stores/appStore';
 	import { MAP_SLOTS, NORMAL_STRENGTH_MAX } from '$lib/materialParamRules.js';
 	import { hasAnyMap, mapSlotFilled, mapSlotThumb, normalStrengthOf, texTransformOf } from '$lib/materialMapTextures.js';
-	import { removeObjectsMapSlot, setNormalStrength, setObjectsMapSet, setObjectsMapSlot, setTexTransform } from '$lib/materialMaps';
+	import ReliefRows from './ReliefRows.svelte';
+	import { removeObjectsMapSlot, setNormalStrength, setObjectsMapSlot, setTexTransform } from '$lib/materialMaps';
+	import { setObjectsMapSet } from '$lib/materialMapSet.js';
 	import { applyExplorerImageToMapSlot } from '$lib/explorerDrop';
 	import { explorerDropTarget } from '$lib/explorerDropTarget.js';
 	import { setMaterialParam } from '$lib/materialsHandler';
@@ -20,6 +23,15 @@
 
 	const ACCEPT = 'image/png, image/jpeg, image/webp, image/heic, image/heif, .heic, .heif';
 	const DEG = 180 / Math.PI;
+	/** what each map does (here and not in MAP_SLOTS: that list is in every page's boot) @type {Record<string, string>} */
+	const HINTS = {
+		normalMap: 'Surface detail from a normal map',
+		roughnessMap: 'Where the surface is rough or shiny (reads the green channel)',
+		metalnessMap: 'Where the surface is metal (reads the blue channel)',
+		emissiveMap: 'Where the surface glows',
+		aoMap: 'Ambient occlusion: darkens creases (reads the red channel)',
+		bumpMap: 'White is high, black is deep: bumps, or real depth with Deep relief on'
+	};
 
 	/** 105-slots: `materialSlot` = which slot of a slot list every write goes to (the Inspector's active slot; the
 	 * targets are then that one object). Absent = 0 = as before.
@@ -73,7 +85,7 @@
 
 	/** 105 T1: "From Explorer" — the shared picker, stored exactly like an upload @param {any} slot */
 	async function pickExplorer(slot) {
-		const item = await pickFromExplorer({ title: 'Pick the ' + slot.label + ' map' });
+		const item = await pickFromExplorer({ title: 'Pick the ' + slot.label + ' map', hint: TEXTURE_CAP_HINT });
 		if (item) await dropItem({ id: item.id }, slot.key);
 	}
 
@@ -104,13 +116,13 @@
 
 {#if slots.length}
 	<div id="material-maps" class="flex flex-col gap-1">
-		<p class="ui-section-label">Maps{many ? ` — applies to all ${targets.length}` : ''}</p>
+		<p class="ui-section-label">Maps{many ? ` (applies to all ${targets.length})` : ''}</p>
 		{#each slots as slot (slot.key)}
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
 			<div
 				id={'map-slot-' + slot.key}
 				class="map-row rounded-sm border border-dashed {dropKey === slot.key ? 'ins-drop-on' : 'border-transparent'}"
-				title={slot.hint}
+				title={HINTS[slot.key]}
 				use:explorerDropTarget={{
 					ondrop: (payload) => dropItem(payload, slot.key),
 					onfile: (file) => setFile(slot.key, file),
@@ -174,6 +186,9 @@
 					mixed={matMixed((object) => normalStrengthOf(object.material))}
 					onchange={(value) => fan('Normal strength', (uuid) => setNormalStrength(uuid, value, materialSlot))}
 				/>
+			{/if}
+			{#if slot.key === 'bumpMap'}
+				<ReliefRows {material} {uuids} filled={slot.filled} {materialSlot} {fan} {refresh} />
 			{/if}
 			{#if slot.key === 'aoMap' && slot.filled}
 				<SliderRow

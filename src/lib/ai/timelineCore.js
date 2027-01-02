@@ -11,10 +11,12 @@
 // What the store needs from the scene comes in `ctx` (resolvers), so nothing here reads a store:
 //   ctx.object(ref)  -> {uuid, name, camera?: boolean} | null     a uuid or an exact name
 //   ctx.sound(ref)   -> {hash, name} | null                       a Library sound by name or hash
+//   ctx.media(ref)   -> {hash, name, kind} | null                 77: a Library video or image (a video track's clip)
 //   ctx.value(uuid, path) -> the property's value now (curve units) | null (does not apply)
 //   ctx.nameOf(uuid) -> a display name ('' when gone)
 
-import { normalizeSequence, normalizeTrack, normalizeItem, newId, uniqueName, clamp, contentEnd, findSequence, MIN_DURATION, MAX_DURATION } from '../sequenceCore.js';
+import { normalizeSequence, normalizeTrack, normalizeItem, newId, uniqueName, clamp, findSequence, MIN_DURATION, MAX_DURATION, TRANSITIONS } from '../sequenceCore.js';
+import { contentEnd } from '../sequenceEval.js';
 import { insertKey, normalizeCurve, widthOf } from '../curveCore.js';
 import { applyPreset } from '../curveEdit.js';
 import { resolvePath, propType } from '../propTracks.js';
@@ -48,7 +50,36 @@ export const EASE_BEZIER = /** @type {Record<string, number[]>} */ ({
 });
 
 /** the kinds a tool names, -> the document's kind */
-const KIND_OF = /** @type {Record<string, string>} */ ({ camera: 'camera', shot: 'camera', shots: 'camera', anim: 'anim', clip: 'anim', clips: 'anim', animation: 'anim', audio: 'audio', sound: 'audio', event: 'event', events: 'event', property: 'prop', prop: 'prop' });
+const KIND_OF = /** @type {Record<string, string>} */ ({ camera: 'camera', shot: 'camera', shots: 'camera', anim: 'anim', clip: 'anim', clips: 'anim', animation: 'anim', audio: 'audio', sound: 'audio', event: 'event', events: 'event', property: 'prop', prop: 'prop', caption: 'caption', captions: 'caption', subtitle: 'caption', subtitles: 'caption', title: 'title', titles: 'title', video: 'video', videos: 'video' });
+
+/** 77: the title looks a title item may wear (lib/cut/titlePresets.js ids) */
+const TITLE_PRESET_IDS = ['title', 'lower', 'caption', 'corner', 'end'];
+/** 77: how an item comes in (sequenceCore TRANSITIONS), and its fade out — on any item with a length */
+/** @param {any} raw @param {string} where */
+function cutSpec(raw, where) {
+	const out = /** @type {any} */ ({});
+	if (raw.trans !== undefined && raw.trans !== null) {
+		const tr = typeof raw.trans === 'string' ? { kind: raw.trans } : raw.trans;
+		if (!tr || !TRANSITIONS.includes(tr.kind)) refuse(where + '.trans: ' + TRANSITIONS.join(', ') + ' (or {kind, dur, color?, dir?}); null = a cut');
+		out.trans = { ...tr, ...(tr.dur !== undefined ? { dur: num(tr.dur, where + '.trans.dur') } : {}) };
+	}
+	if (raw.fadeOut !== undefined && raw.fadeOut !== null) out.fadeOut = num(raw.fadeOut, where + '.fadeOut');
+	if (raw.in !== undefined) out.in = num(raw.in, where + '.in');
+	// 77 K4: a sound's volume curve, [{t (item seconds), v (0..2 x gain)}], linear between keys; null / [] = none
+	if (Array.isArray(raw.vol) && raw.vol.length) {
+		if (raw.vol.length > MAX_KEYS) refuse(where + '.vol: at most ' + MAX_KEYS + ' keys');
+		out.vol = raw.vol.map((/** @type {any} */ k, /** @type {number} */ n) => ({ t: num(k?.t, where + '.vol[' + n + '].t'), v: num(k?.v, where + '.vol[' + n + '].v'), i: 'linear' }));
+	} else if (raw.vol !== undefined && raw.vol !== null && !Array.isArray(raw.vol)) refuse(where + '.vol: a list of {t, v} (seconds into the item, level 0..2)');
+	return out;
+}
+
+/** 77 K4: a track's mix role in the tool's words: voice (dialogue) and duck (0..1, true = 0.3, false = off) @param {any} raw @param {string} where */
+function mixSpec(raw, where) {
+	const out = /** @type {any} */ ({});
+	if (raw.voice !== undefined) out.voice = !!raw.voice;
+	if (raw.duck !== undefined && raw.duck !== null) out.duck = typeof raw.duck === 'boolean' ? raw.duck : Math.min(1, Math.max(0, num(raw.duck, where + '.duck')));
+	return out;
+}
 
 /** how many items / keys one call may write (a tool call is a sentence, not a recording) */
 export const MAX_ITEMS = 200;
@@ -159,7 +190,7 @@ function time(v, what) {
 /** @param {string} kind */
 function kindOf(kind) {
 	const k = KIND_OF[String(kind ?? '').toLowerCase()];
-	if (!k) refuse('track kind "' + kind + '": camera (shots), clip (an object\'s animation), audio, event or property');
+	if (!k) refuse('track kind "' + kind + '": camera (shots), clip (an object\'s animation), audio, event, property, caption (subtitles), title or video');
 	return k;
 }
 
@@ -184,7 +215,7 @@ export function itemFromSpec(kind, raw, ctx, where) {
 		if (ease !== 'smooth' && ease !== 'linear') refuse(where + '.ease: a shot glides smooth or linear');
 		// 110: a shot list's beat id and its words ride the shot (the Timeline shows them; kept by every edit)
 		const story = raw.beat ? { beat: String(raw.beat).slice(0, 40), ...(raw.note ? { note: String(raw.note).slice(0, 300) } : {}) } : {};
-		return normalizeItem('camera', { ...base, camera: cam.uuid, to, ease, ...story });
+		return normalizeItem('camera', { ...base, ...cutSpec(raw, where), camera: cam.uuid, to, ease, ...story });
 	}
 	if (kind === 'anim') {
 		const o = ctx.object(raw.object ?? raw.target);
@@ -201,7 +232,29 @@ export function itemFromSpec(kind, raw, ctx, where) {
 		// 110: a caption with no sound is a subtitle (the player shows it, sequencePlayer startAudio)
 		const s = !raw.sound && caption ? { hash: '', name: '' } : ctx.sound(raw.sound);
 		if (!s) refuse(where + ': no sound "' + raw.sound + '" in the Library (assets upload or effects sound put one there; a caption alone needs no sound)');
-		return normalizeItem('audio', { ...base, sound: s.hash, name: s.name, ...(raw.gain !== undefined ? { gain: num(raw.gain, where + '.gain') } : {}), ...(caption ? { caption } : {}) });
+		return normalizeItem('audio', { ...base, sound: s.hash, name: s.name, ...(raw.gain !== undefined ? { gain: num(raw.gain, where + '.gain') } : {}), ...(caption ? { caption } : {}), ...cutSpec(raw, where) });
+	}
+	// 77 C1: a subtitle cue
+	if (kind === 'caption') {
+		const text = String(raw.text ?? raw.caption ?? '').trim();
+		if (!text) refuse(where + ': a caption cue needs text');
+		return normalizeItem('caption', { ...base, text, ...(raw.speaker ? { speaker: String(raw.speaker) } : {}) });
+	}
+	// 77 cut-a: a title / lower third over the frame
+	if (kind === 'title') {
+		const preset = raw.preset === undefined ? 'title' : String(raw.preset);
+		if (!TITLE_PRESET_IDS.includes(preset)) refuse(where + '.preset: ' + TITLE_PRESET_IDS.join(', '));
+		return normalizeItem('title', { ...base, ...cutSpec(raw, where), text: String(raw.text ?? 'Title'), sub: String(raw.sub ?? ''), preset });
+	}
+	// 77 cut-a: a clip or a still from the Library (it covers the frame while it runs)
+	if (kind === 'video') {
+		const m = ctx.media?.(raw.clip ?? raw.src ?? raw.video ?? raw.file);
+		if (!m) refuse(where + ': no video or image "' + (raw.clip ?? raw.src ?? '') + '" in the Library (Timeline ▸ Import clip…, or assets upload puts one there)');
+		const look = /** @type {any} */ ({});
+		if (raw.fit !== undefined) look.fit = raw.fit === 'contain' ? 'contain' : 'cover';
+		if (raw.opacity !== undefined) look.opacity = num(raw.opacity, where + '.opacity');
+		if (raw.gain !== undefined) look.gain = num(raw.gain, where + '.gain');
+		return normalizeItem('video', { ...base, ...cutSpec(raw, where), src: m.hash, name: m.name, media: m.kind === 'image' ? 'image' : 'video', ...look });
 	}
 	const name = String(raw.name ?? raw.event ?? '').trim();
 	if (!name) refuse(where + ': an event needs a name (an On Sequence Event node hears it)');
@@ -219,16 +272,25 @@ export function propKeys(p, keys, into = [], where = 'keys') {
 	let out = normalizeCurve(p.type, into);
 	/** @type {[number, string][]} */
 	const eased = [];
+	// a camera move's arc (cameraMoves.js) brings its own handles: set once every key is there, or each insert clamps
+	// them to a segment that is not final
+	/** @type {[number, any][]} */
+	const arcs = [];
 	keys.forEach((k, i) => {
 		if (!k || typeof k !== 'object') refuse(where + '[' + i + ']: {t, v, ease}');
 		const t = time(k.t, where + '[' + i + '].t');
 		const v = p.toCurve(k.v ?? k.value);
 		out = insertKey(p.type, out, t, v, { src: 'user' });
+		if (p.type === 'vec3' && k.in && k.out) arcs.push([t, { h: 'free', in: k.in, out: k.out }]);
 		if (k.ease !== undefined) {
 			if (!CURVE_PRESET[k.ease]) refuse(where + '[' + i + '].ease: ' + EASES.join(', '));
 			eased.push([t, k.ease]);
 		}
 	});
+	if (arcs.length) {
+		const at = new Map(arcs);
+		out = normalizeCurve(p.type, out.map((k) => ({ ...k, ...at.get(k.t) })));
+	}
 	for (const [t, ease] of eased) {
 		const key = out.find((k) => Math.abs(k.t - t) < 1e-6);
 		if (key) out = applyPreset(p.type, out, [key.id], CURVE_PRESET[ease]);
@@ -254,7 +316,7 @@ export function trackFromSpec(raw, ctx, where) {
 	}
 	const list = raw.items ?? raw.shots ?? raw.clips ?? raw.events ?? [];
 	if (!Array.isArray(list)) refuse(where + '.items: a list');
-	return normalizeTrack({ kind, name, muted: !!raw.muted, items: list.map((it, i) => itemFromSpec(kind, it, ctx, where + '.items[' + i + ']')), ...(raw.story ? { story: true } : {}) });
+	return normalizeTrack({ kind, name, muted: !!raw.muted, items: list.map((it, i) => itemFromSpec(kind, it, ctx, where + '.items[' + i + ']')), ...(raw.story ? { story: true } : {}), ...(kind === 'audio' || kind === 'video' ? mixSpec(raw, where) : {}) });
 }
 
 /** 110: a property track's keys as written (the tool's [{t, v, ease}]), kept so a style can be taken off @param {any[]} keys */
@@ -362,6 +424,11 @@ export function editSequenceDoc(seq, args, all, ctx) {
 		if (tr) {
 			if (c.name !== undefined) tr.name = String(c.name).slice(0, 80);
 			if (c.muted !== undefined) tr.muted = !!c.muted;
+			if (c.voice !== undefined || c.duck !== undefined) {
+				if (tr.kind !== 'audio' && tr.kind !== 'video') refuse(where + ': voice / duck go on an audio or video track');
+				Object.assign(tr, mixSpec(c, where));
+				if (c.duck === null) tr.duck = false;
+			}
 			if (c.keys !== undefined) {
 				if (tr.kind !== 'prop') refuse(where + ': keys go on a property track');
 				const p = toolPathForTrack(tr);
@@ -379,6 +446,10 @@ export function editSequenceDoc(seq, args, all, ctx) {
 			const next = itemFromSpec(t.kind, merged, ctx, where);
 			t.items[at] = { ...cur, ...next, id: cur.id };
 			if (c.caption === '' || c.caption === null) delete t.items[at].caption;
+			// 77: null takes a transition / fade off (a cut again)
+			if (c.trans === null) delete t.items[at].trans;
+			if (c.fadeOut === null || c.fadeOut === 0) delete t.items[at].fadeOut;
+			if (c.vol === null || (Array.isArray(c.vol) && !c.vol.length)) delete t.items[at].vol;
 			changed.push(key);
 			return;
 		}
@@ -427,11 +498,19 @@ function toolPathForTrack(tr) {
 	return tr.path === 'quaternion' ? toolPath('rotation') : toolPath(tr.path);
 }
 
+/** 77: an item's transition / fade / source start, in the tool's words @param {any} it */
+function cutOf(it) {
+	return { ...(it.trans ? { trans: it.trans } : {}), ...(it.fadeOut ? { fadeOut: it.fadeOut } : {}), ...(it.in ? { in: it.in } : {}), ...(it.vol?.length ? { vol: it.vol.map((/** @type {any} */ k) => ({ t: r3(k.t), v: r3(k.v) })) } : {}) };
+}
+
 /** an item in the tool's words (the shape itemFromSpec reads back) @param {string} kind @param {any} it */
 function publicItem(kind, it) {
+	if (kind === 'caption') return { t: it.t, dur: it.dur, text: it.text, ...(it.speaker ? { speaker: it.speaker } : {}) };
+	if (kind === 'title') return { t: it.t, dur: it.dur, text: it.text, sub: it.sub, preset: it.preset, ...cutOf(it) };
+	if (kind === 'video') return { t: it.t, dur: it.dur, clip: it.src, fit: it.fit, opacity: it.opacity, gain: it.gain, ...cutOf(it) };
 	if (kind === 'camera') return { t: it.t, dur: it.dur, camera: it.camera, ...(it.to ? { to: it.to } : {}), ease: it.ease };
 	if (kind === 'anim') return { t: it.t, dur: it.dur, object: it.target, clip: it.clip, speed: it.speed };
-	if (kind === 'audio') return { t: it.t, dur: it.dur, sound: it.sound, gain: it.gain, ...(it.caption ? { caption: it.caption } : {}) };
+	if (kind === 'audio') return { t: it.t, dur: it.dur, sound: it.sound, gain: it.gain, ...(it.caption ? { caption: it.caption } : {}), ...cutOf(it) };
 	return { t: it.t, name: it.name };
 }
 
@@ -456,19 +535,23 @@ export function describeSequence(seq, nameOf, opts = {}) {
 		return out;
 	}
 	out.tracks = s.tracks.map((/** @type {any} */ tr) => {
-		const head = { id: tr.id, kind: tr.kind === 'anim' ? 'clip' : tr.kind === 'prop' ? 'property' : tr.kind, name: tr.name, ...(tr.muted ? { muted: true } : {}), ...(tr.story ? { story: true } : {}), ...(tr.style?.made ? { fromStyle: true } : tr.style?.plain ? { styled: tr.style.plain.length + ' keys as written' } : {}) };
+		const head = { id: tr.id, kind: tr.kind === 'anim' ? 'clip' : tr.kind === 'prop' ? 'property' : tr.kind, name: tr.name, ...(tr.muted ? { muted: true } : {}), ...(tr.story ? { story: true } : {}), ...(tr.voice ? { voice: true } : {}), ...(tr.duck != null && tr.duck !== false ? { duck: tr.duck === true ? 0.3 : tr.duck } : {}), ...(tr.style?.made ? { fromStyle: true } : tr.style?.plain ? { styled: tr.style.plain.length + ' keys as written' } : {}) };
 		if (tr.kind === 'prop') {
 			const p = toolPathForTrack(tr);
 			return { ...head, object: tr.target, objectName: nameOf(tr.target) || '(gone)', path: tr.path === 'quaternion' ? 'rotation' : tr.path, keys: tr.keys.map((/** @type {any} */ k) => ({ t: r3(k.t), v: p.fromCurve(k.v) })) };
 		}
-		if (!['camera', 'anim', 'audio', 'event'].includes(tr.kind)) return { ...head, note: 'a newer kind of track: kept as it is' };
+		if (!['camera', 'anim', 'audio', 'event', 'caption', 'title', 'video'].includes(tr.kind)) return { ...head, note: 'a newer kind of track: kept as it is' };
 		return {
 			...head,
 			items: tr.items.map((/** @type {any} */ it) => {
 				const base = { id: it.id, t: r3(it.t), ...(tr.kind === 'event' ? {} : { dur: r3(it.dur) }) };
 				if (tr.kind === 'camera') return { ...base, camera: it.camera, cameraName: nameOf(it.camera) || '(gone)', ...(it.to ? { to: it.to, toName: nameOf(it.to) || '(gone)' } : {}), ease: it.ease, ...(it.beat ? { beat: it.beat, note: it.note ?? '' } : {}) };
 				if (tr.kind === 'anim') return { ...base, object: it.target, objectName: nameOf(it.target) || '(gone)', clip: it.clip || '(its default clip)', speed: it.speed };
-				if (tr.kind === 'audio') return { ...base, sound: it.name || it.sound, gain: it.gain, ...(it.caption ? { caption: it.caption } : {}) };
+				if (tr.kind === 'audio') return { ...base, sound: it.name || it.sound, gain: it.gain, ...(it.caption ? { caption: it.caption } : {}), ...cutOf(it) };
+				// 77: the captions and the cut
+				if (tr.kind === 'caption') return { ...base, text: it.text, ...(it.speaker ? { speaker: it.speaker } : {}) };
+				if (tr.kind === 'title') return { ...base, text: it.text, ...(it.sub ? { sub: it.sub } : {}), preset: it.preset, ...cutOf(it) };
+				if (tr.kind === 'video') return { ...base, clip: it.name || it.src, media: it.media, ...(it.fit !== 'cover' ? { fit: it.fit } : {}), ...(it.opacity !== 1 ? { opacity: it.opacity } : {}), ...cutOf(it) };
 				return { ...base, name: it.name };
 			})
 		};
@@ -490,7 +573,7 @@ export function sequenceRef(all, ref) {
  * The tool's key fields -> the Animation panel's channels. A compound field splits into its scalar
  * channels exactly as the panel stores them (rotation in radians, colour 0-1 per component).
  */
-export const KEY_FIELDS = /** @type {const} */ (['position', 'rotation', 'scale', 'opacity', 'color', 'visible', 'light', 'fov', 'metalness', 'roughness', 'emissive']);
+export const KEY_FIELDS = /** @type {const} */ (['position', 'rotation', 'scale', 'opacity', 'color', 'visible', 'light', 'fov', 'metalness', 'roughness', 'emissive', 'form', 'deform']);
 
 /** "#rrggbb" or [r, g, b] (0-1, sRGB) -> linear 0-1 components (three's working colour space) @param {any} v */
 export function colorToLinear(v) {
@@ -506,11 +589,23 @@ export function colorToLinear(v) {
 
 /**
  * One key's fields -> {channel: value} for the panel's channels.
- * @param {any} k @param {string} where @returns {Record<string, number>}
+ * @param {any} k @param {string} where @param {string[]} [forms] 111 deform: every form this call keys
+ * @returns {Record<string, number>}
  */
-export function channelsOfKey(k, where) {
+export function channelsOfKey(k, where, forms = []) {
 	/** @type {Record<string, number>} */
 	const out = {};
+	// 111 deform: `form: name` = the object IS that form at this instant: its weight 1, every other form
+	// this call keys 0 ("rest" = all 0). `deform: {points: {"i": [x, y, z]}}` = raw control-point offsets.
+	if (k.form !== undefined) {
+		const name = String(k.form).trim().toLowerCase();
+		for (const f of forms) out['lat.form.' + f] = f === name ? 1 : 0;
+	}
+	if (k.deform !== undefined) {
+		const pts = k.deform?.points;
+		if (!pts || typeof pts !== 'object' || Array.isArray(pts)) refuse(where + '.deform: a preset name, {preset, amount, axis} or {points: {"index": [x, y, z]}}');
+		for (const [i, v] of Object.entries(pts)) vec3(v, where + '.deform.points.' + i).forEach((x, c) => (out['lat.' + Number(i) + '.' + 'xyz'[c]] = x));
+	}
 	if (k.position !== undefined) vec3(k.position, where + '.position').forEach((v, i) => (out['pos.' + 'xyz'[i]] = v));
 	if (k.rotation !== undefined) vec3(k.rotation, where + '.rotation').forEach((v, i) => (out['rot.' + 'xyz'[i]] = v * DEG));
 	if (k.scale !== undefined) {
@@ -535,6 +630,8 @@ export function fieldOfChannel(ch) {
 	if (ch.startsWith('color.')) return 'color';
 	if (ch === 'light.intensity') return 'light';
 	if (ch === 'camera.fov') return 'fov';
+	if (ch.startsWith('lat.form.')) return 'form';
+	if (ch.startsWith('lat.')) return 'deform';
 	return ch;
 }
 
@@ -616,18 +713,19 @@ export function buildAuthoredClip(clip, spec, obj) {
 	const keys = spec.keys === undefined && spec.style !== undefined && clip ? [] : spec.keys;
 	if (!Array.isArray(keys) || (!keys.length && !(spec.style !== undefined && clip))) refuse('keys: [{t, position | rotation | scale | opacity | color | visible | light | fov | metalness | roughness | emissive, ease}]');
 	if (keys.length > MAX_KEYS) refuse('keys: at most ' + MAX_KEYS + ' in one call');
-	/** @type {Map<string, {t: number, v: number, ease: string}[]>} */
 	/** @type {Map<string, {t: number, v: number, ease: any}[]>} */
 	const per = new Map();
+	// 111 deform: the forms this call keys (a key naming one sets the others to 0)
+	const forms = [...new Set(keys.map((/** @type {any} */ k) => (typeof k?.form === 'string' ? k.form.trim().toLowerCase() : '')).filter((/** @type {string} */ f) => f && f !== 'rest'))];
 	keys.forEach((/** @type {any} */ k, /** @type {number} */ i) => {
 		const where = 'keys[' + i + ']';
 		if (!k || typeof k !== 'object') refuse(where + ': {t, ...values, ease}');
 		const t = time(k.t, where + '.t');
 		const ease = curveOrName(k.ease === undefined ? (spec.ease ?? 'ease-in-out') : k.ease, where + '.ease');
-		const values = channelsOfKey(k, where);
+		const values = channelsOfKey(k, where, forms);
 		if (!Object.keys(values).length) refuse(where + ': no value to key (' + KEY_FIELDS.join(', ') + ')');
 		for (const [ch, v] of Object.entries(values)) {
-			if (!obj.applies(ch)) refuse(where + ': ' + fieldOfChannel(ch) + ' does not apply to "' + obj.name + '"' + (ch === 'light.intensity' ? ' (it is not a light)' : ch === 'camera.fov' ? ' (it is not a perspective camera)' : ' (it has no material for it)'));
+			if (!obj.applies(ch)) refuse(where + ': ' + fieldOfChannel(ch) + ' does not apply to "' + obj.name + '"' + (ch.startsWith('lat.form.') ? ' (it has no form "' + ch.slice(9) + '": shape_form {op: "save"} first, or key deform: "squash")' : ch.startsWith('lat.') ? ' (no such control point: its lattice is smaller, or it has none)' : ch === 'light.intensity' ? ' (it is not a light)' : ch === 'camera.fov' ? ' (it is not a perspective camera)' : ' (it has no material for it)'));
 			const list = per.get(ch) ?? [];
 			const same = list.findIndex((x) => Math.abs(x.t - t) < 1e-4);
 			if (same >= 0) list[same] = { t, v, ease };
@@ -786,3 +884,38 @@ export function withTrackKeys(tp, index, keys) {
 }
 
 export { widthOf };
+
+/** 111 deform-motion: a position channel's axis index @type {Record<string, number>} */
+export const POS_AXIS = { 'pos.x': 0, 'pos.y': 1, 'pos.z': 2 };
+
+/**
+ * 111 deform-motion (`key_object {space: 'relative'}`): position keys as offsets from where the object stands, made
+ * absolute. A key whose position is not three numbers is left for buildAuthoredClip to refuse.
+ * @param {any} keys @param {number[]} stands
+ */
+export function relativeKeys(keys, stands) {
+	if (!Array.isArray(keys)) return keys;
+	const ok = (/** @type {any} */ p) => Array.isArray(p) && p.length === 3 && p.every((v) => typeof v === 'number' && Number.isFinite(v));
+	return keys.map((k) => (k && ok(k.position) ? { ...k, position: k.position.map((/** @type {number} */ v, /** @type {number} */ i) => v + stands[i]) } : k));
+}
+
+/**
+ * 111 deform-motion: a replay adds (key - first key) to where the object stands (animationPreview R1), so absolute
+ * keys need the object AT the first key. The position this call's keys start at, or null when it already stands
+ * there or the call keys no position (a key after 0 s gets a 0 s key at where it stands, which is absolute already).
+ * @param {{clip: any, channels: string[]}} built @param {number[]} stands @returns {number[] | null}
+ */
+export function startOfClip(built, stands) {
+	const to = [...stands];
+	let moves = false;
+	for (const tr of built.clip.tracks) {
+		const i = POS_AXIS[tr.channel];
+		if (i === undefined || !built.channels.includes(tr.channel)) continue;
+		const first = tr.keys[0];
+		if (first && first.t <= 1e-4 && Math.abs(first.v - stands[i]) > 1e-6) {
+			to[i] = first.v;
+			moves = true;
+		}
+	}
+	return moves ? to : null;
+}

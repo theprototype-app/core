@@ -77,6 +77,7 @@
 	import ChromeButtonsSettings from './ChromeButtonsSettings.svelte'; // panel-gestures item 5
 	import PhoneBarSettings from './PhoneBarSettings.svelte'; // 42 I5
 	import { gameSoundVolume } from '$lib/gameSfx';
+	import { worldSoundVolume } from '$lib/worldSound/volume.js';
 	import { gameMusicVolume } from '$lib/gameMusic';
 	import { showWelcomeOnStart, showWhatsNewNotice, openWelcome } from '$lib/whatsNew';
 	import { tours, tourRecords } from '$lib/tours/index.js';
@@ -107,8 +108,11 @@
 		const file = input.files?.[0];
 		input.value = '';
 		if (!file) return;
-		const id = await importThemeFile(file);
-		showToast(id ? 'Theme imported' : 'Not a valid .theme.json file');
+		/** @type {{dropped?: string[]}} */
+		const report = {};
+		const id = await importThemeFile(file, report);
+		const left = report.dropped?.length ?? 0;
+		showToast(!id ? 'Not a valid .theme.json file' : left ? `Theme imported. ${left} value${left === 1 ? ' was' : 's were'} left out: not a colour` : 'Theme imported');
 	}
 
 	/** @param {string} id @param {any} _records re-read when a record changes */
@@ -196,6 +200,9 @@
 	<Section variant="card" label="Sound" badge="This device">
 		<SettingRow id="row-game-sounds" label="Game sounds" description="Coins, goals, hits and clicks." keywords="sfx audio volume">
 			<Slider id="setting-game-sound-volume" label="Game sounds volume" min={0} max={1} step={0.05} value={$gameSoundVolume} format={pct} onchange={(v) => gameSoundVolume.set(v)} />
+		</SettingRow>
+		<SettingRow id="row-world-sounds" label="Steps and hits" description="Footsteps and things that bump, in scenes that have them on." keywords="sfx audio volume footsteps impact surface">
+			<Slider id="setting-world-sound-volume" label="Steps and hits volume" min={0} max={1} step={0.05} value={$worldSoundVolume} format={pct} onchange={(v) => worldSoundVolume.set(v)} />
 		</SettingRow>
 		<SettingRow id="row-music" label="Music" description="Plays in Interact and Play, stops when you edit." keywords="audio volume">
 			<Slider id="setting-game-music-volume" label="Game music volume" min={0} max={1} step={0.05} value={$gameMusicVolume} format={pct} onchange={(v) => gameMusicVolume.set(v)} />
@@ -289,7 +296,7 @@
 		<SettingRow id="row-tours-reset" label="Reset tours" description="Forgets which tours you have seen and turns automatic tours back on.">
 			<Button id="setting-tours-reset" size="sm" variant="outline" onclick={resetAllTours}>Reset</Button>
 		</SettingRow>
-		<SettingRow id="row-tips-reset" label="Reset tips" description="Shows the small how-to tips again — each one hides itself once you have done what it explains.">
+		<SettingRow id="row-tips-reset" label="Reset tips" description="Shows the small how-to tips again. Each one hides itself once you have done what it explains.">
 			<Button id="setting-tips-reset" size="sm" variant="outline" disabled={!$dismissedTips.length} onclick={resetTips}>Reset</Button>
 		</SettingRow>
 	</Section>
@@ -357,12 +364,15 @@
 			<Toggle id="show-perf-stats" label="Show FPS and draw calls" bind:checked={$perfStatsShown} />
 		</SettingRow>
 		{#if $perfReportsAvailable}
-			<SettingRow id="row-perf-reports" label="Send performance reports" description="Every 10 s, sends frame times and draw calls — no account, no scene content — so slow devices get fixed." keywords="beacon telemetry profiler">
+			<SettingRow id="row-perf-reports" label="Send performance reports" description="Every 10 s, sends frame times and draw calls. No account, no scene content, so slow devices get fixed." keywords="beacon telemetry profiler">
 				<Toggle id="send-perf-reports" label="Send performance reports" bind:checked={$perfReportsOn} />
 			</SettingRow>
 		{/if}
 		<SettingRow id="row-dock-viewport" label="Dock resizes the viewport" description="The 3D view ends where a docked panel begins, so nothing hides behind it.">
 			<Toggle id="dock-pushes-viewport" label="Dock resizes the viewport" checked={$viewPrefs.dockPushesViewport} onchange={(on) => setViewPrefs({ dockPushesViewport: on })} />
+		</SettingRow>
+		<SettingRow id="row-frame-visible-area" label="Frame in the visible area" description="Focus and Frame centre the object in the part of the 3D view that open side panels and the bottom dock leave free. Off keeps it centred on the whole view.">
+			<Toggle id="frame-in-visible-area" label="Frame in the visible area" checked={$viewPrefs.frameInVisibleArea} onchange={(on) => setViewPrefs({ frameInVisibleArea: on })} />
 		</SettingRow>
 	</Section>
 </div>

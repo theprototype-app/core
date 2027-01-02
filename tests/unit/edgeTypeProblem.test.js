@@ -11,7 +11,7 @@ describe('2.0-n3b edgeTypeProblem: a value into an event input', () => {
 	it('a pure value into an event input is refused with what to wire instead', () => {
 		const p = edgeTypeProblem(node('gate', { op: 'NOT' }), node('setgamestate'), undefined, 'trigger');
 		expect(p?.refuse).toMatch(/gate is a boolean value and setgamestate\.trigger needs an event/);
-		expect(p?.refuse).toMatch(/On Key/);
+		expect(p?.refuse).toMatch(/keypress, onclick, onenter/); // gaps-logic-nodes: real type names, not labels
 		expect(edgeTypeProblem(node('compare'), node('sound'), undefined, 'trigger')?.refuse).toBeTruthy();
 		expect(edgeTypeProblem(node('math'), node('latch'), undefined, 'set')?.refuse).toBeTruthy();
 	});

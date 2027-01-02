@@ -31,8 +31,6 @@ let applied = new Set();
 export const hitSlopStats = { scans: 0, controls: 0, slopped: 0, skippedOverflow: 0, skippedAbsChild: 0, nested: 0, ms: 0 };
 /** why each small control did or did not get a tap area (debug/audit only) @type {WeakMap<Element, string>} */
 const why = new WeakMap();
-/** @param {Element} el */
-export const hitSlopWhy = (el) => why.get(el) ?? 'not measured';
 
 /** @param {Element} el */
 function visible(el) {
@@ -153,16 +151,6 @@ function overForeign(stack, el) {
 		}
 	}
 	return false;
-}
-
-/** audit seam (debug hook, the HONOR audit): the tap rule's verdict for one point of `el`'s tap area, measured as a
- *  scan would (call it with the areas off — a drawn area answers for itself) @param {HTMLElement} el @param {number} x @param {number} y */
-export function hitSlopGround(el, x, y) {
-	textBoxes = new Map();
-	surfaceShown = new Map();
-	groundOk = new Map();
-	const clip = clipBoxOf(el);
-	return { ok: ownGround(el, clip, x, y), clip, hit: document.elementFromPoint(x, y) };
 }
 
 /** cut each side of a planned slop back to what ownGround allows: the full reach, half of it, or nothing

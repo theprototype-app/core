@@ -237,7 +237,11 @@ h.run(async () => {
 	h.check(trip.hasDefs === false, 'a scene without custom nodes writes no nodeDefs key (byte-identical)');
 	await h.eventually(() => readings(p), (r) => Object.keys(baseline).every((k) => same(r[k], baseline[k])), 'after the load every reading is the same', 15000);
 	const loaded = await graph(p);
-	h.check(JSON.stringify(loaded.nodes.map((n) => [n.id, n.type]).sort()) === JSON.stringify(converted.nodes.map((n) => [n.id, n.type]).sort()), 'the loaded graph holds the same nodes');
+	// CONV-01: the load turns the one built-in math left ('mx') into a library instance; the rest is as saved
+	const asLoaded = (ns) => JSON.stringify(ns.map((n) => [n.id, n.id === 'mx' ? 'script' : n.type]).sort());
+	h.check(JSON.stringify(loaded.nodes.map((n) => [n.id, n.type]).sort()) === asLoaded(converted.nodes), 'the loaded graph holds the same nodes (the built-in math is a library instance now)');
+	const mx = loaded.nodes.find((n) => n.id === 'mx');
+	h.check(mx?.data?.use === 'std/math@1.0.0' && mx.data.convertedFrom?.type === 'math' && !mx.data.code, `the load made mx an instance of std/math (${JSON.stringify({ use: mx?.data?.use, from: mx?.data?.convertedFrom })})`);
 	await h.eventually(() => hashes(p, B.page), agree, 'the peer converges on the loaded graph');
 
 	// --- 5. Convert back each one ---------------------------------------------------------------

@@ -11,8 +11,7 @@ h.run(async () => {
 
 	// restore the object-list docked to the LEFT (skip the drag gesture)
 	await A.page.evaluate(() => localStorage.setItem('dockedWindows', JSON.stringify({ left: 'objects', right: null })));
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.objectActions, { timeout: 30000 });
+	await h.freshReload(A, { ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.objectActions });
 	await A.page.evaluate(() => window.__tp.test.v1.objectListClose.set(false));
 	await A.page.waitForTimeout(500);
 

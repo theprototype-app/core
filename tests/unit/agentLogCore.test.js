@@ -80,17 +80,18 @@ describe('merge + group', () => {
 	});
 });
 
-describe('66 S4b import_file lines', () => {
+describe('66 S4b import_asset lines', () => {
 	it('one line per import (file, spec, card); a chunk that is not the last is no line', () => {
-		expect(summarizeToolCall('import_file', {}, { file: { name: 'knight_walk.png' }, spec: { name: 'knight_walk.pixling.json' }, uuid: 'c1' })).toBe(
+		expect(summarizeToolCall('import_asset', {}, { file: { name: 'knight_walk.png' }, spec: { name: 'knight_walk.pixling.json' }, uuid: 'c1' })).toBe(
 			'imported knight_walk.png + its spec and placed it in the scene'
 		);
-		expect(summarizeToolCall('import_file', {}, { file: { name: 'walk.json' } })).toBe('imported walk.json into the Explorer');
-		expect(summarizeToolCall('import_file', {}, { received: 1, of: 3, partial: true })).toBeNull();
-		expect(summarizeToolCall('import_file', {}, { error: 'view-only: …', refused: true })).toMatch(/^tried import file/);
+		expect(summarizeToolCall('import_asset', {}, { file: { name: 'walk.json' } })).toBe('imported walk.json into the Explorer');
+		expect(summarizeToolCall('import_asset', {}, { received: 1, of: 3, partial: true })).toBeNull();
+		expect(summarizeToolCall('import_asset', {}, { error: 'view-only: …', refused: true })).toMatch(/^tried import asset/);
 	});
 	it('the placed card is what the line touched', () => {
-		expect(touchedUuids('import_file', { data: 'x' }, { file: {}, uuid: 'card-1' })).toEqual(['card-1']);
-		expect(touchedUuids('import_model', {}, { uuid: 'm' })).toEqual([]);
+		expect(touchedUuids('import_asset', { data: 'x' }, { file: {}, uuid: 'card-1' })).toEqual(['card-1']);
+		expect(touchedUuids('import_asset', {}, { created: [{ uuid: 'm' }], uuid: 'm', format: 'glb' })).toEqual(['m']);
+		expect(summarizeToolCall('import_asset', {}, { created: [{ uuid: 'm', name: 'Robot' }], uuid: 'm', format: 'glb' })).toBe('imported the model Robot');
 	});
 });

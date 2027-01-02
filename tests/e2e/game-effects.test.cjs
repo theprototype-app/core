@@ -17,7 +17,7 @@ h.run(async () => {
 	await page.evaluate(async () => {
 		const s = window.__tp?.test.v1;
 		await s.moduleSDK.initModules([
-			{ id: 'fx30b', name: 'Effects test', version: '1.0.0', description: 'the 30b effect seams', register(api) { window.__api = api; } }
+			{ id: 'fx30b', name: 'Effects test', version: '1.0.0', description: 'the 30b effect seams', sdk: 2, register(api) { window.__api = api; } }
 		]);
 		window.__sent = [];
 		let peer;

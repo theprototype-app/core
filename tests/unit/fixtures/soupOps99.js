@@ -2,7 +2,7 @@
 // 17d9a01b), kept as the parity reference for roadmap 99 K4 family 1. Do not edit: the kernel ports
 // are measured against exactly this code.
 import * as THREE from 'three';
-import { appendedQuads } from '$lib/meshTopology.js';
+import { appendedQuads } from '$lib/meshTopologyEdit.js';
 /** rounded position key @param {number} x @param {number} y @param {number} z */
 function keyOf(x, y, z) {
 	return `${Math.round(x * 1e4)},${Math.round(y * 1e4)},${Math.round(z * 1e4)}`;
@@ -1507,7 +1507,7 @@ export function connectVerticesCore(tris, faces, keyA, keyB) {
 	}
 	return {
 		error: sharedEdge
-			? 'Those two vertices already share an edge — pick two corners of one face that are NOT neighbours'
+			? 'Those two vertices already share an edge. Pick two corners of one face that are NOT neighbours'
 			: 'Connect needs both vertices on the SAME face (its corners, not across a fold)'
 	};
 }

@@ -14,7 +14,7 @@
 import * as THREE from 'three';
 import { get, writable } from 'svelte/store';
 import { globalScene, globalRenderer } from '../../stores/sceneStore';
-import { overlayPanel } from '../vrPanelOverlay';
+import { overlayPanel } from './vrPanelOverlay';
 import { registerVRFrameHook } from './hooks.js';
 
 const NOTE_MS = 2600;
@@ -75,7 +75,7 @@ function ensureChip() {
 	texture.colorSpace = THREE.SRGBColorSpace;
 	chip = new THREE.Mesh(
 		new THREE.PlaneGeometry(CHIP_M.w, CHIP_M.h),
-		new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide, depthWrite: false })
+		new THREE.MeshBasicMaterial({ map: texture, transparent: true, forceSinglePass: true, side: THREE.DoubleSide, depthWrite: false })
 	);
 	chip.name = 'vr-hand-note';
 	chip.visible = false;

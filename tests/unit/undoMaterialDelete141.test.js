@@ -193,7 +193,7 @@ describe('141.17 follow-up: a TEXTURED type switch entry and the snapshot cap', 
 		expect(mesh.material.map.image.data[5]).toBe((5 * 31 + 7) & 255);
 		const msg = sent.at(-1);
 		expect(msg).toMatchObject({
-			type: 'objectParameters',
+			type: 'objectparams',
 			parameter: 'materials',
 			uuid: mesh.uuid
 		});
@@ -232,6 +232,27 @@ describe('141.18 delete -> undo gives a selected object back selected', () => {
 			[mesh.uuid, true],
 			[mesh.uuid, false]
 		]);
+	});
+
+	it('and with the lock it had: held comes back held, selected without a lock stays without one', () => {
+		for (const held of [true, false]) {
+			const calls = [];
+			history.registerPresenceSelection((uuid, on, lock) => {
+				calls.push([on, lock]);
+				return on ? undefined : held ? 'held' : 'selected';
+			});
+			const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial());
+			group.add(mesh);
+			history.recordObjectPresence('delete', mesh, { selected: true, held });
+			group.remove(mesh);
+			history.undo();
+			history.redo(); // the removal notes it again
+			history.undo();
+			expect(calls.filter(([on]) => on)).toEqual([
+				[true, held],
+				[true, held]
+			]);
+		}
 	});
 
 	it('an unselected delete restores without touching the selection', () => {

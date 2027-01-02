@@ -216,7 +216,7 @@ h.run(async () => {
 
 	// ---- 7. the headset tier -----------------------------------------------------------------
 	await A.page.evaluate(() => window.__tp.test.v1.hdriPrefs.hdriQuality.set('low'));
-	await h.eventually(() => status(A.page), (v) => v.state === 'ready' && v.tier === 'low' && v.width === 512 && v.pmremSize === 128, 'low tier: 512 px source, 128 px PMREM', 20000);
+	await h.eventually(() => status(A.page), (v) => v.state === 'ready' && v.tier === 'low' && v.width === 512 && v.pmremSize === 256, 'low tier: 512 px source, 256 px PMREM (r187 smallest face)', 20000);
 	await A.page.evaluate(() => window.__tp.test.v1.hdriPrefs.hdriQuality.set('standard'));
 	await h.eventually(() => status(A.page), (v) => v.state === 'ready' && v.tier === 'full', 'back to the full tier');
 

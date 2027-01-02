@@ -5,7 +5,7 @@
 	// small turntable. Nothing is asked of the other peer.
 	import * as THREE from 'three';
 	import { acquireOffscreen, blitOffscreen } from '$lib/render/offscreen.js';
-	import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+	import { cloneSkinned } from '$lib/skeletonShare.js';
 	import { onDestroy } from 'svelte';
 	import ModalDialog from '../ui/ModalDialog.svelte';
 	import { userdata, showToast } from '../../stores/appStore.js';

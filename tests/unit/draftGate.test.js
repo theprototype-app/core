@@ -2,6 +2,7 @@
 // 80a D1: the one outbound gate for drafts. The type list is GENERATED from the three registries a
 // message type has to appear in to mean anything (the receive dispatcher's branches, the shape table
 // and ROOM_SCOPED), so a type added later is covered without anyone remembering this file.
+import { wireSet, wireTypes } from '$lib/wire/registry.js';
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { scrubDrafts, draftMentions } from '../../src/lib/draftGateCore.js';
@@ -13,15 +14,13 @@ const S = 'shared-1111-uuid';
 const isDraft = (u) => u === D || u === D2;
 
 const peerSrc = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
-// ROOM_SCOPED read from its source (peerScenes.js pulls the whole scene stack into a unit run)
-const scenesSrc = readFileSync(new URL('../../src/lib/peerScenes.js', import.meta.url), 'utf8');
-const roomBlock = scenesSrc.slice(scenesSrc.indexOf('export const ROOM_SCOPED = new Set(['));
-const ROOM_SCOPED = [...roomBlock.slice(0, roomBlock.indexOf(']);')).replace(/\/\/.*$/gm, '').matchAll(/'([a-zA-Z0-9_]+)'/g)].map((m) => m[1]);
+// ROOM_SCOPED is the registry's `room` column (peerScenes.js pulls the whole scene stack into a unit run)
+const ROOM_SCOPED = [...wireSet('room')];
 
 /** every `type` the dispatcher, the shape table or ROOM_SCOPED knows */
 function registryTypes() {
 	const types = new Set();
-	for (const m of peerSrc.matchAll(/data\.type\s*===?\s*'([a-zA-Z0-9_]+)'/g)) types.add(m[1]);
+	for (const k of wireTypes((row) => row.layer !== 'gone' && !row.rejoinProof)) types.add(k); // what the dispatcher and the protocol gate read
 	for (const k of Object.keys(VALIDATORS)) types.add(k);
 	for (const k of ROOM_SCOPED) types.add(k);
 	return [...types].sort();
@@ -131,8 +130,8 @@ describe('the gate sits on both send paths', () => {
 		expect(gate).toBeLessThan(body.indexOf('holdForWireBatch('));
 		expect(gate).toBeLessThan(body.indexOf('fastLinks.trySend('));
 	});
-	it('every connection gets the gated send in handleData (the one function every conn passes)', () => {
-		const fn = peerSrc.slice(peerSrc.indexOf('function handleData(conn) {'));
+	it('every connection gets the gated send in wireData (the one function every conn passes)', () => {
+		const fn = peerSrc.slice(peerSrc.indexOf('\twireData(conn) {'));
 		expect(fn.slice(0, 2000)).toMatch(/conn\.send = [\s\S]*gateDraftsOutbound\(data\)/);
 	});
 });
@@ -160,7 +159,7 @@ describe('rule 5: a serialized object that says it is local-only (the migration 
 describe('migration wiring', () => {
 	const src = (f) => readFileSync(new URL('../../src/lib/' + f, import.meta.url), 'utf8');
 	it('the scene loader and the autosave restore mark drafts and send none', () => {
-		expect(src('sessions.js')).toMatch(/const draft = replicate \? adoptLoadedDrafts\(object\) : false;\s*if \(replicate && peer && !draft\)/);
-		expect(src('autosave.js')).toMatch(/const draft = adoptLoadedDrafts\(child\);\s*if \(connected && !draft\)/);
+		expect(src('sessionApply.js')).toMatch(/const own = replicate \|\| opts\.kept === true;[\s\S]*const draft = own \? adoptLoadedDrafts\(object\) : false;\s*if \(replicate && peer && !draft\)/);
+		expect(src('restoreApply.js')).toMatch(/const draft = adoptLoadedDrafts\(child\);\s*if \(connected && !draft\)/);
 	});
 });

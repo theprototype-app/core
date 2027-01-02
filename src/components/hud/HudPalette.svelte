@@ -37,7 +37,7 @@
 	<input
 		id="hud-palette-filter"
 		class="hud-pal-filter"
-		placeholder="Filter elements…"
+		placeholder="Filter elements…" aria-label="Filter elements"
 		value={filter}
 		oninput={(/** @type {any} */ e) => (filter = e.currentTarget.value)}
 	/>

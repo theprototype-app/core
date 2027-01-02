@@ -41,6 +41,27 @@ function splitEnd(v) {
 	return at < 0 ? [s, null] : [s.slice(0, at), s.slice(at + 1) || null];
 }
 
+/**
+ * flow-text-newlines (3): create_flow_nodes' edges [{from, to}] with a handle written into the id, `to: "<id>.hit"` (the
+ * text form's `a.out -> b.in`, which small models carry over). An end that names no node as a whole but whose part
+ * before its FIRST dot does is split into the id and the handle; an explicit fromHandle / toHandle wins, and an end that
+ * matches as a whole is never split (a ref may hold a dot). Node ids are uuids, which hold no dot.
+ * @param {any} e the edge spec @param {(id: string) => boolean} known a ref or a node id, in any graph
+ * @returns {any} the spec, split where that names a node (the same object when nothing changes)
+ */
+export function dottedEdge(e, known) {
+	if (!e || typeof e !== 'object') return e;
+	/** @type {any} */ let out = e;
+	for (const [end, hk] of /** @type {const} */ ([['from', 'fromHandle'], ['to', 'toHandle']])) {
+		const v = e[end];
+		if (typeof v !== 'string' || !v.includes('.') || known(v)) continue;
+		const [id, handle] = splitEnd(v);
+		if (!id || !known(id)) continue;
+		out = { ...out, [end]: id, ...(handle && !str(e[hk]) ? { [hk]: handle } : {}) };
+	}
+	return out;
+}
+
 /** @param {any} v @returns {string | null} */
 const str = (v) => (typeof v === 'string' && v ? v : null);
 
@@ -262,4 +283,30 @@ export function applyGraphEdits(graph, edits, layout, sizeOf) {
 		return !p || Math.round(p.x) !== Math.round(n.position.x) || Math.round(p.y) !== Math.round(n.position.y);
 	});
 	return { graph: { ...graph, nodes, edges }, errors, disconnected, moved: moved.map((n) => n.id), positions: positionsOf(moved), tidy };
+}
+
+// agent-tool-gaps (2): the two refusals the script-then-wire sequence hit (0 of 32 done) name the fix, not just the rule.
+/**
+ * `graph` given as an object NAME (or anything that is not "scene" or a uuid).
+ * @param {string} raw @param {{uuid: string, name: string}[]} named objects whose name is `raw` (case-insensitive)
+ */
+export function graphNameRefusal(raw, named) {
+	const shown = String(raw).slice(0, 60);
+	if (named.length === 1) return 'graph "' + shown + '" is the object\'s name: pass its uuid, graph: "' + named[0].uuid + '" (an object\'s flow is keyed by uuid)';
+	if (named.length > 1) return 'graph "' + shown + '": ' + named.length + ' objects have that name (' + named.slice(0, 4).map((o) => o.uuid).join(', ') + '); pass one uuid as graph';
+	return 'unknown graph "' + shown + '" — pass "scene" or an existing object uuid';
+}
+
+/**
+ * An edge whose end lives in ANOTHER graph than the one this call wires.
+ * @param {string} from @param {string} to @param {string} here this call's graph id ('scene' or a uuid)
+ * @param {{id: string, graph: string, owner?: string | null}} other the end found elsewhere, its graph and that graph's object name
+ */
+export function crossGraphEdgeText(from, to, here, other) {
+	const where = other.graph === 'scene' ? 'the scene flow (graph "scene")' : 'the flow of ' + (other.owner ? '"' + other.owner + '"' : 'object') + ' (graph "' + other.graph + '")';
+	return (
+		'edge "' + from + '" -> "' + to + '": "' + other.id + '" is in ' + where + ', this call wires graph "' + here + '"; an edge stays in one graph. ' +
+		'Put the trigger in graph "' + other.graph + '" (create_flow_nodes {graph: "' + other.graph + '", ...} with this same edge), or the behaviour on the object whose flow this is' +
+		' (what_can_you_do {recipe: "touch-behaviour"})'
+	);
 }

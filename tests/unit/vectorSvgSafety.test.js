@@ -215,22 +215,27 @@ describe('svgItemsVerdict counts the points the FILE had (64-int Q1)', () => {
 
 // mac-81-svg-3 (claude:9 on #765): a file downloaded from the web and the AI vector tool's text are not trusted
 // either, so no input under MAX_SVG_BYTES may make checkSvgText slow. Each row is a worst case for one strip,
-// built to the full 2 MB; time at 2 MB must be at most 3x the time at 1 MB (best of 3), under 2 s. Before the linear scans the first six took 20 s to
+// built to the full 2 MB; CPU time at 2 MB must be at most 8x the time at 0.5 MB (best of 3), under 2 s. Before the linear scans the first six took 20 s to
 // minutes each (a lazy span retried at every opening, each scanning to the end).
 describe('worst-case time (2 MB adversarial inputs)', () => {
 	const CEIL_MS = 2000;
 	const FLOOR_MS = 150;
+	const RATIO = 8;
 	let cap = MAX_SVG_BYTES;
 	const OPEN = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">';
 	const full = (head, unit, tail) =>
 		head + unit.repeat(Math.floor((cap - head.length - tail.length) / unit.length)) + tail;
 	/** one timing of fn(input), in ms */
 	const time = (fn, input) => {
-		const t0 = performance.now();
+		// CPU time of this process (user + system), not wall time: a loaded host deschedules the run and wall time
+		// then grows by whole scheduler slices (330 ms for 56 ms of work at load 49-75), CPU time does not
+		const c0 = process.cpuUsage();
 		fn(input);
-		return performance.now() - t0;
+		const c = process.cpuUsage(c0);
+		return (c.user + c.system) / 1000;
 	};
-	/** linear, not host speed: 2 MB may take at most 3x what 1 MB takes (a quadratic path takes 4x), under a
+	/** linear, not host speed: 2 MB (4x the input of 0.5 MB) may take at most RATIO (8x) the CPU time of 0.5 MB: linear
+	 * is 4x, a quadratic path 16x, so the bound sits at the geometric middle, under a
 	 * loose 2 s ceiling; below FLOOR_MS (150 ms) at 2 MB the ratio is load noise and only the 2 s ceiling applies (claude:9: a quadratic path at 2 MB takes seconds). A GC pause or a
 	 * load spike can land on every 2 MB run of one attempt, so a ratio miss is measured again (3 attempts);
 	 * a quadratic path misses it on every attempt */
@@ -247,11 +252,11 @@ describe('worst-case time (2 MB adversarial inputs)', () => {
 				a = Math.min(a, time(fn, half));
 				b = Math.min(b, time(fn, whole));
 			}
-			console.log(`TIMING ${name}: ${a.toFixed(1)} ms at 1 MB, ${b.toFixed(1)} ms at 2 MB (attempt ${attempt})`);
+			console.log(`TIMING ${name}: ${a.toFixed(1)} ms at 0.5 MB, ${b.toFixed(1)} ms at 2 MB (attempt ${attempt})`);
 			if (b >= CEIL_MS) break;
-			if (b < FLOOR_MS || b <= 3 * a) return;
+			if (b < FLOOR_MS || b <= RATIO * a) return;
 		}
-		if (b >= FLOOR_MS) expect(b).toBeLessThanOrEqual(3 * a);
+		if (b >= FLOOR_MS) expect(b).toBeLessThanOrEqual(RATIO * a);
 		expect(b).toBeLessThan(CEIL_MS);
 	};
 
@@ -286,12 +291,12 @@ describe('worst-case time (2 MB adversarial inputs)', () => {
 		['"<g/>" flood (refused by count)', full(OPEN, '<g/>', '</svg>')],
 		['"<!ENTIT" flood', full(OPEN, '<!ENTIT', '</svg>')]
 	];
-	cap = MAX_SVG_BYTES / 2;
+	cap = MAX_SVG_BYTES / 4;
 	const HALF = cases();
 	cap = MAX_SVG_BYTES;
 	const CASES = cases();
 	CASES.forEach(([name, input], k) => {
-		test(`${name}: checkSvgText is linear (2 MB <= 3x 1 MB, under ${CEIL_MS} ms)`, () => {
+		test(`${name}: checkSvgText is linear (2 MB <= 8x 0.5 MB CPU time, under ${CEIL_MS} ms)`, () => {
 			expect(input.length).toBeGreaterThan(MAX_SVG_BYTES - 256);
 			expect(input.length).toBeLessThanOrEqual(MAX_SVG_BYTES);
 			linear(name, checkSvgText, HALF[k][1], input);

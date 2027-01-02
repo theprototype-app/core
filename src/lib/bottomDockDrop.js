@@ -47,22 +47,6 @@ export function inBottomBand(y) {
 	return y >= window.innerHeight - EDGE;
 }
 
-/**
- * Would the bottom dock actually TAKE a drop of `key` here? This is the question
- * docking.js must ask before standing its own edges down, and the `key` half is the
- * whole point of it: only a dockable panel can become a tab, so yielding the band
- * for anything else surrenders the bottom of BOTH side edges to a dock that was never
- * going to accept the window — the drop then does nothing at all (measured: without the key
- * test, 2 of 3 `docking` runs went red on a right-edge drop that lands low, green on
- * base). 42 I6: the object list CAN be a tab now (hosted, `canDockHere`), so its bottom
- * corners dock to the bottom like the Node editor's and the Explorer's.
- * @param {string} key @param {number} y @param {number=} x 41 G7: with x, the tab strip counts too
- */
-export function bottomDockWouldTake(key, y, x) {
-	if (!canDockHere(key)) return false;
-	return inBottomBand(y) || (typeof x === 'number' && (!!dockStripTarget(x, y) || overEmptyDock(x, y)));
-}
-
 // ---- 41 G7: THE TAB STRIP AS A DROP TARGET ----------------------------------------------
 
 /** how far above/below the 24px strip still counts as "on the strip" */

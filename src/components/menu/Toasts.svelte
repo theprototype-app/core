@@ -1,4 +1,8 @@
 <script lang="ts">
+	import { minimalScroll } from '$lib/ui/minimalScroll.js';
+	import { editorFilesNote } from '$lib/sceneRefTrust';
+	import { notOnServer } from '$lib/lazyParts'; // 2.0 EDIT-07: the server build holds no import() of a first-open part (its stylesheet would load at boot)
+import Lazy from '../shared/Lazy.svelte';
 import { coarsePointer } from '$lib/inputDevice'; // phone-polish item 5: the parked auto-quality card
 	import Icon from '../ui/Icon.svelte';
     import { cameraPreview, stopCameraPreview, toggleCameraControl, previewLabel } from '$lib/cameraPreview'
@@ -15,11 +19,13 @@ import { coarsePointer } from '$lib/inputDevice'; // phone-polish item 5: the pa
     // is throttled by design (recomputing costs a whole-scene serialization), which is
     // right for a title bar and wrong for a prompt that is deciding what to say.
     import { sceneDirty, recomputeSceneDirty } from '$lib/sceneIdentity'
+    import { sceneHasWork } from '$lib/sessionFormat'
     // open the Explorer BEFORE arming: the save card is drawn by the Explorer's own effect,
     // so arming a panel that is not mounted arms nothing
     import { armExplorerSceneSave, explorerClose } from '../../stores/appStore'
     import { failedInviteJoins } from '$lib/inviteStore'
     import { peers, loading, loadingcount, pendingApprovals, waitingForApproval, userdata, toastStore, fixLight, showSidebar, specatorMode, restorePanels, appNotice, connectDrawerOpen, connectDrawerTab, toastsInDrawerOnly, showInfoToast, dismissToastById } from '../../stores/appStore'
+    import { pressAllowed, armWait, armSettled, ASK_ARM_MS } from '$lib/askArm.js'
     // P2: the watch banner says when the watched peer's look CANNOT be adopted (the
     // P1 rule: a scoped feature must say on its own surface when it takes no effect)
     import { peerLooks, watchLookNote } from '$lib/lookPresence'
@@ -44,7 +50,6 @@ import { coarsePointer } from '$lib/inputDevice'; // phone-polish item 5: the pa
 	$effect(() => {
 		if (!$fixLight) fixLightClosed = false;
 	});
-	import SceneLoadBar from './SceneLoadBar.svelte';
 	import StartViewHint from './StartViewHint.svelte';
     import { fly } from 'svelte/transition';
     import { motionMs } from '$lib/motion'; // 53 A5: instant under reduced motion
@@ -87,8 +92,8 @@ import { coarsePointer } from '$lib/inputDevice'; // phone-polish item 5: the pa
             $globalCamera.updateProjectionMatrix()
         }
         //specating has ended send camera position once to appear for peers
-        $peers.send({ type: 'camera', peerId: $peers.peer.id, position: $globalCamera.position.toArray(), rotation: $globalCamera.rotation.toArray() });
-        $peers.send({ type: 'specator', peerId: $peers.peer.id, watching: 'false' });
+        $peers.send({ type: 'camera', position: $globalCamera.position.toArray(), rotation: $globalCamera.rotation.toArray() });
+        $peers.send({ type: 'spectator', watching: 'false' });
         // bring back the panels hidden when spectating started
         restorePanels();
     }
@@ -120,7 +125,7 @@ import { coarsePointer } from '$lib/inputDevice'; // phone-polish item 5: the pa
         const theirs = map?.[watching]?.scene ?? '';
         untrack(() => {
             exitSpectate();
-            showToast(theirs ? 'Stopped watching — they opened "' + theirs + '"' : 'Stopped watching — they left this scene');
+            showToast(theirs ? 'Stopped watching. They opened "' + theirs + '"' : 'Stopped watching. They left this scene');
         });
     });
 
@@ -185,23 +190,6 @@ const transientToasts = $derived($toastStore.filter((t: any) => !t?.sticky && t?
 const hiddenCount = $derived(Math.max(0, transientToasts.length - MAX_TOASTS));
 const visibleToasts = $derived([...transientToasts.slice(-MAX_TOASTS), ...stickyToasts]);
 
-// 26-B (audit M6): ONE traversal, then set lookups. This ran
-// `getObjectByProperty` — a full tree walk — TWICE per outstanding uuid, on every
-// scene poke: with 1,000 objects still to arrive over a 1,000-object scene that is
-// two million node visits per poke, and the receive path poked once per object. It
-// was the single most expensive consumer of the poke and a large part of the
-// reported freeze. Same verdict, O(objects + outstanding) instead of O(both).
-$effect(() => {
-    const group = $objectsGroup;
-    const outstanding = $loading;
-    if (!group || !outstanding.length) return;
-    /** @type {Set<string>} */
-    const present = new Set();
-    group.traverse((/** @type {any} */ o) => present.add(o.uuid));
-    const left = outstanding.filter((/** @type {string} */ uuid) => !present.has(uuid));
-    if (left.length !== outstanding.length) loading.set(left);
-});
-
 // 15-P2: "Receiving objects" visibility. The old machinery (showToast +
 // toastStatus + a re-arming trigger()) fired its "done" branch on EVERY effect
 // run once $loading emptied — and $objectsGroup pokes on every scene mutation,
@@ -235,7 +223,7 @@ function approvePeer(approval, role) {
         return;
     }
     if (sessionSize($peers) >= $softPeerCap)
-        showToast('That is ' + (sessionSize($peers) + 1) + ' people — voice and live gestures may lag on slower devices.');
+        showToast('That is ' + (sessionSize($peers) + 1) + ' people. Voice and live gestures may lag on slower devices.');
     $pendingApprovals = $pendingApprovals.filter((p) => p.peerId !== approval.peerId);
     if (approval.status === 'retry') {
         try { $peers.connections[approval.peerId]?.close(); } catch {}
@@ -271,7 +259,9 @@ function autoDismiss(node: any, toast: any) {
     // mac-play-notices-3: a module's / plugin's / scene script's line without buttons is a row (it carries its source)
     // but lives as long as a plain string toast
     const ms = typeof toast === 'string' || (toast?.source && !toast.actions?.length) ? 5000 : 15000;
-    let id = setTimeout(() => dismiss(current), ms);
+    // a card whose program is open is being read: it stays
+    const end = () => { if (node.querySelector('details[open]')) id = setTimeout(end, 5000); else dismiss(current); };
+    let id = setTimeout(end, ms);
     return {
         // 42 I12: an id'd card updated with NEW words gets its full time again to be read
         update(next: any) {
@@ -279,7 +269,7 @@ function autoDismiss(node: any, toast: any) {
             current = next;
             if (!reworded) return;
             clearTimeout(id);
-            id = setTimeout(() => dismiss(current), ms);
+            id = setTimeout(end, ms);
         },
         destroy() { clearTimeout(id); }
     };
@@ -296,6 +286,9 @@ const toastKey = (t: any) => (t && typeof t === 'object' && t.id ? 'id:' + t.id 
 // once answered, do not ask again this session: the prompt is a nudge, and one that
 // came back every time a file landed would be an interruption instead
 let libraryPromptDone = false;
+/** the offer is made when a peer shares files (their timing): its Download button waits, from when the offer first shows */
+let libraryOfferArmAt = 0;
+let libraryOfferCount = 0;
 /** R22 round 30 C2: the share/stash half of this card moved into the Explorer strip,
  * so the arm-then-confirm state went with it. What stays here is only what the
  * Explorer cannot say: the scene on screen is unsaved, and files nobody is fetching. */
@@ -309,7 +302,7 @@ $effect(() => {
     if (err)
         showInfoToast(
             'diagnostics-error',
-            `Something went wrong: ${err.message}`,
+            `Unexpected error: ${err.message}. Copy diagnostics to report it.`,
             [
                 {
                     label: 'Copy diagnostics',
@@ -359,7 +352,8 @@ $effect(() => {
     // in the library there is no offer to make at all, which is the other half of the
     // report ("do not prompt").
     void $currentLevel;
-    const worldEmpty = !(($objectsGroup?.children?.length ?? 0) > 0);
+    void $objectsGroup;
+    const worldEmpty = !sceneHasWork();
     // `libraryPromptDone` FIRST, and `$sceneDirty` before the recompute: the synchronous
     // verdict costs a whole-scene serialization, and this effect re-runs on every manifest
     // change — which during active sharing is often. Once the user has answered the card
@@ -385,6 +379,10 @@ $effect(() => {
     // question) rather than opening a modal that asks it again. Only "Not now" dismisses
     // the toast — picking an action dismisses it because the action happened, which is
     // the timing bug in the modal version: Cancel closed the toast it came from.
+    // also again when more files are on offer than the card said a moment ago
+    if (!(counts.missing && !$autoDownload)) libraryOfferArmAt = libraryOfferCount = 0;
+    else if (!libraryOfferArmAt || counts.missing > libraryOfferCount) libraryOfferArmAt = performance.now() + ASK_ARM_MS;
+    if (libraryOfferArmAt) libraryOfferCount = counts.missing;
     if (connected && parts.length && !libraryPromptDone)
         showInfoToast(
             'shared-library-offer',
@@ -397,7 +395,7 @@ $effect(() => {
                     ? [{ label: 'Save the scene…', action: () => { libraryPromptDone = true; explorerClose.set(false); armExplorerSceneSave(null); dismissToastById('shared-library-offer'); } }]
                     : []),
                 ...(counts.missing && !$autoDownload
-                    ? [{ label: 'Download theirs', action: () => { libraryPromptDone = true; const n = pullAllShared(); showToast(`Fetching ${n} file${n === 1 ? '' : 's'} from peers`); dismissToastById('shared-library-offer'); } }]
+                    ? [({ label: 'Download theirs', armAt: libraryOfferArmAt, action: () => { libraryPromptDone = true; const n = pullAllShared(); showToast(`Fetching ${n} file${n === 1 ? '' : 's'} from peers`); dismissToastById('shared-library-offer'); } } as any)]
                     : []),
                 // "Not now" belongs to any card that asked for something — an offer to save
                 // the scene is as declinable as an offer to download somebody else's files
@@ -432,7 +430,7 @@ $effect(() => {
     const n = ask.items.length;
     untrack(() =>
         showToast(
-            `${n} file${n === 1 ? '' : 's'} added — open the Explorer to share ${n === 1 ? 'it' : 'them'} with the session`,
+            `${n} file${n === 1 ? '' : 's'} added. Open the Explorer to share ${n === 1 ? 'it' : 'them'} with the session`,
             [{ label: 'Open Explorer', action: () => explorerClose.set(false) }]
         )
     );
@@ -464,8 +462,6 @@ $effect(() => {
      children's z-index, breaking "approvals above modals"), so it centres with
      auto margins. -->
 <div class="toasts-stack tp-ui">
-<!-- 33 L1: a scene load's progress — the stack's first slot, like the mode banners below -->
-<SceneLoadBar />
 <StartViewHint /><!-- 36 L2: "camera is held" / "Back to start view" -->
 
 <!-- 15-P: SPECTATOR banner — a MODE indicator, not a toast. Modes belong in a
@@ -545,7 +541,7 @@ style="z-index: var(--z-toast); pointer-events: none;"
                  which their side already turns into a clean cancel. -->
             <div class="cxreq-age" class:expired={rowAge(approval) > APPROVAL_WINDOW_MS}>
                 {#if rowAge(approval) > APPROVAL_WINDOW_MS}
-                    asked {Math.round(rowAge(approval) / 1000)}s ago — they may have given up
+                    asked {Math.round(rowAge(approval) / 1000)}s ago, so they may have given up
                 {:else}
                     asked {Math.max(1, Math.round(rowAge(approval) / 1000))}s ago
                 {/if}
@@ -553,26 +549,26 @@ style="z-index: var(--z-toast); pointer-events: none;"
             </div>
             <div class="tp-toast-actions">
                 {#if $rolesInfo}
-                    <button class="cxreq-btn cxreq-view" disabled={roomFull} onclick={() => approvePeer(approval, null)} title={roomFull ? 'This session is full (' + HARD_PEER_CAP + ')' : 'Approve as a view-only viewer'}>View only</button>
+                    <button class="cxreq-btn cxreq-view" disabled={roomFull} data-arm-hold={roomFull ? '' : null} use:armWait={approval} onclick={(e) => pressAllowed(approval, e) && approvePeer(approval, null)} title={roomFull ? 'This session is full (' + HARD_PEER_CAP + ')' : 'Approve as a view-only viewer'}>View only</button>
                     {#if approval.status !== 'retry'}
-                        <button class="cxreq-btn cxreq-editor" disabled={roomFull} onclick={() => approvePeer(approval, 'editor')} title={roomFull ? 'This session is full (' + HARD_PEER_CAP + ')' : 'Approve and grant edit access'}>Editor access</button>
+                        <button class="cxreq-btn cxreq-editor" disabled={roomFull} data-arm-hold={roomFull ? '' : null} use:armWait={approval} onclick={(e) => pressAllowed(approval, e) && approvePeer(approval, 'editor')} title={roomFull ? 'This session is full (' + HARD_PEER_CAP + ')' : 'Approve and grant edit access. ' + $editorFilesNote}>Editor access</button>
                     {/if}
                 {:else}
-                    <button class="cxreq-btn cxreq-editor" disabled={roomFull} onclick={() => approvePeer(approval, null)} title={roomFull ? 'This session is full (' + HARD_PEER_CAP + ')' : 'Approve this request'}>Approve</button>
+                    <button class="cxreq-btn cxreq-editor" disabled={roomFull} data-arm-hold={roomFull ? '' : null} use:armWait={approval} onclick={(e) => pressAllowed(approval, e) && approvePeer(approval, null)} title={roomFull ? 'This session is full (' + HARD_PEER_CAP + ')' : 'Approve this request'}>Approve</button>
                 {/if}
                 <!-- 25-F: at the cap, say so. Only offered to a joiner that can hear it —
                      an older build would take ANY dial from us as an approval. -->
                 {#if roomFull && hearsNo(approval)}
                     <button class="cxreq-btn cxreq-full" onclick={() => rejectPeer(approval, 'full')} title={'Tell them this session is full (' + HARD_PEER_CAP + ')'}>Tell them it's full</button>
                 {/if}
-                <button class="cxreq-btn cxreq-reject" onclick={() => rejectPeer(approval)} title={hearsNo(approval) ? 'Decline — they are told' : 'Decline'}>Reject</button>
+                <button class="cxreq-btn cxreq-reject" onclick={() => rejectPeer(approval)} title={hearsNo(approval) ? 'Decline: they are told' : 'Decline'}>Reject</button>
             </div>
         </div>
     </div>
 </div>
 {/each}
 <!-- 71 AS4: invite dials whose proof failed — ONE row, never a card (lazy) -->
-{#if $failedInviteJoins.count > 0 || $failedInviteJoins.pausedUntil > 0}{#await import('./FailedInviteJoins.svelte') then m}<m.default />{/await}{/if}
+{#if $failedInviteJoins.count > 0 || $failedInviteJoins.pausedUntil > 0}<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./FailedInviteJoins.svelte')} />{/if}
 <!-- 15-P: a rush of joiners folds like any other burst — the drawer lists them all -->
 {#if $pendingApprovals.length > MAX_REQUESTS}
 <div class="my-1 text-center">
@@ -685,7 +681,7 @@ style="z-index: var(--z-toast-low); pointer-events: none;"
 <!-- mac-play-notices-3: a toast from a module, the cloud plugin or a scene script (appStore apiToast) names its source
      above the words, wears the kind's icon, and draws every button it passed, plain -->
 {#snippet toastCard(toast: any)}
-<div class="my-1 tp-toast" class:tp-toast--info={toast?.kind === 'info'} class:tp-toast--undo={toast?.kind === 'undo'} class:tp-toast--api={!!toast?.source} data-source={toast?.source?.kind} transition:fly={{ y: -8, duration: motionMs(180) }} use:autoDismiss={toast}>
+<div class="my-1 tp-toast" class:tp-toast--info={toast?.kind === 'info'} class:tp-toast--undo={toast?.kind === 'undo'} class:tp-toast--compact={!!toast?.compact} class:tp-toast--api={!!toast?.source} data-source={toast?.source?.kind} data-holds={toast?.holds} data-toast-id={toast?.id} transition:fly={{ y: -8, duration: motionMs(180) }} use:autoDismiss={toast}>
     {#if toast?.kind === 'undo'}
         <!-- 37 R25: how long the Undo stays on offer, draining (CSS only; the timer lives in undoToast.js) -->
         <span class="tp-toast-ttl" style:animation-duration={`${toast.ttl}ms`} aria-hidden="true"></span>
@@ -698,8 +694,12 @@ style="z-index: var(--z-toast-low); pointer-events: none;"
         <div class="tp-toast-main">
             {#if toast?.source}<div class="tp-toast-src">{apiSourceLine(toast.source)}</div>{/if}
             <div class="tp-toast-text">{typeof toast === 'string' ? toast : toast.text}</div>
+            <!-- a plain-string toast has String.prototype.sub: read the second line off an object only -->
+            {#if typeof toast !== 'string' && toast?.sub}<div class="tp-toast-sub">{toast.sub}</div>{/if}
             {#if typeof toast !== 'string' && toast.actions?.length}
-                <div class="tp-toast-actions">
+                {@const program = toast.actions.find((a: any) => a.program)?.program}
+                {#if program}<details class="ask-program" data-tree-skip ontoggle={(e) => e.isTrusted && armSettled(e.currentTarget.closest('.tp-toast'))}><summary>Show the program</summary><pre class="ask-program-code" dir="ltr" use:minimalScroll>{program}</pre></details>{/if}
+                <div class="tp-toast-actions" class:tp-toast-actions--row={!!toast?.ask}>
                     {#each toast.actions as entry}
 						<!-- R22 round 7: `keepOpen` is what makes an INLINE CONFIRM possible. Every
 						     action used to dismiss the toast, so a button that arms a second press
@@ -708,7 +708,10 @@ style="z-index: var(--z-toast-low); pointer-events: none;"
 						<button
 							class="tp-toast-action"
 							class:tp-toast-action--plain={!!toast?.source}
-							onclick={() => {
+							use:armWait={entry}
+							onclick={(e) => {
+								// an AI app's question: no answer before its wait is over, and only from a real press
+								if (!pressAllowed(entry, e)) return;
 								entry.action();
 								if (!entry.keepOpen) dismiss(toast);
 							}}>{entry.label}</button
@@ -840,9 +843,16 @@ style="z-index: var(--z-toast-low); pointer-events: none;"
     .tp-toast-progress-fill { height: 100%; border-radius: inherit; background: var(--ink-good); transition: width 0.2s ease; }
     .tp-toast-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
     .tp-toast-action { font-size: var(--fs-desc); font-weight: 500; color: var(--accent-text); background: transparent; border: 0; cursor: pointer; padding: 0; }
+    .tp-toast-action:disabled { opacity: 0.5; cursor: default; }
     .tp-toast-action:hover { text-decoration: underline; }
     /* mac-play-notices-3: a module's / plugin's / scene script's toast: its source line, neutral icon and plain buttons */
     .tp-toast-src { font-size: var(--fs-badge); color: var(--text-muted); line-height: 1.4; overflow-wrap: anywhere; }
+    .tp-toast-sub { font-size: var(--fs-badge); color: var(--text-muted); font-family: var(--font-ui-mono); line-height: 1.4; }
+    /* build_with_code: the program a question is about (also in the bell's list, NotificationCenter) */
+    :global(.ask-program) { margin: 4px 0; min-width: 0; }
+    :global(.ask-program > summary) { cursor: pointer; color: var(--accent-text, var(--accent)); font-size: var(--fs-badge); }
+    :global(.ask-program-code) { margin: 4px 0 0; padding: 8px; max-height: min(40vh, 320px); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font: 11px/1.45 var(--font-ui-mono); color: var(--text-2); background: var(--surface-hover); border: 1px solid var(--border); border-radius: var(--radius-input); }
+    @media (pointer: coarse) { :global(.ask-program > summary) { min-height: 44px; display: flex; align-items: center; } }
     .tp-toast--api .tp-toast-body :global(.tp-toast-icon) { color: var(--text-muted); }
     .tp-toast-action--plain { color: var(--text-2); font-weight: 400; padding: 1px 8px; border: 1px solid var(--border); border-radius: var(--radius-input); }
     .tp-toast-action--plain:hover { text-decoration: none; background: var(--surface-hover); }
@@ -853,6 +863,9 @@ style="z-index: var(--z-toast-low); pointer-events: none;"
         .tp-toast-action { min-height: 44px; min-width: 44px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; }
     }
     .tp-toast--api .tp-toast-actions { gap: 6px 8px; }
+    /* ai-trust-toast (owner 19 Dec): an AI question's answers sit in ONE row like the other toasts' buttons */
+    .tp-toast-actions--row { flex-wrap: nowrap; gap: 10px; white-space: nowrap; }
+    @media (pointer: coarse) { .tp-toast-actions--row { gap: 4px; } .tp-toast-actions--row .tp-toast-action { padding: 0 6px; } }
     .tp-toast-action:focus-visible, .tp-toast-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
     .tp-toast-x {
         position: absolute; top: 7px; right: 7px; width: 22px; height: 22px;
@@ -860,9 +873,16 @@ style="z-index: var(--z-toast-low); pointer-events: none;"
         font-size: 11px; line-height: 1; border-radius: var(--radius-input);
     }
     .tp-toast-x:hover { color: var(--text); background: var(--surface-hover); }
+    /* a11y-250: on touch the 22 px Dismiss answers a 44 px press (the hit area grows into the card's corner, the glyph stays) */
+    @media (pointer: coarse) { .tp-toast-x::before { content: ''; position: absolute; inset: -7px -7px -15px -15px; } }
     /* 37 R25: an Undo offer drains a thin bar along the card's bottom edge for the time it
        stays on offer — the timer lives in undoToast.js, the bar is only the picture of it */
     .tp-toast--undo { overflow: hidden; }
+    /* 1.93 B9: an AI's edit (it names the editor) — one line, small, its Undo beside the words */
+    .tp-toast--compact { width: auto; max-width: min(360px, 94vw); padding: 4px 30px 4px 8px; }
+    .tp-toast--compact .tp-toast-body { align-items: center; gap: 6px; flex-wrap: wrap; }
+    .tp-toast--compact .tp-toast-text { font-size: var(--fs-badge); line-height: 1.3; }
+    .tp-toast--compact :global(.tp-toast-icon) { display: none; }
     .tp-toast-ttl {
         position: absolute; left: 0; bottom: 0; height: 2px; width: 100%;
         background: var(--accent); transform-origin: left center;

@@ -214,7 +214,7 @@ h.run(async () => {
 	const stubs = file.objects.filter((e) => [baked, twin].includes(e.object?.uuid)).map((e) => e.geometries?.[0]);
 	h.check(Array.isArray(file.sharedGeometries) && file.sharedGeometries.length === 1, '3. two equal baked meshes are written once (sharedGeometries: ' + (file.sharedGeometries?.length ?? 0) + ')');
 	h.check(stubs.length === 2 && stubs.every((g) => g.type === 'BoxGeometry' && g.sharedGeometry === 0 && g.width === 1.2), '3. ...each use is a plain-box stand-in an older build can draw: ' + short(stubs[0]));
-	h.check(file.formatMinor === 4 && file.format === 1, '3. format 1, minor 4 (additive: an older build loads it): ' + file.format + '.' + file.formatMinor);
+	h.check(file.formatMinor >= 4 && file.format === 1, '3. format 1, minor 4 or later (additive: an older build loads it; 111 deform made it 5): ' + file.format + '.' + file.formatMinor);
 	const back = await A.page.evaluate(async (b) => {
 		const bytes = Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
 		const payload = await window.__tp.test.v1.sessions.readSessionZip(bytes.buffer);
@@ -226,11 +226,12 @@ h.run(async () => {
 		return { out, shared: 'sharedGeometries' in payload };
 	}, b64);
 	h.check(!back.shared && back.out.Crate?.verts === 1764 && back.out.Crate.radius === 0.2 && back.out.Baked?.verts === 900 && back.out['Baked twin']?.verts === 900, '3. the file reads back to the same meshes: ' + short(back.out));
-	if (process.env.OUT) fs.writeFileSync(process.env.OUT + '/102b-saved.tpscene', Buffer.from(b64, 'base64'));
+	// PAPERCUTS_OUT, not OUT: a shell that exports OUT for something else made this write fail
+	if (process.env.PAPERCUTS_OUT) fs.writeFileSync(process.env.PAPERCUTS_OUT + '/102b-saved.tpscene', Buffer.from(b64, 'base64'));
 
 	// two-peer + reload: B reloads, rejoins, and has the rounded box (GLTF sync carries vertices + params)
 	// a loaded machine can take longer than the helper's 30 s to boot the reloaded page
-	await h.freshReload(B).catch(() => B.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, null, { timeout: 120000 }));
+	await h.freshReload(B, { atLeast: 150000 });
 	await h.answerRestore(B).catch(() => false);
 	await h.eventually(() => B.page.evaluate(() => { let p; window.__tp.test.v1.peers.subscribe((x) => (p = x))(); const o = p?.openedPeers; return o ? (o.size ?? o.length ?? Object.keys(o).length) : 0; }), (n) => n >= 1, '3. B is back in the session after its reload', 60000);
 	await h.eventually(() => geoOf(B.page, crate), (o) => o?.verts === 1764 && o.gp?.params?.radius === 0.2, '3. after the reload B has the rounded box with its radius (rows editable)', 60000);
@@ -324,11 +325,7 @@ h.run(async () => {
 	console.log('\n=== 6. Script event ===');
 	const scr = await exec(A, 'create_flow_nodes', {
 		graph: 'scene',
-		nodes: [
-			{ ref: 'tick', type: 'script', data: { code: 'return { hit: Math.floor(time / 2) % 2 === 0 };', outputs: [{ name: 'hit', type: 'event' }] } },
-			{ ref: 'count', type: 'counter' }
-		],
-		edges: [{ from: 'tick', fromHandle: 'hit', to: 'count', toHandle: 'pulse' }]
+		text: 'tick = script {code: "return { hit: Math.floor(time / 2) % 2 === 0 };", outputs: [{name: "hit", type: "event"}]}\ncount = counter\ntick.hit -> count.pulse'
 	});
 	console.log("   create_flow_nodes: " + JSON.stringify(scr).slice(0, 900));
 	const countId = scr?.created?.find?.((c) => c.ref === 'count')?.id ?? scr?.created?.[1]?.id;
@@ -347,14 +344,14 @@ h.run(async () => {
 
 	// ---- 7. an effect that acts on nothing
 	console.log('\n=== 7. acts on nothing ===');
-	const spin = await exec(A, 'create_flow_nodes', { graph: 'scene', nodes: [{ ref: 's', type: 'spin' }] });
+	const spin = await exec(A, 'create_flow_nodes', { graph: 'scene', text: 's = spin' });
 	const spinId = spin?.created?.[0]?.id;
 	await A.page.evaluate(() => window.__tp.test.v1.nodeLiveState.liveStateGraph.set('scene'));
 	const lineOf = () => A.page.evaluate((id) => { let m; window.__tp.test.v1.nodeLiveState.nodeLiveStates.subscribe((x) => (m = x))(); return m?.[id] ?? null; }, spinId);
 	await h.eventually(lineOf, (t) => t === 'acts on nothing: add an Object Selector', '7. an unwired Spin in the scene graph says "acts on nothing" on its card', 10000);
 	const lint = await exec(A, 'validate_scene', {});
 	h.check(JSON.stringify(lint).includes('effect-no-object'), '7. validate_scene lists it (effect-no-object)');
-	const wire = await exec(A, 'create_flow_nodes', { graph: 'scene', nodes: [{ ref: 'sel', type: 'objectselector', data: { selected: plain } }], edges: [{ from: spinId, to: 'sel' }] });
+	const wire = await exec(A, 'create_flow_nodes', { graph: 'scene', text: `sel = objectselector {selected: ${JSON.stringify(plain)}}\n${spinId} -> sel` });
 	h.check(!wire?.error, '7. wiring it to an Object Selector: ' + short(wire?.error ?? 'ok'));
 	await h.eventually(lineOf, (t) => t !== 'acts on nothing: add an Object Selector', '7. ...and the line goes', 10000);
 	await A.page.evaluate(() => window.__tp.test.v1.nodeLiveState.liveStateGraph.set(null));

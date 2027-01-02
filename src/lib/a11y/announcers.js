@@ -19,7 +19,10 @@ export const SELECTION_SETTLE_MS = 120;
 /** @param {any} entry */
 function toastText(entry) {
 	if (typeof entry === 'string') return entry;
-	const text = String(entry?.text ?? '');
+	let text = String(entry?.text ?? '');
+	// a11y-250: a question (an AI asking first) is read with its answers, so a reader knows it waits for one
+	const answers = entry?.ask && Array.isArray(entry.actions) ? entry.actions.map((/** @type {any} */ a) => String(a?.label ?? '').trim()).filter(Boolean) : [];
+	if (text && answers.length) text = text.replace(/[.?!]?\s*$/, (m) => m.trim() || '.') + ' Choices: ' + answers.join(', ') + '.';
 	// mac-play-notices-3: a module's / plugin's / scene script's toast is read with its source, as it is shown
 	return entry?.source && text ? apiSourceLine(entry.source) + ': ' + text : text;
 }

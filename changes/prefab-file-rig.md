@@ -1,0 +1,1 @@
+- **An exported character prefab stays a character**: the `.prefab.json` file now holds the model with its skeleton, clips and settings.

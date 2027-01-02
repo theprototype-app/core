@@ -7,7 +7,7 @@
 //      is off now.' + [Use this tab] and does not pair again by itself
 //   3. a blip of B's own link is never "another tab": B comes back on with no away words
 //   4. the status line is a polite live region and hears every one of those changes (the modal is gone)
-//   5. no AI tool reaches the switch: point_at refuses its id and the fold's, ui_tree holds no connect-claude node, the
+//   5. no AI tool reaches the switch: show {point} refuses its id and the fold's, ui_tree holds no connect-claude node, the
 //      switch is still on after those calls (the calls go through the tab's connector dispatcher, the AI's own path)
 //   6. after a first connection the steps fold to 'Set up another AI app'; pressing it opens them again
 //   7. the OPPO Find N6 folded 353x681 + unfolded 718x587: no sideways scroll, the switch and [Use this tab] pressable with no scroll;
@@ -100,15 +100,15 @@ h.run(async () => {
 
 	// ---- 5. no AI tool reaches the switch ------------------------------------------------------------
 	const hello = relayB.frames.filter((x) => x.f.type === 'hello').pop()?.f;
-	console.log('  tab tools: ' + ['point_at', 'ui_tree', 'show'].map((t) => t + '=' + !!hello?.tools?.includes(t)).join(' '));
-	relayB.call('aw-p1', 'point_at', { id: 'connect-claude-switch' });
-	relayB.call('aw-p2', 'point_at', { id: 'connect-claude-setup-more' });
+	console.log('  tab tools: ' + ['ui_tree', 'show'].map((t) => t + '=' + !!hello?.tools?.includes(t)).join(' '));
+	relayB.call('aw-p1', 'show', { action: 'point', point: { id: 'connect-claude-switch' } });
+	relayB.call('aw-p2', 'show', { action: 'point', point: { id: 'connect-claude-setup-more' } });
 	relayB.call('aw-t1', 'ui_tree', {});
 	const p1 = await relayB.answer('aw-p1');
 	const p2 = await relayB.answer('aw-p2');
 	const t1 = await relayB.answer('aw-t1');
 	const refused = (a) => !!a && (a.type === 'error' || a.result?.refused === true || a.result?.ok === false || /refus|not.*(found|allowed)|unknown/i.test(JSON.stringify(a)));
-	h.check(refused(p1) && refused(p2), `5 point_at refuses the switch and the fold (${JSON.stringify(p1).slice(0, 140)} / ${JSON.stringify(p2).slice(0, 100)})`);
+	h.check(refused(p1) && refused(p2), `5 show {point} refuses the switch and the fold (${JSON.stringify(p1).slice(0, 140)} / ${JSON.stringify(p2).slice(0, 100)})`);
 	h.check(!!t1 && !/connect-claude/.test(JSON.stringify(t1)), `5 ui_tree holds no connect-claude node (${JSON.stringify(t1).slice(0, 120)})`);
 	h.check((await pressed(B.page)) === 'true' && (await connectorPhase(B)) === 'connected', '5 the switch is still on after the AI calls');
 

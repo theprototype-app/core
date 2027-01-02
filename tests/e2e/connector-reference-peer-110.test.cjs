@@ -73,7 +73,7 @@ h.run(async () => {
 	console.log('\n=== 3. No ===');
 	h.check(await R.press(B.page, 'No'), '3. B presses No');
 	const no = await call('screenshot', { reference: b1.id, confirmId: ask.confirmId, wait: 20 }, 'read');
-	h.check(!no.image && /did not allow it: they said no — no picture was sent/.test(String(no.error)), '3. No: no picture (' + short(no) + ')');
+	h.check(!no.image && /did not allow it: they said no: no picture was sent/.test(String(no.error)), '3. No: no picture (' + short(no) + ')');
 	const asked = (await R.askState(B.page)).ownerAsked;
 	const again = await call('screenshot', { reference: b1.id }, 'read');
 	h.check(!again.image && /said no/.test(String(again.error)) && (await R.askState(B.page)).ownerAsked === asked, '3. asked again: refused inside the call, no second card on B (' + short(again) + ')');
@@ -187,7 +187,7 @@ h.run(async () => {
 		const no = P.page.locator('.tp-toast', { hasText: /wants to see your reference image/ }).locator('.tp-toast-action', { hasText: /^\s*No\s*$/ });
 		h.check(await no.tap({ timeout: 15000 }).then(() => true, (e) => (console.log('tap: ' + String(e).split('\n')[0]), false)), '9. ' + tag + ' a tap on No');
 		const noP = await call('screenshot', { reference: p1.id, confirmId: askP.confirmId, wait: 20 }, 'read');
-		h.check(!noP.image && /did not allow it: they said no — no picture was sent/.test(String(noP.error)), '9. ' + tag + ' No: no picture, the same answer as section 3 (' + short(noP) + ')');
+		h.check(!noP.image && /did not allow it: they said no: no picture was sent/.test(String(noP.error)), '9. ' + tag + ' No: no picture, the same answer as section 3 (' + short(noP) + ')');
 		h.check((await cardOn(P.page, /wants to see your reference image/)).length === 0, '9. ' + tag + ' the card is gone after the answer');
 		await h.closePeer(P);
 	}

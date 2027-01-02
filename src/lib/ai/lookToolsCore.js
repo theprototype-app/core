@@ -2,6 +2,7 @@
 // what a texture source may be, how a `materials` payload takes a map or new sampler state, a shader
 // graph checked against the node catalog, a post stack request checked against the effect registry.
 import { isPrivateHost } from './imageToolCore.js';
+import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 
 /** the texture slots L1 names → three's material key; both spellings are accepted */
 export const MAP_SLOTS = /** @type {Record<string, string>} */ (
@@ -17,7 +18,9 @@ export const MAP_SLOTS = /** @type {Record<string, string>} */ (
 		emissive: 'emissiveMap',
 		emissiveMap: 'emissiveMap',
 		ao: 'aoMap',
-		aoMap: 'aoMap'
+		aoMap: 'aoMap',
+		height: 'bumpMap',
+		bumpMap: 'bumpMap'
 	})
 );
 
@@ -28,7 +31,8 @@ export const SLOT_WORD = /** @type {Record<string, string>} */ ({
 	roughnessMap: 'roughness',
 	metalnessMap: 'metalness',
 	emissiveMap: 'emissive',
-	aoMap: 'ao'
+	aoMap: 'ao',
+	bumpMap: 'height'
 });
 
 /** slots holding COLOUR data (sRGB); the rest are raw numbers */
@@ -375,6 +379,29 @@ export function mergeShaderGraph(graph, add, remove = {}) {
 /** how many effects one look may hold through this tool */
 export const POST_MAX_EFFECTS = 24;
 
+/** other words models use for a param, per effect kind @type {Record<string, Record<string, string>>} */
+const POST_PARAM_ALIASES = {
+	bloom: { threshold: 'luminanceThreshold', smoothing: 'luminanceSmoothing', strength: 'intensity' },
+	grain: { intensity: 'opacity', amount: 'opacity', strength: 'opacity' },
+	vignette: { intensity: 'darkness', strength: 'darkness' },
+	scanlines: { intensity: 'opacity' },
+	dotscreen: { intensity: 'opacity' },
+	pixelation: { size: 'granularity' }
+};
+
+/** an effect's params with its aliases renamed (a real name given too wins) @param {string} kind @param {any} params */
+export function postParamAliases(kind, params) {
+	const table = POST_PARAM_ALIASES[kind];
+	if (!table || !params || typeof params !== 'object' || Array.isArray(params)) return params;
+	const out = { ...params };
+	for (const [alias, key] of Object.entries(table)) {
+		if (!Object.hasOwn(out, alias)) continue;
+		if (out[key] === undefined) out[key] = out[alias];
+		delete out[alias];
+	}
+	return out;
+}
+
 /**
  * Check one effect's params against its registry row. Numbers are clamped to the row's range, a select
  * must be one of its options, anything the row does not name is an error.
@@ -440,13 +467,13 @@ export function planPost(stack, args, defOf, kinds) {
 		const kind = entry?.kind ?? e.kind;
 		const def = defOf(kind);
 		if (!def) return void errors.push(at + ': unknown kind "' + String(kind).slice(0, 40) + '" (one of: ' + kinds.join(', ') + ')');
-		if (kind === 'graph') return void errors.push(at + ': a graph effect is made with create_post_graph');
+		if (kind === 'graph') return void errors.push(at + ': a graph effect is made with ' + sayTool('create_post_graph'));
 		if (entry) named.add(entry.id);
 		if (e.remove === true) {
 			if (entry) ops.push({ op: 'remove', id: entry.id, kind });
 			return;
 		}
-		const checked = checkPostParams(def, e.params);
+		const checked = checkPostParams(def, postParamAliases(kind, e.params));
 		for (const message of checked.errors) errors.push(at + ' (' + kind + '): ' + message);
 		if (e.enabled !== undefined && typeof e.enabled !== 'boolean') errors.push(at + ': enabled is true or false');
 		if (e.at !== undefined && !(Number.isInteger(e.at) && e.at >= 0)) errors.push(at + ': at is a position in the stack, from 0');

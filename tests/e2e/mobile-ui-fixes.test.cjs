@@ -11,8 +11,7 @@ h.run(async () => {
 	// #5: a rect persisted wide reopens clamped inside a narrow viewport
 	await A.page.evaluate(() => localStorage.setItem('objectListRect', JSON.stringify({ left: 900, top: 80, width: 600, height: 400 })));
 	await A.page.setViewportSize({ width: 520, height: 420 });
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.objectActions, { timeout: 30000 });
+	await h.freshReload(A, { ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.objectActions });
 	await A.page.evaluate(() => window.__tp.test.v1.objectListClose.set(false));
 	await A.page.waitForTimeout(500);
 	const r = await A.page.evaluate(() => {
@@ -337,8 +336,7 @@ h.run(async () => {
 	// 38 R9: below 640px the phone shell places the object list into a bottom sheet (no
 	// floating window to drag), so the floating-window rule is checked just above it
 	await A.page.setViewportSize({ width: 700, height: 800 });
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.objectActions, { timeout: 30000 });
+	await h.freshReload(A, { ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.objectActions });
 	await A.page.evaluate(() => window.__tp.test.v1.objectListClose.set(false));
 	await A.page.waitForTimeout(700);
 	const pageSnap = () =>

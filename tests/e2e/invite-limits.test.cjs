@@ -32,7 +32,7 @@ const roster = (peer) => read(peer, 'userdata');
 const cards = (peer) => read(peer, 'pendingApprovals');
 const failed = (peer) => read(peer, 'inviteStore.failedInviteJoins');
 const EMIT = `
-	const fake = { peer: arg.peer, metadata: arg.metadata, open: false, closed: false, handlers: {},
+	const fake = { peer: arg.peer, metadata: { proto: 2, features: ['fc'], ...(arg.metadata ?? {}) }, open: false, closed: false, handlers: {},
 		on(ev, fn) { this.handlers[ev] = fn; }, close() { this.closed = true; }, send() {} };
 	pc.peer.emit('connection', fake);
 	return { closed: fake.closed };`;
@@ -122,9 +122,13 @@ h.run(async () => {
 	await (await h.openDial(R.page)).fill(H.id);
 	await R.page.getByRole('button', { name: 'Connect', exact: true }).click();
 	await until(() => cards(H).then((c) => c.some((x) => x.peerId === R.id)), (v) => v === true, "2.1 R's request is a card", 30000);
+	// 1.92.2: only a bad proof for an invite this host HOLDS counts toward the pause (a dial naming no invite here is
+	// listed, never counted: anyone who knows the session id could pause invite joins otherwise), so the flood names
+	// a live invite with the wrong proof
+	const held = now10[0].id;
 	for (let i = 0; i < 30; i++) {
 		const id = 'f' + String(i).padStart(4, '0');
-		await dial(id, { kind: i % 3 ? 'agent' : undefined, invite: core.dialInvite(core.newToken(), id, H.id) });
+		await dial(id, { kind: i % 3 ? 'agent' : undefined, invite: { ...core.dialInvite(core.newToken(), id, H.id), i: held } });
 	}
 	const sum = await until(() => failed(H), (f) => f.count === 30, '2.2 thirty failed invite dials counted');
 	h.check(sum?.pausedUntil > Date.now(), '2.3 invite joins are paused');
@@ -141,12 +145,13 @@ h.run(async () => {
 	h.check((await H.page.locator('#failed-invite-joins[data-paused="yes"]').count()) === 1, '2.10 the row says invite joins are paused');
 
 	// ==================================================================== 3
-	console.log('\n=== 3. a real invite during the pause ===');
+	console.log('\n=== 3. a real invite during the pause gets in ===');
 	// what opening the link does in a tab that is already up: the hash is read, then the dial
 	await inPage(J, 's.inviteStore.captureInviteHash(arg.hash); s.peerApproval.requestConnect(arg.host);', { hash: new URL(jInv.link).hash, host: H.id });
-	await until(() => toastCount(J, 'paused invite joins'), (n) => n >= 1, '3.1 J is told invite joins are paused', 30000);
-	h.check((await toastCount(J, 'declined your connection request')) === 0, '3.2 …not "declined"');
-	h.check(!(await roster(H)).some((u) => u[0] === J.id), '3.3 J is not in');
+	// 1.92.2: a VALID proof is never paused: the flood cannot lock a real joiner out
+	await until(() => read(J, 'connectionState.sessionHost'), (v) => v === H.id, '3.1 J opens a valid invite during the pause and is IN', 45000);
+	h.check((await toastCount(J, 'paused invite joins')) === 0, '3.2 …never told invite joins are paused');
+	h.check((await toastCount(J, 'declined your connection request')) === 0, '3.3 …nor "declined"');
 	// the Invite sheet in section 1 left the Connect drawer open, which routes the floating cards into it:
 	// the row is there too (its own id), then the drawer closes and the floating row takes the clicks
 	// whichever copy of the row is on screen (the floating one, or the drawer's while the drawer is open)
@@ -159,11 +164,7 @@ h.run(async () => {
 		await until(() => failed(H).then((f) => f.pausedUntil <= Date.now()), (v) => v === true, '3.4 the pause ran out by itself (60 s) before Resume could be pressed');
 		h.check((await H.page.locator('.fij-resume').count()) === 0, '3.4b …and the row no longer offers Resume');
 	}
-	await J.page.evaluate(() => {
-		const t = [...document.querySelectorAll('.tp-toast')].find((el) => /paused invite joins/.test(el.textContent || ''));
-		[...(t?.querySelectorAll('.tp-toast-action') ?? [])].find((b) => b.textContent.trim() === 'Try again')?.click();
-	});
-	await until(() => read(J, 'connectionState.sessionHost'), (v) => v === H.id, '3.5 J tries again and is IN', 45000);
+	await until(() => roster(H).then((r) => r.some((u) => u[0] === J.id)), (v) => v === true, '3.5 J is in the host\'s roster', 30000);
 	h.check(!(await cards(H)).some((c) => c.peerId === J.id), '3.6 with no card');
 
 	// ==================================================================== 4
@@ -179,7 +180,7 @@ h.run(async () => {
 	h.check(await press('.fij-review'), '4.0c Review');
 	await H.page.waitForTimeout(300);
 	const pid = await H.page.evaluate(() => document.querySelector('#failed-invite-joins-drawer .fij-row, #failed-invite-joins .fij-row')?.getAttribute('data-peer') ?? null);
-	h.check(!!pid && (await press('.fij-row[data-peer="' + pid + '"] .fij-letin')), `4.0d Let in on ${pid}`);
+	h.check(!!pid && (await h.pressArmed(H.page.locator('#failed-invite-joins, #failed-invite-joins-drawer').locator('.fij-row[data-peer="' + pid + '"] .fij-letin').locator('visible=true'), { timeout: 10000 })), `4.0d Let in on ${pid}`);
 	await until(() => roster(H).then((r) => r.some((u) => u[0] === pid)), (v) => v === true, `4.1 Let in admits ${pid}`);
 	h.check(!(await failed(H)).rows.some((r) => r.peerId === pid), '4.2 …and its row goes');
 	h.check(await press('.fij-dismiss'), '4.2b Dismiss');

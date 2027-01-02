@@ -6,6 +6,7 @@
 	import { onDestroy } from 'svelte';
 	import UiButton from '../../ui/Button.svelte';
 	import SliderRow from '../../ui/SliderRow.svelte';
+	import Toggle from '../../ui/Toggle.svelte';
 	import { bakeRecord, bakeJob, bakeStale, bakeShown } from '$lib/sceneBake';
 	import { isViewer } from '$lib/objectPermissions';
 	import { safeStorage } from '$lib/safeStorage';
@@ -35,10 +36,30 @@
 		} catch {}
 	}
 
+	// light probes: moving objects take baked light from a grid the same bake makes. Before a bake this is
+	// this device's choice for the next bake; with a grid in the scene it switches the grid's light on or
+	// off for everyone (one Undo step)
+	let probesPref = $state(readProbesPref());
+	function readProbesPref() {
+		try {
+			return safeStorage.getItem('bakeProbes') !== 'off';
+		} catch {
+			return true;
+		}
+	}
+	/** @param {boolean} on */
+	async function setProbes(on) {
+		probesPref = on;
+		try {
+			safeStorage.setItem('bakeProbes', on ? 'on' : 'off');
+		} catch {}
+		if (record?.probes) (await runner()).setBakeProbes(on);
+	}
+
 	const runner = () => import('$lib/bake/bakeRunner.js');
 	async function bake() {
 		dismissTip(TIP_BAKE);
-		(await runner()).runBake({ quality });
+		(await runner()).runBake({ quality, probes: probesPref });
 	}
 	async function cancel() {
 		(await runner()).cancelBake();
@@ -137,6 +158,17 @@
 				</select>
 			</label>
 		</div>
+		<div class="mt-1 flex items-center gap-2 text-[length:var(--fs-badge)] text-text-2">
+			<Toggle
+				id="bake-probes"
+				label="Light moving objects"
+				checked={record?.probes ? !record.probes.off : probesPref}
+				disabled={viewer}
+				title="Moving and animated objects also get the baked bounce light, from a grid of light probes the bake makes"
+				onchange={setProbes}
+			/>
+			<span aria-hidden="true">Light moving objects</span>
+		</div>
 	{/if}
 
 	{#if job.error}
@@ -152,6 +184,11 @@
 				? ' · ' + stats.side + ' px · ' + (stats.ms / 1000).toFixed(1) + ' s on a ' + stats.tier
 				: ''}
 		</p>
+		{#if record.probes}
+			<p id="bake-probes-summary" class="text-[length:var(--fs-badge)] text-text-muted">
+				{record.probes.off ? 'Moving objects: live light only' : 'Moving objects lit from ' + record.probes.count + ' light probes'}
+			</p>
+		{/if}
 		{#if $bakeShown.note}
 			<p id="bake-shown-note" class="text-[length:var(--fs-badge)] text-text-muted">{$bakeShown.note}</p>
 		{/if}

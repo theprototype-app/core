@@ -37,11 +37,15 @@ import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compar
 import { peers } from '../stores/appStore';
 import { lockedObjects } from '../stores/sceneStore';
 import { myLockRows } from './lockHeld'; // 80a K3
+import { rowsOfLiving } from './lockDeleted';
 import { currentLevel } from './levels';
+import { setPrivateSceneProbe, privateOpenInFlight } from './privateHold.js';
 // R22 round 36 (rooms): WHOSE world the unnamed room IS. A store-only leaf (the
 // `peerApproval` precedent), so importing it closes no cycle — and it is the one fact
 // the resolver below cannot derive from the rows themselves.
 import { sessionHost } from './connectionState';
+import { wireSet } from './wire/registry.js';
+import { sendToPeer } from './wire/send.js';
 
 /** REMOTE peers only, `peerId -> {scene, hash, at, private?}`. An absent peer is one we
  * have not heard from — never "in no scene", which is a different and unknowable thing.
@@ -83,6 +87,7 @@ export function myScene() {
 export function amPrivate() {
 	return get(currentLevel)?.private === true;
 }
+setPrivateSceneProbe(() => (amPrivate() ? String(get(currentLevel)?.name ?? '') : null));
 
 /**
  * WHAT `atscene` SAYS ABOUT US — the one place the outbound row is built, shared by the
@@ -115,7 +120,6 @@ function broadcast(where) {
 	if (!peer?.peer?.id) return;
 	peer.send({
 		type: 'atscene',
-		peerId: peer.peer.id,
 		// R22 round 35: `mySceneWire` is the ONE builder — spread it rather than picking
 		// fields off it, so the `private` flag cannot be dropped by this hand-list (the
 		// `scenePostState` lesson: a field that hand-lists what it sends drops the next one)
@@ -228,7 +232,7 @@ function pushMyLocksTo(peerId) {
 		// 80a K3 (L5): every object we hold, with its stamp (lockHeld), not the primary selection
 		rows.push(...myLockRows());
 		if (!rows.length) return false;
-		conn.send({ type: 'locked', lockeditems: rows });
+		sendToPeer(conn, { type: 'locked', lockeditems: rowsOfLiving(rows) });
 		return true;
 	} catch {
 		return false;
@@ -408,7 +412,14 @@ export function isPeerPrivate(peerId) {
  * @param {string} peerId @returns {boolean}
  */
 export function privacySplit(peerId) {
-	return amPrivate() || isPeerPrivate(peerId);
+	return holdsPrivate() || isPeerPrivate(peerId);
+}
+
+/** private, or opening a scene privately right now (its content is loading, its record not yet written): what the
+ * content gates ask. `amPrivate` stays the record's own answer, which is what our row in the session says.
+ * @returns {boolean} */
+export function holdsPrivate() {
+	return amPrivate() || privateOpenInFlight();
 }
 
 /** @param {string} peerId @returns {string} '' when we have not heard from them */
@@ -568,10 +579,10 @@ export function roomsOfSession(map, mine, host) {
 //     identity somebody already has, while this one CONFERS one.
 //
 // MESH-WIDE, deliberately, and the reasons are not interchangeable:
-//   CHAT ('sent'/'info') - the session is one conversation. Splitting it by room is how
+//   CHAT ('chat'/'info') - the session is one conversation. Splitting it by room is how
 //     you make people shout into an empty scene.
-//   ALL PRESENCE ('playmode','campreview','colocated','handmodel','specator',
-//     'cameraSettings','camera','vrhands') - presence is a fact about a PERSON, and the
+//   ALL PRESENCE ('playmode','campreview','colocated','handmodel','spectator',
+//     'camerasettings','camera','vrhands') - presence is a fact about a PERSON, and the
 //     peer list has to be able to say "they are in Beta" at all. `atscene` above all:
 //     it is THE GATE'S OWN EVIDENCE, so gating it would make the gate decide with the
 //     information it just refused - a peer that travelled away could never be seen to
@@ -584,9 +595,6 @@ export function roomsOfSession(map, mine, host) {
 //     Travel PULLS the destination scene's bytes from peers who are, by definition,
 //     standing in a different scene from the traveller. Gating these would deadlock the
 //     one operation the gate exists to make safe.
-//   'nodedef'/'nodedefs'/'nodedefdelete'/'getnodedefs' - a project-level node CATALOG,
-//     not scene content: `applySession` does not restore defs, so a def is not part of a
-//     scene document and a scoped one would vanish on travel.
 //   'roomanchor'/'getroomanchor' - the PHYSICAL room. Colocation is about where bodies
 //     are, which no amount of travelling changes.
 //   'module'/'modules'/'modulestate'/'getmodulestate' - a module owns its own state and
@@ -613,48 +621,24 @@ export function roomsOfSession(map, mine, host) {
 // MUTABLE on purpose: a suite deletes an entry to measure the counterfactual, which is
 // the only way to prove a guard is the thing doing the work.
 /** @type {Set<string>} */
-export const ROOM_SCOPED = new Set([
-	// object lifecycle & geometry
-	'create', 'light', 'group', 'object', 'objectfile', 'duplicate', 'delete', 'name',
-	'move', 'throw', 'hit', 'behavior', 'simulate', 'simvote', 'simhandoff', 'color', 'objectParameters', 'geometry', 'lighttarget',
-	'verts', 'meshgeo', 'uvpaint', 'uvpaintend', 'meshpaint', 'meshpaintend', 'splineedit', 'drawlive', 'drawend',
-	'clearscene', 'loading',
-	// flow
-	'nodes', 'nodesync', 'graphcreate', 'graphdelete', 'nodecreate', 'nodemove',
-	'nodedata', 'nodedelete', 'edgecreate', 'edgedelete', 'nodetrigger', 'triggers',
-	'particleburst', 'flowcursor', 'decalstamp',
-	// scene singletons and keyed documents
-	// 23-A2/A4: 'transport' (the musical clock) and 'patch' (the cable routing) are scene
-	// singletons exactly like 'music' beside them, and 'devicenote' is a runtime event on a
-	// scene object, the 'nodetrigger' case - a peer standing elsewhere plays none of it
-	'environment', 'music', 'soundedits', 'transport', 'patch', 'devicenote', 'scenephysics', 'scenepost', 'scenebake', 'shadergraph',
-	'shadergraphdelete', 'shadergraphs', 'hud', 'huddelete', 'huds', 'hudvalue',
-	'hudvalues', 'game', 'gamevarop', 'kit', 'kitreq', 'animdata', 'animplay', 'animations', 'jointcreate',
-	'jointdelete', 'joints', 'annotation', 'annotations',
-	// 48 S2: sequences are room content like the HUD documents
-	'seq', 'seqdelete', 'seqs',
-	// 56 C10/C8: a scene's AI chats and kept pictures are room content like its HUD
-	'tpchat', 'tpchatdel', 'tpchats', 'tprefs',
-	// coordination
-	'lock', 'locked', 'lockrequest', 'unlock', 'lockdenied', 'lockreject', 'sessionproposal',
-	'sessionanswer', 'ping', 'sceneadopt'
-]);
+export const ROOM_SCOPED = wireSet('room');
+// The rows are in wire/registry.js (`room: true`). Notes on some of them:
 // 34 R2 (kit-entities): the kit's entities are room content like the kit document
-ROOM_SCOPED.add('kitentity');
-ROOM_SCOPED.add('getkitentities');
 // 34 R3 (D1): a behaviour's document is room content like the kit's
-ROOM_SCOPED.add('bhv');
 // 37 R1: a multi-object edit's ONE envelope (wireBatch.js) — its items are all room content,
 // and each one is gated again on arrival
-ROOM_SCOPED.add('batch');
 // 50 Y1: shared-text updates and cursors — a node id is the same in two copies of one scene, so
 // an edit to a Script node's buffer is room content. Their REQUEST `getytext` stays mesh-wide
 // (every get* request does; the answer side checks the room and says `none` across rooms).
-ROOM_SCOPED.add('ytext');
-ROOM_SCOPED.add('ytextaw');
 // 60 Q5: a shared reference image belongs to the scene it was laid in (its request rides the floor)
-ROOM_SCOPED.add('underlay');
-ROOM_SCOPED.add('underlaydelete');
+
+/**
+ * Mesh-wide types that still describe the scene being edited: the AI's activity lines (tool
+ * summaries with object names). They stay mesh-wide between rooms; a peer editing PRIVATELY sends none
+ * of them, by broadcast or as a reply. (A custom node is a code node of its graph since NODE-06: scene content.) MUTABLE for the suite's counterfactual, like ROOM_SCOPED.
+ * @type {Set<string>}
+ */
+export const HELD_WHILE_PRIVATE = wireSet('heldPrivate');
 
 /**
  * THE ONE PREDICATE, used on both sides of the wire: `broadcast` will not SEND a

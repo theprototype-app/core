@@ -59,21 +59,19 @@ export const SOCKET_TYPES = Object.freeze([
  *   min/max/step (range, number) · options (select) · placeholder/maxLength (text)
  *   socket? false = never offer an input socket for it (a range gets one by default when the
  *           spec has `inputs`; any key named in `inputs` is wire-overridable via resolveInputs)
- *   legacy? what a node saved BEFORE this key existed reads (`defaults` seeds new nodes; the
- *           runtime's own fallback must say the same — fix-batch-1 #14, On Impact `direction`)
- * Module nodes declare the same list in `api.registerNodeGroup` items (`params`).
+ * Module nodes declare the same list in their `provides.nodes` rows (`def.controls`).
  * @typedef {{
  *   key: string,
  *   kind: 'range' | 'number' | 'select' | 'toggle' | 'text' | 'color' | 'vector3' | 'code',
  *   label?: string, doc?: string, group?: string,
  *   min?: number, max?: number, step?: number, options?: string[],
- *   placeholder?: string, maxLength?: number, socket?: boolean, legacy?: any
+ *   placeholder?: string, maxLength?: number, socket?: boolean
  * }} PropSpec
  */
 
 /**
  * VALUE SOCKETS. Inputs: a spec's `inputs: string[]` (+ optional `inputTypes: {name: type}`);
- * a module's `registerValueNode(type, fn, {inputs: {name: type}})`; a v2 script's
+ * a module row's `def.inputs` (`{key: {id, type}}`); a v2 script's
  * `data.inputs: [{name, type, value?}]` (`value` = the property used while unwired).
  * Outputs: one unnamed output (the node's value), or several NAMED outputs carried as a
  * handle map `{__handles: {name: value}, __default?}` and picked per edge by
@@ -96,7 +94,7 @@ export const SOCKET_TYPES = Object.freeze([
 /**
  * What double-click / "Open code" asks the code workspace for (36-code implements
  * `openCode`; until it is merged the editor's existing Script panel is the fallback).
- * @typedef {{ source: 'script' | 'behaviour' | 'module' | 'customnode', ref: string,
+ * @typedef {{ source: 'script' | 'behaviour' | 'module', ref: string,
  *   graphId?: string, line?: number, readonly?: boolean }} OpenCodeRequest
  */
 
@@ -112,7 +110,6 @@ const KIT_TYPE = /^kit-([a-z]+)-/;
 export function nodeHasCode(node, spec) {
 	if (!node) return false;
 	if (CODE_NODE_TYPES.includes(node.type)) return true;
-	if (node.type === 'customnode') return true; // the def's code (NodeDesigner)
 	if (node.type === 'coderef') return true; // a Main-graph link to a module's source
 	if (KIT_TYPE.test(String(node.type))) return true; // the kit piece's source
 	if (spec?.moduleId) return true; // a module's node: the module's source
@@ -138,9 +135,8 @@ export function openCodeRequestFor(node, graphId, spec) {
 		};
 	const kit = String(node.type).match(KIT_TYPE);
 	if (kit) return { source: 'module', ref: 'kit/' + kit[1] + '.js', graphId, readonly: true };
-	if (spec?.moduleId && !CODE_NODE_TYPES.includes(node.type) && node.type !== 'customnode')
+	if (spec?.moduleId && !CODE_NODE_TYPES.includes(node.type))
 		return { source: 'module', ref: String(spec.moduleId), graphId, readonly: true };
-	if (node.type === 'customnode') return { source: 'customnode', ref: String(node.data?.defId ?? ''), graphId };
 	return {
 		source: node.type === 'behaviour' ? 'behaviour' : 'script',
 		ref: node.id,

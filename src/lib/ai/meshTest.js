@@ -5,6 +5,8 @@
 // checked locally (valid JSON with a {{PROMPT}} slot) because a server can be up while the
 // workflow it was given cannot run.
 
+import { AiRedirectError, fetchKeyed } from './aiErrors.js'; // a leaf
+
 /** @param {any} config a MeshProviderConfig @param {AbortSignal} [signal] @returns {Promise<{ok: boolean, detail: string}>} */
 export async function testMeshProvider(config, signal) {
 	const base = String(config?.baseUrl ?? '').replace(/\/+$/, '');
@@ -18,8 +20,10 @@ export async function testMeshProvider(config, signal) {
 	/** @type {Response} */
 	let res;
 	try {
-		res = await fetch(url, { headers, signal });
-	} catch {
+		res = await fetchKeyed(url, { headers, signal });
+	} catch (e) {
+		// keyed-fetch-redirects: a request that carries the key is not sent on through a redirect
+		if (e instanceof AiRedirectError) return { ok: false, detail: e.message };
 		return {
 			ok: false,
 			detail:

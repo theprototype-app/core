@@ -18,6 +18,8 @@ import { isConnectorLabel } from './connector/appName.js';
 import { mergeEntries, AGENT_LOG_HANDSHAKE } from './agentLogCore.js';
 import { noteAgentFocus } from './agentPresence.js';
 import { viewFocus } from './agentPresenceCore.js';
+import { privateSceneNow, holdAgentLine, isAgentLineHeld, takeHeldAgentLines } from './privateHold.js';
+import { sendToPeer } from './wire/send.js';
 
 // ---------------------------------------------------------------- A8 the log
 
@@ -76,7 +78,7 @@ function announce(peerId, agent = true) {
 	const row = (/** @type {any[]} */ (get(userdata)) ?? []).find((r) => Array.isArray(r) && r[0] === peerId);
 	const name = String((row && row[1]) || '').trim().slice(0, 32);
 	const who = agent ? name || 'An AI agent' : name ? 'An AI app connected by ' + name : 'An AI app';
-	showToast(who + ' is building in this session — every step shows in the AI assistant.', [
+	showToast(who + ' is building in this session. Every step shows in the AI assistant.', [
 		{ label: 'Show', action: () => aiAssistantHidden.set('') }
 	]);
 }
@@ -92,6 +94,9 @@ export function onAgentLog(fn) {
 /** our own line (the agent page): keep it and broadcast it @param {any} entry */
 export function publishAgentEntry(entry) {
 	agentLog.set(mergeEntries(get(agentLog), [entry]));
+	// written in a privately opened scene: not in a late joiner's share either, until that scene is shared
+	const scene = privateSceneNow();
+	if (scene !== null) holdAgentLine(entry?.id, scene);
 	/** @type {any} */
 	const p = get(peers);
 	try {
@@ -101,12 +106,27 @@ export function publishAgentEntry(entry) {
 	}
 }
 
+/** Share: the shared scene's held lines go to the session now @param {string} scene @returns {number} */
+export function shareHeldAgentLines(scene) {
+	const ids = new Set(takeHeldAgentLines(scene));
+	const entries = get(agentLog).filter((e) => ids.has(e.id)).slice(-AGENT_LOG_HANDSHAKE);
+	if (!entries.length) return 0;
+	/** @type {any} */
+	const p = get(peers);
+	try {
+		p?.send?.({ type: 'agentlog', entries });
+	} catch {
+		/* not connected */
+	}
+	return entries.length;
+}
+
 /** the late joiner's share: the newest N lines, straight down the opening conn @param {any} conn */
 export function sendAgentLogTo(conn) {
-	const log = get(agentLog);
+	const log = get(agentLog).filter((e) => !isAgentLineHeld(e.id));
 	if (!log.length || !conn) return;
 	try {
-		conn.send({ type: 'agentlog', entries: log.slice(-AGENT_LOG_HANDSHAKE) });
+		sendToPeer(conn, { type: 'agentlog', entries: log.slice(-AGENT_LOG_HANDSHAKE) });
 	} catch {
 		/* the next handshake will carry it */
 	}
@@ -130,11 +150,25 @@ export function requestAgentUndo(entry) {
 	const conn = p?.connections?.[entry.peer];
 	if (!conn?.open) return false;
 	try {
-		conn.send({ type: 'agentundo', id: entry.id });
+		sendToPeer(conn, { type: 'agentundo', id: entry.id });
 		return true;
 	} catch {
 		return false;
 	}
+}
+
+/**
+ * 113 row 7: the person's own "Undo <agent>'s steps": one request per line, newest first, on the same ordered link
+ * (the agent's page undoes each in turn). Stops at the first that cannot be sent.
+ * @param {any[]} lines newest first @returns {number} how many were sent
+ */
+export function requestAgentUndos(lines) {
+	let sent = 0;
+	for (const line of lines) {
+		if (!requestAgentUndo(line)) break;
+		sent++;
+	}
+	return sent;
 }
 
 /** the agent page's handler for an undo request (agentLogRecorder registers it) @type {((id: string, from: string) => void) | null} */
@@ -159,6 +193,13 @@ export function publishAgentUndone(entry) {
 /** "Show where AI agents look" — default ON (owner, 2026-10-22) */
 export const showAgentMarkers = writable(safeStorage.getItem('agents:cameraMarker') !== 'false');
 showAgentMarkers.subscribe((v) => safeStorage.setItem('agents:cameraMarker', v ? 'true' : 'false'));
+
+/** 1.93 B7 (owner): is an agent's camera marker drawn here? Settings' switch on, and for a VIEWER only with the
+ *  helpers shown (Show helpers in Play) — the "AI" cones are an editor's helper, not part of the scene
+ *  @param {boolean} on @param {string|null|undefined} myRole @param {boolean} helpers */
+export function agentMarkerShown(on, myRole, helpers) {
+	return !!on && (myRole !== 'viewer' || !!helpers);
+}
 
 /** peerId -> {pos, quat, at} — where each agent's last screenshot looked @type {import('svelte/store').Writable<Record<string, {pos: number[], quat: number[], at: number}>>} */
 export const agentViews = writable({});

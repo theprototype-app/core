@@ -16,7 +16,7 @@
 // App.svelte like startTrackpadNav.
 import { get } from 'svelte/store';
 import { showChoice } from './confirmDialog.js';
-import { peers, showToast, waitingForApproval } from '../stores/appStore';
+import { peers, showToast, waitingForApproval, openKitLink } from '../stores/appStore';
 import { parseInviteHash, decodeInviteServer, peerServerStatus, sameServer } from './peerServer';
 import { requestConnect, cancelOutboundRequest } from './peerApproval';
 import { sessionHost } from './connectionState';
@@ -53,7 +53,7 @@ function askServer(peerId, target) {
 		title: 'Join on another server?',
 		message:
 			'Join ' + peerLabel(peerId) + ' on ' + serverLabel(target) + '? This invite connects through that server instead of ' +
-			'your usual one — it sees your IP address and relays how you connect. Only join if you trust who sent the link.',
+			'your usual one. It sees your IP address and relays how you connect. Only join if you trust who sent the link.',
 		choices: [{ value: 'join', label: 'Join' }],
 		cancelLabel: 'Stay on mine'
 	});
@@ -102,6 +102,8 @@ function consumeHash() {
  * @returns {Promise<'none'|'startup'|'self'|'already'|'ask-leave'|'ask-server'|'dial'|'no-switch'>}
  */
 export async function handleInviteHash(hash) {
+	// 116: a kit link opens the library listing and is never an invite
+	if (openKitLink(hash || '')) return 'none';
 	const { peerId: raw, srv } = parseInviteHash(hash || '');
 	const peerId = String(raw || '').trim().toLowerCase();
 	if (!peerId) return 'none';
@@ -117,7 +119,7 @@ export async function handleInviteHash(hash) {
 	consumeHash();
 	const myId = String(peer.peer.id || peer.myId || '').toLowerCase();
 	if (peerId === myId) {
-		showToast("That's your own invite link — send it to somebody else to have them join you.");
+		showToast("That's your own invite link. Send it to somebody else to have them join you.");
 		return 'self';
 	}
 	const host = String(get(sessionHost) || '').toLowerCase();
@@ -137,7 +139,7 @@ export async function handleInviteHash(hash) {
 	const proceed = async () => {
 		if (needSwitch) {
 			if (typeof peer.switchServer !== 'function') {
-				showToast('This link uses another server (' + serverLabel(target) + ') — Settings ▸ Connection to switch.');
+				showToast('This link uses another server (' + serverLabel(target) + '). Settings ▸ Connection to switch.');
 				return;
 			}
 			const ok = await peer.switchServer(target);

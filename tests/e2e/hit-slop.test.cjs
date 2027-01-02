@@ -7,7 +7,7 @@
 //     that land on THAT control rises with the slop on, and no point that landed on control X lands on control Y;
 //  4. a real tap just outside a small ✕ closes its window.
 const h = require('./helpers.cjs');
-const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep: nap } = require('./helpers.cjs');
 
 /** the tap-accuracy probe (also in the HONOR audit): per small control, the 44 px square sampled 7x7 */
 function tapAccuracy() {

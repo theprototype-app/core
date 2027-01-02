@@ -12,13 +12,29 @@
 	import UiButton from '../ui/Button.svelte';
 	import InsToggle from '../menu/inspector/InsToggle.svelte';
 	import { objectsGroup } from '../../stores/sceneStore';
-	import { sceneJoints, createJoint, deleteJoint, updateJoint } from '$lib/joints';
+	import { sceneJoints, createJoint, deleteJoint, updateJoint, jointHeldEnd } from '$lib/joints';
+	import { lockedObjects } from '../../stores/sceneStore';
+	import { myLocks, holderNow, nameOf as personName } from '$lib/lockHeld';
+	import { heldReadOnly } from '$lib/ui/heldReadOnly';
 	import { JOINT_LABELS, jointKindOf, JOINT_RANGE } from '$lib/physicsTuning.js';
 
 	/** @type {{targets: string[]}} */
 	let { targets = [] } = $props();
 
 	const joints = $derived($sceneJoints.filter((j) => targets.includes(j.a) || targets.includes(j.b)));
+
+	// joint id -> who holds one of its two objects: that row is read-only (the objects stay selectable)
+	const heldRows = $derived.by(() => {
+		$lockedObjects;
+		$myLocks;
+		/** @type {Record<string, string>} */
+		const out = {};
+		for (const def of joints) {
+			const end = jointHeldEnd(def);
+			if (end) out[def.id] = personName(holderNow(end) ?? '');
+		}
+		return out;
+	});
 
 	/** @type {Record<string, string>} */
 	const ICONS = {
@@ -83,7 +99,10 @@
 	{/if}
 	{#each joints as def (def.id)}
 		{@const kind = kindOf(def)}
-		<div class="physics-joint flex flex-col gap-1 rounded-sm border border-border px-1 py-1" data-joint={def.id} data-kind={kind}>
+		{#if heldRows[def.id]}
+			<p class="physics-joint-held px-1 text-xs text-text-muted" role="status">{heldRows[def.id]} is editing one of these objects</p>
+		{/if}
+		<div class="physics-joint flex flex-col gap-1 rounded-sm border border-border px-1 py-1" data-joint={def.id} data-kind={kind} data-held={heldRows[def.id] ? '' : undefined} use:heldReadOnly={!!heldRows[def.id]}>
 			<div class="ui-row items-center gap-2">
 				<Icon name={ICONS[kind]} size={16} aria-hidden="true" />
 				<span class="min-w-0 flex-1 truncate text-xs text-text-2" title="{JOINT_LABELS[kind]}: {nameOf(def.a)} and {nameOf(def.b)}">

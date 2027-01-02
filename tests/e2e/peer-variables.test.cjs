@@ -545,10 +545,10 @@ h.run(async () => {
 		`and B derives the IDENTICAL list — nothing about the board is sent (A ${JSON.stringify(boardA)} / B ${JSON.stringify(boardB)})`
 	);
 
-	// the names are the roster's, not raw peer ids — "Bob — 7", which is the whole
+	// the names are the roster's, not raw peer ids — "Bob: 7", which is the whole
 	// difference between a scoreboard and a table of peer ids
 	h.check(
-		boardA[0] === 'Bob — 7' && boardA[1] === 'Alice — 4',
+		boardA[0] === 'Bob: 7' && boardA[1] === 'Alice: 4',
 		`rows read as names and scores (${JSON.stringify(boardA)})`
 	);
 

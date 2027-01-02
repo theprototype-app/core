@@ -152,7 +152,9 @@ describe('107b S1 edit_mesh: symmetrize and cleanup (whole mesh, no select neede
 		const n = await call('edit_mesh', { object: box.uuid, ops: [{ op: 'recalc_normals' }] });
 		expect(n.updated[0].ops[0].note).toBe('flipped 12 triangles');
 		const n2 = await call('edit_mesh', { object: box.uuid, ops: [{ op: 'recalc_normals' }] });
-		expect(n2.error).toMatch(/already point outward/);
+		// fw-mesh-tools T4 (owner, 5 Dec): nothing to flip is a note, not a failure that takes a call back
+		expect(n2.error).toBeUndefined();
+		expect(n2.updated[0].ops[0].note).toMatch(/nothing to do: .*already point outward/);
 	});
 
 	it('triangulate and quads rewrite only the faces; undo puts the partition back', async () => {

@@ -5,8 +5,8 @@
 	// @ts-ignore - the Text typing re-exports a const enum that clashes with verbatimModuleSyntax
 	import { Text } from '@threlte/extras'
 	import { vrPrefabsPanelOpen, vrPrefabsPinned } from '../../stores/sceneStore'
-	import { vrHovered, vrPrefabsGroup, vrPrefabsCursor, vrPrefabGhost } from '$lib/vrControls'
-	import { applyWindowPose } from '$lib/vrWindowPoses'
+	import { vrHovered, vrPrefabsGroup, vrPrefabsCursor, vrPrefabGhost } from '$lib/vr/vrControls'
+	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
 	import { prefabs, loadPrefabs } from '$lib/prefabs'
 
 	// VR prefabs window (115): a thumbnail grid over the local prefab library.
@@ -122,7 +122,7 @@
 		<!-- backdrop -->
 		<T.Mesh position={[0, 0, -0.004]}>
 			<T.PlaneGeometry args={[WIDTH + 0.02, panelH + 0.02]} />
-			<T.MeshBasicMaterial color="#11151c" transparent opacity={0.9} side={THREE.DoubleSide} />
+			<T.MeshBasicMaterial color="#11151c" transparent forceSinglePass opacity={0.9} side={THREE.DoubleSide} />
 		</T.Mesh>
 		<!-- header: title · 📌 pin · ✕ -->
 		<Text
@@ -178,7 +178,7 @@
 			{#if cell.prefab.thumbnail}
 				<T.Mesh position={[cell.x, cell.y + 0.006, 0.001]}>
 					<T.PlaneGeometry args={[CELL - 0.014, CELL - 0.024]} />
-					<T.MeshBasicMaterial map={thumbTexture(cell.prefab)} transparent side={THREE.DoubleSide} />
+					<T.MeshBasicMaterial map={thumbTexture(cell.prefab)} transparent forceSinglePass side={THREE.DoubleSide} />
 				</T.Mesh>
 			{/if}
 			<Text

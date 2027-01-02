@@ -182,7 +182,7 @@ describe('the words', () => {
 	it('refuses with what to send', () => {
 		const a = box('A', [1, 1, 1], [0, 0.5, 0]);
 		expect(relate([a.uuid]).error).toContain('relate: [a, b]');
-		expect(relate([a.uuid, 'nobody']).error).toBe('relate[1]: "nobody": no object with that uuid or name');
+		expect(relate([a.uuid, 'nobody']).error).toBe('relate[1]: "nobody": no object has that uuid or name (list_scene lists them)');
 		expect(relate(['ground', a.uuid]).error).toContain('"ground" is for relate: [thing, "ground"]');
 		expect(relate(Array(RELATE_MAX + 1).fill(a.uuid)).error).toContain('at most ' + RELATE_MAX);
 		expect(relate([a.uuid + ':roof', a.uuid]).error).toContain('a named point is center');
@@ -275,7 +275,7 @@ describe('measure', () => {
 	it('refuses with what to send', () => {
 		expect(measure([]).error).toContain('measure: [a, b]');
 		expect(measure([[0, 0, 0]]).error).toContain('one thing alone must be an object');
-		expect(measure(['x', [0, 0, 0]]).error).toBe('measure[0]: "x": no object with that uuid or name');
+		expect(measure(['x', [0, 0, 0]]).error).toBe('measure[0]: "x": no object has that uuid or name (list_scene lists them)');
 		expect(measure([[0, 0, 0], 'ground']).error).toContain('"ground" is for relate');
 	});
 });

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { filmSeconds } from './filmClock.js';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
 import { writable, get } from 'svelte/store';
 import { easeSegment, sampleLegacyKeys } from './curveCore.js'; // 102 M8: one evaluation
@@ -6,13 +7,21 @@ import { objectsGroup } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
 import { syncedAnimations } from '../stores/flowStore';
 import {
+	registerHandFollower,
 	suspendAnimation,
 	resumeAnimation,
 	fireAnimFinished as notifyClipFinished,
 	fireAnimMarker as notifyMarker
 } from './flowRuntime';
-import { recordEntry, registerHistoryKind, registerHistoryMerge, sameJson } from './history';
+import { recordEntry, sameJson } from './history';
+import { registerHistoryKind, registerRestMover, registerHistoryMerge } from './historyKinds';
+import { retryUntilOpen } from './netBackoff.js';
+import { registerPosePark } from './parkHooks.js';
+import { setLatticeChannel, clearLatticeChannels, latticeChannelApplies, latticeChannelValue } from './lattice/latticeRuntime.js'; // 111 deform
+import { latticeChannelLabel } from './lattice/latticeCore.js'; // 111 deform-motion: the rows' names
+import { normalizePartAddress, partAddressOf, nodeAtAddress, onPartRootLanded } from './partKeys.js'; // 199: a set on an inner node of a re-parsed model carries the node's address
 import { parseNodeChannel, nodeChannel } from './nodeChannel.js'; // 108 clip-keys: `@<node>/rot.x` drives a named node of the root
+import { sendToPeer } from './wire/send.js';
 
 // Authored object animation, v2 (17-E). Each object owns a set of named CLIPS;
 // a clip owns TRACKS (one per transform channel) and a track owns KEYS at
@@ -20,11 +29,11 @@ import { parseNodeChannel, nodeChannel } from './nodeChannel.js'; // 108 clip-ke
 // the cubic-bezier easing the v1 window authored is still the storage — it just
 // applies per segment instead of once across the whole movement.
 //
-// v1 stored one `{from, to, bezier}` segment per track and no clips. That shape
-// still loads: `normalizeAnimSet` runs at EVERY boundary (mutators, restore,
-// remote appliers — the annotations-v2 precedent) and converts it to two keys,
-// `[{t:0, v:from, ease:bezier}, {t:duration, v:to}]`, which evaluates
-// IDENTICALLY. Old saves and older peers keep working.
+// v1 stored one `{from, to, bezier}` segment per track and no clips. A file in that
+// shape is upgraded ONCE where it is opened (format/sceneSteps.js, step U04): two keys,
+// `[{t:0, v:from, ease:bezier}, {t:duration, v:to}]`, which evaluate IDENTICALLY.
+// Nothing here reads v1: `normalizeAnimSet` (run at every boundary: mutators, restore,
+// remote appliers) takes a clip set only.
 //
 // Playback is DETERMINISTIC: a transport entry carries a synced-clock stamp and
 // every peer evaluates the same keys at the same time (golden rule 8), the model
@@ -42,7 +51,7 @@ import { parseNodeChannel, nodeChannel } from './nodeChannel.js'; // 108 clip-ke
  * @typedef {{ id: string, channel: string, keys: Key[] }} Track keys sorted by t
  * @typedef {{ t: number, name: string }} Marker a named point in a clip (F5); crossing one pulses an Animation Marker node
  * @typedef {{ name: string, tracks: Track[], duration: number, loop: 'once'|'loop'|'pingpong', fps?: number, step?: number, markers?: Marker[], source?: {hash: string, name: string}, style?: any }} Clip
- * @typedef {{ clips: Record<string, Clip>, active: string, changedAt: number }} AnimSet
+ * @typedef {{ clips: Record<string, Clip>, active: string, changedAt: number, part?: import('./partKeys.js').PartAddress }} AnimSet
  * @typedef {{ clipId: string, playing: boolean, at: number, pausedAt: number, speed: number, reverse?: boolean, startedFrom?: number, rangeIn?: number, rangeOut?: number, changedAt: number }} Play
  */
 
@@ -110,7 +119,7 @@ export const EASINGS = /** @type {Record<string, number[]>} */ ({
 	'ease-in-out': [0.42, 0, 0.58, 1]
 });
 
-/** the clip id a legacy (v1) animation migrates into, and the id a fresh set starts with */
+/** the id a fresh set starts with (and the clip a v1 animation was upgraded into: sceneSteps.V1_CLIP) */
 export const DEFAULT_CLIP = 'default';
 
 // --- small helpers -----------------------------------------------------------
@@ -165,20 +174,10 @@ function normalizeKey(raw) {
 	return key;
 }
 
-/** @param {any} raw @param {number} duration @returns {Track|null} */
-function normalizeTrack(raw, duration) {
+/** @param {any} raw @returns {Track|null} */
+function normalizeTrack(raw) {
 	if (!raw || typeof raw.channel !== 'string') return null;
-	/** @type {Key[]} */
-	let keys = [];
-	if (Array.isArray(raw.keys)) {
-		keys = /** @type {Key[]} */ (raw.keys.map(normalizeKey).filter(Boolean));
-	} else if (Number.isFinite(Number(raw.from)) || Number.isFinite(Number(raw.to))) {
-		// v1: ONE from->to segment across the whole clip, shaped by one bezier.
-		keys = [
-			{ t: 0, v: num(raw.from), ...(normalizeEase(raw.bezier) ? { ease: normalizeEase(raw.bezier) } : {}) },
-			{ t: duration, v: num(raw.to) }
-		];
-	}
+	const keys = Array.isArray(raw.keys) ? /** @type {Key[]} */ (raw.keys.map(normalizeKey).filter(Boolean)) : [];
 	if (!keys.length) return null;
 	keys.sort((a, b) => a.t - b.t);
 	return { id: typeof raw.id === 'string' && raw.id ? raw.id : newId(), channel: raw.channel, keys };
@@ -191,7 +190,7 @@ export function normalizeClip(raw) {
 	const loop = raw.loop === 'once' || raw.loop === 'pingpong' ? raw.loop : 'loop';
 	const name = typeof raw.name === 'string' && raw.name ? raw.name : 'Movement';
 	const tracks = /** @type {Track[]} */ (
-		(Array.isArray(raw.tracks) ? raw.tracks : []).map((/** @type {any} */ t) => normalizeTrack(t, duration)).filter(Boolean)
+		(Array.isArray(raw.tracks) ? raw.tracks : []).map((/** @type {any} */ t) => normalizeTrack(t)).filter(Boolean)
 	);
 	/** @type {Clip} */
 	const clip = { name, tracks, duration, loop };
@@ -285,7 +284,7 @@ export function markersOf(uuid, clipId) {
 	return clipOf(uuid, clipId ?? get(playback)[uuid]?.clipId)?.markers ?? [];
 }
 
-/** Accept a v1 anim, a v2 set, or anything in between. @param {any} raw @returns {AnimSet|null} */
+/** A clip set, cleaned (a v1 animation never gets here: step U04 upgrades it where a file is opened). @param {any} raw @returns {AnimSet|null} */
 export function normalizeAnimSet(raw) {
 	if (!raw || typeof raw !== 'object') return null;
 	/** @type {Record<string, Clip>} */
@@ -295,14 +294,93 @@ export function normalizeAnimSet(raw) {
 			const c = normalizeClip(clip);
 			if (c) clips[id] = c;
 		}
-	} else if (Array.isArray(raw.tracks)) {
-		const c = normalizeClip(raw); // v1 single anim
-		if (c) clips[DEFAULT_CLIP] = c;
 	}
 	const ids = Object.keys(clips);
 	if (!ids.length) return null;
 	const active = typeof raw.active === 'string' && clips[raw.active] ? raw.active : ids[0];
-	return { clips, active, changedAt: num(raw.changedAt) };
+	const part = normalizePartAddress(raw.part); // 199: absent on every set but an inner node's of a re-parsed model
+	return { clips, active, changedAt: num(raw.changedAt), ...(part ? { part } : {}) };
+}
+
+// --- 199: a set on an inner node of a model that is saved as its file -----------
+// Such a node's uuid is this parse's own (another on each open and on each peer), so its set also says
+// where the node is (partKeys.js). The store stays keyed by the live uuid: a write stamps the address,
+// and a key that names no object here (a save just opened, a peer's message) is found by it.
+
+/** `set` with the address of `uuid`'s object: stamped for an inner node of a re-parsed model, taken off for
+ * any other live object, left as it came while the object is not here @param {string} uuid @param {any} set */
+function withPart(uuid, set) {
+	const object = objectFor(uuid);
+	if (!object) return set;
+	const part = partAddressOf(object);
+	const { part: _old, ...rest } = set;
+	return part ? { ...rest, part } : rest;
+}
+
+/** the address a message about `uuid` carries (so a peer finds ITS node) @param {string} uuid */
+function partFieldOf(uuid) {
+	const object = objectFor(uuid);
+	const part = object ? partAddressOf(object) : normalizePartAddress(get(animations)[uuid]?.part);
+	return part ? { part } : {};
+}
+
+/** the uuid HERE of what a save or a peer calls `uuid`: itself when it names an object, else the node at
+ * `part` when its model stands @param {string} uuid @param {any} part */
+function localUuid(uuid, part) {
+	const address = normalizePartAddress(part);
+	if (!address || objectFor(uuid)) return uuid;
+	return nodeAtAddress(objectFor(address.root), address)?.uuid ?? uuid;
+}
+
+// a model's file is parsed after the scene's animations are restored, so the sets wait under the saved
+// key and are moved when the model lands (checked from the tick for a while after a load or a landing)
+let partsDirtyUntil = 0;
+let partsTriedAt = 0;
+function markPartsDirty() {
+	partsDirtyUntil = performance.now() + 15000;
+	partsTriedAt = 0;
+}
+onPartRootLanded(markPartsDirty);
+
+/** Move every set whose key names no object to the node its address names. Local: nothing is sent and no
+ * undo entry is made (the sets did not change, only the name this page calls the node). @returns {number} moved */
+export function resolvePartSets() {
+	const group = get(objectsGroup);
+	if (!group) return 0;
+	const map = get(animations);
+	/** @type {any} */
+	let next = null;
+	/** @type {[string, string][]} */
+	const moved = [];
+	let waiting = 0;
+	for (const [uuid, set] of Object.entries(map)) {
+		const address = /** @type {any} */ (set)?.part;
+		if (!address || group.getObjectByProperty('uuid', uuid)) continue;
+		const node = nodeAtAddress(group.getObjectByProperty('uuid', address.root), address);
+		if (!node) {
+			waiting++;
+			continue;
+		}
+		next ??= { ...map };
+		delete next[uuid];
+		const held = next[node.uuid];
+		if (!held || num(held.changedAt) <= num(/** @type {any} */ (set).changedAt)) next[node.uuid] = set;
+		moved.push([uuid, node.uuid]);
+	}
+	if (next) {
+		animations.set(next);
+		playback.update((plays) => {
+			const out = { ...plays };
+			for (const [from, to] of moved) {
+				if (!(from in out)) continue;
+				if (!(to in out)) out[to] = out[from];
+				delete out[from];
+			}
+			return out;
+		});
+	}
+	if (!waiting) partsDirtyUntil = 0;
+	return moved.length;
 }
 
 /** @returns {AnimSet} */
@@ -397,7 +475,7 @@ export function channelValue(obj, channel) {
 		case 'emissive': return material?.emissiveIntensity ?? 0;
 		case 'light.intensity': return obj.isLight ? (obj.intensity ?? 1) : 0;
 		case 'camera.fov': return obj.userData?.camera?.fov ?? DEFAULT_FOV;
-		default: return 0;
+		default: return channel.startsWith('lat.') ? latticeChannelValue(obj, channel) : 0; // 111 deform
 	}
 }
 
@@ -409,6 +487,7 @@ export function channelApplies(obj, channel) {
 	const nc = parseNodeChannel(channel);
 	if (nc) return !!nodeOf(obj, nc.node);
 	if (channel === 'light.intensity') return !!obj.isLight;
+	if (channel.startsWith('lat.')) return latticeChannelApplies(obj, channel); // 111 deform
 	// 72 LK4: an orthographic camera has a size, not an angle
 	if (channel === 'camera.fov') return !!obj.userData?.camera && obj.userData.camera.kind !== 'orthographic';
 	if (!MATERIAL_CHANNELS.has(channel)) return true;
@@ -436,7 +515,7 @@ export function channelLabel(channel) {
 			metalness: 'Metalness', roughness: 'Roughness', emissive: 'Emission',
 			'light.intensity': 'Light intensity',
 			'camera.fov': 'Field of view'
-		}[channel] ?? channel
+		}[channel] ?? latticeChannelLabel(channel) ?? channel
 	);
 }
 
@@ -590,6 +669,10 @@ function setChannel(obj, channel, v) {
 		case 'light.intensity':
 			if (obj.isLight) obj.intensity = Math.max(0, v);
 			break;
+		default:
+			// 111 deform: `lat.<i>.<axis>` / `lat.form.<name>` (anything else is ignored, as before)
+			if (channel.charCodeAt(0) === 108 && channel.startsWith('lat.')) setLatticeChannel(obj, channel, v);
+			break;
 		case 'camera.fov':
 			if (obj.userData?.camera) obj.userData.camera.fov = Math.min(170, Math.max(1, v));
 			break;
@@ -675,12 +758,14 @@ function captureBase(object) {
 		visible: object.visible !== false,
 		materials,
 		intensity: object.isLight ? object.intensity : undefined,
-		cameraFov: object.userData?.camera?.fov
+		cameraFov: object.userData?.camera?.fov,
+		follows: true // motion-vs-edits: unkeyed fields follow the live object (followUnkeyed)
 	};
 }
 
 /** @param {any} object @param {any} base */
 function restoreBase(object, base) {
+	clearLatticeChannels(object); // 111 deform: a clip's deform keys let go with the pose
 	object.position.fromArray(base.pos);
 	object.rotation.set(base.rot[0], base.rot[1], base.rot[2]);
 	object.scale.fromArray(base.scale);
@@ -764,9 +849,47 @@ function rebaseIfMoved(uuid, object, clip) {
 	posedPositions.delete(uuid);
 }
 
+/** the turn and size an object shows, as one row @param {any} o @returns {number[]} */
+const turnOf = (o) => [o.rotation.x, o.rotation.y, o.rotation.z, o.scale.x, o.scale.y, o.scale.z];
+/**
+ * Somebody moved, turned or sized the object since its clip was stopped or paused: the base takes the same change, so a
+ * save keeps it, the object stays where it was dropped and the movement goes with it. Told by a recorded step, its undo
+ * and another person's move (flowRuntime.noteHandMove), never guessed: physics and the Timeline move objects too.
+ * Not while the clip plays (its pose is the clip's) or while auto-key records (the change becomes keys).
+ * @param {string} uuid
+ */
+export function followHand(uuid) {
+	const base = bases.get(uuid);
+	const object = base ? objectFor(uuid) : null;
+	if (!base || !object || get(playback)[uuid]?.playing || get(autoKeyFor) === uuid) return;
+	const at = object.position.toArray(), turn = turnOf(object);
+	const from = posedPositions.get(uuid) ?? at, last = posedTurns.get(uuid), was = last ? [...last.rot, ...last.scale] : turn;
+	const by = (/** @type {number} */ a, /** @type {number} */ b) => (Math.abs(a - b) > 1e-4 ? a - b : 0);
+	for (let i = 0; i < 3; i++) {
+		base.pos[i] += by(at[i], num(from[i]));
+		base.rot[i] += by(turn[i], was[i]);
+		if (by(turn[i + 3], was[i + 3]) && was[i + 3]) base.scale[i] *= turn[i + 3] / was[i + 3];
+	}
+	if (posedPositions.has(uuid)) posedPositions.set(uuid, at);
+	noteTurn(uuid, object);
+}
+
+registerHandFollower(followHand);
+
 /** The position `poseAt` last wrote per object — the reference rebaseIfMoved
  * compares against. @type {Map<string, number[]>} */
 const posedPositions = new Map();
+/** its rotation and size at that moment @type {Map<string, {rot: number[], scale: number[]}>} */
+const posedTurns = new Map();
+/** What stands now was put there by a clip (or is recorded in it): no move of the user's. @param {any} object */
+function notePosed(object) {
+	posedPositions.set(object.uuid, object.position.toArray());
+	noteTurn(object.uuid, object);
+}
+/** the turn and size alone @param {string} uuid @param {any} object */
+function noteTurn(uuid, object) {
+	posedTurns.set(uuid, { rot: object.rotation.toArray().slice(0, 3), scale: object.scale.toArray() });
+}
 
 /**
  * F6: the base an ONION-SKIN ghost should be posed from — the stored base while a
@@ -791,18 +914,102 @@ export function ghostBase(uuid, object) {
 
 /** mcp-fix: the pose under a clip, while one holds this object (list_scene's read) @param {string} uuid */
 export function authoredBaseOf(uuid) {
+	followNow(uuid);
 	return bases.get(uuid) ?? null;
+}
+
+/** motion-vs-edits: bring a stored base up to the live object's unkeyed fields NOW (followUnkeyed), before a
+ * reader (list_scene), a park for a save or a release takes it as the authored pose. @param {string} uuid */
+function followNow(uuid) {
+	const base = bases.get(uuid);
+	const object = base?.follows ? objectFor(uuid) : null;
+	if (!object) return;
+	followUnkeyed(object, keyedChannelsOf(clipOf(uuid, get(playback)[uuid]?.clipId)), base);
+}
+
+/**
+ * motion-vs-edits (owner ADD 19 Dec, B): an edit WROTE the transform of an object whose clip is stopped or paused
+ * (an AI update_objects, the Inspector). The stored base survives Stop, so the edit only moved the live pose: list_scene
+ * kept the old place, a save parked the object back there and a reload lost it. The fields the edit changed become the
+ * base (keyed ones too: a stopped clip does not drive them, and the next play replays from there, as rebaseIfMoved does).
+ * While the clip PLAYS nothing is adopted here: unkeyed fields follow on the next pose, keyed ones are the clip's
+ * (clipEditNote says so).
+ * @param {string} uuid @param {{pos?: boolean, rot?: boolean, scale?: boolean}} changed
+ */
+export function adoptEditedPose(uuid, changed) {
+	const base = bases.get(uuid);
+	const object = base ? objectFor(uuid) : null;
+	if (!object || get(playback)[uuid]?.playing) return;
+	if (changed.pos) {
+		base.pos = object.position.toArray();
+		posedPositions.set(uuid, object.position.toArray()); // rebaseIfMoved: this place is no drag to re-anchor from
+	}
+	if (changed.rot) base.rot = [object.rotation.x, object.rotation.y, object.rotation.z];
+	if (changed.scale) base.scale = object.scale.toArray();
+	if (changed.rot || changed.scale) noteTurn(uuid, object);
 }
 
 /** @param {string} uuid */
 function releaseBase(uuid) {
 	const base = bases.get(uuid);
 	if (!base) return;
+	followNow(uuid); // an edit made since the last pose is the pose to go back to
 	const object = objectFor(uuid);
 	if (object) restoreBase(object, base);
 	bases.delete(uuid);
 	posedPositions.delete(uuid); // nothing is posed any more (rebaseIfMoved)
+	posedTurns.delete(uuid);
 	resumeAnimation(uuid); // released pose becomes the new flow base (no-op if untracked)
+}
+
+/**
+ * The object's clips are about to go (undo, a peer, the last clip deleted): put it back where it stands and forget the
+ * stored pose. A base left behind would be written back by every later save, over whatever moved the object since.
+ * Call it BEFORE the set leaves the store: which channels are the clip's is read from there.
+ * @param {string} uuid
+ */
+function letGoOfClips(uuid) {
+	const object = objectFor(uuid);
+	// dragged since it was stopped: that place is the one to keep
+	if (object) rebaseIfMoved(uuid, object, /** @type {any} */ (clipOf(uuid, get(playback)[uuid]?.clipId)));
+	releaseBase(uuid);
+	clearHead(uuid);
+}
+
+/** what a clip goes on from after movingRest @type {Map<string, any>} */
+const resuming = new Map();
+
+/**
+ * Move an object that a clip holds, for good: `write` moves the place the movement plays FROM. Without this a playing
+ * clip puts its own pose back on the next frame, and a save keeps the old place. The clip steps back on every peer,
+ * the write (and its message) lands on the resting object, and the clip goes on from there at the time it was at.
+ * @param {string} uuid @param {() => void} write
+ */
+export function movingRest(uuid, write) {
+	const was = get(playback)[uuid];
+	if (!was || !bases.has(uuid)) return write();
+	resetPreview(uuid);
+	resuming.set(uuid, was);
+	write();
+	// after the rest of the step (the clip's own change is part of it); a caller that starts the clip itself was first
+	queueMicrotask(() => {
+		if (resuming.get(uuid) !== was) return; // a later step of the same moment took over
+		resuming.delete(uuid);
+		const object = objectFor(uuid);
+		if (!object || bases.has(uuid) || !clipOf(uuid, was.clipId) || (!was.playing && !was.pausedAt)) return;
+		ensureBase(uuid, object);
+		setPlay(uuid, { ...was, changedAt: undefined }, true);
+		posePaused(uuid);
+	});
+}
+registerRestMover(movingRest);
+
+/** The objects themselves are gone (a wipe): nothing to put back, only to forget. @param {string} uuid */
+function forgetBase(uuid) {
+	bases.delete(uuid);
+	posedPositions.delete(uuid);
+	posedTurns.delete(uuid);
+	resumeAnimation(uuid);
 }
 
 // --- posing ------------------------------------------------------------------
@@ -919,6 +1126,117 @@ export function keyValueOf(clip, channel, current, basePos) {
 	return channelAnchor(clip, channel) + (num(current) - num(basePos[axis]));
 }
 
+/** The channels a clip has keys on (node channels included, they are skipped below).
+ * @param {Clip|null} clip @returns {Set<string>} */
+export function keyedChannelsOf(clip) {
+	const out = new Set();
+	for (const track of clip?.tracks ?? []) if (track.keys?.length) out.add(track.channel);
+	return out;
+}
+
+/** Material fields per look channel group: a clip that keys none of a group's channels leaves those fields alone. */
+const LOOK_GROUPS = /** @type {const} */ ([
+	[['opacity'], ['opacity', 'transparent']],
+	[['color.r', 'color.g', 'color.b'], ['color']],
+	[['metalness'], ['metalness']],
+	[['roughness'], ['roughness']],
+	[['emissive'], ['emissiveIntensity', 'emissive']]
+]);
+const AXES = /** @type {const} */ (['x', 'y', 'z']);
+
+/**
+ * A clip drives ONLY the channels it keys (owner feedback, 19 Dec). The base is the
+ * pose every frame starts from, so a field the clip never keys used to be written back
+ * from the moment playback began: recolour a box whose clip only moves it and the colour
+ * snapped back on the next frame (and set_look answered "recoloured"). So before each
+ * pose the base takes the LIVE value of every field that is neither keyed now nor was
+ * driven by the previous pose; an edit made while the clip plays then stays, through
+ * Stop too (Stop restores this same base).
+ *
+ * "Not driven by the previous pose" matters: a channel whose track was just deleted
+ * still shows its last animated value, which must go back to the base, not become it.
+ * @param {any} obj @param {Set<string>} keyed @param {any} base
+ */
+function followUnkeyed(obj, keyed, base) {
+	const prev = base.driven instanceof Set ? base.driven : null;
+	const free = (/** @type {readonly string[]} */ channels) => channels.every((c) => !keyed.has(c) && !prev?.has(c));
+	const rotFree = ['rot.x', 'rot.y', 'rot.z'].map((c) => free([c]));
+	for (let axis = 0; axis < 3; axis++) {
+		if (rotFree[axis]) base.rot[axis] = obj.rotation[AXES[axis]];
+		// position is only followed while nothing turns the object: an origin pivot moves it as part of a rotation
+		if (rotFree.every(Boolean) && free([['pos.x', 'pos.y', 'pos.z'][axis]])) base.pos[axis] = obj.position.getComponent(axis);
+	}
+	if (free(['scale', 'scale.x', 'scale.y', 'scale.z'])) base.scale = obj.scale.toArray();
+	if (free(['visible'])) base.visible = obj.visible !== false;
+	if (base.intensity !== undefined && obj.isLight && free(['light.intensity'])) base.intensity = obj.intensity;
+	if (base.cameraFov !== undefined && obj.userData?.camera && free(['camera.fov'])) base.cameraFov = obj.userData.camera.fov;
+	if (!base.materials?.length) return;
+	const live = materialsOf(obj);
+	for (let i = 0; i < live.length && i < base.materials.length; i++) {
+		const material = live[i];
+		const saved = base.materials[i];
+		for (const [channels, fields] of LOOK_GROUPS) {
+			if (!free(channels)) continue;
+			for (const field of fields) {
+				if (field === 'color') saved.color = material.color ? [material.color.r, material.color.g, material.color.b] : null;
+				else if (field === 'emissive') saved.emissive = material.emissive ? material.emissive.getHex() : null;
+				else if (field === 'transparent') saved.transparent = !!material.transparent;
+				else saved[field] = material[field];
+			}
+		}
+	}
+}
+
+/**
+ * The playing clip that keys any of `channels` on this object, or null: a tool that
+ * edits a channel a clip drives says so (the clip writes it back every frame).
+ * @param {string} uuid @param {string[]} channels @returns {{clip: string, channels: string[]}|null}
+ */
+export function clipDriving(uuid, channels) {
+	const p = get(playback)[uuid];
+	if (!p?.playing) return null;
+	const clip = clipOf(uuid, p.clipId);
+	if (!clip) return null;
+	const keyed = keyedChannelsOf(clip);
+	const hit = channels.filter((c) => keyed.has(c));
+	return hit.length ? { clip: clip.name ?? 'clip', channels: hit } : null;
+}
+
+/** An edit's field -> the clip channels it is (clipEditNote). */
+const FIELD_CHANNELS = /** @type {Record<string, {say: string, channels: string[]}>} */ ({
+	position: { say: 'position', channels: ['pos.x', 'pos.y', 'pos.z'] },
+	rotation: { say: 'rotation', channels: ['rot.x', 'rot.y', 'rot.z'] },
+	scale: { say: 'scale', channels: ['scale', 'scale.x', 'scale.y', 'scale.z'] },
+	visible: { say: 'visibility', channels: ['visible'] },
+	color: { say: 'colour', channels: ['color.r', 'color.g', 'color.b'] },
+	opacity: { say: 'opacity', channels: ['opacity'] },
+	metalness: { say: 'metalness', channels: ['metalness'] },
+	roughness: { say: 'roughness', channels: ['roughness'] },
+	emissive: { say: 'glow', channels: ['emissive'] },
+	emissiveIntensity: { say: 'glow', channels: ['emissive'] },
+	intensity: { say: 'light intensity', channels: ['light.intensity'] }
+});
+
+/**
+ * One sentence for a tool answer when an edit lands on a channel a PLAYING clip keys:
+ * the clip writes that channel every frame, so the edit is overridden while it plays.
+ * Null when nothing the edit touched is keyed (or nothing plays).
+ * @param {string} uuid @param {string[]} fields edit fields (position, rotation, scale, visible, color, opacity, metalness, roughness, emissive, emissiveIntensity, intensity)
+ * @param {string} [keyTool] how the caller's reader names the keys tool
+ * @returns {string|null}
+ */
+export function clipEditNote(uuid, fields, keyTool = 'key_object') {
+	const known = fields.filter((f) => FIELD_CHANNELS[f]);
+	if (!known.length) return null;
+	const hit = clipDriving(uuid, known.flatMap((f) => FIELD_CHANNELS[f].channels));
+	if (!hit) return null;
+	const says = [...new Set(known.filter((f) => FIELD_CHANNELS[f].channels.some((c) => hit.channels.includes(c))).map((f) => FIELD_CHANNELS[f].say))];
+	return (
+		says.join(', ') + (says.length > 1 ? ' are' : ' is') + ' driven by clip "' + hit.clip + '", which is playing and keys ' + (says.length > 1 ? 'them' : 'it') +
+		': the clip puts its keyed value back every frame. Change the clip\'s keys (' + keyTool + ') or stop the clip to keep this edit.'
+	);
+}
+
 /**
  * Pose the object at `seconds` of clip time. Unkeyed channels return to the base
  * pose first, so a clip is an absolute statement about the channels it drives —
@@ -926,6 +1244,8 @@ export function keyValueOf(clip, channel, current, basePos) {
  * @param {any} obj @param {Clip} clip @param {number} seconds @param {any} base
  */
 export function poseAt(obj, clip, seconds, base) {
+	const keyed = keyedChannelsOf(clip);
+	if (base?.follows) followUnkeyed(obj, keyed, base); // the stored base only: a ghost's throwaway base never follows
 	restoreBase(obj, base);
 	// STEP quantises the time we sample at, which is what "on twos" means: the keys
 	// keep their own resolution, the LOOK is coarser. Done here, at the single pose
@@ -939,9 +1259,10 @@ export function poseAt(obj, clip, seconds, base) {
 	}
 	applyOriginPivot(obj, base, values);
 	obj.updateMatrix();
+	if (base?.follows) base.driven = keyed;
 	// remember what we wrote, so a later play/scrub can tell the difference between
 	// "the preview put it there" and "the user dragged it" (rebaseIfMoved)
-	posedPositions.set(obj.uuid, obj.position.toArray());
+	notePosed(obj);
 }
 
 // --- replication -------------------------------------------------------------
@@ -960,8 +1281,8 @@ function broadcastAnim(uuid) {
 	const peer = get(peers);
 	if (!peer) return;
 	const set = get(animations)[uuid];
-	if (set) peer.send({ type: 'animdata', uuid, anim: set });
-	else peer.send({ type: 'animdata', uuid, anim: null });
+	if (set) peer.send({ type: 'animdata', uuid, anim: set, ...partFieldOf(uuid) });
+	else peer.send({ type: 'animdata', uuid, anim: null, ...partFieldOf(uuid) });
 }
 
 /** @param {string} uuid */
@@ -971,7 +1292,7 @@ function broadcastPlay(uuid) {
 	const peer = get(peers);
 	const p = get(playback)[uuid];
 	if (!peer || !p) return;
-	peer.send({ type: 'animplay', uuid, ...p });
+	peer.send({ type: 'animplay', uuid, ...p, ...partFieldOf(uuid) });
 }
 
 /** @param {string} uuid @param {any} before @param {any} after */
@@ -1012,14 +1333,18 @@ export function endAnimGesture() {
 export function applyAnimData(data) {
 	if (!data?.uuid) return;
 	const incoming = normalizeAnimSet(data.anim);
-	const current = get(animations)[data.uuid];
+	// 199: an inner node of a re-parsed model has another uuid on each peer: its address names ours
+	const uuid = localUuid(data.uuid, data.part ?? incoming?.part);
+	if (incoming?.part && !objectFor(uuid)) markPartsDirty(); // its model is not here yet
+	const current = get(animations)[uuid];
 	if (incoming && current && num(current.changedAt) > num(incoming.changedAt)) return;
+	if (!incoming) letGoOfClips(uuid);
 	applyingRemote = true;
 	try {
 		animations.update((map) => {
 			const next = { ...map };
-			if (incoming) next[data.uuid] = incoming;
-			else delete next[data.uuid];
+			if (incoming) next[uuid] = incoming;
+			else delete next[uuid];
 			return next;
 		});
 	} finally {
@@ -1030,7 +1355,7 @@ export function applyAnimData(data) {
 /** A peer started/stopped a clip — latest-wins, then evaluated locally. @param {any} data */
 export function applyAnimPlay(data) {
 	if (!data?.uuid) return;
-	const uuid = data.uuid;
+	const uuid = localUuid(data.uuid, data.part); // 199
 	const current = get(playback)[uuid];
 	if (current && num(current.changedAt) > num(data.changedAt)) return;
 	applyingRemote = true;
@@ -1076,7 +1401,7 @@ export function applyAnimationsSnapshot(data) {
 	const play = data?.playback;
 	if (play && typeof play === 'object') {
 		for (const [uuid, p] of Object.entries(/** @type {any} */ (play))) {
-			applyAnimPlay({ uuid, ...(/** @type {any} */ (p)) });
+			applyAnimPlay({ uuid, ...(/** @type {any} */ (p)), part: sets?.[uuid]?.part });
 		}
 	}
 }
@@ -1091,10 +1416,10 @@ export function sendAnimations(peerId, attempt = 0) {
 	if (!Object.keys(sets).length) return;
 	const conn = peer.connections[peerId];
 	if (!conn || !conn.open) {
-		if (attempt < 20) setTimeout(() => sendAnimations(peerId, attempt + 1), 500);
+		retryUntilOpen(attempt, 20, 500, (n) => sendAnimations(peerId, n));
 		return;
 	}
-	conn.send({ type: 'animations', sets, playback: get(playback) });
+	sendToPeer(conn, { type: 'animations', sets, playback: get(playback) });
 }
 
 // --- undo/redo ---------------------------------------------------------------
@@ -1105,10 +1430,13 @@ export function sendAnimations(peerId, attempt = 0) {
 registerHistoryKind('anim', (entry, state) => {
 	const target = state === entry.before ? entry.beforeSet : entry.afterSet;
 	const set = normalizeAnimSet(target);
-	if (!set) stop(entry.uuid);
+	if (!set) {
+		letGoOfClips(entry.uuid); // before the stop, which would pose it once more
+		stop(entry.uuid);
+	}
 	animations.update((map) => {
 		const next = { ...map };
-		if (set) next[entry.uuid] = { ...set, changedAt: sessionNow() };
+		if (set) next[entry.uuid] = withPart(entry.uuid, { ...set, changedAt: sessionNow() });
 		else delete next[entry.uuid];
 		return next;
 	});
@@ -1155,7 +1483,7 @@ export function editSet(uuid, fn) {
 		const next = fn(structuredClone(set));
 		if (!next) return map;
 		changed = true;
-		return { ...map, [uuid]: { ...next, changedAt: sessionNow() } };
+		return { ...map, [uuid]: withPart(uuid, { ...next, changedAt: sessionNow() }) };
 	});
 	if (!changed || gesture) return;
 	recordAnimEntry(uuid, before, get(animations)[uuid]);
@@ -1226,6 +1554,9 @@ function defaultTo(channel, from) {
 		return from >= 0.5 ? 0 : 1;
 	if (channel.startsWith('color')) return from >= 0.5 ? 0 : 1;
 	if (channel === 'camera.fov') return from >= 40 ? from / 2 : from * 2; // a zoom you can see, inside the lens range
+	// 111 deform-motion: a form row blends all the way in (or out); a control point moves a visible quarter metre
+	if (channel.startsWith('lat.form.')) return from >= 0.5 ? 0 : 1;
+	if (channel.startsWith('lat.')) return from + 0.25;
 	return from + 2;
 }
 
@@ -1420,6 +1751,7 @@ export function deleteClip(uuid, clipId) {
 	if (!set || !set.clips[clipId]) return;
 	if (get(playback)[uuid]?.clipId === clipId) resetPreview(uuid);
 	if (Object.keys(set.clips).length <= 1) {
+		letGoOfClips(uuid);
 		const before = structuredClone(get(animations)[uuid] ?? null);
 		animations.update((map) => {
 			const next = { ...map };
@@ -2139,6 +2471,23 @@ export function captureAutoKey(uuid, seconds) {
 		writes.push({ trackId: null, channel, v: current, from: at > 1e-4 ? before : null });
 	}
 	if (!writes.length) return 0;
+	writeAutoKeys(uuid, object, !!clip, at, writes);
+	// the new pose becomes the reference, so the NEXT drag is measured from here
+	rememberAutoKeyReference(uuid);
+	// ...and the drag has just been ABSORBED into the clip, so it is no longer an
+	// unrecorded user move: without this the next scrub would treat it as one and
+	// re-anchor the whole clip onto it (rebaseIfMoved)
+	notePosed(object);
+	return writes.length;
+}
+
+/**
+ * Auto-key's writes as ONE `Auto-key` gesture (one undo): a channel without a track gets one holding the value it
+ * came FROM at 0 s, then every write is a key at `at`. Shared by captureAutoKey and captureLatticeKeys (111).
+ * @param {string} uuid @param {any} object @param {boolean} hadClip @param {number} at
+ * @param {{trackId: string|null, channel: string, v: number, from: number|null}[]} writes
+ */
+function writeAutoKeys(uuid, object, hadClip, at, writes) {
 	beginAnimGesture(uuid, 'Auto-key');
 	// REC with NO CLIP YET: the first change creates one. Arming alone deliberately
 	// creates nothing — a clip is replicated, saved data, and toggling REC on and off
@@ -2149,7 +2498,7 @@ export function captureAutoKey(uuid, seconds) {
 	// This is Blender's model: switching auto-keying on does nothing, and the first
 	// keyed change creates the Action. Inside the gesture, so ONE undo removes the
 	// clip and the keys together.
-	if (!clip) {
+	if (!hadClip) {
 		// No `createClip` here: `emptySet()` already carries a default clip and every
 		// write below goes through editSet, so the clip materialises with the first
 		// addTrack. Creating one explicitly as well produced TWO (the default plus the
@@ -2171,12 +2520,90 @@ export function captureAutoKey(uuid, seconds) {
 		addKey(uuid, trackId, at, write.v);
 	}
 	endAnimGesture();
-	// the new pose becomes the reference, so the NEXT drag is measured from here
-	rememberAutoKeyReference(uuid);
-	// ...and the drag has just been ABSORBED into the clip, so it is no longer an
-	// unrecorded user move: without this the next scrub would treat it as one and
-	// re-anchor the whole clip onto it (rebaseIfMoved)
-	posedPositions.set(uuid, object.position.toArray());
+}
+
+/**
+ * AA2 "Animate this": the track the Animation window shows next ({uuid, trackId}), set when an Inspector value
+ * was keyed from its field menu. Local only (a look, like a scrub); the window clears it once it has shown it.
+ * @type {import('svelte/store').Writable<{uuid: string, trackId: string} | null>}
+ */
+export const animFocus = writable(/** @type {{uuid: string, trackId: string} | null} */ (null));
+
+/**
+ * AA2 "Animate this" on an Inspector value: a key at `seconds` on each of `channels` with the value the object
+ * holds now, as ONE `Animate this` gesture (one undo, one broadcast). A channel with a track gets a key there
+ * (through keyValueOf, as auto-key writes it); a channel with none gets a track holding just this key. With no
+ * clip yet the first write creates the object's default clip. Channels the object does not have are skipped.
+ * Returns the first channel's track id (the one the window opens at), or null when nothing was keyed.
+ * @param {string} uuid @param {string[]} channels @param {number} seconds @returns {string|null}
+ */
+export function keyChannelsNow(uuid, channels, seconds) {
+	const object = objectFor(uuid);
+	if (!object) return null;
+	const want = (Array.isArray(channels) ? channels : []).filter((c) => CHANNELS.includes(c) && channelApplies(object, c));
+	if (!want.length) return null;
+	const at = Math.max(0, num(seconds));
+	/** @type {string|null} */
+	let first = null;
+	beginAnimGesture(uuid, 'Animate this');
+	try {
+		for (const channel of want) {
+			const clip = activeClip(uuid);
+			const current = channelValue(object, channel);
+			const track = clip?.tracks.find((entry) => entry.channel === channel);
+			/** @type {string} */
+			let id;
+			if (track) {
+				id = track.id;
+				addKey(uuid, id, at, keyValueOf(clip, channel, current, bases.get(uuid)?.pos ?? object.position.toArray()));
+			} else {
+				// addTrack seeds a two-key demo movement: keep one key, the value now at the playhead
+				id = addTrack(uuid, channel, object);
+				const fresh = activeClip(uuid)?.tracks.find((entry) => entry.id === id);
+				if (fresh) for (let i = fresh.keys.length - 1; i > 0; i--) removeKey(uuid, id, i);
+				updateKey(uuid, id, 0, { t: at, v: current });
+			}
+			first ??= id;
+		}
+	} finally {
+		endAnimGesture();
+	}
+	// the edit is now IN the clip, not an unrecorded move: the next scrub must not re-anchor onto it
+	notePosed(object);
+	if (first) animFocus.set({ uuid, trackId: first });
+	return first;
+}
+
+/**
+ * 111 deform-motion (roadmap 110's card "record a played edit as keys"): with REC armed for this object, a control
+ * point the person let go of becomes keys on `lat.<i>.<x|y|z>` at `seconds` (the playhead, also while the clip
+ * plays); an axis that did not move and has no track gets none. `from` = the point's offset before the drag.
+ * Returns how many keys it wrote (0 = REC not armed for it, or nothing moved).
+ * @param {string} uuid @param {number} seconds @param {number} index @param {number[]} from @param {number[]} to
+ */
+export function captureLatticeKeys(uuid, seconds, index, from, to) {
+	if (get(autoKeyFor) !== uuid) return 0;
+	const object = objectFor(uuid);
+	if (!object || !(index >= 0)) return 0;
+	const clip = activeClip(uuid);
+	const at = Math.max(0, num(seconds));
+	const byChannel = new Map((clip?.tracks ?? []).map((track) => [track.channel, track]));
+	/** @type {{trackId: string|null, channel: string, v: number, from: number|null}[]} */
+	const writes = [];
+	for (let a = 0; a < 3; a++) {
+		const channel = 'lat.' + index + '.' + 'xyz'[a];
+		const v = num(to[a]);
+		const track = byChannel.get(channel);
+		if (track) {
+			const sampled = sampleTrack(track, at);
+			if (sampled !== null && Math.abs(sampled - v) < 1e-5) continue;
+			writes.push({ trackId: track.id, channel, v, from: null });
+		} else if (Math.abs(v - num(from[a])) >= 1e-5) {
+			writes.push({ trackId: null, channel, v, from: at > 1e-4 ? num(from[a]) : null });
+		}
+	}
+	if (!writes.length) return 0;
+	writeAutoKeys(uuid, object, !!clip, at, writes);
 	return writes.length;
 }
 
@@ -2206,10 +2633,19 @@ export function animationsSnapshot() {
 	const group = get(objectsGroup);
 	/** @type {any} */
 	const out = {};
-	for (const [uuid, raw] of Object.entries(map)) {
+	for (const [key, raw] of Object.entries(map)) {
 		const set = normalizeAnimSet(raw);
 		if (!set) continue;
-		if (group && !group.getObjectByProperty('uuid', uuid)) continue;
+		let uuid = key;
+		if (group && !group.getObjectByProperty('uuid', key)) {
+			// 199: an inner node of a re-parsed model not found again yet is kept while its model stands
+			// (under the node's uuid when the address finds it), never pruned as an orphan
+			const address = /** @type {any} */ (set).part;
+			const root = address ? group.getObjectByProperty('uuid', address.root) : null;
+			if (!root) continue;
+			uuid = nodeAtAddress(root, address)?.uuid ?? key;
+			if (out[uuid] && num(out[uuid].changedAt) > num(set.changedAt)) continue;
+		}
 		out[uuid] = structuredClone(set);
 	}
 	return out;
@@ -2228,6 +2664,8 @@ export function animationsRestore(saved, replicate = false) {
 		if (set) clean[uuid] = set;
 	}
 	animations.set(clean);
+	// 199: sets on the inner nodes of re-parsed models are moved to this parse's uuids when the models land
+	if (Object.values(clean).some((/** @type {any} */ set) => set.part)) markPartsDirty();
 	if (replicate && Object.keys(clean).length) {
 		/** @type {any} */
 		const peer = get(peers);
@@ -2276,7 +2714,7 @@ export function copyAnimationsFrom(set, toUuid) {
 	// clip ids are per object, so they can stay as they are
 	const copy = normalizeAnimSet(structuredClone(source));
 	if (!copy) return false;
-	animations.update((map) => ({ ...map, [toUuid]: { ...copy, changedAt: sessionNow() } }));
+	animations.update((map) => ({ ...map, [toUuid]: withPart(toUuid, { ...copy, changedAt: sessionNow() }) }));
 	broadcastAnim(toUuid);
 	return true;
 }
@@ -2284,6 +2722,7 @@ export function copyAnimationsFrom(set, toUuid) {
 /** Forget an object's animation (scene wipe). @param {string} uuid */
 export function dropAnimation(uuid) {
 	stop(uuid);
+	forgetBase(uuid);
 	animations.update((map) => {
 		if (!(uuid in map)) return map;
 		const next = { ...map };
@@ -2303,6 +2742,11 @@ export function dropAllAnimations() {
 	stopAll();
 	animations.set({});
 	playback.set({});
+	// the poses to go back to belong to the objects just wiped: an object that loads next under the same id
+	// (another version of this scene) must keep the place its own file gives it
+	for (const uuid of [...bases.keys()]) forgetBase(uuid);
+	posedPositions.clear();
+	posedTurns.clear();
 }
 
 // --- transport ---------------------------------------------------------------
@@ -2598,21 +3042,28 @@ export function setSpeed(uuid, speed, opts = {}) {
  * the user authored, not the frame a scrub happens to be showing. This matters
  * more now that a scrub SURVIVES switching objects — the previewed pose can sit
  * there for minutes, and without this an autosave would bake it.
- * flowRuntime.parkAnimatedAtBase calls in here, so every existing serializer gets
- * it for free.
- * @returns {() => void} idempotent restore
+ * A pose park (parkHooks), so flowRuntime.parkAnimatedAtBase and with it every existing
+ * serializer gets it for free.
+ * @returns {(() => void) & {nodes: any[]}} idempotent restore
  */
 export function parkAuthoredAtBase() {
 	/** @type {string[]} */
 	const parked = [];
+	/** @type {any[]} */
+	const nodes = [];
+	/** where an object with a clip that stands still was: it goes back exactly there @type {Map<string, any>} */
+	const stood = new Map();
 	for (const [uuid, base] of bases) {
 		const object = objectFor(uuid);
 		if (!object) continue;
+		followNow(uuid); // a save keeps an edit made since the last pose (it used to park the object back at the stale base)
+		if (!get(playback)[uuid]?.playing) stood.set(uuid, { pos: object.position.toArray(), rot: object.rotation.toArray(), scale: object.scale.toArray(), at: posedPositions.get(uuid), turn: posedTurns.get(uuid) });
 		restoreBase(object, base);
 		parked.push(uuid);
+		nodes.push(object, ...(base.nodes?.keys() ?? []));
 	}
 	let done = false;
-	return () => {
+	return Object.assign(() => {
 		if (done) return;
 		done = true;
 		for (const uuid of parked) {
@@ -2623,9 +3074,20 @@ export function parkAuthoredAtBase() {
 			if (!p || !clip || !object || !base) continue;
 			const elapsed = elapsedOf(p, syncedNow());
 			poseAt(object, clip, clipSecondsFor(clip, elapsed, !!p.reverse, p), base);
+			// exactly what was on screen: a keyed turn or size is absolute, so the pose alone would take back what a hand did
+			const was = stood.get(uuid);
+			if (!was) continue;
+			object.position.fromArray(was.pos);
+			object.rotation.fromArray(was.rot);
+			object.scale.fromArray(was.scale);
+			object.updateMatrix();
+			// what the clip wrote last, not what shows: a drag still running is measured from it when its step is recorded
+			if (was.at) posedPositions.set(uuid, was.at);
+			if (was.turn) posedTurns.set(uuid, was.turn);
 		}
-	};
+	}, { nodes });
 }
+registerPosePark(parkAuthoredAtBase);
 
 // F5: where each playing object's playhead was on the PREVIOUS tick, so a marker
 // crossing can be detected as an interval rather than an instant (a marker is a
@@ -2649,10 +3111,18 @@ function markersCrossed(markers, from, to) {
 
 /** Re-pose everything that is playing. Per-frame from the scene loop (Scene.svelte useTask). */
 export function tickAnimationPreview() {
+	if (partsDirtyUntil) {
+		const t = performance.now();
+		if (t > partsDirtyUntil) partsDirtyUntil = 0;
+		else if (t - partsTriedAt > 250) {
+			partsTriedAt = t;
+			resolvePartSets();
+		}
+	}
 	const map = get(playback);
 	const uuids = Object.keys(map);
 	if (!uuids.length) return;
-	const now = syncedNow();
+	const now = filmSeconds(syncedNow(), get(syncedAnimations));
 	/** @type {Record<string, number>} */
 	const heads = {};
 	/** @type {string[]} */

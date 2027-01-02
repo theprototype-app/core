@@ -33,8 +33,8 @@ import { globalScene, globalRenderer, isVRMode, vrMenuOpen, selectedObjects, obj
 import { flowGraphs, graphOf, SCENE_GRAPH } from '../../stores/flowStore';
 import { peers } from '../../stores/appStore';
 import { safeStorage } from '../safeStorage';
-import { openVRKeyboard, vrKeyboardTarget } from '../vrKeyboard';
-import { registerVRMenuEntry, unregisterVRMenuEntry } from '../vrRadialMenu';
+import { openVRKeyboard, vrKeyboardTarget } from './vrKeyboard';
+import { registerVRMenuEntry, unregisterVRMenuEntry } from './vrRadialMenu';
 import { registerVRFrameHook, registerVRTriggerHooks, registerGripHooks, registerStickOwner } from './hooks.js';
 import { registerOverlayPanel } from './pointer.js';
 import { controllerIndexFor, axesForSlot } from './input.js';
@@ -63,7 +63,6 @@ import {
 import { drawLogicPanel, drawLogicPad, hitAt, PANEL_PX, PAD_PX, GRAPH_AREA, PAD_ROWS, PAL_GROUPS, PAL_PAGE, CODE_ROWS } from './logicPanelDraw.js';
 // 2.0 N2: the read-only code sheet (both LEAVES — the code generator imports nothing, the flag only a store)
 import { graphToCode } from '../nodes/flowCode.js';
-import { codeViewFlag } from '../nodes/codeViewFlag.js';
 
 /** the radial entries: Tools ▸ Logic, Selected ▸ Edit logic */
 export const RADIAL_TOOLS = { id: 'logic', group: 'tools', order: 6.2 };
@@ -187,7 +186,7 @@ function readOnly() {
 }
 
 /** short socket label: a catalog inputLabel up to its explanation @param {string} s */
-const shortLabel = (s) => String(s).split(' — ')[0];
+const shortLabel = (s) => String(s).split(/ \u2014 |: /)[0];
 
 /**
  * What the socket tables declare for a node (logicGraphCore.nodeSockets adds every wired handle after).
@@ -411,7 +410,7 @@ function addNode(type) {
 		id: crypto.randomUUID(),
 		type,
 		position: dropPoint(viewNow(), GRAPH_AREA, added++),
-		data: { label: spec?.label ?? `${type} node`, type, ...(spec?.defaults ?? {}) },
+		data: { label: spec?.label ?? `${type} node`, type, ...catalogRef.freshData(spec) },
 		class: 'w-[150px]'
 	};
 	inBatch('Add nodes', () => {
@@ -425,7 +424,7 @@ function addNode(type) {
 	padPage = 0;
 	palette = null;
 	debug.writes.push('add:' + type);
-	say(`${node.data.label} added — trigger-drag it where you want it`);
+	say(`${node.data.label} added. Trigger-drag it where you want it`);
 }
 
 /** delete the selected node and its wires (one undo step) */
@@ -443,7 +442,7 @@ function deleteSelected() {
 	peer()?.send({ type: 'nodedelete', ids: [node.id], graphId });
 	flowGraphsRef.recordFlowNodesEntry({ op: 'delete', graphId, nodes: [handlersRef.serializeNode(node)], edges: gone.map(handlersRef.serializeEdge) });
 	debug.writes.push('delete');
-	say(`${node.data?.label ?? node.type} deleted — ↶ brings it back`);
+	say(`${node.data?.label ?? node.type} deleted. ↶ brings it back`);
 	selected = null;
 }
 
@@ -487,7 +486,7 @@ export function pressLogicButton(id, slot = -1) {
 	if (id === 'undo') return void historyRef?.undo?.();
 	if (id === 'redo') return void historyRef?.redo?.();
 	if (id === 'code') {
-		codeSheet = codeSheet || !get(codeViewFlag) ? null : { page: codePageOf(selected) };
+		codeSheet = codeSheet ? null : { page: codePageOf(selected) };
 		palette = null;
 		return;
 	}
@@ -542,7 +541,7 @@ function pressCode(id) {
 
 /** @returns {import('./logicPanelDraw.js').CodeSheet | null} */
 function codeSheetView() {
-	if (!codeSheet || !get(codeViewFlag)) return null;
+	if (!codeSheet) return null;
 	const { code, nodeAt } = codeNow();
 	const all = code.replace(/\n$/, '').split('\n');
 	const pages = Math.max(1, Math.ceil(all.length / CODE_ROWS));
@@ -685,7 +684,7 @@ function makePlane(w, h, pw, ph, name) {
 	const texture = new THREE.CanvasTexture(canvas);
 	texture.colorSpace = THREE.SRGBColorSpace;
 	texture.anisotropy = 4;
-	const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+	const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: texture, transparent: true, forceSinglePass: true, side: THREE.DoubleSide, depthWrite: false }));
 	mesh.name = name;
 	mesh.visible = false;
 	return { canvas, texture, mesh };
@@ -981,7 +980,7 @@ function panelView() {
 	if (!text) {
 		tone = 'info';
 		if (readOnly()) {
-			text = 'View only — you can look, but not change the logic';
+			text = 'View only. You can look, but not change the logic';
 			tone = 'warn';
 		} else if (drag?.kind === 'wire' && drag.moved) text = drag.ok === false ? 'Those sockets do not fit together' : drag.ok ? 'Let go to connect' : drag.detach ? 'Let go on a socket to move the wire, anywhere else to remove it' : 'Let go on a socket to connect';
 		else if (palette) text = 'Pick a node to add it in the middle of the view';
@@ -1016,12 +1015,12 @@ function panelView() {
 		rubber,
 		status: text,
 		statusTone: tone,
-		empty: graphId === SCENE_GRAPH ? 'The scene graph is empty — + Node adds one' : `${objectName(graphId)} has no logic yet — + Node starts it`,
+		empty: graphId === SCENE_GRAPH ? 'The scene graph is empty. + Node adds one' : `${objectName(graphId)} has no logic yet. + Node starts it`,
 		readOnly: readOnly(),
 		canUndo: !!historyRef && get(historyRef.canUndo),
 		canRedo: !!historyRef && get(historyRef.canRedo),
 		palette: pal,
-		codeButton: get(codeViewFlag),
+		codeButton: true,
 		code: palette ? null : codeSheetView()
 	};
 }
@@ -1073,7 +1072,6 @@ function redraw() {
 		selected,
 		palette ? JSON.stringify(palette) : '',
 		codeSheet ? 'code' + codeSheet.page : '',
-		get(codeViewFlag) ? 'cv' : '',
 		drag ? JSON.stringify({ k: drag.kind, m: drag.moved, e: drag.end, t: drag.target, ok: drag.ok, n: drag.node }) : '',
 		status.text && Date.now() < status.until ? status.text : '',
 		readOnly(),
@@ -1194,7 +1192,7 @@ function onTriggerEnd(index) {
 		} else if (d.detach) {
 			removeEdges([d.detach]);
 			debug.writes.push('disconnect');
-			say('Wire removed — ↶ puts it back');
+			say('Wire removed. ↶ puts it back');
 		}
 		return true;
 	}

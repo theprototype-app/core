@@ -45,6 +45,15 @@ const running = [];
 // 85 rule 7: a scene-wide look change from the connector asks in this tab (agent/confirmGate.js), as the app of the
 // call that is running (its own context), never the app whose frame arrived last
 import('$lib/agent/confirmGate.js').then((m) => m.setConnectorCallProbe(() => running[running.length - 1] ?? relaying > 0)).catch(() => {});
+// ai-trust-toast: a level (Settings ▸ AI) is the app's whose call is running with this owner (its own connection), never the
+// app whose frame arrived last; an owner with no running call has no app here, and its questions are put as before
+import('$lib/ai/trustLevel.js')
+	.then((m) => {
+		m.setTrustAppResolver((owner) => [...running].reverse().find((r) => r.owner === owner)?.who ?? '');
+		// ai-trust-toast-3: while an outside app's call runs, the in-app Assistant's level answers nothing
+		m.setTrustConnectorBusy(() => running.length > 0 || relaying > 0);
+	})
+	.catch(() => {});
 /** @type {any} */
 let throttleTimer = null;
 
@@ -110,7 +119,7 @@ function onVisibility() {
 			if (visible() || client?.state().phase !== 'connected') return;
 			view({ throttled: true });
 			// lands in the notification history, so the person sees it on their way back
-			showToast(who() + ': this tab has been in the background for a while, so the browser slows it down — ' + who() + '’s calls may lag and screenshots are refused. Bring the tab back to the front.');
+			showToast(who() + ': this tab has been in the background for a while, so the browser slows it down. ' + who() + '’s calls may lag and screenshots are refused. Bring the tab back to the front.');
 		}, HIDDEN_THROTTLE_MS);
 }
 
@@ -129,7 +138,7 @@ export function youOf(st) {
 
 function setup() {
 	if (client) return client;
-	// 108 A1: the hand-over (run {action: "assistant"}): the app of ITS OWN frame. Nothing is pinned tab-wide: the
+	// 108 A1: the hand-over (show {action: "assistant"}): the app of ITS OWN frame. Nothing is pinned tab-wide: the
 	// dispatcher hands that frame's connection into exec with every inner call of the run (claude:9 review, change 1)
 	handOver = createHandOver({
 		appOf: (connection) => appOf(connection || null).who,
@@ -168,7 +177,7 @@ function setup() {
 			status: () => agent.status(),
 			waitForEdit: (ms, opts) => agent.waitForEdit(ms, { since: opts?.since, call: appOf(opts?.connection) }),
 			// 110: the shot carries its call's app too (a reference image's picture is asked for per app)
-			screenshot: (opts, call) => agent.screenshot(opts, appOf(call?.connection)),
+			screenshot: (opts, call) => agent.screenshot(opts, /** @type {any} */ ({ ...appOf(call?.connection), ...(call?.stop ? { stop: call.stop } : {}) })),
 			lastShot: () => agent.lastShot()
 		},
 		send: (text) => {
@@ -188,6 +197,8 @@ function setup() {
 			const owner = ownerFor(connection);
 			return [...g.openQuestions(owner), ...p.openPersonQuestions(owner)];
 		},
+		// plan 90 A1: status {delegated: taskId}, read for the app that handed the task over (its grant is the owner)
+		delegated: async (taskId, connection) => (await import('$lib/ai/showTool.js')).delegatedRead(taskId, { owner: ownerFor(connection) }),
 		// 86-fix: where the people are (85 S1), and who "you" are — the person this tab belongs to
 		whereAreUsers: (/** @type {any} */ a) => whereAreUsers(a),
 		toolCode: { animate_parts: () => import('$lib/tpanim/animateParts.js') },

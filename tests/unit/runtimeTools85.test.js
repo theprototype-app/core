@@ -101,6 +101,16 @@ describe('85b validate_scene', () => {
 		]);
 	});
 
+	it('a Collect with touch on has its source; touch off with nothing wired never runs', () => {
+		const w = (/** @type {any} */ x) => ({ ...world(x), isAction: (/** @type {string} */ t) => t === 'kit-pickups-collect' || ACTIONS.has(t) });
+		const rows = (/** @type {any} */ r) => r.issues.filter((/** @type {any} */ i) => i.code === 'action-no-source').map((/** @type {any} */ i) => [i.node, i.level]);
+		expect(rows(validateScene(w({ nodes: [{ id: 'a', type: 'kit-pickups-collect', data: { score: 1 } }, { id: 'b', type: 'kit-pickups-collect', data: { touch: true } }] })))).toEqual([]);
+		expect(rows(validateScene(w({ nodes: [{ id: 'c', type: 'kit-pickups-collect', data: { touch: false } }] })))).toEqual([['c', 'error']]);
+		// touch driven by a wire: the wire decides, so only a value upstream is a warning
+		const nodes = [{ id: 'd', type: 'kit-pickups-collect' }, { id: 'n', type: 'boolean' }];
+		expect(rows(validateScene(w({ nodes, edges: [{ source: 'n', target: 'd', targetHandle: 'touch' }] })))).toEqual([['d', 'warning']]);
+	});
+
 	it('Game Start wired as an event, HUD bindings, walk without spawn, unlit, behaviour issues', () => {
 		const r = validateScene(
 			world({
@@ -168,6 +178,12 @@ describe('85b inspect_runtime — why did it not fire', () => {
 });
 
 describe('85b playtest steps', () => {
+	it('gaps-hud-play: a walk takes floor points [x, z] (y found on the floor at run time)', () => {
+		const one = /** @type {any} */ (normalizePlaytest([{ walk: [4, -2] }]));
+		expect(one.steps[0].walk).toEqual([[4, null, -2]]);
+		const many = /** @type {any} */ (normalizePlaytest([{ walk: [[0, 0], [1, 9.5, 2], [3, 4]] }]));
+		expect(many.steps[0].walk).toEqual([[0, null, 0], [1, 9.5, 2], [3, null, 4]]);
+	});
 	it('normalizes each kind and adds up the waits', () => {
 		const r = /** @type {any} */ (normalizePlaytest([{ walk: [0, 0, 4] }, { look: [0, 1, 0] }, { click: 'gem' }, { key: 'KeyE', hold: 0.5 }, { hud: 'start' }, { wait: 2 }]));
 		expect(r.steps[0]).toEqual({ walk: [[0, 0, 4]], speed: 3 });
@@ -176,7 +192,8 @@ describe('85b playtest steps', () => {
 
 	it('refuses what it cannot do', () => {
 		expect(normalizePlaytest([])).toHaveProperty('error');
-		expect(normalizePlaytest([{ walk: [[0, 0]] }])).toHaveProperty('error');
+		expect(normalizePlaytest([{ walk: [[0]] }])).toHaveProperty('error');
+		expect(normalizePlaytest([{ walk: [[0, 0, 0, 0]] }])).toHaveProperty('error');
 		expect(normalizePlaytest([{ click: 'a', wait: 1 }])).toHaveProperty('error');
 		expect(normalizePlaytest([{ wait: 99 }])).toHaveProperty('error');
 		expect(normalizePlaytest([{ key: 'Key E' }])).toHaveProperty('error');
@@ -185,6 +202,8 @@ describe('85b playtest steps', () => {
 
 	it('walk time and what fired between two trigger logs', () => {
 		expect(walkSeconds([0, 0, 0], [[3, 0, 4]], 5)).toBe(1);
+		// gaps-hud-play (G1): a floor point counts its ground distance (its height is found at run time)
+		expect(walkSeconds([0, 9, 0], [[3, null, 4]], 5)).toBe(1);
 		const nodes = new Map([
 			['c', { id: 'c', type: 'onclick', __graph: 'gem', data: { label: 'Gem click' } }],
 			['k', { id: 'k', type: 'counter' }]

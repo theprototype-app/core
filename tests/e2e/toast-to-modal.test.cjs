@@ -39,7 +39,8 @@ h.run(async () => {
 	await page.evaluate(() => window.__tp.test.v1.flowNodes?.update?.((n) => n));
 	await clearToasts();
 	await page.evaluate((id) => { void window.__tp.test.v1.flowGraphsCtl.requestDeleteObjectGraph(id, 'Box'); }, uuid); // never return the promise: it waits for the answer
-	await page.waitForTimeout(500);
+	// the dialog is a part the app loads on its first use: wait for it, not for a time
+	for (let i = 0; i < 100 && !(await dialogText()); i++) await page.waitForTimeout(100);
 	const flowAsk = await dialogText();
 	h.check(/Delete this flow\?/.test(flowAsk) && /for everyone/.test(flowAsk), `Delete flow asks in a modal ("${flowAsk.slice(0, 120)}")`);
 	h.check(!(await toastTexts()).some((t) => /Delete the flow/i.test(t)), 'no "Delete the flow?" toast');

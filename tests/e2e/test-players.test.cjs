@@ -1,7 +1,7 @@
 // 61 G3 — TEST WITH PLAYERS, the lane proof. One tab starts a 2-bot test through the real sheet (Play
 // menu ▸ Test with players… ▸ Player 1 = Player, Player 2 = Viewer ▸ Start test), and:
 //   1. both bots join over the local link (no approval card), both spawn (an avatar each in the host's
-//      world; the player bot is in Play), and the dial carried 101's proto + caps like any peer's
+//      world; the player bot is in Play), and the dial carried the protocol and a features list like any peer's
 //   2. an editor-only action from the VIEWER bot is refused by the host (a created box never lands, the
 //      refusal is counted), and the viewer's key press cannot fire the win either
 //   3. the PLAYER bot, driven from the strip (Drive hands it the keyboard), presses K: the win condition
@@ -49,7 +49,7 @@ const hostState = (page) =>
 			opened: [...pc.openedPeers],
 			links: Object.keys(pc.connections),
 			proto: ids.map((id) => pc.peerProto.get(id) ?? null),
-			caps: ids.map((id) => pc.peerCaps.get(id) ?? null),
+			features: ids.map((id) => s.wireProto.peerFeatures()?.[id] ?? null),
 			playModes: ids.map((id) => s.gamePresence.playModeOf(id)),
 			avatars: ids.map((id) => s.playSpawn.avatarPositions([id]).length),
 			game: { state: g.state, outcome: g.outcome },
@@ -129,7 +129,7 @@ h.run(async () => {
 	h.check(st.dbg.bots.length === 2 && st.dbg.bots.every((b) => b.id && st.opened.includes(b.id)), `both bots joined over the local link (${JSON.stringify(st.dbg.bots)})`);
 	h.check(st.roster.includes(p1.id) && st.roster.includes(p2.id), `both are on the host's roster (${JSON.stringify(st.roster)})`);
 	h.check(st.approvals === 0, `no approval card was needed (${st.approvals})`);
-	h.check(st.proto.every((p) => p === 1) && st.caps.every((c) => c && typeof c === 'object'), `each dial carried 101's proto + caps (${JSON.stringify(st.proto)} ${JSON.stringify(st.caps)})`);
+	h.check(st.proto.every((p) => p === 2) && st.features.every((f) => Array.isArray(f)), `each dial carried protocol 2 and a features list (${JSON.stringify(st.proto)} ${JSON.stringify(st.features)})`);
 	h.check(st.avatars.every((n) => n > 0), `both spawned: an avatar each in the host's world (${JSON.stringify(st.avatars)})`);
 	h.check(st.playModes[0] === 'playing', `the player bot is in Play (${JSON.stringify(st.playModes)})`);
 	h.check(st.frames === 2, `the strip shows two live views (${st.frames})`);
@@ -147,6 +147,8 @@ h.run(async () => {
 			s.gameState.gameState.subscribe((v) => (g = v))();
 			return { id: pc.peer.id, opened: [...pc.openedPeers], nodes: nodes.map((n) => n.id), game: { state: g.state, outcome: g.outcome }, isolated: s.safeStorage?.storageIsolated ?? null, bot: document.documentElement.dataset.tpBot ?? null };
 		});
+	// editor-boot-room / nodes-panel-lazy (1.96): a bot page's facade comes after its lazy windows' preload (three apps load at once)
+	for (const f of [f1, f2]) await f?.waitForFunction(() => !!window.__tp?.test, null, { timeout: 60000 }).catch(() => {});
 	const v1 = await botView(f1);
 	const v2 = await botView(f2);
 	console.log('bot views:', JSON.stringify([v1, v2]));
@@ -169,7 +171,7 @@ h.run(async () => {
 	const refusedNow = st.dbg.refused.slice(refusedBefore);
 	console.log('refused:', JSON.stringify(refusedNow));
 	h.check(st.objects === objectsBefore, `the viewer's box never landed on the host (${objectsBefore} -> ${st.objects})`);
-	h.check(refusedNow.some((r) => r.peer === p2.id && /^(create|object|objectfile|group|duplicate)$/.test(r.type)), `the host refused the viewer's creation (${JSON.stringify(refusedNow.map((r) => r.type))})`);
+	h.check(refusedNow.some((r) => r.peer === p2.id && /^(object|objectfile|group|duplicate)$/.test(r.type)), `the host refused the viewer's creation (${JSON.stringify(refusedNow.map((r) => r.type))})`);
 	h.check(refusedNow.some((r) => r.peer === p2.id && r.type === 'nodetrigger'), "and the viewer's trigger");
 	h.check(st.game.state !== 'over', `the viewer could not fire the win (${JSON.stringify(st.game)})`);
 	h.check(!st.dbg.refused.some((r) => r.peer === p1.id && /^(nodetrigger|game|playmode|trigger)$/.test(r.type)), "nothing the player bot PLAYS with was refused (its join burst is: a role, not an action)");
@@ -177,7 +179,7 @@ h.run(async () => {
 	h.check(v1after.game.state !== 'over', `the PLAYER bot did not take the viewer's win either (bots gate each other: ${JSON.stringify(v1after.game)})`);
 	const badge = await page.evaluate(() => document.querySelector('#test-players-strip .tpst-refused')?.textContent?.trim() ?? null);
 	const loud = st.dbg.refused.filter((r) => !r.quiet);
-	h.check(badge !== null && Number.parseInt(badge, 10) === loud.length && loud.length < st.dbg.refused.length && loud.some((r) => r.type === 'create'), `the strip counts what a bot TRIED, not its join burst (${badge}: ${JSON.stringify(loud.map((r) => r.type))}; ${st.dbg.refused.length} recorded)`);
+	h.check(badge !== null && Number.parseInt(badge, 10) === loud.length && loud.length < st.dbg.refused.length && loud.some((r) => r.type === 'object'), `the strip counts what a bot TRIED, not its join burst (${badge}: ${JSON.stringify(loud.map((r) => r.type))}; ${st.dbg.refused.length} recorded)`);
 
 	// ---- 4. drive the player bot, press K: the win fires ---------------------------------------
 	await page.getByRole('button', { name: 'Drive player 1' }).click();
@@ -227,7 +229,8 @@ h.run(async () => {
 	h.check(botWrites.length === 0, `the bots wrote nothing to this tab's real storage (${JSON.stringify(botWrites)})`);
 	// a key the HOST added is its own (a one-time hint it showed because of the test): one-time hints are logged,
 	// anything else still fails
-	const hostHints = newLs.filter((k) => /:hintSeen$/.test(k));
+	// 2.3.2 (#1189): the host's own session-project record (the first-join question, asked once per room) is its own too
+	const hostHints = newLs.filter((k) => /:hintSeen$/.test(k) || k === 'session:project');
 	if (hostHints.length) console.log('the host itself added (its own one-time hints):', JSON.stringify(hostHints));
 	h.check(newLs.length === hostHints.length, `no other settings appeared in this tab's storage (${JSON.stringify(newLs)})`);
 	h.check(after.rejoin === null, `no tp:rejoin left behind by a bot's goodbye (${after.rejoin})`);

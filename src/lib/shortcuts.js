@@ -18,7 +18,7 @@ import {
 	explorerClose,
 	flowCodeClose
 } from '../stores/appStore';
-import { explainMissing } from './tools/toolLinks.js';
+import { editorDoor } from './editorDoor.js'; // boot-room-3: the panel, chat and AI keys run in the editor only (a leaf)
 import {
 	focusObject,
 	duplicateSelection,
@@ -39,8 +39,6 @@ import { snapTargets } from './snapping';
 import { cycleViewMode } from './viewMode'; // 37 R18
 import { toggleFocusAtPointer, focusActive, exitFocus } from './focusMode'; // 42 I14 (a leaf: appStore/sceneStore/bottomDock)
 import { viewportPipOpen, framePipSelection } from './viewportPip'; // 43 K5 (a leaf: sceneStore + three)
-import { togglePanel, toggleDock } from './panelToggles';
-import { toggleChatTab } from './chat/chatWindow.js'; // uir-chat
 import { toggleSidebar } from './sidebars'; // 44 M7 (a leaf: app stores + safeStorage)
 import { togglePaneOfTarget } from './ui/paneKeys.js'; // uir-polish B5 (a leaf)
 // Phase 5: the play FAB's own entry point. playMode.js imports sceneStore +
@@ -56,6 +54,7 @@ import { safeStorage } from './safeStorage';
 import { tabEditsMesh, trackViewClaim } from './keyboardNav';
 // 103 H5/H10: fly prefs (a leaf) — the Blender preset's bare S depends on 'Fly with WASD'
 import { flyWithWasd, flyDirection, rightButtonHeld } from './flyPrefs';
+import { toggleFlyMode } from './flyMode'; // 81 X5
 
 // Single source of truth for keyboard shortcuts: the same registry binds the keys
 // and renders the list in Settings -> Shortcuts. Other modules push entries via
@@ -80,7 +79,8 @@ import { flyWithWasd, flyDirection, rightButtonHeld } from './flyPrefs';
  *   fixedReason?: string,
  *   external?: boolean,
  *   scope?: string,
- *   alsoScopes?: string[]
+ *   alsoScopes?: string[],
+ *   noRepeat?: boolean
  * }} Shortcut
  */
 
@@ -138,7 +138,7 @@ function toggleAiPrompt() {
 		aiPromptBarOpen.set(false);
 		return;
 	}
-	if (explainMissing('assistant')) return; // 59 T5: says what is missing, opens its row
+	if (editorDoor().explainMissing('assistant')) return; // 59 T5: says what is missing, opens its row
 	aiPromptBarOpen.set(true);
 }
 
@@ -224,7 +224,7 @@ export const shortcuts = [
 		keys: 'G',
 		group: 'Transform',
 		scope: 'viewport',
-		label: 'Move (grab) — same as 1',
+		label: 'Move (grab): same as 1',
 		action: () => setTransformMode('translate')
 	},
 	/*
@@ -236,9 +236,9 @@ export const shortcuts = [
 	 * The engine is lazy ($lib/modalTransform), so this costs the boot three rows.
 	 */
 	...[
-		['transform.now-move', 'translate', 'Move now — the selection follows the pointer'],
-		['transform.now-rotate', 'rotate', 'Rotate now — turns with the pointer'],
-		['transform.now-scale', 'scale', 'Resize now — scales with the pointer']
+		['transform.now-move', 'translate', 'Move now: the selection follows the pointer'],
+		['transform.now-rotate', 'rotate', 'Rotate now: turns with the pointer'],
+		['transform.now-scale', 'scale', 'Resize now: scales with the pointer']
 	].map(([id, mode, label]) => ({
 		id,
 		keys: '',
@@ -277,7 +277,7 @@ export const shortcuts = [
 	// locks): the gesture's own key hook reads them, so they act only while one runs. They stay in
 	// the UV scope: 'modal' would make them collide with the viewport's X / Y locks in Settings.
 	...[
-		['uv.now-move', 'Move now (in the UV editor) — the selection follows the pointer'],
+		['uv.now-move', 'Move now (in the UV editor): the selection follows the pointer'],
 		['uv.now-rotate', 'Rotate now (in the UV editor)'],
 		['uv.now-scale', 'Resize now (in the UV editor)'],
 		['uv.lock-u', 'Lock to U while a UV move / resize runs', 'X'],
@@ -329,7 +329,7 @@ export const shortcuts = [
 		keys: 'F6',
 		group: 'Navigation',
 		scope: 'global',
-		label: 'Move focus to the next region — top bar, panels, toolbar, viewport (Shift+F6: back)',
+		label: 'Move focus to the next region: top bar, panels, toolbar, viewport (Shift+F6: back)',
 		fixed: true,
 		fixedReason: 'keyboard navigation'
 	},
@@ -383,6 +383,14 @@ export const shortcuts = [
 		alsoScopes: ['objects'],
 		label: 'Focus selected object',
 		action: () => focusObject()
+	},
+	{
+		id: 'camera.fly-mode',
+		keys: 'Shift+F',
+		group: 'Camera',
+		scope: 'viewport',
+		label: 'Fly mode: look with the mouse, W A S D and Q / E to move, wheel for speed (Enter or a click keeps the view, Esc goes back)',
+		action: () => toggleFlyMode()
 	},
 	{
 		id: 'objects.duplicate',
@@ -447,7 +455,7 @@ export const shortcuts = [
 		keys: 'Tab',
 		group: 'Objects',
 		scope: 'viewport',
-		label: 'Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits) — on a measurement, edit its points',
+		label: 'Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits). On a measurement, edit its points',
 		// 53 A3: with nothing selected Tab has nothing to edit — leave it to focus navigation
 		// (declining here keeps the browser default: from a fresh load Tab reaches the skip link)
 		when: () => !!get(editingObject) || get(selectedObjects).length > 0,
@@ -515,7 +523,7 @@ export const shortcuts = [
 		// the key IS the toolbar button now (one tree in panelToggles): a buried
 		// window is raised first and only closes on the next press
 		label: 'Object list: show / bring to front / hide',
-		action: () => togglePanel('objects')
+		action: () => editorDoor().togglePanel('objects')
 	},
 	{
 		id: 'panels.node-editor',
@@ -525,7 +533,7 @@ export const shortcuts = [
 		// 36 F2: window management, not the 3D view — it also answers from a panel
 		alsoScopes: ['panel', 'objects'],
 		label: 'Node editor: show / bring to front / hide',
-		action: () => togglePanel('flow')
+		action: () => editorDoor().togglePanel('flow')
 	},
 	/*
 	 * A SHORTCUT FOR EVERY TOOLBAR TOOL, and the scheme is worth stating once.
@@ -564,7 +572,7 @@ export const shortcuts = [
 		// since a minimized dock draws nothing at all, this key is one of the only
 		// two ways back (the toolbar buttons are the other).
 		label: 'Tool dock: show / hide (Node editor, Explorer, Animation, UV, Shader, HUD…)',
-		action: () => toggleDock()
+		action: () => editorDoor().toggleDock()
 	},
 	/*
 	 * 44 M7 — THE SIDEBARS, one key each (the user: "also add shortcuts to open left and right sidebars,
@@ -599,7 +607,7 @@ export const shortcuts = [
 		group: 'Panels',
 		scope: 'global',
 		label: 'Explorer: show / bring to front / hide',
-		action: () => togglePanel('explorer')
+		action: () => editorDoor().togglePanel('explorer')
 	},
 	{
 		id: 'panels.flow-code',
@@ -616,7 +624,7 @@ export const shortcuts = [
 		group: 'Panels',
 		scope: 'global',
 		label: 'Animation: show / bring to front / hide',
-		action: () => togglePanel('animation')
+		action: () => editorDoor().togglePanel('animation')
 	},
 	{
 		id: 'panels.uv-editor',
@@ -624,7 +632,7 @@ export const shortcuts = [
 		group: 'Panels',
 		scope: 'global',
 		label: 'UV editor: show / bring to front / hide',
-		action: () => togglePanel('uv')
+		action: () => editorDoor().togglePanel('uv')
 	},
 	{
 		id: 'panels.shader-editor',
@@ -632,7 +640,7 @@ export const shortcuts = [
 		group: 'Panels',
 		scope: 'global',
 		label: 'Shader editor: show / bring to front / hide',
-		action: () => togglePanel('shader')
+		action: () => editorDoor().togglePanel('shader')
 	},
 	{
 		id: 'panels.hud-editor',
@@ -640,7 +648,7 @@ export const shortcuts = [
 		group: 'Panels',
 		scope: 'global',
 		label: 'HUD editor: show / bring to front / hide',
-		action: () => togglePanel('hud')
+		action: () => editorDoor().togglePanel('hud')
 	},
 	{
 		id: 'panels.timeline',
@@ -648,7 +656,7 @@ export const shortcuts = [
 		group: 'Panels',
 		scope: 'global',
 		label: 'Timeline: show / bring to front / hide',
-		action: () => togglePanel('timeline')
+		action: () => editorDoor().togglePanel('timeline')
 	},
 	{
 		id: 'panels.chat',
@@ -656,7 +664,7 @@ export const shortcuts = [
 		group: 'Panels',
 		scope: 'viewport',
 		label: 'Toggle chat',
-		action: () => toggleChatTab('session') // uir-chat: the Session tab of the one Chat window
+		action: () => editorDoor().toggleChatTab('session') // uir-chat: the Session tab of the one Chat window
 	},
 	{
 		id: 'panels.ai-prompt',
@@ -777,7 +785,7 @@ export const shortcuts = [
 			// transport (pause/stop/reset) is discoverable.
 			if (!get(showSimControls) && typeof localStorage !== 'undefined' && !safeStorage.getItem('simHudHintSeen')) {
 				safeStorage.setItem('simHudHintSeen', '1');
-				showToast('Simulation controls are hidden — enable them in Settings → Scene to show the pause/stop/reset buttons.', [
+				showToast('Simulation controls are hidden. Enable them in Settings → Scene to show the pause/stop/reset buttons.', [
 					{
 						label: 'Open Settings',
 						action: () => {
@@ -815,7 +823,7 @@ export const shortcuts = [
 		keys: 'Ctrl+Shift+Enter',
 		group: 'Scene',
 		scope: 'global',
-		label: 'Play here — start from the editor camera',
+		label: 'Play here: start from the editor camera',
 		action: () => playHere()
 	},
 	{
@@ -864,6 +872,8 @@ export const shortcuts = [
 		group: 'View',
 		scope: 'viewport',
 		label: 'Cinematic view on / off (bounced light and reflections)',
+		// a held key repeats: the repeats would stop the start the press made, or switch the view off again
+		noRepeat: true,
 		action: () => {
 			void import('./cinematic/cinematicState.js').then(async (m) => {
 				if (await m.probeCinematic()) void m.toggleCinematic();
@@ -881,7 +891,7 @@ export const shortcuts = [
 		keys: 'Ctrl+Space',
 		group: 'View',
 		scope: 'global',
-		label: 'Focus mode — maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore',
+		label: 'Focus mode: maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore',
 		action: () => toggleFocusAtPointer()
 	},
 	{
@@ -908,7 +918,7 @@ export const shortcuts = [
 		keys: 'W',
 		group: 'Viewport picture-in-picture',
 		scope: 'pip',
-		label: 'Move (translate) — in the viewport PiP',
+		label: 'Move (translate): in the viewport PiP',
 		when: () => viewportPipOpen(),
 		action: () => setTransformMode('translate')
 	},
@@ -917,7 +927,7 @@ export const shortcuts = [
 		keys: 'E',
 		group: 'Viewport picture-in-picture',
 		scope: 'pip',
-		label: 'Rotate — in the viewport PiP',
+		label: 'Rotate: in the viewport PiP',
 		when: () => viewportPipOpen(),
 		action: () => setTransformMode('rotate')
 	},
@@ -926,7 +936,7 @@ export const shortcuts = [
 		keys: 'R',
 		group: 'Viewport picture-in-picture',
 		scope: 'pip',
-		label: 'Scale — in the viewport PiP',
+		label: 'Scale: in the viewport PiP',
 		when: () => viewportPipOpen(),
 		action: () => setTransformMode('scale')
 	},
@@ -975,12 +985,12 @@ export const shortcuts = [
 		['mesh.loop', 'L', 'Loop select (faces: again = perpendicular; edges: the chain)'],
 		['mesh.weld', 'W', 'Weld the selected vertices (vertices)'],
 		['mesh.connect', 'J', 'Connect two corners of a face (vertices)'],
-		// 99 K8: unbound (Settings ▸ Shortcuts can give them a key); Ctrl+click already does a path pick
+		// 99 K8: unbound (Settings ▸ Shortcuts can give them a key); Ctrl+click (Shift+Cmd+click on a Mac) already does a path pick
 		['mesh.path-toggle', '', 'Path select on / off (a click adds the shortest path from the last pick)'],
 		['mesh.bisect', '', 'Arm Bisect (faces): two clicks draw the plane, Enter cuts'],
 		// 103 H4 row 5: start at once on the picked vertices / edges / faces (no key by default; the
 		// Blender preset binds G / R / S — WASD never flies inside a session that holds its keys)
-		['mesh.now-move', '', 'Move now — the picked vertices / edges / faces follow the pointer'],
+		['mesh.now-move', '', 'Move now: the picked vertices / edges / faces follow the pointer'],
 		['mesh.now-rotate', '', 'Rotate now (vertices / edges / faces)'],
 		['mesh.now-scale', '', 'Resize now (vertices / edges / faces)']
 	]),
@@ -998,7 +1008,7 @@ export const shortcuts = [
 		['nodes.frame-all', 'A', 'frameAll', 'Frame all nodes'],
 		['nodes.frame-all-home', 'Home', 'frameAll', 'Frame all nodes (Home)'],
 		['nodes.add-search', 'Shift+A', 'addSearch', 'Add a node at the cursor (search)'],
-		['nodes.add-search-space', 'Space', 'addSearch', 'Add a node at the cursor (search) — Space'],
+		['nodes.add-search-space', 'Space', 'addSearch', 'Add a node at the cursor (search): Space'],
 		['nodes.delete', 'Delete', 'delete', 'Delete the selected nodes and wires'],
 		['nodes.delete-x', 'X', 'delete', 'Delete the selected nodes and wires (X)'],
 		['nodes.delete-backspace', 'Backspace', 'delete', 'Delete the selected nodes and wires (Backspace)'],
@@ -1060,7 +1070,7 @@ export const shortcuts = [
 		keys: 'Ctrl+K',
 		group: 'Help',
 		scope: 'global',
-		label: 'Command palette — search every command and setting',
+		label: 'Command palette: search every command and setting',
 		action: () => commandPaletteOpen.update((v) => !v)
 	},
 	{
@@ -1585,6 +1595,7 @@ function handleKeydown(event) {
 	// every press in the app.
 
 	event.preventDefault();
+	if (event.repeat && shortcut.noRepeat) return;
 	shortcut.action();
 }
 

@@ -119,10 +119,10 @@ export function validateExport(files, opts = {}) {
 		const other = folded.get(low);
 		if (other && other !== f.path) errors.push(`two paths differ only by case: ${other} / ${f.path}`);
 		folded.set(low, f.path);
-		if (/(^|\/)sw\.js$/.test(f.path)) errors.push('a service worker file is in the export (sw.js) — exports ship none');
+		if (/(^|\/)sw\.js$/.test(f.path)) errors.push('a service worker file is in the export (sw.js). Exports ship none');
 	}
-	if (files.length > limits.maxFiles) errors.push(`${files.length} files — the limit is ${limits.maxFiles}`);
-	if (total > limits.maxTotalBytes) errors.push(`${(total / MB).toFixed(1)} MB extracted — the limit is ${limits.maxTotalBytes / MB} MB`);
+	if (files.length > limits.maxFiles) errors.push(`${files.length} files: the limit is ${limits.maxFiles}`);
+	if (total > limits.maxTotalBytes) errors.push(`${(total / MB).toFixed(1)} MB extracted: the limit is ${limits.maxTotalBytes / MB} MB`);
 
 	// the entry point
 	const index = byPath.get('index.html');
@@ -161,7 +161,7 @@ export function validateExport(files, opts = {}) {
 		else {
 			for (const key of Object.keys(config))
 				if (!CONFIG_KEYS.includes(key))
-					warnings.push(`play.js key "${key}" is not part of the config — the runtime ignores it` + (/badge/i.test(key) ? ' (the badge cannot be turned off)' : ''));
+					warnings.push(`play.js key "${key}" is not part of the config. The runtime ignores it` + (/badge/i.test(key) ? ' (the badge cannot be turned off)' : ''));
 			const scene = normalizeRel(String(config.scene || 'scene.tpscene'));
 			if (!byPath.has(scene)) errors.push(`the scene file ${scene} is missing`);
 			for (const m of Array.isArray(config.modules) ? config.modules : [])
@@ -185,7 +185,7 @@ export function validateExport(files, opts = {}) {
 	}
 	if (!runtimeFiles) errors.push('no engine runtime (_app/) in the export');
 
-	if (preset === 'static' && !byPath.has('.nojekyll')) warnings.push('no .nojekyll — GitHub Pages would hide the _app folder');
+	if (preset === 'static' && !byPath.has('.nojekyll')) warnings.push('no .nojekyll: GitHub Pages would hide the _app folder');
 
 	return { ok: errors.length === 0, errors, warnings, config, stats: { files: files.length, bytes: total, largest, runtimeFiles } };
 }

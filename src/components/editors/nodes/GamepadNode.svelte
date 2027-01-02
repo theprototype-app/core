@@ -170,7 +170,7 @@
 			     (never stream local state), but without the notice it gets filed as a sync
 			     bug. A shared axis goes through the controller/possess authority instead. -->
 			<p class="text-[10px] text-text-muted">
-				local to this player — peers do not see this value
+				local to this player: peers do not see this value
 			</p>
 		{/if}
 		{#if !pad}

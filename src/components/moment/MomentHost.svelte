@@ -1,4 +1,5 @@
 <script>
+	import Lazy from '../shared/Lazy.svelte';
 	// 95 SM1/SM2 — the moment buffer's host: loads the buffer on the FIRST Play (so neither it nor
 	// its capture worker is in the boot graph) and mounts the Share a moment preview while it is open.
 	// Mounted by App and PlayApp; renders nothing of its own.
@@ -16,5 +17,5 @@
 </script>
 
 {#if $momentOpen}
-	{#await import('./MomentDialog.svelte') then m}<m.default />{/await}
+	<Lazy load={() => import('./MomentDialog.svelte')} />
 {/if}

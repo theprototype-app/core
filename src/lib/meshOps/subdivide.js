@@ -409,7 +409,7 @@ export function subdivideEdges(om, pairs) {
 		}
 		if (any) hit.push(t);
 	}
-	if (!found.size) return { error: 'Nothing to subdivide — no face uses those edges' };
+	if (!found.size) return { error: 'Nothing to subdivide: no face uses those edges' };
 	isolateTriangles(om, hit);
 	const { view } = om;
 	/** @type {Map<number, number>} */

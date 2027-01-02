@@ -52,6 +52,18 @@ export const KIT_VERDICTS = /** @type {Record<string, 'touch' | 'deny'>} */ ({
 	'levels.next': 'deny',
 	'levels.complete': 'deny',
 	'levels.setMode': 'deny',
+	// roadmap 112: the start rule, teams and starts are the game's (a guest is dealt a team like anyone)
+	'starts.setRule': 'deny',
+	'starts.setTeam': 'deny',
+	'starts.setStart': 'deny',
+	// gaps G2: a race is the session's own players' (a guest's gate pass needs its own distance check first)
+	'race.start': 'deny',
+	'race.enter': 'deny',
+	'race.gate': 'deny',
+	'chase.start': 'deny',
+	'chase.stop': 'deny',
+	'chase.run': 'deny',
+	'chase.back': 'deny', // the authority gives a guest room by itself (chaseHost)
 	// the game's own rules
 	'rules.setReach': 'deny',
 	'rules.setJump': 'deny',
@@ -85,13 +97,20 @@ export const NODE_VERDICTS = /** @type {Record<string, 'enter' | 'exit' | 'deny'
 	onexit: 'exit',
 	// everything else is "run a flow by id": no fact in this peer's world can vouch for it
 	ongamestate: 'deny',
+	onscreenshape: 'deny', // 2.11: a reading of the sender's own screen, never sent
 	onplaystart: 'deny',
+	onarea: 'deny', // gaps-logic-nodes: a distance reading on the sender's own device, not a contact this peer saw
+	onpageevent: 'deny', // 102b-embed: only this tab's own page fires it, never a peer
 	onplaystop: 'deny',
+	onrestart: 'deny',
 	allplayers: 'deny',
 	onclap: 'deny',
 	hudbutton: 'deny',
 	dialogue: 'deny',
 	delay: 'deny',
+	onlightning: 'deny', // derived from the scene's storm on every device, never sent
+	onbeat: 'deny', // sound-nodes-a: the shared transport's beat, not a contact
+	euclid: 'deny', // sound-nodes-a: the same
 	sequence: 'deny',
 	once: 'deny',
 	onclick: 'deny', // a reach-checked click is a later change
@@ -100,6 +119,8 @@ export const NODE_VERDICTS = /** @type {Record<string, 'enter' | 'exit' | 'deny'
 	keypress: 'deny',
 	onhit: 'deny',
 	onrest: 'deny',
+	ontear: 'deny',
+	onbreak: 'deny',
 	gamepadbutton: 'deny',
 	onpathevent: 'deny',
 	animfinished: 'deny',
@@ -107,7 +128,8 @@ export const NODE_VERDICTS = /** @type {Record<string, 'enter' | 'exit' | 'deny'
 	onanimstate: 'deny',
 	onseqevent: 'deny',
 	jointreached: 'deny',
-	onimpact: 'deny'
+	onimpact: 'deny',
+	onstep: 'deny' // world sounds: nothing here can vouch for a step
 });
 
 /** how far past a pickup's radius or a sensor's box a body may be (m): the pose stream trails the event */

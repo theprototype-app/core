@@ -7,7 +7,7 @@ const H1 = 'aaaaaaaa11111111', H2 = 'bbbbbbbb22222222';
 vi.mock('../../src/stores/appStore', () => ({ peers: writable({ openedPeers: new Set() }), showToastById: () => {}, showAskToast: () => {}, showToast: () => {}, pushNotification: () => '' }));
 vi.mock('../../src/lib/connectionState', () => ({ sessionHost: writable(null) }));
 vi.mock('../../src/lib/objectPermissions', () => ({ isViewer: () => false }));
-vi.mock('../../src/lib/levels', () => ({ currentLevel: writable({ name: 'Yard', hash: H2 }), levelItems: () => [], levelSceneName: (/** @type {string} */ n) => n }));
+vi.mock('../../src/lib/levels', () => ({ currentLevel: writable({ name: 'Yard', hash: H2 }), levelItems: () => [], keptPrivate: () => false, levelSceneName: (/** @type {string} */ n) => n }));
 vi.mock('../../src/lib/sceneOpenGuard', () => ({ sceneAtRisk: () => true }));
 vi.mock('../../src/lib/ai/showTool.js', () => ({ busyCamera: async () => null }));
 vi.mock('../../src/lib/projectManifest', () => ({ sceneEntry: () => ({ history: [H1, H2], labels: {} }) }));

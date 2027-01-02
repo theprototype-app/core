@@ -14,7 +14,7 @@
 const h = require('./helpers.cjs');
 
 const DESK = { viewport: { width: 1440, height: 900 } };
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 const rectOf = (page, sel) =>
 	S(page, (sel) => {
 		const r = document.querySelector(sel).getBoundingClientRect();
@@ -98,9 +98,8 @@ h.run(async () => {
 	const resized = await rectOf(page, '#stats-window');
 	h.check(Math.abs(resized.height - keptH) <= 2, `3.1 a browser resize does not shrink it back above the dock (${Math.round(keptH)} -> ${Math.round(resized.height)})`);
 	await page.setViewportSize({ width: 1440, height: 900 });
-	await page.reload({ waitUntil: 'domcontentloaded' });
+	await h.freshReload({ page });
 	await page.waitForTimeout(4000);
-	await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, { timeout: 30000 });
 	await S(page, async () => {
 		window.__tp.test.v1.flowGraphClose.set(false);
 		await new Promise((r) => setTimeout(r, 600));

@@ -10,6 +10,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+// the fake trees below run suites with no browser: they pass on a remote-only host too (scripts/ci/battery-host.cjs)
+process.env.BATTERY_REMOTE_ONLY = '0';
+
 const require = createRequire(import.meta.url);
 const TOOL = path.resolve('scripts/ci/battery-desk.cjs');
 const { classify, oneTree, runKey, identityOf, ownChanges, treeId, deskId, buildId, resumeFrom } = require(TOOL);
@@ -352,7 +355,7 @@ describe('run and queue record the key; two runs of two commits refuse in diff',
 		const root = path.join(d, 'tree');
 		fs.mkdirSync(path.join(root, 'tests/e2e'), { recursive: true });
 		fs.mkdirSync(path.join(root, 'scripts/ci'), { recursive: true });
-		for (const f of ['battery-desk.cjs', 'battery.cjs', 'quarantine.cjs']) fs.copyFileSync(path.resolve('scripts/ci', f), path.join(root, 'scripts/ci', f));
+		for (const f of ['battery-desk.cjs', 'battery.cjs', 'battery-host.cjs', 'quarantine.cjs']) fs.copyFileSync(path.resolve('scripts/ci', f), path.join(root, 'scripts/ci', f));
 		fs.writeFileSync(path.join(root, 'tests/e2e/a.test.cjs'), "console.log('PASS a');\n");
 		fs.writeFileSync(path.join(root, 'tests/e2e/battery.json'), JSON.stringify({ suites: { a: 10 }, modules: {}, desk: {}, shards: 1, skip: {}, optional: {}, exclude: {} }));
 		fs.writeFileSync(path.join(root, 'tests/e2e/quarantine.json'), '{}');

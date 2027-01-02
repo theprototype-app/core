@@ -36,7 +36,7 @@ import { resolveTargets, judgeCost } from '../../src/lib/budgetMeterCore.js';
 import { defaults, targets } from '../../perf/budgets.json';
 import { safeStorage } from '../../src/lib/safeStorage';
 
-// 107 (lane 107-ui-state): ui_state / scene_stats (the connector's run {ui, stats}) and the combined first-use prompt.
+// 107 (lane 107-ui-state): ui_state / scene_stats (the connector's inspect {ui, stats}) and the combined first-use prompt.
 
 const TARGETS = resolveTargets({ defaults, targets });
 
@@ -132,10 +132,11 @@ describe('permissions: the grants list', () => {
 		safeStorage.removeItem(GRANTS_KEY);
 	});
 	it("the grant kinds are show's first-use kinds plus 107b's undo, play and press, 108's read and assistant and 110's prefs, and none is a refused surface", () => {
-		expect([...GRANT_KINDS]).toEqual([...SHOW_KINDS, 'undo', 'play', 'press', 'read', 'assistant', 'prefs']);
+		// 113-consent: dialog, chat, lock, each its own question; 114: then `all` ("allow everything", flag ai-allow-all; its own card, allowAll.js)
+		expect([...GRANT_KINDS]).toEqual([...SHOW_KINDS, 'undo', 'play', 'press', 'playcheck', 'read', 'assistant', 'prefs', 'dialog', 'chat', 'lock', 'agents', 'modules', 'all']);
 		// 107b G1: the scene-wide look kinds follow, and none is a refused surface either
-		expect(Object.keys(GRANT_WORDS)).toEqual([...SHOW_KINDS, 'undo', 'play', 'press', 'read', 'assistant', 'prefs', ...LOOK_GRANT_KINDS]);
-		expect([...ALL_GRANT_KINDS]).toEqual([...SHOW_KINDS, 'undo', 'play', 'press', 'read', 'assistant', 'prefs', ...LOOK_GRANT_KINDS]);
+		expect(Object.keys(GRANT_WORDS)).toEqual([...SHOW_KINDS, 'undo', 'play', 'press', 'playcheck', 'read', 'assistant', 'prefs', 'dialog', 'chat', 'lock', 'agents', 'modules', 'all', ...LOOK_GRANT_KINDS]);
+		expect([...ALL_GRANT_KINDS]).toEqual([...SHOW_KINDS, 'undo', 'play', 'press', 'playcheck', 'read', 'assistant', 'prefs', 'dialog', 'chat', 'lock', 'agents', 'modules', 'all', ...LOOK_GRANT_KINDS]);
 		expect(Object.values(GRANT_WORDS).join(' ')).not.toMatch(/sign|account|setting|consent|publish|connected|payment/i);
 		for (const k of GRANT_KINDS) expect(KIND_WORDS[k]).toBeTruthy();
 		const all = [...GRANT_KINDS, ...Object.values(KIND_WORDS)].join(' ');
@@ -149,7 +150,7 @@ describe('permissions: the grants list', () => {
 		expect(showGrants()).toEqual([
 			{ kind: 'camera', what: 'move your view', answer: 'always', app: 'Claude' },
 			{ kind: 'panel', what: 'open and close your panels and select things in them', answer: 'this time', app: 'Claude' },
-			{ kind: 'code', what: 'open code for you', answer: 'no', app: 'An AI app' }
+			{ kind: 'code', what: 'open and close code tabs for you', answer: 'no', app: 'An AI app' }
 		]);
 		revokeGrant('camera');
 		expect(alwaysAllowed('camera', 'Claude')).toBe(false);
@@ -205,20 +206,20 @@ describe('permissions: one first-use question for every kind', () => {
 		const r = await showTool({ action: 'back' }, { by: 'Claude' }); // back never asks
 		expect(r.needsConfirm).toBeUndefined();
 		expect(combinedKinds('camera', 'Claude')).toEqual(['camera', 'panel', 'code']);
-		const ask = await showTool({ action: 'panel', name: 'Explorer' }, { by: 'Claude' });
+		const ask = await showTool({ action: 'panel', panel: { name: 'Explorer' } }, { by: 'Claude' });
 		expect(ask.needsConfirm).toBe(true);
-		expect(ask.summary).toBe('open and close your panels and select things in them, move your view and open code for you');
+		expect(ask.summary).toBe('open and close your panels and select things in them, move your view and open and close code tabs for you');
 		expect(ask.choices).toEqual(['Always', 'This time', 'Only this', 'No']);
 		const open = personAskDebug().open.at(-1);
 		expect(open?.summary).toBe(ask.summary);
 		// no tool can answer: a made-up confirmId is refused, and calling again only reads
 		const fake = await showTool(
-			{ action: 'panel', name: 'Explorer', confirmId: 'p-made-up' },
+			{ action: 'panel', panel: { name: 'Explorer' }, confirmId: 'p-made-up' },
 			{ by: 'Claude' }
 		);
 		expect(fake.error).toMatch(/no question/);
 		const again = await showTool(
-			{ action: 'panel', name: 'Explorer', confirmId: ask.confirmId },
+			{ action: 'panel', panel: { name: 'Explorer' }, confirmId: ask.confirmId },
 			{ by: 'Claude' }
 		);
 		expect(again.needsConfirm).toBe(true);
@@ -226,30 +227,30 @@ describe('permissions: one first-use question for every kind', () => {
 		// the person's press (the debug hook stands in for their finger)
 		expect(answerNewestAsk('Always')).toBe(true);
 		await showTool(
-			{ action: 'panel', name: 'Explorer', confirmId: ask.confirmId },
+			{ action: 'panel', panel: { name: 'Explorer' }, confirmId: ask.confirmId },
 			{ by: 'Claude' }
 		);
 		// show's combined question grants show's three kinds, never the person's Undo (107b H1: its own question)
 		// ... nor 107b P1's play / press, nor 108's read (each its own question), nor 108 A1's assistant (a NEW "Allow everything" never covers it)
-		expect(GRANT_KINDS.map((k) => alwaysAllowed(k, 'Claude'))).toEqual([true, true, true, false, false, false, false, false, false]); // 110: show's combined Always never covers prefs (last)
-		expect(GRANT_KINDS.map((k) => alwaysAllowed(k, 'ChatGPT'))).toEqual([false, false, false, false, false, false, false, false, false]);
+		expect(GRANT_KINDS.map((k) => alwaysAllowed(k, 'Claude'))).toEqual([true, true, true, false, false, false, false, false, false, false, false, false, false, false, false, false]); // plan 99 K7: nor modules; voice-to-agent: nor agents; 110: show's combined Always never covers prefs; 113-consent: nor dialog, chat, lock; 114: nor `all` (last)
+		expect(GRANT_KINDS.map((k) => alwaysAllowed(k, 'ChatGPT'))).toEqual(GRANT_KINDS.map(() => false));
 		expect(showGrants().map((g) => g.answer)).toEqual(['always', 'always', 'always']);
 	});
 	it('Always for one app, then a call from another app asks', async () => {
 		for (const k of GRANT_KINDS) setAlways(k, true, 'Claude');
 		const claude = await showTool({ action: 'back' }, { by: 'Claude' });
 		expect(claude.needsConfirm).toBeUndefined();
-		const gpt = await showTool({ action: 'panel', name: 'Explorer' }, { by: 'ChatGPT' });
+		const gpt = await showTool({ action: 'panel', panel: { name: 'Explorer' } }, { by: 'ChatGPT' });
 		expect(gpt.needsConfirm).toBe(true);
-		expect(gpt.summary).toBe('open and close your panels and select things in them, move your view and open code for you');
-		const mine = await showTool({ action: 'panel', name: 'Explorer' }, { by: 'The assistant' });
+		expect(gpt.summary).toBe('open and close your panels and select things in them, move your view and open and close code tabs for you');
+		const mine = await showTool({ action: 'panel', panel: { name: 'Explorer' } }, { by: 'The assistant' });
 		expect(mine.needsConfirm).toBe(true);
 	});
 	it('Only this grants the asked kind for this page; No refuses every kind it named', async () => {
-		const ask = await showTool({ action: 'panel', name: 'Explorer' }, { by: 'Claude' });
+		const ask = await showTool({ action: 'panel', panel: { name: 'Explorer' } }, { by: 'Claude' });
 		answerNewestAsk('Only this');
 		await showTool(
-			{ action: 'panel', name: 'Explorer', confirmId: ask.confirmId },
+			{ action: 'panel', panel: { name: 'Explorer' }, confirmId: ask.confirmId },
 			{ by: 'Claude' }
 		);
 		expect(showGrants()).toEqual([
@@ -257,13 +258,13 @@ describe('permissions: one first-use question for every kind', () => {
 		]);
 		expect(combinedKinds('camera', 'Claude')).toEqual(['camera', 'code']);
 		const cam = await showTool(
-			{ action: 'camera', position: [0, 1, 2], target: [0, 0, 0] },
+			{ action: 'camera', camera: { position: [0, 1, 2], target: [0, 0, 0] } },
 			{ by: 'Claude' }
 		);
-		expect(cam.summary).toBe('move your view and open code for you');
+		expect(cam.summary).toBe('move your view and open and close code tabs for you');
 		answerNewestAsk('No');
 		const no = await showTool(
-			{ action: 'camera', position: [0, 1, 2], target: [0, 0, 0], confirmId: cam.confirmId },
+			{ action: 'camera', camera: { position: [0, 1, 2], target: [0, 0, 0] }, confirmId: cam.confirmId },
 			{ by: 'Claude' }
 		);
 		expect(no.cancelled).toBe(true);
@@ -272,14 +273,14 @@ describe('permissions: one first-use question for every kind', () => {
 			'camera:no',
 			'code:no'
 		]);
-		const refused = await showTool({ action: 'code', path: 'a.js' }, { by: 'Claude' });
+		const refused = await showTool({ action: 'code', code: { path: 'a.js' } }, { by: 'Claude' });
 		expect(refused.denied).toBe(true);
 	});
 	it('a single remaining kind asks the old way (no "Only this")', async () => {
 		setAlways('panel', true, 'Claude');
 		setAlways('code', true, 'Claude');
 		const ask = await showTool(
-			{ action: 'camera', position: [0, 1, 2], target: [0, 0, 0] },
+			{ action: 'camera', camera: { position: [0, 1, 2], target: [0, 0, 0] } },
 			{ by: 'Claude' }
 		);
 		expect(ask.choices).toEqual(['Always', 'This time', 'No']);
@@ -290,9 +291,10 @@ describe('permissions: one first-use question for every kind', () => {
 describe('ui_state + scene_stats: schemas and read scope', () => {
 	/** @param {string} n */
 	const tool = (n) => PERSON_AI_TOOLS.find((t) => t.function.name === n)?.function;
-	it('ui_state takes nothing and only reads', () => {
-		expect(tool('ui_state')?.parameters.properties).toEqual({});
-		expect(personToolReads('ui_state', {})).toBe(true);
+	it('ui_state is no tool any more: show panels answers the screen and only reads (2.0)', () => {
+		expect(tool('ui_state')).toBeUndefined();
+		expect(personToolReads('show', { action: 'panels' })).toBe(true);
+		expect(tool('show')?.description).toMatch(/screen = what their screen shows now, read-only/);
 	});
 	it('scene_stats reads unless it switches the Statistics target', () => {
 		expect(tool('scene_stats')?.parameters.properties.action.enum).toEqual([

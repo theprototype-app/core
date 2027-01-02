@@ -6,7 +6,7 @@
 //   9. a script's pose restarts from the base: the warning, the documented form. 10. a Spin stays inside a turn; list_scene
 //   and update_objects work on the authored pose.
 //   7. a particle node in world space on a turned object: world axes, and pixels that go up. 8. script reach + warnings.
-//   s. save_scene saves the open scene.
+//   s. scene {action: "save"} saves the open scene (2.0 AGEN-14: was the tool save_scene).
 // Run: APP_URL='https://theprototype.app:5491/' npm run e2e -- connector-fixes
 const h = require('./helpers.cjs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
@@ -38,13 +38,21 @@ h.run(async () => {
 		return relay.answer(id, timeout);
 	};
 	const sim = (action) => call('control_simulation', { action });
+	// 102b (#866, roadmap 110 tier): an AI removes at most 10 objects on its own word between two presses of the person,
+	// counted over its calls; this suite's clean-ups pass that, so a delete that asks gets the person's Delete
+	const del = async (uuids) => {
+		const r = await call('delete_objects', { uuids });
+		if (!r?.result?.needsConfirm) return r;
+		await A.page.evaluate(() => window.__tp.test.v1.personAsk.answerNewestAsk('Delete'));
+		return call('delete_objects', { uuids, confirmId: r.result.confirmId, wait: 10 });
+	};
 	const mk = async (name, primitive, position) => (await call('create_objects', { objects: [{ kind: 'primitive', primitive, name, position }] }))?.result?.created?.[0]?.uuid;
 	const wait = (ms) => A.page.waitForTimeout(ms);
 
 	// ---- 1 + 2 ------------------------------------------------------------------------------------------------
 	const hello = relay.frames.find((x) => x.f.type === 'hello')?.f;
-	h.check(hello?.tools?.includes('what_can_you_do') && hello.tools.includes('save_scene'), `the tab advertises what_can_you_do and save_scene (${hello?.tools?.length} tools)`);
-	h.check(!hello?.tools?.includes('import_model') && !hello?.tools?.includes('import_file'), 'the tab does not advertise the import tools');
+	h.check(hello?.tools?.includes('what_can_you_do') && hello.tools.includes('scene') && !hello.tools.includes('save_scene'), `the tab advertises what_can_you_do and scene, and no save_scene (${hello?.tools?.length} tools)`);
+	h.check(hello?.tools?.includes('import_asset') && !hello?.tools?.includes('playtest'), 'the tab answers the one import (2.0 AGEN-17) and no agent-page tool');
 	const help = await call('what_can_you_do', {}, 'read');
 	h.check(help?.type === 'result' && /build/.test(help.result?.say ?? ''), `what_can_you_do answers in a real tab (${JSON.stringify(help).slice(0, 220)})`);
 	h.check(help?.result?.can?.includes('save this scene to your library') && !/save/.test(help?.result?.cannot ?? ''), 'it knows about saving');
@@ -54,21 +62,37 @@ h.run(async () => {
 	h.check(helpMat?.result?.tool === 'set_look' && helpMat.result.action === 'material' && /Make objects look finished/.test(helpMat.result.help ?? '') && /One undo step/.test(helpMat.result.help ?? ''), `what_can_you_do {tool, action} answers the action's full description (${String(helpMat?.result?.help).slice(0, 80)})`);
 	h.check(Array.isArray(helpMat?.result?.fields?.properties?.objects?.items ? [1] : null) && typeof helpMat.result.fields.properties.maps?.description === 'string' && helpMat.result.fields.properties.maps.description.length > 60, 'with its full fields (types and the long descriptions the listing cuts)');
 	const helpFam = await call('what_can_you_do', { tool: 'edit_shape' }, 'read');
-	h.check(Object.keys(helpFam?.result?.actions ?? {}).join() === 'params,mesh,update,duplicate,pivot,pivot_group,simplify,align,boolean,convert,check,bones', `a family with no action lists its actions (${Object.keys(helpFam?.result?.actions ?? {}).join()})`);
+	h.check(Object.keys(helpFam?.result?.actions ?? {}).join() === 'params,mesh,update,duplicate,pivot,simplify,align,boolean,convert,check,bones,deform,drape,form,unwrap,uv,uv_islands,uv_transform', `a family with no action lists its actions (${Object.keys(helpFam?.result?.actions ?? {}).join()})`);
 	const helpStatus = await call('what_can_you_do', { tool: 'status' }, 'read');
 	h.check(/callsBySource/.test(helpStatus?.result?.help ?? ''), 'a tool the dispatcher answers itself (status) has its long text too');
 	const helpFine = await call('what_can_you_do', { tool: 'create_behaviour' }, 'read');
 	h.check(/EXAMPLE \(passes the lint/.test(helpFine?.result?.help ?? '') && /kit\.pickups\.register/.test(helpFine.result.help), 'create_behaviour: the whole API and the worked example are one call away');
-	const helpNone = await call('what_can_you_do', { tool: 'import_model' }, 'read');
+	const helpNone = await call('what_can_you_do', { tool: 'install_modules' }, 'read');
 	// an unknown name is an ERROR answer (the tab's {error} travels as a failed call), listing what can be asked
 	const noneText = String(helpNone?.error?.message ?? '');
-	h.check(/No tool "import_model" here/.test(noneText) && /set_look/.test(noneText) && !/\bimport_model,|\bplaytest\b|\bset_material\b/.test(noneText.split('one of:')[1] ?? 'import_model,'), `a tool the connector never runs has no help, and is not offered (${noneText.slice(0, 90)})`);
+	h.check(/No tool "install_modules" here/.test(noneText) && /set_look/.test(noneText) && !/\binstall_modules,|\bplaytest\b|\bset_material\b/.test(noneText.split('one of:')[1] ?? 'install_modules,'), `a tool the connector never runs has no help, and is not offered (${noneText.slice(0, 90)})`);
 	const badArgs = await call('set_material', { objects: 'not-a-list' });
 	h.check(badArgs?.error?.code === 'invalid_args' && badArgs.error.message.includes('what_can_you_do {"tool": "set_material"}'), `an argument refusal names the help call (${badArgs?.error?.message?.slice(0, 160)})`);
+	// 2.0 arg-coerce (TEST-21): a list written as the JSON text that spells it is read as the list; other text is refused as before
+	const asText = await call('create_objects', { objects: JSON.stringify([{ kind: 'primitive', primitive: 'Box', params: [1, 1, 1], name: 'JsonText20', position: '[6, 0.5, 6]' }]) });
+	h.check(asText?.type === 'result' && !!asText.result?.created?.[0]?.uuid, `create_objects with objects as JSON text makes the box (${JSON.stringify(asText).slice(0, 200)})`);
+	h.check(['objects: JSON text -> array', 'objects[0].position: JSON text -> array'].every((c) => (asText?.result?.coerced ?? []).includes(c)), `and the answer names both readings (${JSON.stringify(asText?.result?.coerced)})`);
+	const textRow = (await call('list_scene', { name: 'JsonText20' }, 'read'))?.result?.objects?.[0];
+	h.check(textRow?.position?.join() === '6,0.5,6', `the box stands where the text said (${JSON.stringify(textRow?.position)})`);
+	const cutText = await call('create_objects', { objects: '[{"kind":"primitive","primitive":"Box","name":"CutText20"' });
+	h.check(cutText?.error?.code === 'invalid_args' && /args\.objects: expected array, got string/.test(cutText.error.message), `text that is not JSON is refused in the same words (${cutText?.error?.message?.slice(0, 120)})`);
+	const otherKind = await call('create_objects', { objects: '{"kind":"primitive","primitive":"Box","name":"CutText20"}' });
+	h.check(otherKind?.error?.code === 'invalid_args' && /args\.objects: expected array, got string/.test(otherKind.error.message), `an object's text where a list belongs is refused too (${otherKind?.error?.message?.slice(0, 120)})`);
+	h.check(!(await call('list_scene', { name: 'CutText20' }, 'read'))?.result?.objects?.length, 'and neither made anything');
 	const stillSay = await call('what_can_you_do', { tool: '  ' }, 'read');
 	h.check(/build/.test(stillSay?.result?.say ?? ''), 'an empty tool name is the spoken summary, as before');
-	const imp = await call('import_model', { data: 'AAAA' });
-	h.check(imp?.type === 'error' && imp.error?.code === 'unknown_tool', `import_model is refused (${JSON.stringify(imp).slice(0, 160)})`);
+	// 2.0 AGEN-17: the one import is offered here for MODEL files only; any other file is refused with where to send it
+	const imp = await call('import_asset', { data: Buffer.from('{"walk": [1, 2, 3]}').toString('base64'), name: 'not-a-model' });
+	h.check(/model file here/.test(JSON.stringify(imp)) && /action: \\?"image\\?"/.test(JSON.stringify(imp)), `import of a file that is not a model is refused through the connector (${JSON.stringify(imp).slice(0, 200)})`);
+	const impPath = await call('import_asset', { path: '/etc/hostname' });
+	h.check(/read by the agent bridge/.test(JSON.stringify(impPath)), `a local path means nothing in a person's tab (${JSON.stringify(impPath).slice(0, 160)})`);
+	const playtest = await call('playtest', { steps: [] });
+	h.check(playtest?.type === 'error' && playtest.error?.code === 'unknown_tool', `an agent-page tool is refused (${JSON.stringify(playtest).slice(0, 160)})`);
 	const mesh = await call('generate_mesh', { prompt: 'a chair' });
 	h.check(mesh?.type === 'error' && mesh.error?.code === 'refused' && /no mesh-generation provider/.test(mesh.error?.message ?? ''), `generate_mesh with no provider says why (${JSON.stringify(mesh).slice(0, 220)})`);
 
@@ -103,27 +127,33 @@ h.run(async () => {
 	h.check(st1?.lastJoinResult?.state === 'failed' && st1.lastJoinResult.session === 'ZZZ99', `status.lastJoinResult says so (${JSON.stringify(st1?.lastJoinResult)})`);
 	h.check(st1?.joined === true && st1?.waiting === false, `the tab is back in its own session, not waiting (${st1?.joined}, ${st1?.waiting})`);
 
-	// ---- s: save_scene ----------------------------------------------------------------------------------------
+	// ---- s: scene save ----------------------------------------------------------------------------------------
 	const toSave = await mk('SaveMe', 'Box', [0, 1, 6]);
 	h.check(!!toSave, 'something to save');
 	await A.page.evaluate(() => window.__tp.test.v1.cloudHooks.rolesInfo.set({ myId: 'x', myRole: 'viewer', amAdmin: false, order: [], roleOf: () => 'viewer', setRole() {}, synced: () => true }));
-	const asViewer = await call('save_scene', { name: 'connector-fixes-viewer' });
+	const asViewer = await call('scene', { action: 'save', name: 'connector-fixes-viewer' });
 	await A.page.evaluate(() => window.__tp.test.v1.cloudHooks.rolesInfo.set(null));
 	h.check(asViewer?.type === 'error' && asViewer.error?.code === 'refused' && /View-only/i.test(asViewer.error.message ?? ''), `a viewer's save is refused with the reason (${JSON.stringify(asViewer).slice(0, 160)})`);
-	const saved = await call('save_scene', { name: 'connector-fixes-save' });
-	h.check(saved?.type === 'result' && saved.result?.saved === true && saved.result?.name === 'connector-fixes-save', `save_scene saves (${JSON.stringify(saved).slice(0, 200)})`);
-	const again = await call('save_scene', {});
+	const saved = await call('scene', { action: 'save', name: 'connector-fixes-save' });
+	h.check(saved?.type === 'result' && saved.result?.saved === true && saved.result?.name === 'connector-fixes-save', `scene save saves (${JSON.stringify(saved).slice(0, 200)})`);
+	const again = await call('scene', { action: 'save' });
 	h.check(again?.type === 'error' && /wait a few seconds/.test(again.error?.message ?? ''), `saves are paced (${JSON.stringify(again).slice(0, 160)})`);
-	const lookOnly = await call('save_scene', {}, 'read');
+	const lookOnly = await call('scene', { action: 'save' }, 'read');
 	h.check(lookOnly?.type === 'error' && lookOnly.error?.code === 'refused', 'a look-only grant cannot save');
 	// an AI's save may not write over another scene: its newest version would become this one, for everyone
 	await wait(5500);
-	const second = await call('save_scene', { name: 'connector-fixes-other' });
+	const second = await call('scene', { action: 'save', name: 'connector-fixes-other' });
 	h.check(second?.result?.saved === true, 'a new name saves');
 	await wait(5500);
-	const over = await call('save_scene', { name: 'Connector-Fixes-Save' });
+	const over = await call('scene', { action: 'save', name: 'Connector-Fixes-Save' });
 	h.check(over?.type === 'error' && /different scene is already called/.test(over.error?.message ?? ''), `a save cannot take another scene's name (${JSON.stringify(over).slice(0, 160)})`);
-	await call('delete_objects', { uuids: [toSave] });
+	// nothing was saved, so the pause is short and says why, never "a save just ran"
+	const soon = await call('scene', { action: 'save', name: 'connector-fixes-third' });
+	h.check(soon?.type === 'error' && /^the last save failed: a different scene is already called .*Try again in 1 second$/.test(soon.error?.message ?? ''), `asked again at once: the reason and the wait (${JSON.stringify(soon).slice(0, 220)})`);
+	await wait(1200);
+	const third = await call('scene', { action: 'save', name: 'connector-fixes-third' });
+	h.check(third?.result?.saved === true, `and a second later it saves (${JSON.stringify(third).slice(0, 160)})`);
+	await del([toSave]);
 
 	// ---- 5 ----------------------------------------------------------------------------------------------------
 	const scenario = async (label, { anchor, spin, dynamicFirst }) => {
@@ -132,7 +162,7 @@ h.run(async () => {
 		await call('set_physics', { updates: [{ uuid: box, mode: 'static' }] });
 		if (dynamicFirst) await call('set_physics', { updates: [{ uuid: ball, mode: 'dynamic', mass: 1 }] });
 		if (spin) {
-			const f = await call('create_flow_nodes', { graph: box, nodes: [{ type: 'spin', data: { speed: 1 } }] });
+			const f = await call('create_flow_nodes', { graph: box, text: 'n1 = spin {speed: 1}' });
 			h.check(f?.type === 'result' && !f.result?.error, `${label}: spin node (${JSON.stringify(f).slice(0, 120)})`);
 		}
 		const j = await call('create_joints', { joints: [{ kind: 'fixed', a: box, b: ball, ...(anchor ? { anchor } : {}) }] });
@@ -152,7 +182,7 @@ h.run(async () => {
 		const dist1 = gap(after, boxAt);
 		console.log('MEASURE ' + JSON.stringify({ label, before, after, boxAt, dist0, dist1, liveIds }));
 		h.check(Math.abs(dist1 - dist0) < 0.3 && after[1] > 1.5, `${label}: the ball held its distance from the box (${dist0.toFixed(2)} → ${dist1.toFixed(2)}, y ${after[1].toFixed(2)})`);
-		await call('delete_objects', { uuids: [box, ball] });
+		await del([box, ball]);
 		await wait(300);
 	};
 	await scenario('static, then dynamic, no anchor', {});
@@ -188,7 +218,7 @@ h.run(async () => {
 	// Where particles really go: the render path's own vertex math is the GPU's, so read the frame from above + the side.
 	const emitter = await mk('Emitter', 'Circle', [0, 2, -8]);
 	await call('update_objects', { updates: [{ uuid: emitter, rotation: [-Math.PI / 2, 0, 0] }] });
-	const fx = await call('create_flow_nodes', { graph: emitter, nodes: [{ type: 'particle', data: { space: 'world', mode: 'continuous', gravity: -2, speed: 2, spread: 5 } }] });
+	const fx = await call('create_flow_nodes', { graph: emitter, text: 'n1 = particle {space: "world", mode: "continuous", gravity: -2, speed: 2, spread: 5}' });
 	const nodeId = fx?.result?.created?.[0]?.id;
 	h.check(fx?.type === 'result' && !!nodeId, `particle node on a turned Circle (${JSON.stringify(fx).slice(0, 180)})`);
 	const entries = () => A.page.evaluate(() => window.__tp.test.v1.particleRuntime.particleEntries());
@@ -196,14 +226,14 @@ h.run(async () => {
 	const e0 = (await entries()).find((e) => e.uuid === emitter) ?? null;
 	h.check(e0?.space === 'world' && e0?.aimWorld === 1, `world space through the tool aims with world axes (${JSON.stringify(e0).slice(0, 200)})`);
 
-	await call('delete_objects', { uuids: [emitter] });
+	await del([emitter]);
 
 	// The pixels: a tight bright cone on a Circle turned -90 about Z, so its local up is the world's +X (sideways on any
 	// camera that looks along the ground; turning about X would aim it away from the camera, which perspective shows as up).
 	const sparks = async (name, data) => {
 		const id = await mk(name, 'Circle', [20, 3, 0]);
 		await call('update_objects', { updates: [{ uuid: id, rotation: [0, 0, -Math.PI / 2], scale: [0.05, 0.05, 0.05] }] });
-		await call('create_flow_nodes', { graph: id, nodes: [{ type: 'particle', data: { space: 'world', mode: 'continuous', shape: 'cone', angle: 4, radius: 0.01, count: 200, lifetime: 2, size: 0.3, sizeStart: 0.3, sizeEnd: 0.3, drag: 0, turbulence: 0, blending: 'normal', colorStart: '#00ff00', colorEnd: '#00ff00', ...data } }] });
+		await call('create_flow_nodes', { graph: id, text: `n1 = particle ${JSON.stringify({ space: 'world', mode: 'continuous', shape: 'cone', angle: 4, radius: 0.01, count: 200, lifetime: 2, size: 0.3, sizeStart: 0.3, sizeEnd: 0.3, drag: 0, turbulence: 0, blending: 'normal', colorStart: '#00ff00', colorEnd: '#00ff00', ...data })}` });
 		await wait(5000);
 		const shot = await call('screenshot', { view: 'focus', uuid: id, size: 512 });
 		const r = await A.page.evaluate(async (b64) => {
@@ -218,7 +248,7 @@ h.run(async () => {
 			}
 			return { n, x: n ? sx / n / img.width : null, y: n ? sy / n / img.height : null };
 		}, shot?.result?.image?.data ?? '');
-		await call('delete_objects', { uuids: [id] });
+		await del([id]);
 		await wait(300);
 		return r;
 	};
@@ -232,7 +262,7 @@ h.run(async () => {
 
 	// ---- 8 ----------------------------------------------------------------------------------------------------
 	const scripted = await mk('Scripted', 'Box', [6, 1, 0]);
-	const sc = await call('create_flow_nodes', { graph: scripted, nodes: [{ type: 'script', data: { code: 'object.rotation.y = 1.25; object.material.color.setRGB(1, 0, 0); object.material.roughness = 0.11;' } }] });
+	const sc = await call('create_flow_nodes', { graph: scripted, text: 'n1 = script {code: "object.rotation.y = 1.25; object.material.color.setRGB(1, 0, 0); object.material.roughness = 0.11;"}' });
 	h.check(sc?.type === 'result' && !!sc.result?.created?.[0]?.id, `script node made (${JSON.stringify(sc).slice(0, 240)})`);
 	const look = () => A.page.evaluate((id) => {
 		let g;
@@ -246,11 +276,11 @@ h.run(async () => {
 	h.check(Math.abs(seen.ry - 1.25) < 0.01, `a script sets object.rotation (${seen.ry})`);
 	h.check(seen.color === 'ff0000' && Math.abs(seen.rough - 0.11) < 0.01, `a script sets object.material (${seen.color}, ${seen.rough})`);
 
-	const unwired = await call('create_flow_nodes', { graph: 'scene', nodes: [{ type: 'script', data: { code: 'object.rotation.y = 1;' } }] });
+	const unwired = await call('create_flow_nodes', { graph: 'scene', text: 'n1 = script {code: "object.rotation.y = 1;"}' });
 	h.check(/drives nothing/.test(unwired?.result?.warning ?? ''), `a script wired to nothing warns (${JSON.stringify(unwired?.result?.warning).slice(0, 160)})`);
-	const replacing = await call('create_flow_nodes', { graph: scripted, nodes: [{ type: 'script', data: { code: 'object.material = null;' } }] });
+	const replacing = await call('create_flow_nodes', { graph: scripted, text: 'n1 = script {code: "object.material = null;"}' });
 	h.check(/object\.material cannot be replaced/.test(replacing?.result?.warning ?? ''), 'a script replacing the material warns');
-	const failing = await call('create_flow_nodes', { graph: scripted, nodes: [{ type: 'script', data: { code: 'throw new Error("boom");' } }] });
+	const failing = await call('create_flow_nodes', { graph: scripted, text: 'n1 = script {code: "throw new Error(\\"boom\\");"}' });
 	h.check(!!failing?.result?.created?.[0]?.id, 'a failing script');
 	await h.eventually(async () => (await call('status', {}, 'read'))?.result?.scriptErrors ?? [], (r) => r.some((e) => /boom/.test(e.message)), 'status.scriptErrors names the failing script', 30000);
 
@@ -272,7 +302,7 @@ h.run(async () => {
 		return { first, now: first };
 	};
 	const stepper = await mk('Stepper', 'Box', [8, 1, 0]);
-	const stepping = await call('create_flow_nodes', { graph: stepper, nodes: [{ type: 'script', data: { code: 'object.rotation.y += 0.02;' } }] });
+	const stepping = await call('create_flow_nodes', { graph: stepper, text: 'n1 = script {code: "object.rotation.y += 0.02;"}' });
 	h.check(/will not build up/.test(stepping?.result?.warning ?? '') && /base\.rot\[1\] \+ elapsed/.test(stepping?.result?.warning ?? ''), `a += script says why it stays put (${JSON.stringify(stepping?.result?.warning).slice(0, 200)})`);
 	await h.eventually(() => poseOf(stepper), (p) => Math.abs(p.ry - 0.02) < 0.001, 'a += script lands at base + 0.02', 30000);
 	await wait(1500);
@@ -284,7 +314,7 @@ h.run(async () => {
 	// an autosave parks animated objects at their base for the length of its export, so 0 is a fair reading too
 	h.check(steps.every((ry) => ry < 0.021), `and it never builds up: this is the behaviour the warning describes (${steps.map((ry) => ry.toFixed(3)).join(' ')})`);
 	const turner = await mk('Turner', 'Box', [10, 1, 0]);
-	const turning = await call('create_flow_nodes', { graph: turner, nodes: [{ type: 'script', data: { code: 'object.rotation.y = base.rot[1] + elapsed * 2;' } }] });
+	const turning = await call('create_flow_nodes', { graph: turner, text: 'n1 = script {code: "object.rotation.y = base.rot[1] + elapsed * 2;"}' });
 	h.check(!!turning?.result?.created?.[0]?.id && !turning?.result?.warning, `the documented form does not warn (${JSON.stringify(turning?.result?.warning)})`);
 	const turned = await moved(turner, poseOf);
 	h.check(turned.now.ry !== turned.first.ry, `the documented form keeps turning (${turned.first.ry} -> ${turned.now.ry})`);
@@ -296,7 +326,7 @@ h.run(async () => {
 	// ---- 10: a Spin stays inside a turn; list_scene and update_objects work on the authored pose ----------------
 	const spinner = await mk('Spinner', 'Box', [12, 2, 0]);
 	await call('update_objects', { updates: [{ uuid: spinner, rotation: [0, 0.5, 0] }] });
-	await call('create_flow_nodes', { graph: spinner, nodes: [{ type: 'spin', data: { axis: 'y', speed: 40 } }] });
+	await call('create_flow_nodes', { graph: spinner, text: 'n1 = spin {axis: "y", speed: 40}' });
 	const spun = await moved(spinner, poseOf);
 	h.check(spun.now.ry !== spun.first.ry, `the spin runs (${spun.first.ry} -> ${spun.now.ry})`);
 	let widest = 0;
@@ -311,7 +341,7 @@ h.run(async () => {
 	h.check(typeof spinRow?.live?.rotation?.[1] === 'number', `and this frame beside it (${JSON.stringify(spinRow?.live?.rotation)})`);
 
 	const bouncer = await mk('Bouncer', 'Box', [14, 3, 0]);
-	const bounceMade = await call('create_flow_nodes', { graph: bouncer, nodes: [{ type: 'bounce', data: { amplitude: 1, speed: 3 } }] });
+	const bounceMade = await call('create_flow_nodes', { graph: bouncer, text: 'n1 = bounce {amplitude: 1, speed: 3}' });
 	const bounceId = bounceMade?.result?.created?.[0]?.id;
 	const bounced = await moved(bouncer, poseOf);
 	h.check(bounced.now.y !== bounced.first.y, `the bounce runs (${bounced.first.y} -> ${bounced.now.y})`);
@@ -358,7 +388,7 @@ h.run(async () => {
 
 	// ---- 15+16: a script's elapsed, next to time ---------------------------------------------------------------------
 	const clockBox = await mk('ClockBox', 'Box', [0, 6, 30]);
-	const clockNode = await call('create_flow_nodes', { graph: clockBox, nodes: [{ type: 'script', data: { code: 'object.position.y = elapsed; object.rotation.y = time;' } }] });
+	const clockNode = await call('create_flow_nodes', { graph: clockBox, text: 'n1 = script {code: "object.position.y = elapsed; object.rotation.y = time;"}' });
 	h.check(clockNode?.type === 'result' && !JSON.stringify(clockNode.result).includes('error'), `a script reading elapsed and time is accepted (${JSON.stringify(clockNode?.result)?.slice(0, 120)})`);
 	const clocks = () => poseOf(clockBox).then((p) => ({ elapsed: p.y, time: p.ry }));
 	await h.eventually(clocks, (c) => c.time > 0 && c.elapsed > 0, 'in the editor both clocks run', 30000);
@@ -370,7 +400,7 @@ h.run(async () => {
 	await h.eventually(clocks, (c) => c.elapsed > inPlay.elapsed, 'and it counts up', 15000);
 	await A.page.evaluate(() => window.__tp.test.v1.isLocked.set(null));
 	const oldStyle = await mk('OldStyleBox', 'Box', [4, 6, 30]);
-	await call('create_flow_nodes', { graph: oldStyle, nodes: [{ type: 'script', data: { code: 'const elapsed = 2; object.position.y = elapsed;' } }] });
+	await call('create_flow_nodes', { graph: oldStyle, text: 'n1 = script {code: "const elapsed = 2; object.position.y = elapsed;"}' });
 	await h.eventually(() => poseOf(oldStyle), (p) => p.y === 2, "an older script's own const elapsed still works", 15000);
 	const particleCard = await call('describe_node_types', { types: ['particle'] }, 'read');
 	h.check(/world Y/.test(JSON.stringify(particleCard?.result ?? '')) && /negative falls/.test(JSON.stringify(particleCard?.result ?? '')), 'describe_node_types says which way particle gravity goes');

@@ -50,7 +50,7 @@ export function ensureMainGraph(graphs, opts = {}) {
 		add.push({
 			id: nodeId,
 			type: 'coderef',
-			data: { type: 'coderef', label: 'Code link', module: id, file: '', title: id + ' — rules in module code', main: 1 }
+			data: { type: 'coderef', label: 'Code link', module: id, file: '', title: id + ': rules in module code', main: 1 }
 		});
 	}
 	for (const key of objectKeys) {

@@ -303,6 +303,7 @@ export function rebuilder(om, gone = /** @type {Set<number>} */ (new Set()), bas
 		 */
 		finish(replaced, orphans = [...gone]) {
 			const drop = isolateTriangles(om, replaced);
+			const marked = marksAround(m, drop);
 			const keep = [];
 			const { view } = om;
 			for (let t = 0; t < view.count; t++) if (!drop.has(view.tFace[t])) keep.push(t);
@@ -327,9 +328,85 @@ export function rebuilder(om, gone = /** @type {Set<number>} */ (new Set()), bas
 				added.push(f);
 			}
 			appendToView(om, added);
+			restoreMarks(m, marked);
 			return added;
 		}
 	};
+}
+
+/**
+ * fw-mesh-features stage 3: the crease / sharp / seam marks on the edges of the faces a rebuild drops (their
+ * vertex ends; dropping a face can remove its edges, and a re-made edge starts clean).
+ * @param {any} m @param {Iterable<number>} faces @returns {{ a: number, b: number, crease: number, mark: number }[]}
+ */
+function marksAround(m, faces) {
+	if (!m.hasEdgeData()) return [];
+	/** @type {Map<number, { a: number, b: number, crease: number, mark: number }>} */
+	const out = new Map();
+	for (const f of faces)
+		for (const e of m.faceEdges(f)) {
+			if (out.has(e) || (!(m.eCrease[e] > 0) && !m.eMark[e])) continue;
+			const [a, b] = m.edgeVertices(e);
+			out.set(e, { a, b, crease: m.eCrease[e], mark: m.eMark[e] });
+		}
+	return [...out.values()];
+}
+
+/**
+ * Put the marks back after a rebuild: on the edge itself when it is still (or again) there, else on each piece of
+ * the straight run the rebuild split it into (a loop cut's halves keep the edge's sharp, as in Blender).
+ * @param {any} m @param {{ a: number, b: number, crease: number, mark: number }[]} marked
+ */
+function restoreMarks(m, marked) {
+	for (const { a, b, crease, mark } of marked) {
+		if (!m.hasVertex(a) || !m.hasVertex(b)) continue;
+		const set = (/** @type {number} */ e) => {
+			if (!(m.eCrease[e] > 0)) m.eCrease[e] = crease;
+			m.eMark[e] |= mark;
+		};
+		// the edge itself when a face still uses it (a face outside the rebuild keeps the whole edge: a T-junction)
+		const direct = m.findEdge(a, b);
+		if (direct >= 0 && m.edgeValence(direct) > 0) set(direct);
+		// and the pieces along a -> b that the rebuild's own faces use (nearest point first; an edge no face uses
+		// any more is skipped)
+		const pa = m.position(a);
+		const pb = m.position(b);
+		const d = [pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]];
+		const len2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+		if (!(len2 > 0)) continue;
+		/** how far along a->b a point sits (0..1), or -1 when it is off the segment */
+		const along = (/** @type {number} */ v) => {
+			const p = m.position(v);
+			const q = [p[0] - pa[0], p[1] - pa[1], p[2] - pa[2]];
+			const t = (q[0] * d[0] + q[1] * d[1] + q[2] * d[2]) / len2;
+			const off = [q[0] - t * d[0], q[1] - t * d[1], q[2] - t * d[2]];
+			return t > 0 && t <= 1 + 1e-9 && off[0] * off[0] + off[1] * off[1] + off[2] * off[2] <= 1e-10 * Math.max(len2, 1) ? t : -1;
+		};
+		/** @type {number[]} */
+		const path = [];
+		let at = a;
+		let t0 = 0;
+		for (let step = 0; step < 64 && at !== b; step++) {
+			let next = -1;
+			let edge = -1;
+			let best = Infinity;
+			for (const e of m.vertexEdges(at)) {
+				if (!m.edgeValence(e)) continue;
+				const w = m.otherVertex(e, at);
+				const t = w === b ? 1 : along(w);
+				if (t > t0 && t < best) {
+					best = t;
+					next = w;
+					edge = e;
+				}
+			}
+			if (next < 0) break;
+			path.push(edge);
+			at = next;
+			t0 = best;
+		}
+		if (at === b) path.forEach(set);
+	}
 }
 
 /** @typedef {ReturnType<typeof rebuilder>} Rebuild */

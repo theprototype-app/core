@@ -2,7 +2,7 @@
 	// 36-fb-water F17 — the POUR EMITTER rows of the Water section, for any object (a plain
 	// Water tank included): add it, then rate, speed, spread, aim, colour, drop size and the two
 	// LIMITS (max drops, lifetime) that keep it from growing without bound. Every write goes
-	// through waterActions (local apply + objectParameters 'pour' + one props undo entry).
+	// through waterActions (local apply + objectparams 'pour' + one props undo entry).
 	import Button from '../ui/Button.svelte';
 	import Icon from '../ui/Icon.svelte';
 	import SliderRow from '../ui/SliderRow.svelte';

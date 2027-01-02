@@ -17,7 +17,7 @@
 // the emitter object's LOCAL frame, so rotating the emitter aims it. The solver works in
 // "area-local" coordinates = world - area centre.
 //
-// LOCAL PER PEER, like the tank: only `userData.fluidEmitter` replicates (objectParameters
+// LOCAL PER PEER, like the tank: only `userData.fluidEmitter` replicates (objectparams
 // 'fluidEmitter', props undo); every peer pours the same fluid with the same settings.
 
 export const EMITTER_VERSION = 1;

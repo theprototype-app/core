@@ -26,6 +26,7 @@
 // tracks the scene's light set, which ShaderFrog silently does not).
 
 import { writable, get } from 'svelte/store';
+import { filmWall } from './filmClock.js';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
 import { objectsGroup, globalScene, globalCamera, globalRenderer, pokeScene } from '../stores/sceneStore.js';
 import { compileShaderGraphToIR } from './shaderCompile.js';
@@ -90,6 +91,12 @@ const baseMaterials = new Map();
 
 /** state key -> the last material we successfully compiled and installed. @type {Map<string, any>} */
 const installed = new Map();
+
+/** A whole object's uuid -> the object INSTANCE its compiled material was seated on. A peer's re-send of an
+ * object (an override, a join heal) puts a NEW instance with its plain material under the same uuid: the
+ * uuid alone still read "driven", so the reconcile skipped it and the object drew without its shader until
+ * something recompiled it by hand (card late-joiner-shader-not-compiled). @type {Map<string, any>} */
+const wholeHolder = new Map();
 
 /**
  * What one compile drives: a whole single-material object (`slot` null) or one slot of a
@@ -563,8 +570,10 @@ async function compileCodeAndApply(key, doc) {
 
 let reachWatched = false;
 function startCodeGuard() {
-	startShaderCodeGuard(() => {
-		for (const [key, doc] of Object.entries(get(shaderGraphs))) if (usesShaderCode(doc)) scheduleCompile(key, 0);
+	// all code after a context loss; one hash after a bake draw blocked it (its live materials step down now)
+	startShaderCodeGuard((_reason, hash) => {
+		for (const [key, doc] of Object.entries(get(shaderGraphs)))
+			if (usesShaderCode(doc) && (!hash || shaderCodeHash(/** @type {any} */ (doc).code) === hash)) scheduleCompile(key, 0);
 	});
 	if (reachWatched) return;
 	reachWatched = true;
@@ -754,7 +763,7 @@ export function reconcileShaderGraphs() {
  */
 function targetDriven(t) {
 	const key = stateKeyOf(t);
-	if (!t.slot) return installed.has(key);
+	if (!t.slot) return installed.has(key) && wholeHolder.get(key) === t.object;
 	const mine = installed.get(key);
 	if (!mine || slotStates.get(key)?.object !== t.object) return false;
 	if (baseMaterials.get(key) !== ownAt(t.object, t.slot)) return false;
@@ -820,7 +829,7 @@ export async function fallBackFromBackend(key, label) {
 	showToast(
 		affected.length +
 			(affected.length === 1 ? ' shader graph uses' : ' shader graphs use') +
-			' the "' + (label || key) + '" backend, which is no longer loaded — using the built-in compiler instead.'
+			' the "' + (label || key) + '" backend, which is no longer loaded. Using the built-in compiler instead.'
 	);
 	return affected.length;
 }
@@ -843,7 +852,7 @@ export function stopReconcile() {
 
 /** Wall clock wrapped daily to keep float precision. @returns {number} */
 export function shaderClockNow() {
-	return (sessionNow() % 86400000) / 1000;
+	return (filmWall() % 86400000) / 1000;
 }
 
 /** @type {number|null} */
@@ -918,7 +927,12 @@ export function baseMaterialOf(uuid, slotId) {
  * @param {ShaderTarget} t @returns {any}
  */
 function baseFor(t) {
-	if (!t.slot) return captureBase(t.object);
+	if (!t.slot) {
+		// a new instance under a driven uuid (a peer's re-send) brings its own plain material: that is the base now
+		const held = wholeHolder.get(t.object.uuid);
+		if (held && held !== t.object && t.object.material !== installed.get(t.object.uuid)) baseMaterials.set(t.object.uuid, t.object.material);
+		return captureBase(t.object);
+	}
 	const own = ownAt(t.object, t.slot);
 	if (own) baseMaterials.set(stateKeyOf(t), own);
 	return own;
@@ -930,6 +944,7 @@ function applyMaterial(target, material) {
 	const object = target.object;
 	const previous = installed.get(object.uuid);
 	installed.set(object.uuid, material);
+	wholeHolder.set(object.uuid, object);
 	// a slot-list commit on this object reads its own material through this (slotDraw.listOwnOf)
 	const base = baseMaterials.get(object.uuid);
 	if (base) wholeShaderBase.set(material, base);
@@ -1075,6 +1090,7 @@ function detachTarget(target) {
 	if (base && !Array.isArray(object.material)) object.material = base;
 	baseMaterials.delete(object.uuid);
 	installed.delete(object.uuid);
+	wholeHolder.delete(object.uuid);
 	releaseCodeMaterial(mine);
 	forgetShaderContext(object);
 	// dispose only what WE made, never the base (the onionSkin rule)
@@ -1082,6 +1098,15 @@ function detachTarget(target) {
 	// and poke, for the same reason the install does — otherwise the Inspector keeps
 	// offering Detach for an object that is no longer shader-driven
 	pokeScene();
+}
+
+/**
+ * bake-slot-shader: the compiled material drawing one target right now (also while this device has the shader
+ * layer switched off), or null. `slotId` = one slot of a material list; absent = a single-material object.
+ * @param {string} uuid @param {string | null} [slotId] @returns {any}
+ */
+export function shaderProductOf(uuid, slotId) {
+	return installed.get(slotShaderKey(uuid, slotId)) ?? null;
 }
 
 /**
@@ -1423,4 +1448,5 @@ export function clearShaderGraphs() {
 	slotStates.clear();
 	baseMaterials.clear();
 	installed.clear();
+	wholeHolder.clear();
 }

@@ -8,7 +8,7 @@ const { cards, sent, peersStore, rows, agentPage, people, writable } = await vi.
 	return {
 		writable,
 		/** the cards shown, with their buttons */
-		cards: /** @type {{text: string, actions: {label: string, action: () => void}[]}[]} */ ([]),
+		cards: /** @type {{text: string, actions: {label: string, action: () => void}[], sub?: string}[]} */ ([]),
 		/** what went over the wire: [peer, message] */
 		sent: /** @type {[string, any][]} */ ([]),
 		peersStore: writable(/** @type {any} */ (null)),
@@ -22,7 +22,8 @@ vi.mock('../../src/stores/appStore.js', () => ({
 	userdata: people,
 	showToast: (/** @type {string} */ text, /** @type {any[]} */ actions) => cards.push({ text, actions: actions ?? [] }),
 	// 110-int: on 1.91 personAsk's question is a sticky ask card (decision-toasts-sweep, #776)
-	showAskToast: (/** @type {string} */ _id, /** @type {string} */ text, /** @type {any[]} */ actions) => cards.push({ text, actions: actions ?? [] }),
+	showAskToast: (/** @type {string} */ _id, /** @type {string} */ text, /** @type {any[]} */ actions, /** @type {any} */ _close, /** @type {any} */ opts) =>
+		cards.push({ text, actions: actions ?? [], ...(opts?.sub ? { sub: opts.sub } : {}) }),
 	withdrawAskToast: () => {},
 	dismissToastById: () => {}
 }));
@@ -45,6 +46,7 @@ import path from 'node:path';
 
 const validWire = (/** @type {any} */ m) => VALIDATORS[m.type](m) === true;
 import { safeStorage } from '../../src/lib/safeStorage';
+import { trustLevelResetForTest, setTrustAppResolver, setPerApp, setTrustLevel, setTrustSafety } from '../../src/lib/ai/trustLevel.js';
 
 const press = (/** @type {string} */ label) => {
 	const card = cards[cards.length - 1];
@@ -318,7 +320,9 @@ describe('another person\'s reference: its owner is asked, in their own tab', ()
 	it('owner: the card names the image from this tab\'s own record; a view-only peer may ask to see', () => {
 		ask();
 		expect(cards.length).toBe(1);
+		// the name reads as the person chose it; the peer code (names are self-chosen) is the card's muted second line
 		expect(cards[0].text).toBe('Ben\'s Claude wants to see your reference image "Logo". The picture goes from here to that AI app.');
+		expect(cards[0].sub).toBe('GUEST2');
 		expect(cards[0].actions.map((a) => a.label)).toEqual(['Yes', 'All my shared references (this session)', 'No']);
 		expect(answers()).toEqual([]);
 		press('Yes');
@@ -331,6 +335,7 @@ describe('another person\'s reference: its owner is asked, in their own tab', ()
 		ask({ who: 'ChatGPT', id: 'r' + '3'.repeat(32) });
 		expect(cards.length).toBe(2);
 		expect(cards[1].text).toMatch(/^Ben's ChatGPT wants to see/);
+		expect(cards[1].sub).toBe('GUEST2');
 	});
 
 	it('owner: a reference that is not shared, not mine, or not there is refused in one sentence, with no card', () => {
@@ -362,7 +367,7 @@ describe('another person\'s reference: its owner is asked, in their own tab', ()
 		rows.set([1, 2, 3, 4].map((n) => ({ id: 'r' + n, name: 'R' + n, visible: true, shared: true })));
 		for (const n of [1, 2, 3, 4]) ask({ ref: 'r' + n, id: 'r' + String(n).repeat(32) });
 		expect(cards.length).toBe(3);
-		expect(answers()).toEqual([{ type: 'agentconfirmans', id: 'r' + '4'.repeat(32), allow: false, error: 'too many questions are already waiting for an answer' }]);
+		expect(answers()).toEqual([{ type: 'agentconfirmans', id: 'r' + '4'.repeat(32), allow: false, busy: true, error: 'too many questions are already waiting for an answer' }]);
 		press('No'); // frees a slot
 		ask({ ref: 'r4', id: 'r' + '5'.repeat(32) });
 		expect(cards.length).toBe(4);
@@ -439,9 +444,33 @@ describe('R1: Settings ▸ Privacy lists the kept picture answers per app, with 
 			}
 		};
 		walk(root);
-		expect(users.sort()).toEqual(['components/menu/settings/AssistantViewSettings.svelte', 'lib/ai/referenceAsk.js']);
+		// settings-export-import (1.96): settingsFile.js names the key only on its NEVER_EXPORT list (never exported, never imported)
+		expect(users.sort()).toEqual(['components/menu/settings/AssistantViewSettings.svelte', 'lib/ai/referenceAsk.js', 'lib/settings/settingsFile.js']);
 		// nor the agent package (the connector's tool list)
 		const agent = path.resolve(__dirname, '../../tools/agent/src');
 		for (const f of fs.readdirSync(agent)) if (f.endsWith('.js')) expect(fs.readFileSync(path.join(agent, f), 'utf8')).not.toMatch(/referenceGrants|pictureGrants/);
+	});
+});
+
+// ai trust level (19 Dec): the asker's level answers the pictures question (Safety: pictures row off) for THIS
+// call only: the picture goes, nothing is kept for the page, so the level ending asks again
+describe('my reference under an AI trust level', () => {
+	it('Bypass with the pictures row off: shown at once, no card, nothing kept; after Ask the card comes back', async () => {
+		trustLevelResetForTest();
+		setPerApp(true);
+		setTrustAppResolver((o) => (String(o).startsWith('connector:') ? 'Claude' : ''));
+		try {
+			setTrustLevel('Claude', 'bypass', 'hour');
+			setTrustSafety('Claude', 'pictures', false);
+			expect(await gateReferencePicture({}, { rows: [PLAN] }, app('Claude'))).toEqual({ ok: true, ids: [PLAN.id], notShown: [] });
+			expect(cards.length).toBe(0);
+			expect(referenceGrants()).toEqual([]);
+			setTrustLevel('Claude', 'ask', 'session');
+			const again = await gateReferencePicture({}, { rows: [PLAN] }, app('Claude'));
+			expect('answer' in again && again.answer.needsConfirm).toBe(true);
+		} finally {
+			trustLevelResetForTest();
+			setTrustAppResolver(() => '');
+		}
 	});
 });

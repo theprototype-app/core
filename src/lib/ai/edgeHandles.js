@@ -13,7 +13,7 @@
 
 import { graphOf } from '../../stores/flowStore';
 import { findNodeSpec } from '$lib/nodeCatalog';
-import { inputHandles, outputHandleNames, behaviourSockets, sourceSocketType, resolvedInputType } from '$lib/flowSockets';
+import { inputHandles, outputHandleNames, plainOutputType, behaviourSockets, sourceSocketType, resolvedInputType } from '$lib/flowSockets';
 import { scriptInputs, scriptOutputs } from '$lib/scriptIO';
 import { isVariadic, variadicInputs, switcherItems, switcherHandle } from '$lib/variadicNodes.js';
 
@@ -67,6 +67,24 @@ export function knownMapOutputs(node) {
 	return named.length ? named : null;
 }
 
+/** the names a caller may give the MAIN (plain) output of a node that also has named outputs */
+export const MAIN_OUTPUT_ALIASES = Object.freeze(['out', 'event', 'main']);
+
+/**
+ * gaps-logic-nodes: `enter.out -> once.trigger` on a node with named outputs beside its main one (On Enter's
+ * `other`, On Hit's `speed`) was refused, and the answer listed only the named ones, so the main event could
+ * not be wired by text. True when `handle` is such an alias on `node`: the edge is then written with no
+ * sourceHandle (the plain output, what the runtime reads as the default).
+ * @param {any} node @param {string | undefined} handle @returns {boolean}
+ */
+export function isMainOutputAlias(node, handle) {
+	const t = node?.type;
+	if (!handle || !t || !MAIN_OUTPUT_ALIASES.includes(handle)) return false;
+	if (t === 'script' || t === 'behaviour' || t === 'objectflow') return false; // their outputs are all named
+	const named = knownMapOutputs(node);
+	return !!named && !named.includes(handle) && !!plainOutputType(t);
+}
+
 /**
  * What is wrong with one end of an edge, or null. Pure over the two lists (exported for the unit test).
  * @param {string} type the node's type @param {string | undefined} handle the edge's handle (absent = the plain one)
@@ -92,7 +110,10 @@ export function handleProblem(type, handle, dir, known) {
 export function edgeHandleProblems(source, target, sourceHandle, targetHandle) {
 	/** @type {string[]} */
 	const out = [];
-	const from = handleProblem(source?.type, sourceHandle, 'output', sourceHandle ? knownMapOutputs(source) : null);
+	let from = isMainOutputAlias(source, sourceHandle) ? null : handleProblem(source?.type, sourceHandle, 'output', sourceHandle ? knownMapOutputs(source) : null);
+	// name the main output too: "its outputs: other" alone read as "there is no event output"
+	if (from && plainOutputType(source?.type) && !['script', 'behaviour', 'objectflow'].includes(source?.type))
+		from = from.replace('its outputs: ', 'its outputs: out (the main ' + plainOutputType(source.type) + ' output), ');
 	if (from) out.push(from);
 	const to = handleProblem(target?.type, targetHandle, 'input', targetHandle ? knownInputs(target) : null);
 	if (to) out.push(to);
@@ -129,6 +150,6 @@ export function edgeTypeProblem(source, target, sourceHandle, targetHandle) {
 	return {
 		refuse:
 			what + ' is a ' + from + ' value and ' + where + ' needs an event (a pulse): a value never fires it. ' +
-			'Wire an event (On Key, On Click, On Enter, a behaviour output it this.emit()s) into ' + where + ', or feed the value into a value input (visibility.on, a Gate, HUD Text).'
+			'Wire an event into ' + where + ' (keypress, onclick, onenter, a behaviour output it this.emit()s), put a std/whentrue node between them (value in, its `on` output fires when the value turns true), use onarea for "the player came near", or feed the value into a value input (visibility.on, a Gate, HUD Text).'
 	};
 }

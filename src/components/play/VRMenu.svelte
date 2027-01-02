@@ -10,9 +10,9 @@
 	import { vrMicMode, micActive } from '$lib/voiceChat'
 	import { environment } from '$lib/environment'
 	import { simulating, remoteSimulating } from '$lib/physics'
-	import { vrHovered, vrMenuGroup, vrChatUnread, controllerIndexFor } from '$lib/vrControls'
-	import { applyWindowPose } from '$lib/vrWindowPoses'
-	import { activeRing, ringEntries, ringVersion, sectorLayout, hubEntry, menuPoseFromController, RING_INNER, RING_OUTER, HUB_RADIUS, vrMenuPressed, ringTitle, radialTourId, entryLabel, entryIcon } from '$lib/vrRadialMenu'
+	import { vrHovered, vrMenuGroup, vrChatUnread, controllerIndexFor } from '$lib/vr/vrControls'
+	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
+	import { activeRing, ringEntries, ringVersion, sectorLayout, hubEntry, menuPoseFromController, RING_INNER, RING_OUTER, HUB_RADIUS, vrMenuPressed, ringTitle, radialTourId, entryLabel, entryIcon } from '$lib/vr/vrRadialMenu'
 	import { vrIconTexture } from '$lib/vr/icons.js'
 	import { vrSettingsVersion } from '$lib/vr/settingsSchema.js'
 
@@ -159,7 +159,7 @@
 		<!-- backdrop disc -->
 		<T.Mesh position={[0, 0, -0.004]}>
 			<T.CircleGeometry args={[RING_OUTER + 0.012, 64]} />
-			<T.MeshBasicMaterial color="#11151c" transparent opacity={0.86} side={THREE.DoubleSide} />
+			<T.MeshBasicMaterial color="#11151c" transparent forceSinglePass opacity={0.86} side={THREE.DoubleSide} />
 		</T.Mesh>
 		<!-- 36: which ring this is (Settings ▸ Comfort reads "Comfort") -->
 		{#if title}
@@ -180,7 +180,7 @@
 				<T.RingGeometry args={[RING_INNER, RING_OUTER, 24, 1, s.thetaStart, s.thetaLength]} />
 				<T.MeshBasicMaterial
 					color={sectorColor(s.entry, $vrHovered, flashId)}
-					transparent
+					transparent forceSinglePass
 					opacity={0.94}
 					side={THREE.DoubleSide}
 				/>
@@ -189,7 +189,7 @@
 			{#if s.icon && vrIconTexture(s.icon)}
 				<T.Mesh name={`vricon-${s.entry.id}`} position={[s.labelX, s.iconY, 0.0035]}>
 					<T.PlaneGeometry args={[0.014, 0.014]} />
-					<T.MeshBasicMaterial map={vrIconTexture(s.icon)} color={labelColor(s.entry, $vrHovered)} transparent depthWrite={false} side={THREE.DoubleSide} />
+					<T.MeshBasicMaterial map={vrIconTexture(s.icon)} color={labelColor(s.entry, $vrHovered)} transparent forceSinglePass depthWrite={false} side={THREE.DoubleSide} />
 				</T.Mesh>
 			{/if}
 			{#if s.label}
@@ -240,7 +240,7 @@
 			<T.CircleGeometry args={[HUB_RADIUS, 40]} />
 			<T.MeshBasicMaterial
 				color={flashId === hub.id ? '#ffd2bf' : $vrHovered === hub.id ? '#ff4000' : '#39404d'}
-				transparent
+				transparent forceSinglePass
 				opacity={0.96}
 				side={THREE.DoubleSide}
 			/>
@@ -248,7 +248,7 @@
 		{#if vrIconTexture(hub.icon)}
 			<T.Mesh name="vricon-hub" position={[0, 0.006, 0.0035]}>
 				<T.PlaneGeometry args={[0.013, 0.013]} />
-				<T.MeshBasicMaterial map={vrIconTexture(hub.icon)} color="#ffffff" transparent depthWrite={false} side={THREE.DoubleSide} />
+				<T.MeshBasicMaterial map={vrIconTexture(hub.icon)} color="#ffffff" transparent forceSinglePass depthWrite={false} side={THREE.DoubleSide} />
 			</T.Mesh>
 		{/if}
 		<Text

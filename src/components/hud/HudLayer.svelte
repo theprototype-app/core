@@ -10,9 +10,11 @@
 	//
 	// Not rendered in VR: DOM is invisible in a headset. The in-scene VR path is a later
 	// phase (the AnnotationPins / AnnotationMarkers split).
+	import { loadPart } from '$lib/chunkReload.js';
 	import { onMount } from 'svelte';
 	// 94 SP6: the top-anchored game HUD moves below the play chrome row when they would overlap
 	import { bottomFootprint, hudBottomLift, hudCenterFit, hudTopShift, playChromeRects, topFootprint } from '$lib/play/hudSafeArea.js';
+	import { hudHoldsKeys, hudScreensKey, onHudPress, pressReturnsKeys, walkKeyTakes } from '$lib/play/hudKeys.js'; // the ring or the player
 	import HudElement from './HudElement.svelte';
 	import { hudDocs, hudRuntime, hudScreenOverride, hudPreviewInViewport, hudIsGame, visibleScreen, activeHudKeys, setHudValue, hudValueOf } from '$lib/hudDocs';
 	import { isVRMode, isLocked, playPointerFree, editorMode } from '../../stores/sceneStore';
@@ -20,6 +22,7 @@
 	import { arTable } from '$lib/arTableState.js'; // 50 R1: a phone playing a scene on a table
 	import { hudEditorClose } from '../../stores/appStore.js';
 	import { viewportOverrides, renderLayer } from '$lib/viewportOverrides';
+	import { loadHeld } from '$lib/play/loadHold.js';
 	// 21-E7.4: RENDERABLE is no longer the same list as HUD_KINDS - a module kind is
 	// renderable and is not in it, so every render-time filter reads the registry instead.
 	import { isInteractiveKind, isRenderableKind } from '$lib/hudKinds';
@@ -29,16 +32,17 @@
 	import { cameraPreview } from '$lib/cameraPreview';
 	import { claimInput, releaseInput, onInput } from '$lib/inputRuntime';
 	import { gamepadPrefs } from '$lib/gamepadPrefs';
+	import { activeInput } from '$lib/activeDevice.js'; // a finger needs no focus ring
 	import { fireHudButton } from '$lib/flowRuntime';
 	import { debugStatus } from '$lib/flowDebug.js'; // 48 D1: a debugger pause owns the pointer
 	// 30b (vr-play): api.announce's banner — drawn here on the desktop, and by the VR game
 	// panel's head-locked banner in a headset (DOM is invisible there)
 	import { gameAnnouncement } from '$lib/gameAnnounce';
 	// 31 K3: the game shell's pause menu frees the pointer through the SAME single writer
-	import { shellMenu } from '$lib/gameShell';
+	import { shellMenu, openFromHud } from '$lib/gameShell';
 	import { titleScreen } from '$lib/gameMenus'; // 92 (GC1): the title screen frees the pointer too
 	// 53 (A6): the player's HUD text size (per game, LOCAL) — boxes and type grow together
-	import { accessValues } from '$lib/playerAccess';
+	import { accessValues, playCode } from '$lib/playerAccess';
 	import { hudTextScale } from '$lib/playerAccessCore';
 	import { dialogueView } from '$lib/dialogue/view.js'; // 92-dialogue GC6 (the box itself is lazy)
 	import { gameFeelOn } from '$lib/gameFeel';
@@ -60,7 +64,8 @@
 	// the store is the DEPENDENCY, passed as an unused argument: renderLayer reaches it
 	// through get(), and the comma-operator form is an error under svelte-check
 	const allowed = (/** @type {any} */ _overrides) => renderLayer('hud');
-	const layerAllowed = $derived(allowed($viewportOverrides));
+	// the play page's loading screen: the game's HUD stays quiet until the start
+	const layerAllowed = $derived(allowed($viewportOverrides) && !$loadHeld);
 	const authoringHidden = $derived(!$hudEditorClose && !$hudPreviewInViewport);
 
 	// 21-E1.5: WHICH Z-TIER, and it depends on what you are doing.
@@ -70,13 +75,26 @@
 	// It is wrong while AUTHORING, where floating windows sit at 40 and the docked
 	// editors at 35: a previewed HUD painted straight over the editor you were using to
 	// build it, and an interactive kind (`pointer-events: auto`) SWALLOWED the clicks
-	// meant for the window underneath. So the layer drops to 38 — under every window,
-	// still over the viewport.
+	// meant for the window underneath. So the layer drops under every window and under the
+	// app's own floating buttons (the toolbar with Play), still over the viewport.
 	//
 	// `isLocked` is THREE-state (null = editor, true = playing, false = just exited, which
 	// Controls turns back to null), so playing is `=== true` and everything else is
 	// authoring. `=== false` would read the transient value and flip back a moment later.
 	const playing = $derived($isLocked === true);
+	/** a press: the page the button opens, or its event @param {string} id */
+	function pressButton(id) {
+		if (openFromHud(elements.find((el) => el.id === id)?.opens)) returnKeys();
+		else fireHudButton(id); // tells onHudPress, as the AI's press does
+	}
+	/** a control on screen was pressed: the walking keys are the player's again */
+	function returnKeys() {
+		if (!pressReturnsKeys({ playing, screens })) return;
+		keysReturned = screensKey;
+		// a clicked button keeps the browser's focus, and the player's next Space (jump) would press it again
+		const active = /** @type {any} */ (document.activeElement);
+		if (active?.closest?.('#hud-layer')) active.blur();
+	}
 	// 50 R1: an AR TABLE playing is the one XR session whose screen can show DOM — the WebXR
 	// dom-overlay. The game's screens draw there (moved into the overlay's #ar-hud-slot by
 	// `arPortal`) instead of on the headset's VR board, and they count as played, not authored.
@@ -187,7 +205,14 @@
 	/** @type {Promise<any> | null} */
 	let dialogueBox = $state(null);
 	$effect(() => {
-		if (talking && !dialogueBox) dialogueBox = import('./DialogueBox.svelte');
+		if (talking && !dialogueBox) dialogueBox = loadPart(() => import('./DialogueBox.svelte'));
+	});
+
+	// this device's best per game and level: the finish card, loaded with the first round somebody plays here
+	/** @type {Promise<any> | null} */
+	let roundCard = $state(null);
+	$effect(() => {
+		if (!roundCard && $gameFeelOn && $gameState.state === 'playing') roundCard = loadPart(() => import('./RoundResult.svelte'), { silent: true });
 	});
 
 	// ---- 21-E3: the MENU SUBSTATE - this component is the SINGLE WRITER ------------
@@ -224,6 +249,15 @@
 	// that document-level onKeyDown. So Escape is never consumed here — it falls through,
 	// and both the native pointer-lock exit and the component's rescue path still work.
 	let focused = $state(0);
+	const screensKey = $derived(hudScreensKey(screens));
+	/** the screens a button press gave the keys back on (play/hudKeys.js) @type {string | null} */
+	let keysReturned = $state(null);
+	$effect(() => {
+		// another screen, or Play over: the next screen with a control takes the keys again
+		if (keysReturned !== null && (keysReturned !== screensKey || !playing)) keysReturned = null;
+	});
+	// 30 P1: an INERT preview has nothing to drive, so it must not pause editor flight
+	const holdsKeys = $derived(hudHoldsKeys({ visible: anyVisible, controls: focusables.length, inert: gameInEditor, playing, returned: keysReturned, screensKey }));
 	const NAV = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'NumpadEnter', 'Space', 'Tab']);
 
 	/** @param {KeyboardEvent} event */
@@ -231,6 +265,13 @@
 		if (!anyVisible || focusables.length === 0) return;
 		// 31 K3: the pause menu is on top and owns the keys (GameShellMenu's own handler)
 		if ($shellMenu.open) return;
+		// W A S D = "I want to walk": the player has the keys from this very press on (never consumed, so it also walks).
+		// Not while typing in a field
+		const typing = /** @type {any} */ (event.target)?.closest?.('input, textarea, select, [contenteditable]');
+		if (holdsKeys && !typing && walkKeyTakes(event.isTrusted === false ? event.code : playCode(event.code), event)) {
+			returnKeys();
+			return;
+		}
 		// 21-E3: pointer-free, a control the player has natively focused gets native
 		// semantics - our Space on top of the browser's Space would double-fire it.
 		if (!document.pointerLockElement && /** @type {any} */ (event.target)?.closest?.('#hud-layer')) return;
@@ -260,6 +301,9 @@
 		// binding "hold Tab for the map" through keypress needs the key to reach it.
 		if (event.code === 'Tab' && !document.pointerLockElement) return;
 		if (!NAV.has(event.code)) return;
+		// after a press the arrows, Space and Enter are the player's; Tab alone takes the ring back
+		if (!holdsKeys && event.code !== 'Tab') return;
+		keysReturned = null;
 		event.preventDefault();
 		// capture phase + stopImmediatePropagation, so the gizmo/nav digits and the flow
 		// editor's own capture listeners do not also act on the same press
@@ -289,7 +333,7 @@
 		if (action === 'activate') {
 			if (!el) return;
 			// 21-E3: activation is PER KIND now that the ring reaches every input.
-			if (el.kind === 'button') fireHudButton(el.id);
+			if (el.kind === 'button') pressButton(el.id);
 			else if (el.kind === 'toggle') {
 				// the same pair a pointer click writes: flip the value, then the pulse
 				setHudValue(el.id, !hudValueOf(el.id, el.value), { shared: !!el.shared });
@@ -367,24 +411,30 @@
 		// element and no pointer, and this ring is precisely what a controller player has
 		// INSTEAD of a pointer, free or locked.
 		if (!anyVisible || focusables.length === 0 || !playing || $shellMenu.open) return;
+		// after a press A is the player's (jump); the d-pad takes the ring back
+		if (!holdsKeys && action === 'activate') return;
+		keysReturned = null;
 		ringAction(action);
 	}
 
 	onMount(() => {
 		window.addEventListener('keydown', onKeyDown, true);
 		const stopPad = onInput(onPadInput);
+		// a module kind's sub-button presses as `<id>-<sub>`
+		const stopPress = onHudPress((id) => {
+			if (anyVisible && elements.some((el) => id === el.id || id.startsWith(el.id + '-'))) returnKeys();
+		});
 		return () => {
 			window.removeEventListener('keydown', onKeyDown, true);
 			stopPad();
+			stopPress();
 		};
 	});
 
 	// Claim only while a screen with focusables is actually up, and release the moment it
 	// is not — a claim left standing pauses editor fly for good.
 	$effect(() => {
-		// 30 P1: an INERT preview has nothing to drive, so it must not pause editor flight
-		const wants = anyVisible && focusables.length > 0 && !gameInEditor;
-		if (!wants) return;
+		if (!holdsKeys) return;
 		claimInput('keys');
 		return () => releaseInput('keys');
 	});
@@ -478,6 +528,12 @@
 	{/key}
 {/if}
 
+{#if roundCard}
+	<div style="display: contents" use:arPortal={arPlaying}>
+		{#await roundCard then m}<m.default {screens} visible={shown && (!$isVRMode || arPlaying) && layerAllowed} />{/await}
+	</div>
+{/if}
+
 {#if anyVisible || talking}
 	<div id="hud-layer" class="hud-layer" style:--hud-top-shift={shown ? `max(env(safe-area-inset-top, 0px), ${topShift}px)` : '0px'} data-top-shift={topShift} style:--hud-bottom-lift={shown ? `max(env(safe-area-inset-bottom, 0px), ${bottomLift}px)` : '0px'} data-bottom-lift={bottomLift} class:hud-authoring={!shown} class:hud-inert={gameInEditor} data-authoring={!shown} data-inert={gameInEditor} use:arPortal={arPlaying}>
 		{#if talking && dialogueBox}
@@ -491,13 +547,15 @@
 				class:hud-hidden={$hudRuntime[el.id]?.hidden === true}
 				aria-hidden={$hudRuntime[el.id]?.hidden === true ? 'true' : undefined}
 				class:hud-focused={playing &&
+				holdsKeys &&
+				$activeInput.kind !== 'touch' &&
 				isInteractiveKind(el.kind) &&
 				focusables[focused % Math.max(1, focusables.length)]?.id === el.id}
 				data-hud-id={el.id}
 				data-hud-kind={el.kind}
 				style="{place(el)}; {centering(el)}"
 			>
-				<HudElement element={el} runtime={$hudRuntime[el.id]} editor={gameInEditor} onpress={fireHudButton} />
+				<HudElement element={el} runtime={$hudRuntime[el.id]} editor={gameInEditor} onpress={pressButton} />
 			</div>
 		{/each}
 	</div>
@@ -518,10 +576,11 @@
 		pointer-events: none;
 		overflow: hidden;
 	}
-	/* 21-E1.5: while authoring, BELOW every window (--z-window 40, docked 35) and still
-	   above the viewport. Not a new tier — the same band, one step down. */
+	/* 21-E1.5: while authoring, BELOW every window and docked editor, and below the app's own floating
+	   buttons: a scene's button in the toolbar's place took the press meant for the editor's Play. Still
+	   above the viewport. Not a new tier: the chrome band, one step down (3: note markers are at -2). */
 	.hud-authoring {
-		z-index: calc(var(--z-window) - 2);
+		z-index: calc(var(--z-chrome) - 3);
 	}
 	.hud-slot {
 		position: absolute;

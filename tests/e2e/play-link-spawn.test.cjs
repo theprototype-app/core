@@ -34,7 +34,7 @@ h.run(async () => {
 		const sp = await s.scenePhysics;
 		sp.setScenePhysics({ play: { spawn: { position: [0, 0, 0], yaw: 0 } } });
 		let g;
-		/** @type {any} */ (window).__stores.objectsGroup.subscribe((v) => (g = v))();
+		/** @type {any} */ (window).__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 		const floor = new THREE.Mesh(new THREE.BoxGeometry(30, 0.2, 30), new THREE.MeshStandardMaterial({ color: 0x888888 }));
 		floor.name = 'Floor';
 		floor.position.set(0, -0.1, 0);
@@ -75,7 +75,7 @@ h.run(async () => {
 		J.id = live;
 		await J.page.evaluate((host) => /** @type {any} */ (window).__tp.test.v1.peerApproval.requestConnect(host), A.id);
 		await h.eventually(
-			() => A.page.evaluate(() => { let pa; /** @type {any} */ (window).__stores.pendingApprovals.subscribe((v) => (pa = v))(); return (pa ?? []).map((a) => a.peerId); }),
+			() => A.page.evaluate(() => { let pa; /** @type {any} */ (window).__tp.test.v1.pendingApprovals.subscribe((v) => (pa = v))(); return (pa ?? []).map((a) => a.peerId); }),
 			(ids) => ids.includes(J.id),
 			`the host holds ${J.id}'s request`,
 			30000
@@ -117,8 +117,7 @@ h.run(async () => {
 		console.log('\n=== a joiner reloads and plays again ===');
 		const J = joiners[0];
 		// nine pages render in this browser: a reload takes longer than the helper's 30 s
-		await J.page.reload({ waitUntil: 'domcontentloaded', timeout: 120000 });
-		await J.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, null, { timeout: 120000 });
+		await h.freshReload(J, { atLeast: 120000 });
 		await h.answerRestore(J).catch(() => {});
 		let back = false;
 		for (const until = Date.now() + 45000; Date.now() < until && !back; await J.page.waitForTimeout(500))

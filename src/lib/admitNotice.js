@@ -18,7 +18,7 @@ export function composeAdmitNotice(peerId, provided) {
 	const p = provided && typeof provided === 'object' ? provided : null;
 	const text =
 		String(p?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 200) ||
-		shortPeer(peerId) + ' joined automatically — your session settings let them in without approval.';
+		shortPeer(peerId) + ' joined automatically. Your session settings let them in without approval.';
 	const turnOff = typeof p?.turnOff === 'function' ? p.turnOff : null;
 	const turnOffLabel = String(p?.turnOffLabel ?? '').trim().slice(0, 24) || 'Turn off';
 	return { text, turnOff, turnOffLabel };

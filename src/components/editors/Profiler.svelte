@@ -1,5 +1,5 @@
 <script>
-	import { onLayoutRestore, storedPanelLayout } from '$lib/uiLayoutsCore';
+	import { createDockWindow } from '$lib/windows/dockWindow.svelte.js';
 	import { roving, SEG_ROW } from '$lib/keyboardNav'; // mac-keyboard-path-2: a tp-seg pill row is one tab stop
 	// 34 PF — THE PROFILER TAB. Record (light, or detailed for per-object attribution and CPU
 	// phases), keep recordings (rename / pin / delete / export .tpprof / import — beacon
@@ -37,16 +37,11 @@
 	import { profilerClose } from '../../stores/appStore.js';
 	import { dragWindow } from '$lib/dragWindow';
 	import { focusStack } from '$lib/windowFocus';
-	import { tabbable, resizeGroup, tabGroups } from '$lib/windowTabs';
+	import { tabbable } from '$lib/windowTabs';
 	import {
-		setDockOccupant,
 		dockHeight,
-		visibleDockKey, dockShownKeys, dockPaneOf,
-		dockMinimized,
-		activateDock,
-		dockModeArm,
-		forgetDockTab
-	} from '$lib/bottomDock';
+		visibleDockKey, dockPaneOf,
+		dockMinimized } from '$lib/bottomDock';
 	import { bottomDockable } from '$lib/bottomDockDrop';
 	import { safeStorage } from '$lib/safeStorage';
 	import {
@@ -73,93 +68,23 @@
 
 	// 70 W2: `popped` = this instance lives in a pop-out window ($lib/windows/panelHost mounts it there)
 	let { popped = false } = $props();
-	let docked = $state(true);
-	let winW = $state(980);
-	let winH = $state(460);
-	if (typeof localStorage !== 'undefined') {
-		docked = safeStorage.getItem('profilerDocked') !== 'false';
-		winW = parseInt(safeStorage.getItem('profilerWinW') ?? '980') || 980;
-		winH = parseInt(safeStorage.getItem('profilerWinH') ?? '460') || 460;
-	}
-	// 37 R14: a named workspace layout was applied — re-read the mode + floating size
-	// this panel read ONCE above (it stays mounted while closed, so nothing else would)
-	// 70 W2: a popped-out instance renders its floating layout inside its window, never docked
-	// svelte-ignore state_referenced_locally
-	if (popped) docked = false;
-	$effect(() =>
-		popped ? undefined : onLayoutRestore(() => {
-			const stored = storedPanelLayout(safeStorage.getItem, 'profiler', 980, 460);
-			docked = !!(stored.docked);
-			winW = stored.w;
-			winH = stored.h;
-		})
-	);
-
-	function setDocked(/** @type {boolean} */ v) {
-		docked = v;
-		safeStorage.setItem('profilerDocked', String(v));
-		if (v) activateDock('profiler');
-		else forgetDockTab('profiler');
-	}
-	$effect(() => {
-		if (popped) return; // 70 W2: the main window's instance answers the arm
-		const arm = $dockModeArm;
-		if (!arm || arm.key !== 'profiler') return;
-		dockModeArm.set(null);
-		untrack(() => {
-			if (arm.docked !== docked) setDocked(arm.docked);
-			profilerClose.set(false);
-		});
+	// 2.0 EDIT-05: the dock / float / resize scaffold every dock view shares ($lib/windows/dockWindow.svelte.js)
+	// svelte-ignore state_referenced_locally (popped is fixed for the life of an instance)
+	const win = createDockWindow({
+		key: 'profiler',
+		popped,
+		size: { w: 980, h: 460 },
+		min: { minW: 560, minH: 300 },
+		clamp: 'fixed',
+		open: () => !$profilerClose,
+		show: () => profilerClose.set(false)
 	});
-	const myGroup = $derived($tabGroups.find((g) => g.members.includes('profiler')) ?? null);
-	const effW = $derived(myGroup ? myGroup.rect.width : winW);
-	const effH = $derived(myGroup ? myGroup.rect.height : winH);
-	$effect(() => {
-		if (popped) return; // 70 W2: a popped panel is no dock tab
-		setDockOccupant('profiler', !$profilerClose && docked, $dockHeight);
-		return () => setDockOccupant('profiler', false);
-	});
-	const dockVisible = $derived($dockShownKeys.includes('profiler'));
-
-	const clampH = (/** @type {number} */ h) =>
-		Math.min(Math.max(h || 320, 200), Math.round(window.innerHeight * 0.8));
-	let resizing = $state(false);
-	let winResizing = $state(false);
-	function startResize(/** @type {any} */ e) {
-		resizing = true;
-		e.currentTarget.setPointerCapture(e.pointerId);
-		e.preventDefault();
-	}
-	function doResize(/** @type {any} */ e) {
-		if (resizing) dockHeight.update((h) => clampH(h - e.movementY));
-	}
-	function endResize(/** @type {any} */ e) {
-		if (resizing) {
-			resizing = false;
-			e.currentTarget.releasePointerCapture?.(e.pointerId);
-		}
-	}
-	function startWinResize(/** @type {any} */ e) {
-		winResizing = true;
-		e.currentTarget.setPointerCapture(e.pointerId);
-		e.preventDefault();
-		e.stopPropagation();
-	}
-	function doWinResize(/** @type {any} */ e) {
-		if (!winResizing) return;
-		const baseW = myGroup ? myGroup.rect.width : winW;
-		const baseH = myGroup ? myGroup.rect.height : winH;
-		winW = Math.min(Math.max(560, baseW + e.movementX), window.innerWidth - 8);
-		winH = Math.min(Math.max(300, baseH + e.movementY), window.innerHeight);
-		resizeGroup('profiler', winW, winH);
-	}
-	function endWinResize(/** @type {any} */ e) {
-		if (!winResizing) return;
-		winResizing = false;
-		e.currentTarget.releasePointerCapture?.(e.pointerId);
-		safeStorage.setItem('profilerWinW', String(winW));
-		safeStorage.setItem('profilerWinH', String(winH));
-	}
+	const docked = $derived(win.docked);
+	const myGroup = $derived(win.myGroup);
+	const effW = $derived(win.effW);
+	const effH = $derived(win.effH);
+	const dockVisible = $derived(win.dockVisible);
+	const { setDocked, startResize, doResize, endResize, startWinResize, doWinResize, endWinResize } = win;
 
 	// ---------------------------------------------------------------- recordings
 
@@ -354,7 +279,7 @@
 		wasRecording = id;
 		say(
 			recMode === 'detailed'
-				? `Recording in detail${detailedSecs ? ` for ${detailedSecs} s` : ''} — per-object captures every second cost frame time.`
+				? `Recording in detail${detailedSecs ? ` for ${detailedSecs} s` : ''}. Per-object captures every second cost frame time.`
 				: 'Recording. Stop when you have what you need.'
 		);
 	}
@@ -374,7 +299,7 @@
 			name: `Last 30 s ${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}`
 		});
 		if (!d.frames.length)
-			return say('Nothing recorded yet — the app has not drawn a frame.', 'warn');
+			return say('Nothing recorded yet. The app has not drawn a frame.', 'warn');
 		const id = await saveDocument(d);
 		await refresh();
 		await select('rec:' + id);
@@ -549,11 +474,11 @@
 	/** @param {{uuid: string | null, label: string, scene: boolean}} row */
 	function pick(row) {
 		picked = row.uuid;
-		if (!row.uuid) return say(`${row.label} is a material — pick an object to select it.`);
+		if (!row.uuid) return say(`${row.label} is a material. Pick an object to select it.`);
 		// 41 G17: Settings ▸ "Select picked objects in the scene" off = only the Details tab follows
-		if (!get(profilerPrefs).selectInScene) return say(`${row.label} — its numbers are in Details.`);
+		if (!get(profilerPrefs).selectInScene) return say(`${row.label}: its numbers are in Details.`);
 		const r = selectDrawn(row.uuid);
-		if (r.ok) say(`Selected ${r.name}${r.lod ? ' — its LOD group is in the properties' : ''}.`);
+		if (r.ok) say(`Selected ${r.name}${r.lod ? ', its LOD group is in the properties' : ''}.`);
 		else if (r.reason === 'missing')
 			say(
 				`${row.label} is not in the open scene (the recording was made elsewhere, or it was deleted).`,
@@ -561,7 +486,7 @@
 			);
 		else
 			say(
-				`${row.label} belongs to ${r.owner} — module and editor content cannot be selected.`,
+				`${row.label} belongs to ${r.owner}. Module and editor content cannot be selected.`,
 				'warn'
 			);
 	}
@@ -737,14 +662,14 @@
 				class="tp-seg-btn"
 				id="profiler-mode-light"
 				aria-pressed={recMode === 'light'}
-				title="Frame time, draw calls, triangles and quality — always cheap"
+				title="Frame time, draw calls, triangles and quality: always cheap"
 				onclick={() => (recMode = 'light')}>Light</button
 			>
 			<button
 				class="tp-seg-btn"
 				id="profiler-mode-detailed"
 				aria-pressed={recMode === 'detailed'}
-				title="Also per-object draw attribution and CPU phases — costs frame time"
+				title="Also per-object draw attribution and CPU phases: costs frame time"
 				onclick={() => (recMode = 'detailed')}>Detailed</button
 			>
 		</div>
@@ -925,7 +850,7 @@
 						</div>
 					{:else}
 						<p class="pf-hint">
-							Record a few seconds of the scene — <b>Light</b> costs nothing, <b>Detailed</b> also says
+							Record a few seconds of the scene: <b>Light</b> costs nothing, <b>Detailed</b> also says
 							which objects the draw calls go to. Or import a <code>.tpprof</code>.
 						</p>
 					{/if}

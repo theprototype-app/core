@@ -317,7 +317,7 @@ export const sceneRevision = writable(0);
 
 /** mac-ui-leads-1: THE signal for "an object's `visible` may have flipped". three.js `visible` is a
  * plain field nothing can observe, and it flips by many paths: the row's own eye (a poke), a peer's
- * objectParameters, undo/redo, a multi-edit, a flow effect that rewrites it every frame. Every path
+ * objectparams, undo/redo, a multi-edit, a flow effect that rewrites it every frame. Every path
  * calls `noteVisibility()`, every poke flush bumps it too, and the object list's row and footer read
  * it, so a hidden marker never waits for an unrelated poke. Coalesced to one bump per microtask; a
  * flow effect only calls it when an object's final visibility differs from the last tick. LOCAL. */

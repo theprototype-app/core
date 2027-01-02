@@ -39,7 +39,7 @@ Rows 1-3 come from embedded files (see their own tables below): `TextSelectionSe
 | *(Avatars: Your character / Show everyone as classic heads — see AvatarSettings)* | | | | | | |
 | Theme | `theme` | `theme` | `'dark'` | DEVICE | lib/themes.js:87 | raw theme id (`dark`,`light`,`green`,… or `custom-<ms>`); load-write (applyTheme writes on every set incl. boot, themes.js:116) |
 | Custom theme — Export template | *action* `exportActiveTheme()` | — (downloads a `.theme.json`) | — | — | lib/themes.js:144 | no storage write |
-| Custom theme — Browse… | *action* `importThemeFile(file)` → `customThemes` + `theme` | `customThemes` (+ `theme` set to the new id) | `[]` | DEVICE | lib/themes.js:84 (store), :180 (fn) | JSON array `[{id:'custom-<Date.now()>', name, tokens:{--token: value}}]`; load-write |
+| Custom theme — Browse… | *action* `importThemeFile(file)` → `customThemes` + `theme` | `customThemes` (+ `theme` set to the new id) | `[]` | DEVICE | lib/themes.js:84 (store), :180 (fn) | JSON array `[{id:'custom-<Date.now()>', name, tokens:{--token: value}}]`; load-write Values are checked per token type on import, on load and when a settings file is read (lib/themeTokenValues.js): a colour, or three numbers for the `-rgb` tokens; any other value is left out. |
 | Custom theme — ✕ (per theme) | *action* `removeCustomTheme(id)` | `customThemes`; `theme` → `'dark'` if it was active | — | DEVICE | lib/themes.js:190 | |
 | Game sounds | `gameSoundVolume` | `game:soundVolume` | `0.8` | DEVICE | lib/gameSfx.js:76 | num str 0..1 (step 0.05); load-write |
 | Music | `gameMusicVolume` | `game:musicVolume` | `0.6` | DEVICE | lib/gameMusic.js:46 | num str 0..1; load-write |
@@ -307,8 +307,10 @@ Chrome only (sidebar, accordion wrapper). No setting rows. Persistence: `setting
 
 | Row label | store | storage key | default | scope | defined at | encoding / notes |
 |---|---|---|---|---|---|---|
-| Show touch controls (`#touch-visibility-auto/always/never`) | `touchPrefs.visibility` via `setTouchPrefs` | `touchControlsPrefs` | `'auto'` | DEVICE | lib/touchActions.js:251 (key :217, defaults :219) | JSON `{visibility, showInEdit, haptics, scope}`; setter-only. `scope` (`'game'`) has no row here |
+| Show touch controls (`#touch-visibility-auto/autohide/never`: Shown / Auto-hide / Hidden; a stored `always` still reads, shown as Shown) | `touchPrefs.visibility` via `setTouchPrefs` | `touchControlsPrefs` | `'auto'` | DEVICE | lib/touchActions.js:251 (key :217, defaults :219) | JSON `{visibility, showInEdit, haptics, scope}`; setter-only. `scope` (`'game'`) has no row here |
 | Show in edit (`#touch-show-in-edit`) | `touchPrefs.showInEdit` | `touchControlsPrefs` | `false` | DEVICE | lib/touchActions.js:251 | |
+| Show the exit button (`#touch-show-exit`) | `touchPrefs.showExit` | `touchControlsPrefs` | `true` | DEVICE | lib/touchActions.js | play-hud-options: the X in Play on a touch screen, no longer hidden with the controls |
+| Show the centre dot (`#touch-show-dot`) | `touchPrefs.showDot` | `touchControlsPrefs` | `true` | DEVICE | lib/touchActions.js | play-hud-options: PlayReticle's dot and ring, every device |
 | ~~Haptic tick (`#touch-haptics`)~~ (103: replaced by Touch feedback) | `touchPrefs.haptics` | `touchControlsPrefs` | `true` | DEVICE | lib/touchActions.js | READ ONLY by the Touch feedback migration (on -> Light, off -> Off); no row writes it any more |
 | Touch feedback (`#touch-feedback-level-off/light/medium/strong`) | `uiHapticPrefs.level` via `setUiHapticPrefs` | `ui:touchFeedback` | `'light'` (`'off'` under reduced motion) | DEVICE | lib/uiHaptics.js | JSON `{level, buttons, values, snap, gestures}`; absent = migrate the old switch; the category reset writes `{}` |
 | Buttons and switches / Sliders and values / Snapping / Gestures (`#touch-feedback-buttons/values/snap/gestures`) | `uiHapticPrefs.<kind>` | `ui:touchFeedback` | `true` | DEVICE | lib/uiHaptics.js | hidden with a reason where the device cannot vibrate (iPhone, no touch screen) |
@@ -345,14 +347,14 @@ Each row writes through the row's `set()`; `put(store, key, v)` (settingsSchema.
 | Peer hands (`#vr-set-peerHands`) | `peerHandStyle` | `peerHandStyle` | `'hands'` | DEVICE | schema :219; stores/sceneStore.js:173 | `'model'`\|`'hands'`\|`'spheres'`; load-write |
 | Passthrough (`#passthrough-toggle`, red switch) | `vrPassthrough` | `vrPassthrough` | `false` | DEVICE | schema :235; stores/sceneStore.js:125 | bool str (put) + toast |
 | Selection wireframe (`#vr-set-wireframe`) | `vrWireframeSelection` | **`vrWireframe`** | `true` | DEVICE | schema :249; stores/sceneStore.js:208 | bool str, read `!== 'false'` (put) |
-| Reset panel positions (`#vr-set-resetPanels`, action button) | *action* `resetWindowPoses()` + toast | removes `vrWindowPoses` | — | DEVICE | schema :250; lib/vrWindowPoses.js:53 | |
-| Game HUD (`#vr-set-gameHud`) | `vrHudPlacement` via `setVrHudPlacement` | `vr:hudPlacement` | `'head'` | DEVICE | schema :252; lib/vrHudPrefs.js:37 (key :9) | `'head'`\|`'world'`\|`'wrist'`; setter-only. Migration: absent and legacy `vr:gameStrip === 'false'` ⇒ `'wrist'` |
-| Game HUD size (`#vr-set-gameHudSize`) | `vrHudSize` via `setVrHudSize` | `vr:hudSize` | `'medium'` | DEVICE | schema :268; lib/vrHudPrefs.js:39 | `'small'`\|`'medium'`\|`'large'`; setter-only |
-| Button hints (`#vr-set-gameHudHints`) | `vrHudHints` via `setVrHudHints` | `vr:hudHints` | `true` | DEVICE | schema :283; lib/vrHudPrefs.js:41 | bool str, read `!== 'false'`; setter-only |
+| Reset panel positions (`#vr-set-resetPanels`, action button) | *action* `resetWindowPoses()` + toast | removes `vrWindowPoses` | — | DEVICE | schema :250; lib/vr/vrWindowPoses.js:53 | |
+| Game HUD (`#vr-set-gameHud`) | `vrHudPlacement` via `setVrHudPlacement` | `vr:hudPlacement` | `'head'` | DEVICE | schema :252; lib/vr/vrHudPrefs.js:37 (key :9) | `'head'`\|`'world'`\|`'wrist'`; setter-only. Migration: absent and legacy `vr:gameStrip === 'false'` ⇒ `'wrist'` |
+| Game HUD size (`#vr-set-gameHudSize`) | `vrHudSize` via `setVrHudSize` | `vr:hudSize` | `'medium'` | DEVICE | schema :268; lib/vr/vrHudPrefs.js:39 | `'small'`\|`'medium'`\|`'large'`; setter-only |
+| Button hints (`#vr-set-gameHudHints`) | `vrHudHints` via `setVrHudHints` | `vr:hudHints` | `true` | DEVICE | schema :283; lib/vr/vrHudPrefs.js:41 | bool str, read `!== 'false'`; setter-only |
 | Hold to move vertex (`#vr-set-vertexHold`) | `vrVertexHold` | `vrVertexHold` | `true` | DEVICE | schema :302; stores/sceneStore.js:116 | bool str, read `!== 'false'` (put) |
 | Sleeve palette (`#vr-set-sleeve`) | `vrSleeveEnabled` | `vrSleeveEnabled` | `false` | DEVICE | schema :303; stores/sceneStore.js:111 | bool str (put) |
-| Face edit limit (`#vr-set-faceCap`, free number ≥ 10 on desktop) | `vrFaceCap` | `vrFaceCap` | `2500` (`VR_FACE_CAP`) | DEVICE | schema :305; lib/faceEdit.js:110 (const :107) | num str (int); load-write |
-| Vertex edit limit (`#vr-set-vertexCap`, free number ≥ 10) | `vrVertexCap` | `vrVertexCap` | `800` (`VR_VERTEX_CAP`) | DEVICE | schema :316; lib/meshEdit.js:1779 (const :1776) | num str (int); load-write |
+| Face edit limit (`#vr-set-faceCap`, free number ≥ 10 on desktop) | `vrFaceCap` | `vrFaceCap` | `5000` (`VR_FACE_CAP`; a stored old default 2500 follows it) | DEVICE | schema :305; lib/faceEdit.js:110 (const :107) | num str (int); load-write |
+| Vertex edit limit (`#vr-set-vertexCap`, free number ≥ 10) | `vrVertexCap` | `vrVertexCap` | `1600` (`VR_VERTEX_CAP`; a stored old default 500/800 follows it) | DEVICE | schema :316; lib/meshEdit.js:1779 (const :1776) | num str (int); load-write |
 
 ## AiSttSettings.svelte (inside Tools & connections ▸ Voice typing ▸ Set up)
 
@@ -364,6 +366,16 @@ Each row writes through the row's `set()`; `put(store, key, v)` (settingsSchema.
 | — Model (`#ai-stt-model`) | `sttConfig.model` | `aiStt` | `'whisper-1'` | DEVICE | lib/ai/stt.js:64 | empty ⇒ preset default |
 | — Language hint (`#ai-stt-language`) | `sttConfig.language` | `aiStt` | `''` | DEVICE | lib/ai/stt.js:64 | |
 | — Test connection (`#ai-stt-test`) | *action* `transcribe(silentWav())` | none | — | — | lib/ai/stt.js:102 | |
+| Speak replies (`#ai-tts-speak`; the speaker button in the AI window and the VR AI panel) | `speakReplies` (custom store: `set(bool)`) | `aiSpeak` | off (absent) | DEVICE | lib/ai/aiState.js | `'1'` / `'0'`; AI-reachable as the `speak_replies` preference row |
+| Always show details line (`#ai-reply-details`) | `replyStats` (custom store: `set(bool)`) | `aiReplyStats` | off (absent) | DEVICE | lib/ai/aiState.js | `'1'` / `'0'`; AI-reachable as the `reply_details` preference row. The provider's raw answer shown by Details is never stored (stripped from saved chats) |
+| Thinking, Thinking budget, Stop after silence (chat provider form) | `aiProviders` rows: `thinking`, `thinkingBudget`, `idleSec` | inside the providers key | absent (Default / none / 180 s) | DEVICE | lib/ai/providers.js | kept only when set; `thinking` of the active provider is AI-reachable as `thinking_effort` |
+| Voice engine (`#ai-tts-preset`) | `ttsConfig.preset` via `applyTtsPreset(preset)` | `aiTts` | `'browser'` | DEVICE | lib/ai/tts.js | JSON `{preset, baseUrl, apiKey, format, speed, length, voices: {en: {model, voice}, ru: {model, voice}}}` (normalized); setter-only; loads with the assistant (`aiState.loadSpeech()`), never on boot |
+| — Base URL (`#ai-tts-base`) | `ttsConfig.baseUrl` via `setTtsConfig` | `aiTts` | `''` (OpenAI preset: `'https://api.openai.com/v1'`) | DEVICE | lib/ai/tts.js | trailing `/` and a pasted `/audio/speech` tail stripped |
+| — API key (`#ai-tts-key`) | `ttsConfig.apiKey` | `aiTts` | `''` | DEVICE | lib/ai/tts.js | plaintext; registered as a secret source for diagnostics; kept by the AI category reset |
+| — Models and voices, per language | `ttsConfig.voices.<lang>` via `setTtsVoice(lang, {model, voice})` | `aiTts` | preset defaults | DEVICE | lib/ai/tts.js | browser engine: `voice` = a system voice name, `''` = best match for the language |
+| — Speed (`#ai-tts-speed`) / How much to say (`#ai-tts-length`) / Audio format (`#ai-tts-format`) | `ttsConfig.speed` / `.length` / `.format` | `aiTts` | `1` / `'short'` / `'mp3'` | DEVICE | lib/ai/tts.js | length `'short'` \| `'full'`; format one of mp3, wav, opus, flac, aac |
+| I am wearing headphones (`#ai-hf-headphones`; the same switch is `#ai-headphones` in the AI window while hands-free is on) | `handsFree.headphones` via `setHeadphones(on)` | `aiHandsFree` (`headphones`) | `false` | DEVICE | lib/ai/handsFree.js | json `{headphones, seen}`; the self-hearing guard writes `false` itself (two self-heard interruptions in 60 s); never AI-reachable |
+| *(no row)* the hands-free first-start text was agreed to | — | `aiHandsFree` (`seen`) | `false` | DEVICE | lib/ai/handsFree.js | set by Start in the AI window; the hands-free MODE itself is never stored (a reload starts with it off) |
 
 ## ExportSettingsSection.svelte (Export)
 

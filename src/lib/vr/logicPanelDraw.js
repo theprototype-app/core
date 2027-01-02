@@ -595,7 +595,7 @@ export function drawLogicPad(g, view, opts) {
 			g.fillStyle = C.dim;
 			g.font = '400 26px system-ui, sans-serif';
 			g.textAlign = 'center';
-			g.fillText('No values to set here — wire it, or', W / 2, 330);
+			g.fillText('No values to set here. Wire it, or', W / 2, 330);
 			g.fillText('open it on the desktop', W / 2, 370);
 		}
 		g.font = '500 28px system-ui, sans-serif';

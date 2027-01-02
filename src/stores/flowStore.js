@@ -3,6 +3,7 @@ import { safeStorage } from '../lib/safeStorage';
 import { loadFlowViews } from '../lib/flowView';
 import { objectsGroup } from './sceneStore';
 import { cleanFlowNode, cleanFlowEdge } from '../lib/flowClean.js';
+import { upgradeGraphNodes, liveDefinitionOf, versionKeyOf, takeLiveRuns } from '../lib/nodes/nodeVersions.js';
 // 102b-flows: the selector's boot half rides in THIS module's chunk (it is ~0.8 KB; as a chunk of its own
 // its name joined every lazy import's preload list, ~20 B in each of a hundred boot chunks)
 export { resolveTargets } from '../lib/selectorPick.js';
@@ -97,11 +98,6 @@ export function setActiveGraph(id) {
 	if (current === id) return;
 	activeGraphId.set(id);
 	pushViewFromGraph(id);
-}
-
-/** Re-push the active graph into the view (after out-of-band store writes). */
-export function refreshActiveView() {
-	pushViewFromGraph(get(activeGraphId));
 }
 
 /**
@@ -256,6 +252,15 @@ export function withDataType(node) {
 	return { ...node, data: { ...node.data, type: node.type } };
 }
 
+/** A payload's node as the store keeps it: cleaned, `data.type` filled, a copy, no run-time tag. @param {any} node */
+function ownNode(node) {
+	const out = withDataType(cleanFlowNode(node));
+	if (!out || typeof out !== 'object') return out;
+	const own = out === node ? { ...node } : out;
+	delete own.__graph;
+	return own;
+}
+
 /**
  * Replace all graph documents (session/autosave restore). Resets the editor to
  * the scene graph.
@@ -271,7 +276,11 @@ export function restoreGraphs(graphs, opts = {}) {
 	const next = { [SCENE_GRAPH]: { nodes: [], edges: [] } };
 	for (const [graphId, graph] of Object.entries(graphs ?? {})) {
 		// a file's graphs: only what the app itself writes reaches the editor (flowClean.js)
-		next[graphId] = { nodes: (graph.nodes ?? []).map((n) => withDataType(cleanFlowNode(n))), edges: (graph.edges ?? []).map(cleanFlowEdge) };
+		// THE STORE OWNS ITS NODES: each one is a copy, never the payload's own object. The run-time
+		// `__graph` tag (allNodes, above) is written on the store's node, and on an adopted object it
+		// showed up in the payload the caller still held (two saves of one scene then differed by it
+		// when the first was applied in between). A tag a payload already carries is dropped here.
+		next[graphId] = { nodes: (graph.nodes ?? []).map(ownNode), edges: (graph.edges ?? []).map(cleanFlowEdge) };
 	}
 	flowGraphs.set(next);
 	activeGraphId.set(SCENE_GRAPH);
@@ -304,8 +313,35 @@ export const mutedFlowObjects = writable([]);
 
 // live output value of each value/logic node (133), for the on-card readouts --
 // the runtime writes it ~6/s; nodeId -> number | boolean | [x,y,z] | string
+// Working it out costs a run of every value node, so the runtime skips it while nobody reads: a READ (a
+// subscriber, or svelte's `get`) first asks the runtime for the readout it still owes, and keeps the readouts
+// coming for as long as it goes on.
+const flowValuesStore = writable(/** @type {Record<string, any>} */ ({}));
+const READ_KEEPS_MS = 5000;
+let valueReaders = 0;
+let valuesReadAt = -Infinity;
+/** @type {() => void} */ let settleValues = () => {};
 /** @type {import('svelte/store').Writable<Record<string, any>>} */
-export const flowValues = writable({});
+export const flowValues = {
+	set: flowValuesStore.set,
+	update: flowValuesStore.update,
+	subscribe(run, invalidate) {
+		valuesReadAt = performance.now();
+		settleValues();
+		const off = flowValuesStore.subscribe(run, invalidate);
+		valueReaders++;
+		let live = true;
+		return () => {
+			if (live) valueReaders--;
+			live = false;
+			off();
+		};
+	}
+};
+/** is the readout read now, or was it a moment ago? */
+export const flowValuesWanted = () => valueReaders > 0 || performance.now() - valuesReadAt < READ_KEEPS_MS;
+/** @param {() => void} fn publishes the readout the runtime owes, before a new reader gets the value */
+export const onFlowValuesRead = (fn) => void (settleValues = fn);
 
 // event-node state (134): OnClick/Counter ride replicated trigger messages, not
 // streamed state. nodeId -> { count, lastT } (lastT = shared synced time of the
@@ -323,7 +359,7 @@ export const syncedAnimations = writable(
 	typeof localStorage === 'undefined' || safeStorage.getItem('syncedAnimations') !== 'false'
 );
 
-// user-designed node definitions ({id, name, params, code}), replicated
+// the palette's Custom entries a module ships ({id, name, params, code}): session-only, local (lib/customNodes.js)
 /** @type {import('svelte/store').Writable<any[]>} */
 export const customNodeDefs = writable([]);
 
@@ -335,7 +371,7 @@ export const scriptEditorOpen = writable(null);
 /** @type {import('svelte/store').Writable<{id: string, graphId: string} | null>} */
 export const behaviourViewOpen = writable(null);
 
-// node designer modal: def being edited (null = closed, 'new' = create)
+// node designer modal: { nodeId } = edit that code node, { create } = make one (null = closed)
 /** @type {import('svelte/store').Writable<any>} */
 export const nodeDesignerOpen = writable(null);
 
@@ -346,3 +382,22 @@ export const scriptErrors = writable({});
 // error: the node keeps running its last good code). Beside scriptErrors, set by codeWorkspace.
 /** @type {import('svelte/store').Writable<Record<string, string>>} */
 export const scriptFileErrors = writable({});
+
+/**
+ * FORM-23: a module's node types (and the definitions it ships) are known only after the door, so
+ * their steps run here, over every live graph, the first time they register on this page. Local and
+ * unrecorded, like the door: every peer with the module takes the same steps from the same data.
+ * @param {string[]} keys `type`, or `def:<defId>` (nodeVersions.versionKeyOf) @returns {number} nodes changed
+ */
+export function upgradeLiveNodes(keys) {
+	const want = new Set(takeLiveRuns(keys));
+	if (!want.size) return 0;
+	const all = get(flowGraphs);
+	const next = upgradeGraphNodes(all, (node) => (want.has(versionKeyOf(node)) ? liveDefinitionOf(node) : null));
+	if (next === all) return 0;
+	let changed = 0;
+	for (const [id, g] of Object.entries(next)) if (g !== all[id]) changed += g.nodes.filter((/** @type {any} */ n, /** @type {number} */ i) => n !== all[id].nodes[i]).length;
+	flowGraphs.set(next);
+	pushViewFromGraph(get(activeGraphId));
+	return changed;
+}

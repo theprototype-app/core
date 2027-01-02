@@ -107,13 +107,13 @@ h.run(async () => {
 			// node (must be rejected per-item), then stop.
 			if (toolMsgs.length === 0) return answer(route, call('set_physics', { updates: [{ uuid: 'whatever', mode: 'static' }] }));
 			if (toolMsgs.length === 1)
-				return answer(route, call('create_flow_nodes', { graph: 'scene', nodes: [{ type: 'mass' }, { type: 'spin' }] }));
+				return answer(route, call('create_flow_nodes', { graph: 'scene', text: 'n1 = mass\nn2 = spin' }));
 			return answer(route, { role: 'assistant', content: 'Gating checked.' });
 		}
 		if (scenario === 'repair') {
 			// invented tool name carrying nodes[] args — repair must route it
 			if (toolMsgs.length === 0)
-				return answer(route, call('add_behavior', { graph: 'scene', nodes: [{ type: 'rotate', data: { speed: 3 } }] }));
+				return answer(route, call('add_behavior', { graph: 'scene', text: 'n1 = rotate {speed: 3}' }));
 			return answer(route, { role: 'assistant', content: 'Behavior added.' });
 		}
 
@@ -146,13 +146,7 @@ h.run(async () => {
 				route,
 				call('create_flow_nodes', {
 					graph: groupUuid,
-					nodes: [
-						{
-							ref: 'walk',
-							type: 'pathpatrol',
-							data: { points: [[2, 0.6, 2], [-2, 0.6, 2], [-2, 0.6, -2], [2, 0.6, -2]], speed: 1.5 }
-						}
-					]
+					text: 'walk = pathpatrol {points: [[2, 0.6, 2], [-2, 0.6, 2], [-2, 0.6, -2], [2, 0.6, -2]], speed: 1.5}'
 				})
 			);
 		}
@@ -160,7 +154,7 @@ h.run(async () => {
 			const legUuid = results[0]?.created?.find((c) => c.name === 'LegL')?.uuid;
 			return answer(
 				route,
-				call('create_flow_nodes', { graph: legUuid, nodes: [{ ref: 'b', type: 'bounce', data: { amplitude: 0.3, speed: 4 } }] })
+				call('create_flow_nodes', { graph: legUuid, text: 'b = bounce {amplitude: 0.3, speed: 4}' })
 			);
 		}
 		if (step === 4)
@@ -169,11 +163,7 @@ h.run(async () => {
 				route,
 				call('create_flow_nodes', {
 					graph: 'scene',
-					nodes: [
-						{ ref: 'n', type: 'number', data: { value: 2 } },
-						{ ref: 'm', type: 'math', data: { op: 'add' } }
-					],
-					edges: [{ from: 'n', to: 'm', toHandle: 'a' }]
+					text: 'n = number {value: 2}\nm = math {op: "add"}\nn -> m.a'
 				})
 			);
 		if (step === 5) {
@@ -267,7 +257,7 @@ h.run(async () => {
 	await h.eventually(() => simulating(A), (s) => s === true, 'simulation is running', 30000);
 
 	const sent = await A.page.evaluate(() => window.__sent);
-	for (const type of ['create', 'group', 'graphcreate', 'nodecreate', 'edgecreate', 'nodedata', 'objectParameters', 'jointcreate', 'simulate']) {
+	for (const type of ['object', 'group', 'graphcreate', 'nodecreate', 'edgecreate', 'nodedata', 'objectparams', 'jointcreate', 'simulate']) {
 		h.check(sent.includes(type), 'broadcast captured: ' + type);
 	}
 
@@ -317,7 +307,7 @@ h.run(async () => {
 		'set_physics returned the disabled error'
 	);
 	const sentGated = await A.page.evaluate(() => window.__sent);
-	h.check(!sentGated.includes('objectParameters'), 'no physics broadcast while gated');
+	h.check(!sentGated.includes('objectparams'), 'no physics broadcast while gated');
 	const sceneGraph = (await graphsSnapshot(A)).scene;
 	h.check(!(sceneGraph?.nodes ?? []).some((n) => n.type === 'mass'), 'mass node rejected while gated');
 	h.check((sceneGraph?.nodes ?? []).some((n) => n.type === 'spin'), 'non-physics node in the same call still created');

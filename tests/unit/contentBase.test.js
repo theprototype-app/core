@@ -20,9 +20,9 @@ import { contentBase } from '../../src/lib/contentBase.js';
 const SRC = resolve(__dirname, '../../src/lib');
 /** what jsDelivr treats as a version: an optional v, then dotted digits and nothing else */
 const SEMVER_LIKE = /^v?\d+(\.\d+)*$/;
-const SCENES_DEFAULT = 'https://cdn.jsdelivr.net/gh/theprototype-app/scenes@format-2';
+const SCENES_DEFAULT = 'https://cdn.jsdelivr.net/gh/theprototype-app/scenes@format-3';
 const PACKS_DEFAULT = 'https://cdn.jsdelivr.net/gh/theprototype-app/packs@format-1';
-const MODULES_DEFAULT = 'https://cdn.jsdelivr.net/gh/theprototype-app/modules@format-1';
+const MODULES_DEFAULT = 'https://cdn.jsdelivr.net/gh/theprototype-app/modules@format-2';
 
 /** the string literal a consumer hands `contentBase()` as its fallback
  * @param {string} file @param {string} constName */
@@ -56,12 +56,12 @@ describe('contentBase', () => {
 		expect(contentBase(42, PACKS_DEFAULT)).toBe(PACKS_DEFAULT);
 	});
 
-	it('the scenes default is scenes@format-2 and the packs default is packs@format-1', () => {
+	it('the scenes default is scenes@format-3 and the packs default is packs@format-1', () => {
 		expect(fallbackOf('sceneTemplates.js', 'SCENES_BASE')).toBe(SCENES_DEFAULT);
 		expect(fallbackOf('packs.js', 'PACKS_BASE')).toBe(PACKS_DEFAULT);
 	});
 
-	it('the modules default is the moving tag modules@format-1, not @main (1.27, 21-C risk 6)', () => {
+	it('the modules default is the moving tag modules@format-2, not @main (1.27, 21-C risk 6)', () => {
 		expect(fallbackOf('moduleGallery.js', 'MODULES_BASE')).toBe(MODULES_DEFAULT);
 	});
 

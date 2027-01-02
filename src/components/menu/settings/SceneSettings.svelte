@@ -29,6 +29,8 @@
 		'wireframe colour': ['wireframe color', 'wireframe'],
 		'selection outline colour': ['selection outline color', 'outline', 'selection'],
 		'edit mesh wireframe colour': ['edit mesh wireframe', 'mesh', 'edges'],
+		'vertex dot size': ['dots', 'handles', 'points', 'mesh'],
+		'show triangulation': ['triangles', 'diagonals', 'mesh', 'wire'],
 		'reset line colours': ['reset line colors', 'colors', 'colours']
 	};
 	for (const [row, words] of Object.entries(ROW_WORDS)) registerSettingsKeywords(row, words);
@@ -63,6 +65,8 @@
 	import { shadowQuality } from '$lib/lightParams';
 	import { autoQuality, qualityPreset } from '$lib/qualityGovernor';
 	import { lodEnabled } from '$lib/lod';
+	import { vertexHandleScale } from '$lib/meshEdit';
+	import { meshEditTriWire } from '$lib/faceEditState';
 	import { kitInstancingEnabled } from '$lib/kitInstancing';
 	import { spatialVoice } from '$lib/voiceChat';
 	import { pingColor, pingSound } from '$lib/ping';
@@ -102,7 +106,7 @@
 	const DOUBLE_CLICK = [
 		{ value: 'properties', label: 'Properties', title: 'Open the object’s properties (default)' },
 		{ value: 'meshedit', label: 'Edit mesh', title: 'Jump straight into vertex / edge / face editing' },
-		{ value: 'isolate', label: 'Isolate', title: 'Frame it and hide everything else until Esc' },
+		{ value: 'isolate', label: 'Isolate', title: 'Frame it and hide everything else until you leave it' },
 		{ value: 'sametype', label: 'Same type', title: 'Select every object of the same kind' }
 	];
 	const ANGLES = [
@@ -152,13 +156,13 @@
 		<SettingRow id="row-scene-shadow-quality" label="Scene shadow quality" description="What the open scene asks for, for everyone: Off, Basic, Soft or Far. Set in Configure Scene ▸ Lights; this device draws it within the cap above.">
 			<Button id="open-scene-shadow-quality" size="sm" variant="outline" text="Open" title="Configure Scene ▸ Lights ▸ Shadow quality" onclick={() => { settingsOpen.set(false); openSceneSection('Lights'); }} />
 		</SettingRow>
-		<SettingRow id="row-auto-quality" label="Reduce quality when the scene is heavy" description="Below 30 frames a second, drops shadows, then resolution, then effects — and gives them back.">
+		<SettingRow id="row-auto-quality" label="Reduce quality when the scene is heavy" description="Below 30 frames a second, drops shadows, then resolution, then effects, and gives them back.">
 			<Toggle id="auto-quality" label="Reduce quality when the scene is heavy" bind:checked={$autoQuality} />
 		</SettingRow>
 		<SettingRow id="row-lod" label="Simplify distant models" description="Draws a lighter version of a dense model when it is far away. The scene itself never changes.">
 			<Toggle id="lod-enabled" label="Simplify distant models" bind:checked={$lodEnabled} />
 		</SettingRow>
-		<SettingRow id="row-kit-instancing" label="Draw repeated kit pieces together" description="Every copy of one pack piece is drawn in one go — what keeps a kit level inside a headset’s budget.">
+		<SettingRow id="row-kit-instancing" label="Draw repeated kit pieces together" description="Every copy of one pack piece is drawn in one go. That is what keeps a kit level inside a headset’s budget.">
 			<Toggle id="kit-instancing" label="Draw repeated kit pieces together" bind:checked={$kitInstancingEnabled} />
 		</SettingRow>
 		<ScatterDetailSetting />
@@ -202,7 +206,7 @@
 		<SettingRow id="row-autosave" label="Autosave" description="Keeps a copy of your work on this device, offered back after a crash or reload.">
 			<Toggle id="autosave" label="Autosave" bind:checked={$autosaveEnabled} />
 		</SettingRow>
-		<SettingRow id="row-auto-restore" label="Auto-restore on load" description="Restores that copy at startup instead of asking — only into an empty scene.">
+		<SettingRow id="row-auto-restore" label="Auto-restore on load" description="Restores that copy at startup instead of asking, and only into an empty scene.">
 			<Toggle id="auto-restore" label="Auto-restore on load" bind:checked={$autoRestoreEnabled} />
 		</SettingRow>
 		<CheckpointSettings />
@@ -236,7 +240,7 @@
 		<SettingRow id="row-dup-shader" label="Carry shader graph" description="A copy of a shader-driven object gets its own graph to edit.">
 			<Toggle id="dup-carry-shader" label="Carry shader graph" bind:checked={$duplicateCarriesShader} />
 		</SettingRow>
-		<SettingRow id="row-share-materials" label="Share materials" badge="Shared" description="A copy and its original share one material, so an edit to either changes both — for everyone.">
+		<SettingRow id="row-share-materials" label="Share materials" badge="Shared" description="A copy and its original share one material, so an edit to either changes both, for everyone.">
 			<Toggle id="share-materials" label="Share materials" bind:checked={$shareDuplicatedMaterials} />
 		</SettingRow>
 	</Section>
@@ -259,6 +263,13 @@
 			{#if !editWireAuto}
 				<input type="color" id="edit-wire-color" class="settings-color" aria-label="Edit mesh wireframe colour" value={$viewPrefs.editWireColor} oninput={(e) => setViewPrefs({ editWireColor: e.currentTarget.value })} />
 			{/if}
+		</SettingRow>
+		<SettingRow id="row-vertex-dot" label="Vertex dot size" description="The dots on a mesh in Vertex mode, as a multiple of their usual size. Also in the mesh toolbar.">
+			<input id="vertex-dot-size" class="settings-num" type="range" min="0.2" max="3" step="0.1" aria-label="Vertex dot size" value={$vertexHandleScale} oninput={(e) => vertexHandleScale.set(Number(e.currentTarget.value))} />
+			<span class="settings-unit">{$vertexHandleScale.toFixed(1)}x</span>
+		</SettingRow>
+		<SettingRow id="row-tri-wire" label="Show triangulation" description="Edit Mesh draws every triangle edge, diagonals included, instead of the quad structure.">
+			<Toggle id="tri-wire" label="Show triangulation" checked={$meshEditTriWire} onchange={(v) => meshEditTriWire.set(v)} />
 		</SettingRow>
 		<SettingRow id="row-reset-colors" label="Reset line colours" description={'Back to ' + DEFAULT_VIEW_PREFS.wireColor + ' / ' + DEFAULT_VIEW_PREFS.outlineColor + ' / auto.'}>
 			<Button

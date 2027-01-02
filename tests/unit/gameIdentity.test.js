@@ -9,8 +9,11 @@ import {
 	gameFields,
 	forkPayloadGame,
 	newGameId,
-	GAME_ID_RE
+	GAME_ID_RE,
+	noteSceneLeft
 } from '../../src/lib/gameIdentity.js';
+import { publishedLink } from '../../src/lib/export/exportStores.js';
+import { momentLogoLabel } from '../../src/lib/moment/momentCore.js';
 import { badgeHref, badgeRefFor } from '../../src/lib/export/badge.js';
 import { embedSourceUrl } from '../../src/lib/export/exportCore.js';
 import { normalizeExportConfig } from '../../src/lib/export/exportBoot.js';
@@ -152,5 +155,44 @@ describe('the badge counts g + b + src', () => {
 		expect(embedSourceUrl('https://theprototype.app/p/abc123')).toBe('https://theprototype.app/p/abc123?src=embed');
 		expect(embedSourceUrl('https://example.com/game/')).toBe('https://example.com/game/');
 		expect(embedSourceUrl('not a url')).toBe('not a url');
+	});
+});
+
+// published-link-scene: what the cloud plugin last published belongs to the scene it was published
+// from. Opening another scene (a file, a template, a community game, a restore, travel: all go
+// through noteLoadedGame) or taking the host's scene as a joiner (noteSceneLeft) forgets it, so the
+// Embed preset and the clip's Big label never show the previous scene's link. A save keeps it.
+describe('the published link belongs to the scene it was published from', () => {
+	const LINK = { id: 'abc', title: 'Old Castle', playUrl: 'https://theprototype.app/p/abc', pageUrl: 'https://theprototype.app/s/abc' };
+	beforeEach(() => publishedLink.set(LINK));
+
+	it('opening another scene clears it', () => {
+		noteLoadedGame({ id: 's2', name: 'Other', gameId: 'g-other' });
+		expect(get(publishedLink)).toBe(null);
+	});
+	it('opening a scene with no id at all (a New scene, an old file) clears it too', () => {
+		noteLoadedGame({ id: 's3', name: 'New scene' });
+		expect(get(publishedLink)).toBe(null);
+	});
+	it('a template or community open (primed) clears it', () => {
+		primeLoadOrigin('s4', { remote: true, template: 'kart' });
+		noteLoadedGame({ id: 's4', gameId: 'g-community' });
+		expect(get(publishedLink)).toBe(null);
+	});
+	it('a joiner taking the host\'s scene clears it', () => {
+		noteSceneLeft();
+		expect(get(publishedLink)).toBe(null);
+	});
+	it('a save, an export id or a fork of THIS scene keeps it', () => {
+		ensureGameId();
+		forkGameId();
+		gameFields();
+		expect(get(publishedLink)).toEqual(LINK);
+	});
+	it('the Big label then reads the opened scene, not the old link', () => {
+		expect(momentLogoLabel({ published: get(publishedLink), exported: '', opened: 'Other' })).toContain('Old Castle');
+		noteLoadedGame({ id: 's5', name: 'Other' });
+		const label = momentLogoLabel({ published: get(publishedLink), exported: '', opened: 'Other' });
+		expect(label).toBe('Other');
 	});
 });

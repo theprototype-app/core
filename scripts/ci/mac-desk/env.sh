@@ -7,7 +7,7 @@
 #
 # Knobs (all optional): THEPROTOTYPE_SIBLINGS; MAC_E2E_ENV = a host env file to source first (e.g. one that sets
 # E2E_CHROMIUM_EXTRA_ARGS); MAC_DESK_STATE (default ~/.local/state/theprototype/mac-desk) holds deck-paths/, the
-# folder the preload sends /home/deck/... writes to. BATTERY_STATE is the caller's (battery-desk's default if unset).
+# folder the preload sends /home/<user>/... writes to. BATTERY_STATE is the caller's (battery-desk's default if unset).
 _T="$(cd "${1:?tree}" && pwd)"; _N="${2:?N}"
 _H="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"   # bash, or zsh ($0 is the sourced file)
 _W="${THEPROTOTYPE_SIBLINGS:-$(dirname "$_T")}"; _S="$_W/scenes"; _G="$_S/games"
@@ -20,7 +20,8 @@ for _g in dungeon-realms:DUNGEON_REALMS escape-room:ESCAPE football:FOOTBALL jam
          mini-golf:MINIGOLF sky-run:SKY_RUN stars-room:STARS_ROOM target-toss:TARGET_TOSS towers:TOWERS \
          untangle:UNTANGLE waves:WAVES race:RACE; do export "${_g#*:}_TPSCENE=$_G/${_g%%:*}/scene.tpscene"; done
 export JELLY_TPSCENE=$_S/examples/jelly-room/scene.tpscene TANK_TPSCENE=$_S/examples/fluid-tank-toy/scene.tpscene \
-       POOL_TPSCENE=$_S/examples/pool-party/scene.tpscene
+       POOL_TPSCENE=$_S/examples/pool-party/scene.tpscene \
+       PRODUCT_TPSCENE=$_S/templates/product-shot/scene.tpscene
 # desk.peer-self: the self-hosted signaling box the tree's .env names (built from it, never printed)
 PEER_CONFIG_SELF="$(node -e '
 const f=process.argv[1];if(!require("fs").existsSync(f))process.exit(0);

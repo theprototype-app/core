@@ -20,6 +20,8 @@ export const DEFAULT_CAMERA = {
 	kind: 'perspective',
 	/** vertical FOV in degrees (perspective) */
 	fov: 50,
+	/** 2.11: vertical FOV while a player holds a phone upright in Play (0 = the same) */
+	uprightFov: 0,
 	/** half-height in world units (orthographic) */
 	orthoSize: 5,
 	near: 0.1,
@@ -71,9 +73,11 @@ export function findCameraObject(uuid) {
 
 /**
  * THE write path for camera settings — mirrors `setPhysicsFor` (CL-A): one props
- * history entry, one replicated `objectParameters` message, and a poke so the
+ * history entry, one replicated `objectparams` message, and a poke so the
  * viz + any live preview rebuild.
- * @param {string} uuid @param {Partial<typeof DEFAULT_CAMERA>} patch
+ * 77 L1: the patch may carry the lens fields too (focus, aperture, focusTarget, focusPoint,
+ * focusPull — filmLookCore), which ride the same message and undo entry.
+ * @param {string} uuid @param {Partial<typeof DEFAULT_CAMERA> & Record<string, any>} patch
  */
 export function setCameraFor(uuid, patch) {
 	const object = findCameraObject(uuid);
@@ -84,13 +88,13 @@ export function setCameraFor(uuid, patch) {
 	recordEntry({ kind: 'props', uuid, before: { camera: before }, after: { camera: next } });
 	/** @type {any} */
 	const peer = get(peers);
-	if (peer) peer.send({ type: 'objectParameters', parameter: 'camera', uuid, camera: next });
+	if (peer) peer.send({ type: 'objectparams', parameter: 'camera', uuid, camera: next });
 	// THREE trees are not reactive — poke so the list/viz/preview see it
 	pokeScene();
 	return next;
 }
 
-/** Applier for a remote `objectParameters` camera write. @param {any} data */
+/** Applier for a remote `objectparams` camera write. @param {any} data */
 export function applyRemoteCamera(data) {
 	const object = get(objectsGroup)?.getObjectByProperty('uuid', data.uuid);
 	if (!object) return;
@@ -174,23 +178,9 @@ export function setCameraFromView(uuid) {
 	else pokeScene();
 }
 
-/**
- * Render ONE frame through a camera object and download it (no preview needed).
- * Renders into an offscreen target at the framing aspect, so the file matches
- * what the guide shows rather than the current window shape.
- * @param {string} uuid @param {number} [height] output height in px
- */
-export async function captureThroughCamera(uuid, height = 1080) {
-	const object = findCameraObject(uuid);
-	/** @type {any} */
-	const renderer = get(globalRenderer);
-	/** @type {any} */
-	const scene = get(globalScene);
-	if (!object || !renderer || !scene) return null;
-	const spec = cameraSpec(object);
-	const ratio = aspectRatio(spec.aspect) || renderer.domElement.width / renderer.domElement.height || 16 / 9;
-	const width = Math.round(height * ratio);
-	const camera = buildCamera(object, ratio);
+/** One frame of the normal renderer through `camera`, as a canvas
+ * @param {any} renderer @param {any} scene @param {any} camera @param {number} width @param {number} height */
+async function drawThrough(renderer, scene, camera, width, height) {
 	const target = createRenderTarget(width, height, {
 		colorSpace: THREE.SRGBColorSpace
 	});
@@ -217,6 +207,38 @@ export async function captureThroughCamera(uuid, height = 1080) {
 		image.data.set(pixels.subarray(source, source + rowBytes), y * rowBytes);
 	}
 	context.putImageData(image, 0, 0);
+	return canvas;
+}
+
+/**
+ * Render ONE frame through a camera object and download it (no preview needed).
+ * Renders into an offscreen target at the framing aspect, so the file matches
+ * what the guide shows rather than the current window shape.
+ * @param {string} uuid @param {number} [height] output height in px
+ */
+export async function captureThroughCamera(uuid, height = 1080) {
+	const object = findCameraObject(uuid);
+	/** @type {any} */
+	const renderer = get(globalRenderer);
+	/** @type {any} */
+	const scene = get(globalScene);
+	if (!object || !renderer || !scene) return null;
+	const spec = cameraSpec(object);
+	const ratio = aspectRatio(spec.aspect) || renderer.domElement.width / renderer.domElement.height || 16 / 9;
+	const width = Math.round(height * ratio);
+	const camera = buildCamera(object, ratio);
+	/** @type {HTMLCanvasElement | null} */
+	let drawn = null;
+	try {
+		const [{ cinematicPicture }, { lightsSettled }] = await Promise.all([import('./render/cover.js'), import('./render/lightArrival.js')]);
+		await lightsSettled(); // a light that is being prepared is in the picture
+		drawn = await cinematicPicture({ camera, width, height }); // null while the normal renderer draws
+	} catch (error) {
+		showToast(String(/** @type {any} */ (error)?.message ?? error));
+		return null;
+	}
+	const canvas = drawn ?? (await drawThrough(renderer, scene, camera, width, height));
+	if (!canvas) return null;
 	canvas.toBlob((blob) => {
 		if (!blob) return;
 		const link = document.createElement('a');

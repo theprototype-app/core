@@ -125,14 +125,14 @@
 				<input
 					id="shortcut-sheet-filter"
 					class="ui-input sheet-filter"
-					placeholder="Filter…"
+					placeholder="Filter…" aria-label="Filter shortcuts"
 					bind:this={inputEl}
 					bind:value={query}
 				/>
 				<button id="shortcut-sheet-close" class="sheet-close" aria-label="Close" onclick={close}>✕</button>
 			</header>
 			<p class="sheet-note">
-				Keys fire in the panel that has focus — click a panel to give it the keyboard. Rebind them in
+				Keys fire in the panel that has focus. Click a panel to give it the keyboard. Rebind them in
 				Settings ▸ Shortcuts.
 			</p>
 			<div class="sheet-body" use:minimalScroll>

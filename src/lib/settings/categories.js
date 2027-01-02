@@ -15,7 +15,7 @@ export const SETTINGS_GROUPS = [
 	{ id: 'general', label: 'General' },
 	{ id: 'workspace', label: 'Workspace' },
 	{ id: 'devices', label: 'Devices & services' },
-	{ id: 'account', label: 'Account' }, // profile-notify: shown only while a cloud plugin fills Settings ▸ Account
+	{ id: 'account', label: 'Account' }, // profile-notify; settings-export-import (1.96): always there (Your settings: Export / Import)
 	{ id: 'more', label: 'More' }
 ];
 
@@ -34,13 +34,13 @@ const META = {
 	nodetypes: { group: 'workspace', order: 8, description: 'Hide the node types you never use from the palette, add menus and search on this device.' },
 	import: { group: 'workspace', order: 8.5, description: 'What happens to big models and textures as they come in.' },
 	export: { group: 'workspace', order: 9, description: 'What the next exported game starts with.' },
-	vr: { group: 'devices', order: 10, description: 'Comfort, body, buttons and display in the headset — the same table as the headset’s own Settings.' },
+	vr: { group: 'devices', order: 10, description: 'Comfort, body, buttons and display in the headset, the same table as the headset’s own Settings.' },
 	// 89 I2: 'ai' again (59 T4 had named it toolsconnections): two cards — the app's own AI with your key, and AI apps that work in your scene
 	ai: { group: 'devices', order: 11, description: 'Two kinds of AI. Inside the app: the assistant, voice typing and 3D generation, with your own key. In your scene: Claude, ChatGPT and other AI apps building in this tab, with Connected apps and Revoke.' },
 	connection: { group: 'devices', order: 12, description: 'How you find other people.' },
 	// profile-notify; uir-account: + Sign-in methods, Devices (cloud plugin) and Connected apps (86 B5, its own page before)
-	account: { group: 'account', order: 14, description: 'Your theprototype.app account: its emails, the ways you sign in, your devices, and a link to the AI apps you connected.' },
-	privacy: { group: 'devices', order: 13, description: 'What this device sends about errors — anonymous, and you can switch it off.' },
+	account: { group: 'account', order: 14, description: 'Your theprototype.app account: its emails, the ways you sign in, your devices, and a link to the AI apps you connected. Export and import all your settings as one file.' },
+	privacy: { group: 'devices', order: 13, description: 'What this device sends about errors. Anonymous, and you can switch it off.' },
 	aboutwhatsnew: { group: 'about', order: 99, description: '' }
 };
 
@@ -48,9 +48,6 @@ const META = {
 export function categoryMeta(key) {
 	return META[key] ?? { group: 'more', order: 50, description: '' };
 }
-
-/** the menu label of the pinned last entry (the section itself is titled "About") */
-export const ABOUT_MENU_LABEL = 'About & what’s new';
 
 /**
  * Order a list of section keys the way the menu shows them (registration order breaks ties, so a

@@ -4,7 +4,7 @@
 	// Two choices: Connect Claude (a cloud build: the connector's own control, or the plugin's "Sign in to
 	// connect" while signed out; absent in the OSS build) and your own provider (Settings ▸ AI).
 	import Button from '../ui/Button.svelte';
-	import ConnectClaude from './ConnectClaude.svelte';
+	import ConnectClaude from './connect/ConnectClaude.svelte';
 	import { openToolRow } from '$lib/tools/toolLinks.js';
 
 	function openAiSettings() {

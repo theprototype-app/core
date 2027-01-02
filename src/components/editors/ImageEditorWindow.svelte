@@ -1,4 +1,5 @@
 <script>
+	import { loadPart } from '$lib/chunkReload.js';
 	import { keyLabel, keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	// 40-image (roadmap 40 F13) — THE IMAGE EDITOR. The UV editor's shape (WindowShell: a
 	// canvas you zoom and pan, a right-hand sidebar) holding an Explorer image: crop,
@@ -96,6 +97,10 @@
 	/** the record hash the working image was loaded from — a save elsewhere changes it */
 	let loadedHash = '';
 	let loadedFor = '';
+	/** counts the loads: a save that ends after another one belongs to a picture that is no longer open */
+	let loadRun = 0;
+	/** the image a Save is writing: its new hash is our own work, not a change to read back */
+	let savingId = $state('');
 
 	const adjust = $derived({ brightness, contrast, saturation });
 	const adjusted = $derived(!isIdentityAdjust(adjust));
@@ -112,7 +117,7 @@
 		const it = item;
 		if (!it) return;
 		// a new image, or this image's bytes changed under us (a save, a restore, a peer)
-		if (it.id === loadedFor && it.hash === loadedHash) return;
+		if (it.id === loadedFor && (it.hash === loadedHash || it.id === savingId)) return;
 		untrack(() => void load(it));
 	});
 
@@ -121,6 +126,7 @@
 		const reopen = it.id === loadedFor;
 		loadedFor = it.id;
 		loadedHash = it.hash;
+		loadRun++;
 		loading = true;
 		loadError = '';
 		try {
@@ -278,7 +284,7 @@
 		noiseKey++;
 		noiseOpen = true;
 		if (!NoisePanel)
-			import('./ImageNoisePanel.svelte').then((m) => (NoisePanel = m.default)).catch(() => {
+			loadPart(() => import('./ImageNoisePanel.svelte')).then((m) => (NoisePanel = m.default)).catch(() => {
 				noiseOpen = false;
 				showToast('Could not load the noise panel');
 			});
@@ -305,43 +311,72 @@
 	function baked() {
 		return work && adjusted ? adjustRaster(work, adjust) : work;
 	}
+	/** what a save starts from, to tell afterwards what somebody did while it ran */
+	function atSave() {
+		const [id, run, was, b, c, s] = [item?.id, loadRun, work, brightness, contrast, saturation];
+		return {
+			was,
+			/** the same picture is still open */
+			open: () => loadedFor === id && loadRun === run,
+			/** nothing was done to it since */
+			same: () => work === was && brightness === b && contrast === c && saturation === s
+		};
+	}
 	async function save() {
 		const r = baked();
 		if (!r || !item || saving || !dirty) return;
+		const { id, name } = item;
+		const start = atSave();
+		const slotMap = target?.slotMap;
 		saving = true;
+		savingId = id;
 		try {
 			const blob = await encodeImage(r, encoding);
-			const res = await saveImage(item.id, blob, { raster: r });
+			const res = await saveImage(id, blob, { raster: r });
 			if (!res) return;
 			// 105-noise: opened from a non-colour map row (Fill with noise…): Save also writes that row
-			const slotMap = target?.slotMap;
 			if (slotMap) res.textures += await import('$lib/image/noiseFill').then((m) => m.writeSlotMapBack(slotMap, blob));
 			// the new bytes are now the starting point; the effect would reload them anyway,
 			// but doing it here keeps the view where it is instead of re-fitting
-			loadedHash = res.record?.hash ?? loadedHash;
-			work = r;
-			undoStack = [];
-			redoStack = [];
-			resetAdjust();
-			sourceType = blob.type;
+			if (start.open()) {
+				loadedHash = res.record?.hash ?? loadedHash;
+				sourceType = blob.type;
+				if (start.same()) {
+					work = r;
+					undoStack = [];
+					redoStack = [];
+					resetAdjust();
+				} else {
+					// edited while it was saving: the edit stays, unsaved, and undo ends at the saved picture. With a
+					// slider still set that is the picture under it, or the slider would be laid over it twice
+					const at = start.was ? undoStack.indexOf(start.was) : -1;
+					undoStack = [adjusted && start.was ? start.was : r, ...(at < 0 ? [] : undoStack.slice(at + 1))];
+				}
+			}
 			showToast(
-				'Saved ' + item.name + (res.textures ? ' — updated ' + res.textures + ' texture' + (res.textures === 1 ? '' : 's') : '')
+				'Saved ' + name + (res.textures ? ', updated ' + res.textures + ' texture' + (res.textures === 1 ? '' : 's') : '')
 			);
 		} catch {
+			// the file may have changed before the step that failed: the edit here is newer, so it is not read back
+			if (start.open() && item?.id === id) loadedHash = item.hash;
 			showToast('Could not save the image');
 		} finally {
 			saving = false;
+			savingId = '';
 		}
 	}
 	async function saveCopy() {
 		const r = baked();
 		if (!r || !item || saving) return;
+		const start = atSave();
 		saving = true;
 		try {
 			const blob = await encodeImage(r, encoding);
 			const record = await saveImageCopy(item.id, blob);
 			if (!record) return;
 			showToast('Saved a copy: ' + record.name);
+			// edited, or another image opened, while it was saving: stay there
+			if (!start.open() || !start.same()) return;
 			// keep editing the copy — the original is untouched, and that is the point
 			loadedFor = '';
 			openImageEditor(record.id);
@@ -381,7 +416,7 @@
 			const res = await restoreImageVersion(item.id, hash);
 			if (res)
 				showToast(
-					'Restored ' + label + (res.textures ? ' — updated ' + res.textures + ' texture' + (res.textures === 1 ? '' : 's') : '')
+					'Restored ' + label + (res.textures ? ', updated ' + res.textures + ' texture' + (res.textures === 1 ? '' : 's') : '')
 				);
 		} finally {
 			saving = false;
@@ -879,7 +914,7 @@
 			<div class="ie-buttons">
 				<UiButton size="sm" variant="ghost" disabled={!work} onclick={() => scaleBy(0.5)}>50%</UiButton>
 				<UiButton size="sm" variant="ghost" disabled={!work} onclick={() => scaleBy(2)}>200%</UiButton>
-				<UiButton size="sm" variant="ghost" disabled={!work} title="Round each side to the nearest power of two — the size GPUs like textures to be" onclick={toPow2}>Power of 2</UiButton>
+				<UiButton size="sm" variant="ghost" disabled={!work} title="Round each side to the nearest power of two: the size GPUs like textures to be" onclick={toPow2}>Power of 2</UiButton>
 			</div>
 			<UiButton id="image-editor-resize-apply" size="sm" variant="secondary" icon="scaling" full disabled={!resizeChanged} onclick={applyResize}>Apply resize</UiButton>
 		</div>
@@ -946,7 +981,7 @@
 					</ScrollStrip>
 					</div>
 					<div class="shrink-0">
-						<UiButton id="image-editor-save" size="sm" variant="primary" icon="save" disabled={!dirty || saving} title={keyLabel('Save over this image (Ctrl+S) — its earlier version stays in Versions')} onclick={save}>Save</UiButton>
+						<UiButton id="image-editor-save" size="sm" variant="primary" icon="save" disabled={!dirty || saving} title={keyLabel('Save over this image (Ctrl+S). Its earlier version stays in Versions')} onclick={save}>Save</UiButton>
 					</div>
 				</div>
 			{/snippet}
@@ -1003,10 +1038,10 @@
 						<div class="ie-overlay">This image is no longer in the library.</div>
 					{/if}
 					{#if noiseOpen && noisePreview}
-						<div id="image-editor-noise-badge" class="ie-badge">Noise preview — Apply writes it, Esc cancels</div>
+						<div id="image-editor-noise-badge" class="ie-badge">Noise preview. Apply writes it, Esc cancels</div>
 					{/if}
 					{#if cropping}
-						<div id="image-editor-crop-badge" class="ie-badge">Crop {crop.w} × {crop.h} — Enter applies, Esc cancels</div>
+						<div id="image-editor-crop-badge" class="ie-badge">Crop {crop.w} × {crop.h}. Enter applies, Esc cancels</div>
 					{/if}
 				</div>
 			{/snippet}

@@ -208,7 +208,7 @@
 				icon: iconOf(key, $inspectorKind),
 				checked: $sidebarShown[side] === key,
 				testid: `sidebar-more-item-${key}`,
-				tooltip: hidden ? `${title} — scrolled out of the strip; pick it to bring it forward` : `Bring ${title} forward`,
+				tooltip: hidden ? `${title}: scrolled out of the strip. Pick it to bring it forward` : `Bring ${title} forward`,
 				action: () => activateSidebarTab(key)
 			};
 		});
@@ -325,7 +325,7 @@
 								aria-selected={$sidebarShown[side] === key}
 								tabindex={$sidebarShown[side] === key ? 0 : -1}
 								data-sidebar-tab={key}
-								title="{title} — drag to move it (the other side, the bottom dock, or out into a floating window); right-click for more"
+								title="{title}: drag to move it (the other side, the bottom dock, or out into a floating window). Right-click for more"
 								use:tabTouch={touchTab(key, side)}
 								onpointerdown={(e) => onTabDown(e, key, side)}
 								onpointermove={onTabMove}
@@ -357,7 +357,7 @@
 						class="sb-pin sb-more"
 						aria-label="All tabs in the {side} sidebar"
 						aria-haspopup="menu"
-						title="All tabs in this sidebar — pick one to bring it forward (or scroll the tabs with the mouse wheel)"
+						title="All tabs in this sidebar: pick one to bring it forward (or scroll the tabs with the mouse wheel)"
 						onclick={(e) => openOverflow(e, side)}
 					>
 						<Icon name="ellipsis" size={16} aria-hidden="true" />
@@ -368,7 +368,7 @@
 					id="sidebar-add-{side}"
 					class="sb-pin sb-add"
 					aria-label="Add a window to the {side} sidebar"
-					title={keyLabel('Add a window to this sidebar — Ctrl-click or Shift-click to pick several')}
+					title={keyLabel('Add a window to this sidebar: Ctrl-click or Shift-click to pick several')}
 					onclick={(e) => openAdd(e, side)}
 				>
 					<Icon name="plus" size={16} aria-hidden="true" />
@@ -381,8 +381,8 @@
 					aria-pressed={$sidebarFull[side]}
 					aria-label="Full height"
 					title={$sidebarFull[side]
-						? 'Full height is on — this sidebar runs from the top edge to the bottom edge. Click to fit it under the top buttons again'
-						: 'Full height — run this sidebar from the top edge to the bottom edge (the corner buttons move inward, the dock gets narrower)'}
+						? 'Full height is on: this sidebar runs from the top edge to the bottom edge. Click to fit it under the top buttons again'
+						: 'Full height: run this sidebar from the top edge to the bottom edge (the corner buttons move inward, the dock gets narrower)'}
 					onclick={() => toggleSidebarFull(side)}
 				>
 					<Icon name="unfold-vertical" size={16} aria-hidden="true" />
@@ -396,7 +396,7 @@
 					class="sb-pin"
 					use:chromeButton={'sidebar.toggle'}
 					aria-label="Hide the {side} sidebar"
-					title="Hide this sidebar — its tabs stay open{keyOfSide(side) ? ' (' + keyOfSide(side) + ' brings it back)' : ''}"
+					title="Hide this sidebar. Its tabs stay open{keyOfSide(side) ? ' (' + keyOfSide(side) + ' brings it back)' : ''}"
 					onclick={() => toggleSidebar(side, false)}
 				>
 					<Icon name={side === 'left' ? 'panel-left-close' : 'panel-right-close'} size={16} aria-hidden="true" />

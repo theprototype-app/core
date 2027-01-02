@@ -8,7 +8,7 @@
 //   5. a question is its asker's: another app is told Claude's id does not exist (before and after the answer), never
 //      sees it in status, and cannot run Claude's answer; ids are random
 //   6. a grant the tab was never told about asks as an unnamed AI app (no borrowed name, no borrowed Always)
-//   7. undo_last and checkpoints are each app's own: ChatGPT's undo takes back its own call and never Claude's; it
+//   7. history and checkpoints are each app's own: ChatGPT's undo takes back its own call and never Claude's; it
 //      neither sees nor restores Claude's checkpoint
 //   8. a standing answer never reads another app's question: Claude (Always for camera) presenting ChatGPT's id (or a
 //      made-up one) on a person tool is refused as unknown, moves nothing, and ChatGPT's question stays its own
@@ -88,7 +88,7 @@ h.run(async () => {
 
 	// ---- 1 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 1. control: ChatGPT alone asks ===');
-	const c1 = await call('undo_last', { press: 'undo' }, 'g_2');
+	const c1 = await call('history', { action: 'undo', person: true }, 'g_2');
 	h.check(c1?.result?.needsConfirm === true, '1. ChatGPT pressing Undo with no grant asks: ' + short(c1));
 	const card = await page.evaluate(() => {
 		let t = [];
@@ -101,7 +101,7 @@ h.run(async () => {
 	// ---- 2 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 2. ChatGPT\'s press queued while Claude calls ===');
 	const b2 = await blocker(4);
-	const gpt = send('undo_last', { press: 'undo' }, 'g_2');
+	const gpt = send('history', { action: 'undo', person: true }, 'g_2');
 	const cl = send('status', {}, 'g_1');
 	const gptA = await relay.answer(gpt, 30000);
 	await relay.answer(b2, 30000);
@@ -128,7 +128,7 @@ h.run(async () => {
 	// ---- 4 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 4. Claude\'s own queued press keeps Claude\'s grant and name ===');
 	const b4 = await blocker(4);
-	const clPress = send('undo_last', { press: 'undo' }, 'g_1');
+	const clPress = send('history', { action: 'undo', person: true }, 'g_1');
 	const gpt4 = send('status', {}, 'g_2');
 	const cp = await relay.answer(clPress, 30000);
 	await relay.answer(b4, 30000);
@@ -140,9 +140,9 @@ h.run(async () => {
 
 	// ---- 5 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 5. a question belongs to the app that asked it ===');
-	const camAt = async () => (await call('ui_state', {}, 'g_1'))?.result?.camera?.position ?? null;
+	const camAt = async () => (await call('show', { action: 'panels' }, 'g_1'))?.result?.screen?.camera?.position ?? null;
 	const near = (p) => Array.isArray(p) && Math.abs(p[0] - 4) < 0.2 && Math.abs(p[1] - 4) < 0.2 && Math.abs(p[2] - 4) < 0.2;
-	const cam = { action: 'camera', position: [4, 4, 4], target: [0, 0, 0] };
+	const cam = { action: 'camera', camera: { position: [4, 4, 4], target: [0, 0, 0] } };
 	const q5 = await call('show', cam, 'g_1');
 	const id5 = q5?.result?.confirmId;
 	h.check(q5?.result?.needsConfirm === true && typeof id5 === 'string', '5. Claude\'s camera move asks: ' + short(q5));
@@ -156,12 +156,7 @@ h.run(async () => {
 	const pre = await call('show', { ...cam, confirmId: id5, wait: 0 }, 'g_2');
 	h.check(pre?.type === 'error' && same(pre, id5) === same(madeUp5, 'p0123456789abcdef0123456789abcdef'), '5. ChatGPT presenting Claude\'s id before the answer is refused as unknown: ' + short(pre));
 	// the person answers Claude's card with their own button
-	const pressed = await page.evaluate(() => {
-		const cards = [...document.querySelectorAll('.tp-toast')].filter((n) => /Let Claude/.test(n.textContent || '') && /move your view/.test(n.textContent || ''));
-		const b = [...(cards.at(-1)?.querySelectorAll('button') ?? [])].find((n) => /^\s*This time\s*$/.test(n.textContent || ''));
-		/** @type {any} */ (b)?.click();
-		return !!b;
-	});
+	const pressed = await h.pressArmedLabel(page, 'This time', { toast: /Let Claude[\s\S]*move your view/ });
 	h.check(pressed, '5. the person presses This time on Claude\'s card');
 	await page.waitForTimeout(500);
 	const post5 = await call('show', { ...cam, confirmId: id5, wait: 0 }, 'g_2');
@@ -177,45 +172,45 @@ h.run(async () => {
 	// the tab linked as Claude (g_1, Always for Undo); g_9 was never in its list (added later, or revoked while waiting)
 	await page.evaluate((u) => window.__tp.test.v1.objectActions.renameObject(u, 'Again'), uuid);
 	await h.eventually(() => nameOf(uuid), (n) => n === 'Again', '6. the person renamed it Again', 5000);
-	const g9 = await call('undo_last', { press: 'undo' }, 'g_9');
+	const g9 = await call('history', { action: 'undo', person: true }, 'g_9');
 	h.check(g9?.result?.needsConfirm === true && !g9?.result?.undone, '6. its press asks (no borrowed Always): ' + short(g9));
 	h.check((await nameOf(uuid)) === 'Again', '6. nothing undone');
 	const cardText = await page.evaluate(() => [...document.querySelectorAll('.tp-toast')].map((n) => n.textContent || '').filter((t) => /Undo and Redo/.test(t)).at(-1) ?? '');
 	h.check(/Let (an )?AI app press/i.test(cardText) && !/Claude/.test(cardText), '6. the card names an AI app, not Claude: ' + cardText.slice(0, 120));
 	// an undo question (the scene tools' path, not the person tools') is its asker's too: ChatGPT's from section 1
 	const gptQ = c1?.result?.confirmId;
-	const cross = await call('undo_last', { press: 'undo', confirmId: gptQ, wait: 0 }, 'g_1');
+	const cross = await call('history', { action: 'undo', person: true, confirmId: gptQ, wait: 0 }, 'g_1');
 	h.check(cross?.type === 'error' && /no question/.test(String(cross?.error?.message ?? '')), '6. Claude presenting ChatGPT\'s undo question is refused as unknown: ' + short(cross));
 	h.check((await nameOf(uuid)) === 'Again', '6. still nothing undone');
 
 	// ---- 7 ----------------------------------------------------------------------------------------------------
-	console.log('\n=== 7. undo_last and checkpoints are each app\'s own ===');
+	console.log('\n=== 7. history and checkpoints are each app\'s own ===');
 	const exists = async (u) => (await nameOf(u)) !== null;
 	const mk = async (name, grant) => (await call('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name, position: [2, 0.5, 0] }] }, grant))?.result?.created?.[0]?.uuid;
 	const c7 = await mk('ClaudeBox', 'g_1');
 	const g7 = await mk('ChatBox', 'g_2');
 	h.check(typeof c7 === 'string' && typeof g7 === 'string', '7. one box from each app');
 	await page.waitForTimeout(300);
-	const u1 = await call('undo_last', {}, 'g_2');
-	h.check(Array.isArray(u1?.result?.undone) && u1.result.undone.length === 1, '7. ChatGPT\'s undo_last takes back one call: ' + short(u1));
+	const u1 = await call('history', { action: 'undo' }, 'g_2');
+	h.check(Array.isArray(u1?.result?.undone) && u1.result.undone.length === 1, '7. ChatGPT\'s history takes back one call: ' + short(u1));
 	await h.eventually(() => exists(g7), (e) => e === false, '7. ChatGPT\'s own box is gone', 5000);
 	h.check(await exists(c7), '7. Claude\'s box is still there');
-	const u2 = await call('undo_last', {}, 'g_2');
+	const u2 = await call('history', { action: 'undo' }, 'g_2');
 	await page.waitForTimeout(500);
 	h.check(Array.isArray(u2?.result?.undone) && u2.result.undone.length === 0, '7. nothing of ChatGPT\'s is left to undo: ' + short(u2));
 	h.check(await exists(c7), '7. Claude\'s box survives ChatGPT\'s second undo');
-	const cp7 = await call('undo_last', { checkpoint: 'cp7' }, 'g_1');
+	const cp7 = await call('history', { action: 'checkpoint', name: 'cp7' }, 'g_1');
 	h.check(cp7?.result?.saved === true, '7. Claude saves a checkpoint: ' + short(cp7));
 	await page.waitForTimeout(50);
 	const c7b = await mk('ClaudeBox2', 'g_1');
 	await page.waitForTimeout(300);
-	const list7 = await call('undo_last', { checkpoints: true }, 'g_2');
+	const list7 = await call('history', { action: 'list', checkpoints: true }, 'g_2');
 	h.check(Array.isArray(list7?.result?.checkpoints) && !list7.result.checkpoints.some((c) => c?.name === 'cp7'), '7. ChatGPT\'s list has no Claude checkpoint: ' + short(list7));
-	const r7 = await call('undo_last', { restore: 'cp7' }, 'g_2');
+	const r7 = await call('history', { action: 'restore', name: 'cp7' }, 'g_2');
 	h.check(!r7?.result?.restored && !/there are/.test(short(r7)), '7. ChatGPT cannot restore Claude\'s checkpoint: ' + short(r7));
 	await page.waitForTimeout(500);
 	h.check(await exists(c7b), '7. Claude\'s box made after the checkpoint is still there');
-	const own7 = await call('undo_last', { restore: 'cp7' }, 'g_1');
+	const own7 = await call('history', { action: 'restore', name: 'cp7' }, 'g_1');
 	h.check(own7?.result?.restored === 'cp7', '7. Claude restores its own checkpoint: ' + short(own7));
 	await h.eventually(() => exists(c7b), (e) => e === false, '7. and its box made since is gone', 5000);
 
@@ -227,7 +222,7 @@ h.run(async () => {
 		s.showGrants.setAlways('camera', true, 'Claude');
 	});
 	await page.waitForTimeout(2100);
-	const cam8 = { action: 'camera', position: [5, 4, 5], target: [0, 0, 0] };
+	const cam8 = { action: 'camera', camera: { position: [5, 4, 5], target: [0, 0, 0] } };
 	const near8 = (p) => Array.isArray(p) && Math.abs(p[0] - 5) < 0.2 && Math.abs(p[1] - 4) < 0.2 && Math.abs(p[2] - 5) < 0.2;
 	const q8 = await call('show', cam8, 'g_2');
 	const id8 = q8?.result?.confirmId;
@@ -242,7 +237,7 @@ h.run(async () => {
 	const open8 = ((await call('status', {}, 'g_2'))?.result?.openQuestions ?? []).map((x) => x.confirmId);
 	h.check(open8.includes(id8), '8. ChatGPT\'s question is still its own and open: ' + short(open8));
 	await page.waitForTimeout(1200);
-	const own8 = await call('show', { action: 'camera', position: [3, 4, 3], target: [0, 0, 0] }, 'g_1');
+	const own8 = await call('show', { action: 'camera', camera: { position: [3, 4, 3], target: [0, 0, 0] } }, 'g_1');
 	h.check(own8?.result?.moved === true, '8. Claude\'s own Always still works without an id: ' + short(own8));
 
 	await h.finish(browser);

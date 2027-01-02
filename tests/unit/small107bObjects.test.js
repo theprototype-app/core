@@ -8,6 +8,9 @@ import { get } from 'svelte/store';
 
 vi.mock('$lib/geometries.svelte', async () => (await import('./helpers/geometriesStub.js')).geometriesStub());
 vi.mock('$lib/physics', () => ({ setPhysicsFor: () => {}, physicsShapeChanged: () => {} }));
+// plan 99 K7: these rows test the built-in cut: a build that lists no Mesh booleans module asks nothing first
+// (the module question has its own suite, officialModuleGate.test.js)
+vi.mock('$lib/moduleIntegrity.js', async (orig) => ({ ...(await orig()), officialEntry: () => null }));
 
 const { objectsGroup, lockedObjects, selectedObjects } = await import('../../src/stores/sceneStore');
 const { peers } = await import('../../src/stores/appStore');
@@ -106,6 +109,21 @@ describe('107b S1 boolean_objects and convert_to_mesh', () => {
 		history.undo();
 		expect(live(hole.uuid)).toBeTruthy();
 		expect(live(wall.uuid).geometry.attributes.position.count).toBe(36);
+	});
+
+	it('fw-mesh-kernel K14: an inside-out cutter is turned right way out and the agent is TOLD (warnings)', async () => {
+		const wall = box('Wall', [0, 1, 0], [4, 2, 0.2]);
+		const hole = box('Hole', [0, 1, 0], [1, 1, 1]);
+		const index = hole.geometry.index;
+		for (let i = 0; i < index.count; i += 3) {
+			const b = index.getX(i + 1);
+			index.setX(i + 1, index.getX(i + 2));
+			index.setX(i + 2, b);
+		}
+		const r = await call('boolean_objects', { object: wall.uuid, cutter: hole.uuid, op: 'subtract' });
+		expect(r.error).toBeUndefined();
+		expect(r.updated[0].openEdges ?? 0).toBe(0);
+		expect(r.warnings?.join(' ')).toMatch(/inside out/);
 	});
 
 	it('boolean refusals say why: no overlap, a missing cutter, a bad op', async () => {

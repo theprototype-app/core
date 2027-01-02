@@ -39,7 +39,7 @@
 	import { importSettings } from '$lib/importSettings';
 	// 78-int PL1: a bake moves only texture memory, so the Frame block names it ("none" unbaked)
 	import { bakeRecord, bakeShown } from '$lib/sceneBake';
-	import { bakedLightLine } from '$lib/bake/bakeRecordCore.js';
+	import { bakedLightLine } from '$lib/bake/bakeRecord.js'; // boot-diet-196: the boot half
 
 	// 78 PL11: a phone reads frames against its own limits (the footer dot's rule)
 	const phoneNow = isPhoneDevice();
@@ -149,7 +149,7 @@
 				</h4>
 				<Segmented id="stats-budget-target" full label="Judge this scene for" options={targetOptions} value={$budgetTarget} onchange={(/** @type {string} */ v) => setBudgetTarget(v)} />
 				<p class="mt-1 mb-1 text-[11px] text-text-muted">
-					The scene's content as a <strong>{budgetTargetNow.label}</strong> would draw it, whole scene at full detail —
+					The scene's content as a <strong>{budgetTargetNow.label}</strong> would draw it, whole scene at full detail:
 					{$budgetTarget === 'quest' ? 'the budget the perf gate holds every game to.' : 'starting values, not gated.'}
 				</p>
 				<table id="stats-budget-rows" class="w-full">

@@ -151,7 +151,7 @@ export const EXPORT_RULES = [
 					id: 'export-file-count',
 					owner: 'export',
 					severity: over ? 'error' : 'warn',
-					title: over ? `${n.toLocaleString('en')} files — ${portalName(String(ctx.target))} takes at most ${L.maxFiles.toLocaleString('en')}` : `${n.toLocaleString('en')} files — close to the ${L.maxFiles.toLocaleString('en')}-file limit`,
+					title: over ? `${n.toLocaleString('en')} files: ${portalName(String(ctx.target))} takes at most ${L.maxFiles.toLocaleString('en')}` : `${n.toLocaleString('en')} files: close to the ${L.maxFiles.toLocaleString('en')}-file limit`,
 					detail: 'Most files are the engine; each pack piece and sky size the scene uses adds one or more.'
 				}
 			];
@@ -191,7 +191,7 @@ export const EXPORT_RULES = [
 					id: 'export-size-total',
 					owner: 'export',
 					severity: over ? 'error' : 'warn',
-					title: over ? `${fmtMB(total)} unzipped — ${portalName(String(ctx.target))} takes at most ${fmtMB(L.maxTotalBytes)}` : `${fmtMB(total)} unzipped — over ${Math.round(WARN_AT * 100)} % of the ${fmtMB(L.maxTotalBytes)} limit`,
+					title: over ? `${fmtMB(total)} unzipped: ${portalName(String(ctx.target))} takes at most ${fmtMB(L.maxTotalBytes)}` : `${fmtMB(total)} unzipped: over ${Math.round(WARN_AT * 100)} % of the ${fmtMB(L.maxTotalBytes)} limit`,
 					detail: 'The biggest assets:',
 					items: assetItems(ctx)
 				}
@@ -216,7 +216,7 @@ export const EXPORT_RULES = [
 					id: 'export-initial-download',
 					owner: 'export',
 					severity: over ? 'error' : 'warn',
-					title: over ? `About ${fmtMB(bytes)} loads before the game starts — CrazyGames allows ${fmtMB(L.maxInitialBytes)}` : `About ${fmtMB(bytes)} loads before the game starts — over ${Math.round(WARN_AT * 100)} % of CrazyGames' ${fmtMB(L.maxInitialBytes)}`,
+					title: over ? `About ${fmtMB(bytes)} loads before the game starts. CrazyGames allows ${fmtMB(L.maxInitialBytes)}` : `About ${fmtMB(bytes)} loads before the game starts. Over ${Math.round(WARN_AT * 100)} % of CrazyGames' ${fmtMB(L.maxInitialBytes)}`,
 					detail: 'Make the biggest assets smaller or leave some out (an upper estimate: the whole engine is counted).',
 					items: assetItems(ctx)
 				});
@@ -225,7 +225,7 @@ export const EXPORT_RULES = [
 					id: 'export-initial-mobile',
 					owner: 'export',
 					severity: 'info',
-					title: `About ${fmtMB(bytes)} loads first — over the ${fmtMB(L.mobileInitialBytes)} CrazyGames asks of games on its mobile homepage`,
+					title: `About ${fmtMB(bytes)} loads first. Over the ${fmtMB(L.mobileInitialBytes)} CrazyGames asks of games on its mobile homepage`,
 					detail: 'The game is still accepted; it is not offered on the mobile homepage.'
 				});
 			return rows;

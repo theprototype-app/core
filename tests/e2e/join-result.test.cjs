@@ -35,9 +35,10 @@ const inPage = (peer, body, arg) =>
 const read = (peer, store) => inPage(peer, `let v; s.${store}.subscribe((x) => (v = x))(); return v;`);
 const notes = (peer) => inPage(peer, 'let v = []; s.notifications.subscribe((x) => (v = x))(); return v.map((n) => String(n.text));');
 
-/** an incoming conn as peerjs hands it to the `connection` event */
+/** an incoming conn as peerjs hands it to the `connection` event. Protocol 2: every dial says proto 2 and its features (a dial
+ *  that does not is a 1.x tab and is refused before anything else is read), so "no metadata" here means "no jr, no result". */
 const EMIT = `
-	const fake = { peer: arg.peer, metadata: arg.metadata, open: false, closed: false, handlers: {},
+	const fake = { peer: arg.peer, metadata: { proto: 2, features: ['fc'], ...(arg.metadata ?? {}) }, open: false, closed: false, handlers: {},
 		on(ev, fn) { this.handlers[ev] = fn; }, close() { this.closed = true; }, send() {} };
 	window.__lastFake = fake;
 	pc.peer.emit('connection', fake);
@@ -125,6 +126,7 @@ h.run(async () => {
 	await inPage(J, `
 		const fake = { peer: 'dddd1', open: true, handlers: {}, on(ev, fn) { this.handlers[ev] = fn; }, close() {}, send() {} };
 		pc.wireData(fake);
+		fake.handlers.data({ type: 'modules', versions: [], appVersion: '2.0.0', proto: 2, features: ['fc'] }); // protocol 2: a link is held until it has said its protocol
 		fake.handlers.data({ type: 'joinresult', result: 'denied' });`);
 	const r5 = await read(J, 'connectionState.joinRefusal');
 	h.check(r5?.peerId === 'dddd1' && r5?.result === 'denied', `a joinresult message ends the request the same way (${JSON.stringify(r5)})`);
@@ -167,7 +169,13 @@ h.run(async () => {
 	const fullBtn = gcard.locator('.cxreq-full');
 	await fullBtn.waitFor({ timeout: 5000 }).catch(() => {});
 	h.check((await fullBtn.count()) === 1, 'at the cap the card offers "Tell them it\'s full"');
-	h.check(await gcard.locator('button', { hasText: 'Approve' }).isDisabled({ timeout: 3000 }).catch(() => false), 'and Approve stays disabled (27-E)');
+	// the approve buttons: "Approve" on a plain build, "View only" / "Editor access" where the roles plugin is
+	// registered (production); either way every one of them must be disabled at the cap
+	const approveBtns = gcard.locator('button.cxreq-view, button.cxreq-editor');
+	const nApprove = await approveBtns.count();
+	let allOff = nApprove > 0;
+	for (let i = 0; i < nApprove; i++) allOff = allOff && (await approveBtns.nth(i).isDisabled({ timeout: 3000 }).catch(() => false));
+	h.check(allOff, `and every approve button stays disabled (27-E; ${nApprove} on this build)`);
 	await click(fullBtn);
 	await H.page.waitForTimeout(300);
 	const dials9 = await inPage(H, 'return window.__dials.filter((d) => d.id === "gggg1").map((d) => d.opts)');

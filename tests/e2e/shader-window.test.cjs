@@ -98,8 +98,7 @@ h.run(async () => {
 		localStorage.setItem('flowDocked', 'true');
 		localStorage.removeItem('shortcutOverrides');
 	});
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock, { timeout: 30000 });
+	await h.freshReload(A, { ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock });
 	await A.page.waitForTimeout(700);
 
 	// ------------------------------------------------------- 1. docked, as before
@@ -273,8 +272,7 @@ h.run(async () => {
 	});
 	await A.page.waitForTimeout(700);
 	h.check((await snap(A.page)).hasWin, `9.1 premise: floating before the reload`);
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock, { timeout: 30000 });
+	await h.freshReload(A, { ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock });
 	await A.page.waitForTimeout(800);
 	await press(A.page, 'Alt+s');
 	s = await snap(A.page);

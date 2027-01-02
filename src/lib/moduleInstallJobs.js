@@ -42,7 +42,7 @@ function put(id, job) {
 export function installFailureReason(message) {
 	const text = String(message ?? '');
 	if (/Failed to fetch|NetworkError|Load failed|CORS/i.test(text))
-		return 'Could not reach the module server — check your connection and retry.';
+		return 'Could not reach the module server. Check your connection and retry.';
 	const http = text.match(/^(\S+) returned (\d{3})/);
 	if (http) return 'Download failed: ' + http[1] + ' (HTTP ' + http[2] + ').';
 	if (/manifest/i.test(text) && /id, name and version|JSON|Unexpected token/i.test(text))
@@ -65,6 +65,9 @@ export function installModuleJob(id, url) {
 	/** @type {{last: {kind: string, text: string, detail?: string} | null}} */
 	const seen = { last: null };
 	const job = installUrl(url, {
+		// a job is an install the person did not type an address for: official, checked, for this id
+		official: true,
+		id,
 		onStatus(kind, text, detail) {
 			seen.last = { kind, text, detail };
 			if (kind === 'busy') put(id, { state: 'installing', text, detail });
@@ -88,9 +91,4 @@ export function installModuleJob(id, url) {
 		.finally(() => running.delete(id));
 	running.set(id, job);
 	return job;
-}
-
-/** Forget a failed job (the card goes back to Install) @param {string} id */
-export function dismissInstallJob(id) {
-	if (!running.has(id)) put(id, null);
 }

@@ -21,12 +21,20 @@
 // environment with grips and move around same as in edit mode". Teleport, when allowed, is
 // BOUNDED in Interact/Play (teleportRules.js).
 
+// coloc-iwer29: 'phone-ar' is a phone AR session (an AR table, a room join, Film's walk; arTableActive).
+// The phone's own tracking IS its view of the physical room, so nothing moves the viewer there: the
+// scene is placed by the rig (arTable.js, colocation.applyRoomAlignment). The walker's gravity once ran
+// in it and lifted a phone's view by 1.6 m minus the phone's height over its floor.
+
 /**
- * @param {'edit' | 'interact'} mode
+ * @param {'edit' | 'interact' | 'phone-ar'} mode
  * @param {{teleport?: boolean, fly?: boolean, worldGrab?: boolean} | null | undefined} locomotion the resolved play block
  * @returns {{walk: boolean, fly: boolean, teleport: boolean, collide: boolean, gravity: boolean, worldGestures: boolean}}
  */
 export function locomotionPolicy(mode, locomotion) {
+	if (mode === 'phone-ar') {
+		return { walk: false, fly: false, teleport: false, collide: false, gravity: false, worldGestures: false };
+	}
 	if (mode !== 'interact') {
 		// the editor: movement exactly as it has always been, walls included
 		return { walk: false, fly: true, teleport: true, collide: false, gravity: false, worldGestures: true };
@@ -41,6 +49,12 @@ export function locomotionPolicy(mode, locomotion) {
 		// 31 K1: the world gestures come back only when the scene or a module asks
 		worldGestures: locomotion?.worldGrab === true
 	};
+}
+
+/** does this policy ever move the viewer (offset the reference space)? False only in a phone AR session.
+ * @param {{walk: boolean, fly: boolean, teleport: boolean, worldGestures: boolean}} policy */
+export function movesViewer(policy) {
+	return policy.walk || policy.fly || policy.teleport || policy.worldGestures;
 }
 
 /**

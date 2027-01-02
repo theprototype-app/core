@@ -10,7 +10,7 @@ import { peers } from '../stores/appStore';
 import { recordEntry, recordObjectPresence } from './history';
 import { ensureAudioContext } from './audioEngine';
 // 23-B3: the Device Level value node registers through the same leaf registry a module's
-// api.registerValueNode uses (moduleNodeIO imports nothing, so this is cycle-free)
+// a module's value node uses (moduleNodeIO imports nothing, so this is cycle-free)
 import { registerModuleValueNode, registerModuleNodeInputs } from './moduleNodeIO';
 import { registerSceneAssetSource } from './sceneAssets';
 
@@ -29,7 +29,7 @@ import { registerSceneAssetSource } from './sceneAssets';
 //      userData.camera / userData.play precedent — so replication, undo, sessions,
 //      .tpscene, prefabs and the GLTF autosave (via extras) all carry it with NO
 //      new channel. `setDeviceFor(uuid, patch)` is the single write path (a props
-//      history entry + an `objectParameters` broadcast + an objectsGroup poke, the
+//      history entry + an `objectparams` broadcast + an objectsGroup poke, the
 //      setPhysicsFor / setCameraFor precedent).
 //
 // THE FALLBACK LIVES HERE, NOT IN THE DISABLE PATH (the postBackends rule, learned
@@ -69,6 +69,7 @@ import { registerSceneAssetSource } from './sceneAssets';
  * @property {number} [min] @property {number} [max] @property {number} [step]
  * @property {any} default
  * @property {string} [unit]
+ * @property {'log'|'linear'} [scale]  75 MU3: 'log' = the controls travel in ratios (needs min > 0)
  * @property {{value: any, label: string}[]} [options]
  *
  * @typedef {object} DeviceHandle
@@ -90,6 +91,7 @@ import { registerSceneAssetSource } from './sceneAssets';
  * @property {(el: HTMLElement, handle: DeviceHandle, node: any) => (() => void)|void} [toolbox]
  * @property {string} [moduleId] the module that registered it (moduleSDK stamps it; 23-D3)
  * @property {(params: Record<string, any>) => {hash: string, name?: string}[]} [assets] 23-D1: what a document of this kind references by content hash (the Scene manifest asks)
+ * @property {boolean} [heldNotes] 75 MU1: `onNote` understands a HELD note (`gate: 0`) and its release (`{note, velocity: 0, off: true}`) — MIDI keys then play for as long as they are down; without it a key plays the device's own note length and no off is sent
  */
 
 /** @type {Record<string, DeviceSpec>} kind -> spec */
@@ -286,7 +288,7 @@ export function findDeviceObject(uuid) {
 
 /**
  * THE write path for a device's document — mirrors `setPhysicsFor` / `setCameraFor`:
- * one props history entry, one replicated `objectParameters` message, and a poke so
+ * one props history entry, one replicated `objectparams` message, and a poke so
  * the Inspector, the toolbox and the reconcile all see it. `params` MERGE, so a knob
  * may write one key without restating the rest. `null` removes the device from the
  * object (it becomes an ordinary mesh again).
@@ -319,7 +321,7 @@ export function setDeviceFor(uuid, patch, opts = {}) {
 	recordEntry({ kind: 'props', uuid, before: { device: before }, after: { device: next ? structuredClone(next) : null } });
 	/** @type {any} */
 	const peer = get(peers);
-	if (peer) peer.send({ type: 'objectParameters', parameter: 'device', uuid, device: next });
+	if (peer) peer.send({ type: 'objectparams', parameter: 'device', uuid, device: next });
 	// a knob wants its sound NOW, not after the debounce — apply locally at once; the
 	// reconcile below is the backstop for everything that did not come through here
 	applyParams(object);
@@ -345,7 +347,7 @@ export function previewDeviceParams(uuid, params, opts = {}) {
 	if (opts.broadcast) {
 		/** @type {any} */
 		const peer = get(peers);
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'device', uuid, device: next });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'device', uuid, device: next });
 	}
 	if (opts.poke !== false) pokeScene();
 	return structuredClone(next);
@@ -356,7 +358,7 @@ export function setDeviceParam(uuid, key, value) {
 	return setDeviceFor(uuid, { params: { [key]: value } });
 }
 
-/** Applier for a remote `objectParameters` device write (commandsHandler dispatches
+/** Applier for a remote `objectparams` device write (commandsHandler dispatches
  * here). The object may not have arrived yet — then there is nothing to write ON, and
  * the object's own userData carries the same document when it does. @param {any} data */
 export function applyRemoteDevice(data) {

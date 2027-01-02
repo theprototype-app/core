@@ -19,7 +19,7 @@
 const h = require('./helpers.cjs');
 
 const DESK = { viewport: { width: 1440, height: 900 } };
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 
 /** watch every mutation batch and every frame; remember the highest the shown hosted window reached */
 const arm = (page) =>

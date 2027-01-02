@@ -20,7 +20,8 @@ import { muxAnimatedWebp } from './webpAnim.js';
  * @typedef {{limit: number, pending: () => number, add: (canvas: HTMLCanvasElement, i: number) => void,
  *   finish: () => Promise<SinkResult>, cancel: () => void, error: () => Error | null, label: string}} Sink
  * @typedef {{format: string, size: {w: number, h: number}, fps: number, frames: number, quality: string,
- *   alpha: boolean, name: string, audio?: SinkAudio | null}} SinkOptions
+ *   alpha: boolean, name: string, audio?: SinkAudio | null, bitrate?: number}} SinkOptions  `bitrate` (bits/s) beats
+ *   the quality step for a video
  * @typedef {{sampleRate: number, channels: Float32Array[]}} SinkAudio  102b-sound: the file's sound, planar PCM from
  *   t = 0 (an MP4 / WebM gets it as an audio track when the browser can encode one; the other formats have no sound)
  */
@@ -57,7 +58,8 @@ export function canEncodeWebp() {
  */
 async function videoSink(canvas, o) {
 	const mb = await import('mediabunny');
-	const bitrate = bitrateFor(o.size, o.fps, o.quality);
+	// moment-capture-controls: a caller with its own presets names the bitrate (a moment's Small goes below the export floor)
+	const bitrate = (o.bitrate ?? 0) > 0 ? /** @type {number} */ (o.bitrate) : bitrateFor(o.size, o.fps, o.quality);
 	const codec = await mb.getFirstEncodableVideoCodec(codecCandidates(o.format), { width: o.size.w, height: o.size.h, bitrate });
 	if (!codec) throw new Error(`This browser cannot encode ${o.format.toUpperCase()} video at ${o.size.w} × ${o.size.h}. Try WebM, or a smaller size.`);
 	const target = new mb.BufferTarget();

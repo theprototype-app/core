@@ -58,6 +58,7 @@ vi.mock('../../src/lib/sessions', () => ({
 vi.mock('../../src/lib/levels', async () => {
 	const { writable } = await import('svelte/store');
 	return {
+		keptPrivate: () => false,
 		currentLevel: writable({ name: 'Castle', signature: 'sig' }),
 		sceneSignature: (/** @type {any} */ p) => JSON.stringify(p?.objects ?? []),
 		publishCurrentIfChanged: async () => h.published,
@@ -73,6 +74,8 @@ vi.mock('../../src/lib/sceneLoader', async () => {
 });
 vi.mock('../../src/lib/sceneIdentity', () => ({ recomputeSceneDirty: () => h.dirty }));
 vi.mock('../../src/lib/confirmDialog', () => ({ showChoice: async () => h.choice }));
+vi.mock('../../src/lib/sessionFormat.js', () => ({ sceneHasWork: () => true, addPicture: async () => {} }));
+vi.mock('../../src/lib/sceneCapture.js', () => ({ holdsAnyWork: () => true }));
 vi.mock('../../src/lib/explorer', () => ({ activeFolder: writable(null) }));
 vi.mock('../../src/lib/peerScenes', () => ({ peerScenes: writable({}) }));
 
@@ -175,11 +178,11 @@ describe('checkpoint restore: a restore the backup stopped says so, never "asked
 });
 
 describe('session load: a "Backup before" stash that was not written stops before the clear (141.2)', () => {
-	const src = readFileSync(new URL('../../src/lib/sessions.js', import.meta.url), 'utf8');
+	const src = readFileSync(new URL('../../src/lib/sessionApply.js', import.meta.url), 'utf8');
 	const body = src.slice(src.indexOf('async function applySessionNow('), src.indexOf('beginStartView(job, payload.camera'));
 	const helper = src.slice(src.indexOf('async function backupBeforeLoad('), src.indexOf('async function applySessionNow('));
 	it('the backup result is kept and checked', () => {
-		expect(helper).toMatch(/const kept = await saveSession\('Backup before /);
+		expect(helper).toMatch(/\bkept = await saveSession\('Backup before /);
 		expect(helper).toMatch(/if \(kept\) return true;\s*job\.cancelled = true;\s*endLoad\(job\);[\s\S]*?return false;/);
 		expect(body).toMatch(/if \(backup && !backedUp && !\(await backupBeforeLoad\(payload, job\)\)\) return;/);
 	});
@@ -193,7 +196,7 @@ describe('session load: a "Backup before" stash that was not written stops befor
 });
 
 describe('requestLoadPayload: the backup comes before the module switch, so a stopped load changes nothing (141.2)', () => {
-	const src = readFileSync(new URL('../../src/lib/sessions.js', import.meta.url), 'utf8');
+	const src = readFileSync(new URL('../../src/lib/sessionApply.js', import.meta.url), 'utf8');
 	const load = src.slice(src.indexOf('export async function requestLoadPayload('), src.indexOf('/** Receiver side: Accept/Decline toast'));
 	const accepted = src.slice(src.indexOf('async function applyAcceptedProposal('), src.indexOf('/** Proposer side: collect answers'));
 	it('alone: backup, then (only if it was written) the module switch, then an apply that takes no second backup', () => {
@@ -201,7 +204,7 @@ describe('requestLoadPayload: the backup comes before the module switch, so a st
 		expect(backup).toBeGreaterThan(0);
 		expect(load.slice(backup, load.indexOf('moduleSwitch.run()'))).toMatch(/outcome\.stopped = BACKUP_NOT_SAVED;\s*return false;/);
 		expect(backup).toBeLessThan(load.indexOf('moduleSwitch.run()'));
-		expect(load).toMatch(/applySession\(payload, \{ \.\.\.applyOpts, backup: false, backedUp: applyOpts\.backup \?\? true, job \}\)/);
+		expect(load).toMatch(/applySession\(payload, \{ \.\.\.applyOpts, \.\.\.more, backup: false, backedUp: applyOpts\.backup \?\? true, job \}\)/);
 	});
 	it('a proposal everyone accepted keeps the same order (the module switch waits for the backup)', () => {
 		expect(load).not.toMatch(/proposal\.beforeApply\?\.\(\);\s*applySession/);
@@ -219,7 +222,7 @@ describe('requestLoadPayload: the backup comes before the module switch, so a st
 		// 141.186: the one send is the stop notice to every peer who accepted (no `to`: an older build drops it)
 		expect(stop.match(/\.send\(/g)?.length).toBe(1);
 		// #768 row 1: the stop names its proposal (pid); stopMessage builds the same sessionanswer, no `to`
-		expect(stop).toMatch(/peer\.send\(stopMessage\(\{ from: peer\.peer\.id, pid: proposal\.pid, name, peers: \[\.\.\.proposal\.accepts\] \}\)\)/);
+		expect(stop).toMatch(/peer\.send\(stopMessage\(\{ pid: proposal\.pid, name, peers: \[\.\.\.proposal\.accepts\] \}\)\)/);
 		expect(stop).not.toMatch(/\bto:/);
 		expect(accepted.slice(accepted.indexOf('if (!isLive(job)) return;'))).not.toMatch(/\.send\(/);
 		// quiet: the notice is the one message, no timed toast beside it

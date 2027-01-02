@@ -4,7 +4,7 @@
 // driver, speed / vy / grounded read from how the object moves — steps its machine (animGraph.js)
 // and feeds the result to its pose driver. Every peer does this itself from the same inputs:
 // nothing per frame or per state travels. A parameter set outside a graph (the window, the API) is
-// ONE `objectParameters 'animParam'` message, latest-wins by its stamp.
+// ONE `objectparams 'animParam'` message, latest-wins by its stamp.
 //
 // Lazy: animatedImports loads it only when a model carries a graph.
 
@@ -13,13 +13,14 @@ import * as THREE from 'three';
 import { objectsGroup } from '../../stores/sceneStore';
 import { peers } from '../../stores/appStore';
 import { setAnimGraphTick, setPoseDriver, clearPoseDriver, clipInfo, hasClipModel } from '../animatedImports';
-import { runtimeNow } from '../moduleSDK';
+import { runtimeNow, runtimeClock, stampOnClock } from '../moduleSDK';
 import { normalizeAnimGraph, newRun, stepGraph, motionParams } from './animGraph.js';
 import { newTracker, trackPose } from '../avatars/locomotion.js';
 
 /** @type {Map<string, {graph: any, run: any, tracker: any, memo: {groundedFor: number}, last: number, params: Record<string, any>, root: any}>} */
 const graphs = new Map();
-/** uuid -> name -> {v, at} @type {Map<string, Map<string, {v: any, at: number}>>} */
+/** uuid -> name -> {v, at, t}: `at` = the stamp as sent, `t` = the same moment on runtimeClock (no day wrap)
+ * @type {Map<string, Map<string, {v: any, at: number, t: number}>>} */
 const synced = new Map();
 /** what the window shows: uuid -> {state, params}, refreshed ~6 times a second @type {import('svelte/store').Writable<Record<string, {state: string, params: Record<string, any>}>>} */
 export const animStates = writable({});
@@ -51,7 +52,7 @@ export function syncAnimGraph(uuid) {
 		}
 		return;
 	}
-	const t = runtimeNow();
+	const t = runtimeClock();
 	// an edit keeps the run where it is when its state still exists
 	const run = held && graph.states.some((/** @type {any} */ s) => s.id === held.run.state) ? held.run : newRun(graph, t);
 	graphs.set(uuid, { graph, run, tracker: held?.tracker ?? newTracker(), memo: held?.memo ?? { groundedFor: 1 }, last: held?.last ?? t, params: held?.params ?? {}, root });
@@ -74,12 +75,13 @@ export function setAnimParam(uuid, name, value, opts = {}) {
 	let map = synced.get(uuid);
 	if (!map) synced.set(uuid, (map = new Map()));
 	const held = map.get(name);
-	if (held && held.at > at) return false;
-	map.set(name, { v: value, at });
+	const t = stampOnClock(at);
+	if (held && held.t > t) return false;
+	map.set(name, { v: value, at, t });
 	if (opts.replicate !== false) {
 		/** @type {any} */
 		const peer = get(peers);
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'animParam', uuid, name, value, at });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'animParam', uuid, name, value, at });
 	}
 	return true;
 }
@@ -90,7 +92,7 @@ export function fireAnimTrigger(uuid, name, opts = {}) {
 	return setAnimParam(uuid, name, at, { ...opts, at });
 }
 
-/** @param {number} time */
+/** @param {number} time runtimeClock: it does not start again at 00:00 UTC */
 function tick(time) {
 	if (!graphs.size) return;
 	const publish = time - lastPublish > 0.16 || time < lastPublish;
@@ -113,13 +115,20 @@ function tick(time) {
 			trackPose(e.tracker, [_pos.x, _pos.y, _pos.z], time);
 			Object.assign(params, motionParams(e.tracker.vel, e.memo, dt));
 		}
-		for (const [name, { v }] of synced.get(uuid) ?? []) params[name] = v;
+		// a trigger's value is its stamp: the machine compares it with when its state was entered
+		for (const [name, { v, at, t }] of synced.get(uuid) ?? []) params[name] = v === at ? t : v;
 		const info = clipInfo(uuid);
 		/** @type {Record<string, number>} */
 		const durations = {};
-		for (const c of info) durations[c.name] = c.duration;
-		const out = stepGraph(e.graph, e.run, params, time, Object.keys(durations), durations);
+		/** the speed a person gave a clip counts here too @type {Record<string, number>} */
+		const speeds = {};
+		for (const c of info) {
+			durations[c.name] = c.duration;
+			if (c.speed) speeds[c.name] = c.speed;
+		}
+		const out = stepGraph(e.graph, e.run, params, time, Object.keys(durations), durations, speeds);
 		setPoseDriver(uuid, out.weights, out.rates, { times: out.times });
+		for (const [name, { v }] of synced.get(uuid) ?? []) params[name] = v; // the reading shows them as set
 		e.params = params;
 		if (out.entered) {
 			const st = e.graph.states.find((/** @type {any} */ s) => s.id === out.state);

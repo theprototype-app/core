@@ -5,10 +5,10 @@
 	// @ts-ignore - the Text typing re-exports a const enum that clashes with verbatimModuleSyntax
 	import { Text } from '@threlte/extras'
 	import { vrSnapMenuOpen, vrSnapMode, vrMenuHand } from '../../stores/sceneStore'
-	import { vrHovered, vrSnapGroup, controllerIndexFor } from '$lib/vrControls'
+	import { vrHovered, vrSnapGroup, controllerIndexFor } from '$lib/vr/vrControls'
 	import { snapSettings } from '$lib/snapping'
-	import { applyWindowPose } from '$lib/vrWindowPoses'
-	import { menuPoseFromController } from '$lib/vrRadialMenu'
+	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
+	import { placeSideMenu, sideMenuRowColor } from '$lib/vr/vrRadialMenu'
 
 	// VR Snap side-menu (156, reworked into tabs in 181): Off | Grid | Surface |
 	// Rotation as a horizontal TAB bar with the active mode lit; Grid + Rotation
@@ -53,33 +53,12 @@
 	})
 	let panelH = $derived(0.024 + TAB_H + 0.008 + subRows.length * ROW_H + 0.02)
 
-	const controllerPosition = new THREE.Vector3()
-	const controllerQuaternion = new THREE.Quaternion()
-	const LIFT = new THREE.Vector3(0, 0.14, 0)
-
 	useTask(() => {
-		if (!group || !$vrSnapMenuOpen || !renderer.xr.isPresenting) return
-		const session = renderer.xr.getSession()
-		if (!session) return
-		const index = controllerIndexFor($vrMenuHand) // 194/210: by handedness, reorder-safe
-		if (index < 0) return
-		const controller = renderer.xr.getController(index)
-		controller.getWorldPosition(controllerPosition)
-		controller.getWorldQuaternion(controllerQuaternion)
-		const pose = menuPoseFromController(THREE, controllerPosition, controllerQuaternion)
-		pose.position.add(LIFT.clone().applyQuaternion(controllerQuaternion))
-		applyWindowPose(group, 'snapmenu', pose)
+		if (!$vrSnapMenuOpen) return
+		placeSideMenu(THREE, renderer, controllerIndexFor($vrMenuHand), group, 'snapmenu', applyWindowPose) // 194/210: by handedness, reorder-safe
 	})
 
-	function rowColor(row: Row) {
-		// tokens-ok-begin: three.js material / troika Text colours of a WebXR headset panel (meshes cannot read CSS var())
-		if ($vrHovered === row.action) return '#ff4000'
-		if (row.active) return '#2f81f7'
-		if (row.danger) return '#5a2a2a'
-		if (row.sub) return '#1f2530'
-		return '#2a2f38'
-	}
-	// tokens-ok-end
+	const rowColor = (row: Row) => sideMenuRowColor(row, $vrHovered)
 	const TAB_GAP = 0.004
 	let tabW = $derived((WIDTH - TAB_GAP * 3) / 4)
 	function tabX(i: number) {
@@ -97,7 +76,7 @@
 	<T.Group bind:ref={group} name="vr-snap-menu">
 		<T.Mesh position={[0, 0, -0.004]}>
 			<T.PlaneGeometry args={[WIDTH + 0.02, panelH + 0.02]} />
-			<T.MeshBasicMaterial color="#11151c" transparent opacity={0.9} side={THREE.DoubleSide} />
+			<T.MeshBasicMaterial color="#11151c" transparent forceSinglePass opacity={0.9} side={THREE.DoubleSide} />
 		</T.Mesh>
 
 		<!-- title -->
@@ -106,7 +85,7 @@
 		<!-- ✕ close (was the "Done" row) -->
 		<T.Mesh name="vrsnap-snap:close" position={[WIDTH / 2 - 0.011, titleY, 0]}>
 			<T.PlaneGeometry args={[0.022, 0.022]} />
-			<T.MeshBasicMaterial color={rowColor({ action: 'snap:close', label: '', danger: true })} transparent opacity={0.95} side={THREE.DoubleSide} />
+			<T.MeshBasicMaterial color={rowColor({ action: 'snap:close', label: '', danger: true })} transparent forceSinglePass opacity={0.95} side={THREE.DoubleSide} />
 		</T.Mesh>
 		<Text text="✕" color="#e8a0a0" fontSize={0.011} anchorX="center" anchorY="middle" position={[WIDTH / 2 - 0.011, titleY, 0.002]} />
 
@@ -114,7 +93,7 @@
 		{#each modeTabs as tab, i (tab.action)}
 			<T.Mesh name={`vrsnap-${tab.action}`} position={[tabX(i), tabY, 0]}>
 				<T.PlaneGeometry args={[tabW, TAB_H - 0.004]} />
-				<T.MeshBasicMaterial color={rowColor(tab)} transparent opacity={0.95} side={THREE.DoubleSide} />
+				<T.MeshBasicMaterial color={rowColor(tab)} transparent forceSinglePass opacity={0.95} side={THREE.DoubleSide} />
 			</T.Mesh>
 			<Text text={tab.label} color="#e8ecf2" fontSize={0.0075} anchorX="center" anchorY="middle" position={[tabX(i), tabY, 0.002]} />
 		{/each}
@@ -123,7 +102,7 @@
 		{#each subRows as row, i (row.action)}
 			<T.Mesh name={`vrsnap-${row.action}`} position={[0, subY(i), 0]}>
 				<T.PlaneGeometry args={[WIDTH - 0.03, ROW_H - 0.004]} />
-				<T.MeshBasicMaterial color={rowColor(row)} transparent opacity={0.95} side={THREE.DoubleSide} />
+				<T.MeshBasicMaterial color={rowColor(row)} transparent forceSinglePass opacity={0.95} side={THREE.DoubleSide} />
 			</T.Mesh>
 			<Text
 				text={(row.active ? '● ' : '') + row.label}

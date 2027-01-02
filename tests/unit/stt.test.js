@@ -87,4 +87,11 @@ describe('transcribe', () => {
 		const network = new TypeError('Failed to fetch');
 		expect(describeSttError(network)).toMatch(/CORS/);
 	});
+	it('a lab speech server: busy / not running (503) and an unknown model (400, FastAPI detail) get speech wording', () => {
+		expect(describeSttError(new AiHttpError(503, '{"error":"busy"}'))).toMatch(/busy or not running/);
+		const unknown = describeSttError(new AiHttpError(400, '{"detail":"unknown model \'nonsense\'; see /v1/models"}'));
+		expect(unknown).toMatch(/does not know this model name/);
+		expect(unknown).not.toMatch(/vLLM|—/);
+		expect(describeSttError(new AiHttpError(401, '{"error":{"message":"missing or wrong API key"}}'))).toBe('Invalid API key or unauthorized');
+	});
 });

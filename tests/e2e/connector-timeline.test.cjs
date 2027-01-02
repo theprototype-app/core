@@ -132,6 +132,18 @@ h.run(async () => {
 	const short = (x) => String(JSON.stringify(x)).slice(0, 320);
 	const undoDepth = () => pa.evaluate(() => { let s; window.__tp.test.v1.history.undoStack.subscribe((v) => (s = v))(); return s.length; });
 	const animOf = (page, uuid) => page.evaluate((u) => { let m; window.__tp.test.v1.animationPreview.animations.subscribe((v) => (m = v))(); const set = m[u]; return set ? JSON.stringify(Object.values(set.clips).map((c) => [c.name, c.duration, c.loop, c.tracks.map((t) => [t.channel, t.keys.map((k) => [k.t, Math.round(k.v * 1e4) / 1e4])])])) : null; }, uuid);
+	// a sequence document minus the per-item merge stamps (sequenceMerge.stripStamps, mirrored), keys sorted
+	const plain = (json) => {
+		if (!json) return json;
+		const { metaAt: _m, orderAt: _o, gone: _g, stampedAt: _s, resetAt: _r, ...d } = JSON.parse(json);
+		d.tracks = (d.tracks ?? []).map(({ at: _a, ...t }) => (Array.isArray(t.items) ? { ...t, items: t.items.map(({ at: _b, ...it }) => it) } : t));
+		// keys sorted: a merge writes the fields name-first, a local write id-first
+		const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
+		return JSON.stringify(sorted(d));
+	};
+	// the same document, stamps kept, keys sorted: a peer that merged a remote edit lists the fields in the merge's
+	// order and the sender in its own (the merge is no longer sent back just to make the bytes agree)
+	const keySorted = (json) => { if (!json) return json; const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v); return JSON.stringify(sorted(JSON.parse(json))); };
 	const seqOf = (page, id) => page.evaluate((i) => { let m; window.__tp.test.v1.sequences.sequences.subscribe((v) => (m = v))(); const d = m[i]; return d ? JSON.stringify({ ...d, changedAt: 0 }) : null; }, id);
 
 	// ---- 1. key_object ------------------------------------------------------------------------------------------
@@ -180,14 +192,26 @@ h.run(async () => {
 	const cues = full?.tracks?.find((t) => t.name === 'Cues')?.id;
 	const audioTrack = full?.tracks?.find((t) => t.kind === 'audio')?.id;
 	h.check(full?.tracks?.[0]?.items?.[1]?.toName === 'Cam B' && full.tracks[2].items[0].caption === 'Long ago', `list_sequences {sequence} reads it in full with names (${short(full?.tracks?.[0])})`);
+	// count the 'seq' sends of each tab (a wrapped peer.send): one edit on A = one send from A and none back from B
+	const countSeq = (pg) => pg.evaluate(() => { let p; window.__tp.test.v1.peers.subscribe((v) => (p = v))(); if (!p.__seqSent) { p.__seqSent = 0; const o = p.send.bind(p); p.send = (m) => { if (m?.type === 'seq') p.__seqSent++; return o(m); }; } p.__seqSent = 0; });
+	await countSeq(pa); await countSeq(B.page);
 	d0 = await undoDepth();
 	const edited = await ex('edit_sequence', { sequence: 'Intro', set: { autoplay: true, loop: true }, change: [{ id: shot2, dur: 4 }], add: [{ track: cues, items: [{ t: 6, name: 'door' }] }], remove: [audioTrack] });
 	h.check(edited?.edited?.autoplay === true && edited.edited.loop === true && edited.removed?.[0] === audioTrack, `edit_sequence sets, changes, adds and removes (${short(edited)})`);
 	h.check((await undoDepth()) === d0 + 1, 'edit_sequence is ONE undo step');
 	const editedA = await seqOf(pa, sid);
-	await h.eventually(() => seqOf(B.page, sid), (b) => b === editedA, 'B holds the edited sequence', 15000);
+	await h.eventually(() => seqOf(B.page, sid), (b) => keySorted(b) === keySorted(editedA), 'B holds the edited sequence', 15000);
+	await pa.waitForTimeout(1500);
+	const sent = async (pg) => pg.evaluate(() => { let p; window.__tp.test.v1.peers.subscribe((v) => (p = v))(); return p.__seqSent; });
+	const [sentA, sentB] = [await sent(pa), await sent(B.page)];
+	h.check(sentA >= 1 && sentB === 0, `one remote edit is sent once: A sent ${sentA} seq, B sent ${sentB} back (0 wanted)`);
 	await pa.evaluate(() => window.__tp.test.v1.history.undo());
-	await h.eventually(() => seqOf(B.page, sid), (b) => b === docA, 'one undo on A takes the whole edit back, on B too', 15000);
+	// Where sequences merge per item (77), undo is a DELTA written with fresh stamps (`at`, `metaAt`,
+	// `orderAt`, `gone`, `stampedAt`): the undone document has the old CONTENT, never the old bytes.
+	// So: content as before the edit (stamps stripped, as a save and the scene signature see it),
+	// and A and B the same document (stamps included, key order aside).
+	const undoneA = await seqOf(pa, sid);
+	await h.eventually(async () => { const b = await seqOf(B.page, sid); return { b, same: keySorted(b) === keySorted(await seqOf(pa, sid)) }; }, (r) => r.same && plain(r.b) === plain(docA) && plain(undoneA) === plain(docA), 'one undo on A takes the whole edit back, on B too', 15000);
 	await pa.evaluate(() => window.__tp.test.v1.history.redo());
 
 	// ---- 4. read scope ------------------------------------------------------------------------------------------

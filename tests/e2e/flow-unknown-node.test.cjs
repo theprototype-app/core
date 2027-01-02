@@ -122,13 +122,9 @@ h.run(async () => {
 				id: 'latemod',
 				name: 'Late module',
 				version: '1.0.0',
-				register(api) {
-					api.registerNodeGroup({
-						group: 'Late module',
-						items: [{ type: 'lateknob', label: 'Late knob', params: [] }]
-					});
-					api.registerEffect('lateknob', () => {});
-				}
+				sdk: 2,
+				provides: { nodes: [{ type: 'lateknob', group: 'Late module', label: 'Late knob', def: { controls: [], run() {} } }] },
+				register() {}
 			}
 		]);
 	});
@@ -172,27 +168,30 @@ h.run(async () => {
 		const s = window.__tp?.test.v1;
 		const logs = [];
 		const orig = console.log;
+		const origWarn = console.warn;
 		console.log = (...args) => {
 			logs.push(args.join(' '));
 			orig(...args);
+		};
+		// 2.1.0 (#1144): the SDK refuses a row named like a core type at registration, with one console.warn line
+		console.warn = (...args) => {
+			logs.push(args.join(' '));
+			origWarn(...args);
 		};
 		await s.moduleSDK.initModules([
 			{
 				id: 'shadowmod',
 				name: 'Shadow module',
 				version: '1.0.0',
-				register(api) {
-					api.registerNodeGroup({
-						group: 'Shadow module',
-						items: [{ type: 'counter', label: 'Not the real counter', params: [] }]
-					});
-					api.registerEffect('counter', () => {});
-				}
+				sdk: 2,
+				provides: { nodes: [{ type: 'counter', group: 'Shadow module', label: 'Not the real counter', def: { controls: [], run() {} } }] },
+				register() {}
 			}
 		]);
 		await new Promise((r) => setTimeout(r, 900));
 		console.log = orig;
-		return { warned: logs.some((l) => /shadow core types/i.test(l)) };
+		console.warn = origWarn;
+		return { warned: logs.some((l) => /shadow core types|node skipped: counter: a core node type has that name/i.test(l)) };
 	});
 	h.check(shadow.warned, 'a colliding module type WARNS instead of silently winning');
 	// the core Counter card must still be the one that renders

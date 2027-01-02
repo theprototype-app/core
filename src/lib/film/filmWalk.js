@@ -18,13 +18,14 @@
 // Lazy: only FilmMode imports this module.
 import * as THREE from 'three';
 import { get, writable } from 'svelte/store';
+import { beforeHeadset } from '../cinematic/beforeHeadset.js';
 import { toggleXRSession } from '@threlte/xr';
 import { filmWalkActive, setPhoneArTick } from '../arTableState.js';
 import { globalRenderer, isVRMode, roomLook } from '../../stores/sceneStore';
 import { filmCameraMount } from './filmState';
 import { showToast } from '../../stores/appStore';
 import { safeStorage } from '../safeStorage';
-import { registerDebugHook } from '../debugHooks';
+import { registerDebugHook } from '../debugHookRegistry.js';
 import { walkFrame, setWalking, walkNudge, startHeading } from './filmMode';
 import { clampWalkScale, walkPosition, yawOf, quatAxisAngle, quatMul, quatRotate, passthroughLook, trackingVerdict, PASSTHROUGH } from './filmCore';
 
@@ -103,9 +104,15 @@ function patch(patch) {
 export function startWalk(from) {
 	if (rt.session || get(walk).starting) return;
 	if (get(walkEntry) !== 'ready') {
-		showToast('Walking needs AR — Chrome on an Android phone with Google Play Services for AR');
+		showToast('Walking needs AR: Chrome on an Android phone with Google Play Services for AR');
 		return;
 	}
+	beforeHeadset(() => askForWalk(from), 'Choose walking again to start AR.');
+}
+
+/** @param {{pos: number[], q: number[]}} from */
+function askForWalk(from) {
+	if (rt.session || get(walk).starting) return;
 	const root = typeof document === 'undefined' ? null : document.getElementById('film-root');
 	/** @type {any} */
 	const init = { optionalFeatures: ['dom-overlay', 'local-floor'], ...(root ? { domOverlay: { root } } : {}) };

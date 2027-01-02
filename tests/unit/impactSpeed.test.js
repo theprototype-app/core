@@ -5,9 +5,9 @@ import {
 	closingSpeed,
 	impactStrengthFor,
 	IMPACT_MIN_DOWN_VY,
-	IMPACT_MIN_SPEED,
-	LEGACY_IMPACT_DIRECTION
+	IMPACT_MIN_SPEED
 } from '../../src/lib/impactSpeed.js';
+import { upgradeNode, CORE_NODE_VERSIONS } from '../../src/lib/nodes/nodeVersions.js';
 import { propertyRows } from '../../src/lib/nodeProps.js';
 
 /** @param {number} x @param {number} y @param {number} z */
@@ -49,10 +49,12 @@ describe('impactStrengthFor', () => {
 		expect(impactStrengthFor('down', 4, 4)).toBe(4);
 		expect(impactStrengthFor('any', 4, null)).toBe(null);
 	});
-	test('a node saved before the option (no direction) keeps the landing rule', () => {
-		expect(LEGACY_IMPACT_DIRECTION).toBe('down');
-		expect(impactStrengthFor(undefined, null, 5)).toBe(null);
-		expect(impactStrengthFor(undefined, 4, 6)).toBe(4);
+	test('a node saved before the option (no direction) keeps the landing rule: its upgrade step writes it', () => {
+		const old = { id: 'n', type: 'onimpact', data: { minStrength: 1 } };
+		const direction = upgradeNode(old, CORE_NODE_VERSIONS.onimpact).data.direction;
+		expect(direction).toBe('down');
+		expect(impactStrengthFor(direction, null, 5)).toBe(null);
+		expect(impactStrengthFor(direction, 4, 6)).toBe(4);
 	});
 });
 
@@ -62,11 +64,11 @@ describe('On Impact direction in the Flow ⚙ panel', () => {
 		defaults: { pulse: 0.3, minStrength: 1, direction: 'any' },
 		params: [
 			{ key: 'minStrength', kind: 'range', min: 0, max: 10, step: 0.1 },
-			{ key: 'direction', kind: 'select', options: ['any', 'down'], legacy: 'down' }
+			{ key: 'direction', kind: 'select', options: ['any', 'down'] }
 		]
 	};
-	test('an old node (no key) shows its legacy value, not the new default', () => {
-		const rows = propertyRows({ id: 'n', type: 'onimpact', data: { minStrength: 1 } }, spec, []);
+	test('an old node (no key) shows its old value, not the new default, once upgraded', () => {
+		const rows = propertyRows(upgradeNode({ id: 'n', type: 'onimpact', data: { minStrength: 1 } }, CORE_NODE_VERSIONS.onimpact), spec, []);
 		expect(rows.find((r) => r.key === 'direction')?.value).toBe('down');
 	});
 	test('a new node shows what it was seeded with', () => {

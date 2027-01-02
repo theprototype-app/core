@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { loadPart } from '$lib/chunkReload.js';
 	import { ownMenu } from '$lib/ui/ownMenu.js';
 	import { untrack, tick, onMount } from 'svelte';
 	import { escapeReverts } from '$lib/keyboardNav'; // mac-keyboard-path-2: Escape in a field leaves it without committing
@@ -52,7 +53,6 @@
 	import CodeRefNode from './nodes/CodeRefNode.svelte'; // 36 (G1)
 	import MapRangeNode from './nodes/MapRangeNode.svelte';
 	import SelectNode from './nodes/SelectNode.svelte';
-	import CustomNode from './nodes/CustomNode.svelte';
 	import PathPatrolNode from './nodes/PathPatrolNode.svelte';
 	import PathEventNode from './nodes/PathEventNode.svelte'; // 78 F4
 	import SoundNode from './nodes/SoundNode.svelte';
@@ -92,14 +92,15 @@
 	// 2.0 N1: the core card map is generated from the node definitions
 	import { coreCardKeys } from '$lib/nodes/index.js';
 	import { CARD_KEYS } from '$lib/nodes/registry.js';
-	// 2.0 N2: the read-only Code tab, behind the codeView flag
-	import { codeViewFlag } from '$lib/nodes/codeViewFlag.js';
-	// 95-int: the Code tab (flag codeView, off by default) is a lazy chunk, off the editor's boot path
+	// 2.0 N2: the read-only Code tab (a lazy chunk, off the editor's boot path)
 	let codePaneLoad: Promise<typeof import('./FlowCodePane.svelte')> | null = null;
-	const codePane = () => (codePaneLoad ??= import('./FlowCodePane.svelte'));
+	const codePane = () => (codePaneLoad ??= loadPart(() => import('./FlowCodePane.svelte')));
 	type CardKey = (typeof CARD_KEYS)[number];
 	import { flowNodes as flowNodesStore, flowEdges as flowEdgesStore, customNodeDefs, nodeDesignerOpen, flowGraphs, activeGraphId, SCENE_GRAPH, setActiveGraph, updateGraph } from '../../stores/flowStore';
 	import { createObjectGraph, requestDeleteObjectGraph, recordFlowNodesEntry } from '$lib/flowGraphs';
+	import { nodeLibraryRev } from '$lib/nodes/library/libraryState.js';
+	import { shippedLibrary, libraryUpdatesNow, importLibraryNode, shareLibrary, updateLibrary, myNodesLibrary, saveToMyNodes, planMyNodeRemove, removeFromMyNodes } from '$lib/nodes/library/libraryEdit.js'; // LIB-03, LIB-04, LIB-07
+	import { myNodesProvider, libraryProvider } from '$lib/cloudHooks'; // LIB-04: set by the cloud plugin while someone is signed in
 	import { deselectObject, applySelectionSet } from '$lib/objectActions';
 	import { flowMouseBindings } from '$lib/flowPrefs';
 	import Breadcrumbs from '../ui/Breadcrumbs.svelte'; // 41 G15
@@ -108,10 +109,12 @@
 	import { resolveTargets, selectorCoreVersion } from '$lib/selectorPick.js'; // 102b-flows
 	import { serializeNode, serializeEdge, deleteFlowNodes, deleteFlowEdges, setNodeData } from '$lib/nodesHandler';
 	import ThemedSelect from '../ui/ThemedSelect.svelte';
-	import { defDefaults } from '$lib/customNodes';
-	import { findNodeSpec, nodeCatalog } from '$lib/nodeCatalog';
+	import { ensureCodeNodes } from '$lib/nodes/library/libraryState.js';
+	import { findNodeSpec, freshData, nodeCatalog } from '$lib/nodeCatalog';
 	import { STARTER_RECIPES, insertStarterRecipe } from '$lib/starterRecipes.js'; // 78 F27
-	import { nodeDoc } from '$lib/nodeDocs';
+	import { nodeDocOrLoading, nodeDocsReady } from '$lib/nodeDocsLazy.js'; // lazy manual (not in the editor boot)
+	// the ready flag is an argument so the line re-reads when the manual arrives (a comma expression here breaks svelte-check)
+	const nodeDocTitle = (_ready: unknown, type: string) => nodeDocOrLoading(type);
 	import { isValidFlowConnection, typeColor, socketShape, SOCKET_TYPES, replaceableInputEdges, groupSocketType, resolvedInputType } from '$lib/flowSockets';
 	import { lintFlowGraph, type FlowLintFinding } from '$lib/flowLint.js'; // 78 F24
 	import { fittingNodes, wireMenuRows, candidateOutputs, type WireEnd } from '$lib/wireSearch.js'; // 78 F1
@@ -121,7 +124,7 @@
 	import { removeVariadicSocket, setSwitcherType, addSwitcherItem } from '$lib/variadicEdit.js'; // 37 (R6)
 	import KitButton from '../ui/Button.svelte'; // 37: the Switcher ⓘ rows on the redesign kit
 	import { moduleNodeGroups, moduleNodeComponents } from '$lib/moduleSDK';
-	import { peers, username, modulesOpen, flowFocus, showToast, showToastById } from '../../stores/appStore';
+	import { peers, username, modulesOpen, flowFocus, showToast, showToastById, openLibraryBrowser } from '../../stores/appStore';
 	import { conversionState } from '$lib/nodes/convertState.js'; // 2.0-int: the applier (convertToCode) loads on the first Convert
 	import { safeStorage } from '$lib/safeStorage';
 	// 48 D1: the node graph debugger — LOCAL breakpoints (a red dot on the card) + the panel
@@ -163,7 +166,7 @@
 	import { beginHistoryBatch, endHistoryBatch } from '$lib/history';
 	import { nodeHasCode as nodeUxHasCode, openNodeCode } from '$lib/nodeCode';
 	// 36 B7: the node manager (types switched off on this device) + the .tpnode group file
-	import { disabledNodeTypes, enabledCatalog } from '$lib/nodeTypePrefs';
+	import { disabledNodeTypes, enabledCatalog, paletteCatalog, libraryIdFor } from '$lib/nodeTypePrefs';
 	import { buildTpnode, parseTpnode, tpnodeFileName } from '$lib/tpnode';
 	import { APP_VERSION } from '$lib/version';
 	import { nodeEditorOpens, openingView, rememberView, flowViewEpoch, viewportOf, viewOf } from '$lib/flowView';
@@ -266,7 +269,6 @@
 	const CORE_NODE_TYPES: any = {
 		...Object.fromEntries(Object.entries(coreCardKeys()).map(([type, key]) => [type, CARDS[key as CardKey]])),
 		// not palette nodes: user-designed custom nodes and a group's boundary card
-		customnode: CustomNode,
 		// 34 R2 (T3): every generated kit node renders from its spec params (the card a node
 		// in nodeCatalog but NOT here would get is UnknownNode)
 		...Object.fromEntries(kitNodeTypes().map((type) => [type, AnimationNode])),
@@ -568,8 +570,7 @@
 	let propsOpen = $state(readPanelOpen('flowPropsOpen', false));
 	// 4.3: right-panel tab — 'info' (selected node's params) | 'settings' (graph + name/note)
 	let propsTab = $state(LS?.getItem('flowPropsTab') || 'settings');
-	// 2.0 N2: 'code' only while the codeView flag is on (a remembered 'code' with the flag off reads as settings)
-	const shownTab = $derived(propsTab === 'code' && !$codeViewFlag ? 'settings' : propsTab);
+	const shownTab = $derived(propsTab);
 	// 179: the properties panel auto-reflows to the side OPPOSITE the palette so
 	// their divider tabs never overlap (the palette-side toggle used to hide it)
 	const propsSide = $derived(paletteSide === 'right' ? 'left' : 'right');
@@ -842,6 +843,9 @@
 	}
 
 	function addNode(type: string, label: string, position: { x: number; y: number }, extraDefaults: any = null) {
+		// NODE-08: a type the library holds is placed as its library node, from every list that still names it
+		const lib = libraryIdFor(type, libraryItems);
+		if (lib) return void addLibraryNode(lib, position);
 		const spec = findNodeSpec(type);
 		const newNode = {
 			id: crypto.randomUUID(),
@@ -850,7 +854,7 @@
 			data: {
 				label: label,
 				type: type,
-				...(spec?.defaults ?? {}),
+				...freshData(spec),
 				...(extraDefaults ?? {})
 			},
 			class: 'w-[150px]'
@@ -862,13 +866,117 @@
 		if (type === 'dialogue') void import('$lib/dialogue/hint.js').then((h) => h.dialogueHintOnce({ show: showToastById }));
 	}
 
+	// NODE-06: a custom node is its own code node; a palette entry (a module's code-editable `provides.nodes` row)
+	// is a template, written out as the node({...}) text the node then owns
+	function addCustomNode(def: any, position: { x: number; y: number }) {
+		ensureCodeNodes().then((m) => addNode('script', def.name, position, { code: m.customModuleText(def) }));
+	}
+
+	// LIB-03: the standard library in the palette. It ships with the app (so it lists offline); a
+	// module is embedded in the scene when a node first uses it, and the node pins that text.
+	let libraryItems: any[] = $state([]);
+	let libraryUpdateRows: any[] = $state([]);
+	let libraryRead = 0;
+	async function readLibrary() {
+		const turn = ++libraryRead;
+		const [items, rows] = await Promise.all([shippedLibrary(), libraryUpdatesNow()]);
+		if (turn !== libraryRead) return;
+		if (items !== libraryItems) libraryItems = items;
+		if (JSON.stringify(rows) !== JSON.stringify(libraryUpdateRows)) libraryUpdateRows = rows;
+	}
+	$effect(() => {
+		void $nodeLibraryRev;
+		void $flowGraphs;
+		void readLibrary();
+	});
+	// LIB-04: My nodes, the person's own nodes from their account: a third palette source, read when the account
+	// appears and after a save (not on every graph change: it is a network read)
+	let mineItems: any[] = $state([]);
+	let mineRead = 0;
+	async function readMine() {
+		const turn = ++mineRead;
+		const r = await myNodesLibrary();
+		if (turn === mineRead) mineItems = r.items;
+	}
+	$effect(() => {
+		void $myNodesProvider;
+		void readMine();
+	});
+	/** a scene's own node({...}) node (no library pin) is what My nodes keeps */
+	const savableToMine = (n: any) => !!$myNodesProvider && n?.type === 'script' && !n.data?.use && /\bnode\s*\(/.test(String(n.data?.code ?? ''));
+	async function saveNodeToMine(n: any) {
+		const r = await saveToMyNodes(String(n.data?.code ?? ''));
+		if (!r.ok) return showToast(r.error);
+		showToast(r.same ? `${r.name} is already in My nodes (${r.version})` : `Saved ${r.name} ${r.version} to My nodes`);
+		void readMine();
+	}
+	// LIB-07: the person's own Remove / Delete old versions, from the palette's right-click; one confirm each (the AI's
+	// way is a card in flowTools, never this menu). A scene that uses the node keeps its own copy.
+	async function openMineMenu(lib: string, x: number, y: number) {
+		const plan = await planMyNodeRemove(lib);
+		if (!plan.ok) return showToast(plan.error);
+		const olds = plan.versions.length - 1;
+		menu = {
+			x,
+			y,
+			items: [
+				{ label: 'Remove from My nodes', icon: 'trash-2', tooltip: 'Take this node out of your account. Scenes that use it keep their own copy.', action: () => void removeMine(lib, false) },
+				...(olds > 0
+					? [{ label: `Delete old versions (${olds})`, icon: 'history', tooltip: `Keep only the newest version, ${plan.newest}`, action: () => void removeMine(lib, true) }]
+					: [])
+			]
+		};
+	}
+	async function removeMine(lib: string, old: boolean) {
+		const plan = await planMyNodeRemove(lib, { old });
+		if (!plan.ok) return showToast(plan.error);
+		const { showConfirm } = await import('$lib/confirmDialog.js');
+		const n = plan.count;
+		const yes = await showConfirm(
+			old
+				? {
+						title: 'Delete old versions?',
+						message: `${n} older version${n === 1 ? '' : 's'} of "${plan.name}" will leave your account; ${plan.newest} stays. Scenes that use an older version keep their own copy and still run.`,
+						confirmLabel: 'Delete',
+						cancelLabel: 'Cancel',
+						focusCancel: true
+					}
+				: {
+						title: 'Remove from My nodes?',
+						message: `"${plan.name}" (${n === 1 ? 'its one saved version' : `all ${n} saved versions`}) will leave your account. Scenes that use it keep their own copy and still run.`,
+						confirmLabel: 'Remove',
+						cancelLabel: 'Cancel',
+						focusCancel: true
+					}
+		);
+		if (!yes) return;
+		const r = await removeFromMyNodes(lib, { old, expect: plan });
+		if (!r.ok) showToast(r.error);
+		else showToast(old ? `Deleted ${r.removed} old version${r.removed === 1 ? '' : 's'} of ${r.name}; ${r.kept} stays` : `Removed ${r.name} from My nodes`);
+		void readMine();
+	}
+	async function addLibraryNode(id: string, position: { x: number; y: number }) {
+		const made = await importLibraryNode(id);
+		if (!made.ok) return showToast(made.error);
+		commitCreate([{ id: crypto.randomUUID(), type: 'script', position, data: made.data, class: 'w-[150px]' }]);
+		shareLibrary(); // after the node exists here: the snapshot carries the modules in use
+	}
+	/** the palette's Update: every instance of one module moves to the newest version, as ONE undo step */
+	async function runLibraryUpdate(lib: string) {
+		const r = await updateLibrary({ lib });
+		const m = r.moved[0];
+		if (m) showToast(`${m.name} ${m.to} on ${r.updated} node${r.updated === 1 ? '' : 's'}. Undo brings ${m.from} back.` + (r.wiresRemoved ? ` ${r.wiresRemoved} wire${r.wiresRemoved === 1 ? '' : 's'} removed: the new version has no such socket.` : ''));
+		if (r.held) showToast(`${r.held} node${r.held === 1 ? '' : 's'} not updated: another person is editing that flow`);
+	}
+
 	// Touch has no HTML5 drag-and-drop, so a palette TAP adds the node at the flow
 	// pane's centre (the node can then be dragged on the canvas, which touch supports).
 	function addNodeAtCenter(type: string) {
 		const position = screenToFlowPosition(paneCentre());
+		if (type.startsWith('library:')) return void addLibraryNode(type.slice('library:'.length), position);
 		if (type.startsWith('customnode:')) {
 			const def = $customNodeDefs.find((d) => d.id === type.slice('customnode:'.length));
-			if (def) addNode('customnode', def.name, position, defDefaults(def));
+			if (def) addCustomNode(def, position);
 			return;
 		}
 		addNode(type, findNodeSpec(type)?.label ?? `${type} node`, position);
@@ -878,9 +986,10 @@
 	// screen point; place the node there (mirrors onDrop, which touch can't trigger).
 	function addNodeAtScreen(type: string, clientX: number, clientY: number) {
 		const position = screenToFlowPosition({ x: clientX, y: clientY });
+		if (type.startsWith('library:')) return void addLibraryNode(type.slice('library:'.length), position);
 		if (type.startsWith('customnode:')) {
 			const def = $customNodeDefs.find((d) => d.id === type.slice('customnode:'.length));
-			if (def) addNode('customnode', def.name, position, defDefaults(def));
+			if (def) addCustomNode(def, position);
 			return;
 		}
 		addNode(type, findNodeSpec(type)?.label ?? `${type} node`, position);
@@ -909,9 +1018,10 @@
 
 		const position = screenToFlowPosition({ x: event.clientX, y: event.clientY });
 		// custom node defs are dragged as 'customnode:<defId>'
+		if (type.startsWith('library:')) return void addLibraryNode(type.slice('library:'.length), position);
 		if (type.startsWith('customnode:')) {
 			const def = $customNodeDefs.find((d) => d.id === type.slice('customnode:'.length));
-			if (def) addNode('customnode', def.name, position, defDefaults(def));
+			if (def) addCustomNode(def, position);
 			return;
 		}
 		addNode(type, findNodeSpec(type)?.label ?? `${type} node`, position);
@@ -1116,13 +1226,17 @@
 		from.side === 'source' ? groupSocketType(from.node, from.handle, 'out') : resolvedInputType(from.node, from.handle);
 
 	/** Add `type` at `at` wired to `from` through `handle` — ONE undo step (and the wire it replaces). */
-	function placeWired(type: string, label: string, handle: string | null, from: WireEnd, at: { x: number; y: number }) {
+	async function placeWired(type: string, label: string, handle: string | null, from: WireEnd, at: { x: number; y: number }) {
 		const spec = findNodeSpec(type);
+		// NODE-08: the wire search fits a library type by its built-in sockets (the library node has the same); what lands is the library node
+		const lib = libraryIdFor(type, libraryItems);
+		const made = lib ? await importLibraryNode(lib) : null;
+		if (made && !made.ok) return showToast(made.error);
 		const node = {
 			id: crypto.randomUUID(),
-			type,
+			type: made ? 'script' : type,
 			position: from.side === 'source' ? { x: Math.round(at.x), y: Math.round(at.y - 20) } : { x: Math.round(at.x - 170), y: Math.round(at.y - 20) },
-			data: { label, type, ...(spec?.defaults ?? {}) },
+			data: made ? made.data : { label, type, ...freshData(spec) },
 			class: 'w-[150px]'
 		} as any;
 		const conn =
@@ -1134,6 +1248,7 @@
 			if (stale.length) commitDelete([], stale);
 			commitCreate([node], [makeEdge(conn)]);
 		});
+		if (made) shareLibrary(); // after the node exists here: the snapshot carries the modules in use
 	}
 
 	/** The wire search's rows. @param showAll the full catalog under the fitting rows */
@@ -1144,7 +1259,7 @@
 		const row = (r: (typeof rows)[number]) => ({
 			label: r.perHandle ? `${r.label} · ${r.handle ?? 'in'}` : r.label,
 			fit: r.fit,
-			tooltip: r.fit ? `${r.fromType} converts to ${r.toType}` : `${r.toType} — an exact fit`,
+			tooltip: r.fit ? `${r.fromType} converts to ${r.toType}` : `${r.toType}: an exact fit`,
 			action: () => placeWired(r.type, r.label, r.handle, from, at)
 		});
 		const items: any[] = [{ header: { title: 'Wire from ' + wireEndName(from), badge: wireEndType(from) } }];
@@ -1158,7 +1273,7 @@
 				children: catalog.flatMap((group: any) =>
 					group.items
 						.filter((i: any) => !fits.has(i.type) && i.type !== NOTE_TYPE && i.type !== GROUP_TYPE)
-						.map((i: any) => ({ label: i.label, fit: 2, tooltip: 'No socket fits this wire — added unwired', action: () => addNode(i.type, i.label, at) }))
+						.map((i: any) => ({ label: i.label, fit: 2, tooltip: 'No socket fits this wire; added unwired', action: () => addNode(i.type, i.label, at) }))
 				)
 			});
 		else
@@ -1289,7 +1404,7 @@
 		const n = moved?.length ?? 0;
 		showToast(
 			n
-				? `${mode === 'repair' ? 'Fixed' : 'Tidied'}: ${n} card${n === 1 ? '' : 's'} moved — ${r.lint.ok ? 'nothing overlaps, no wire crosses a card' : lintSummary(r.lint)} (Ctrl+Z undoes it)`
+				? `${mode === 'repair' ? 'Fixed' : 'Tidied'}: ${n} card${n === 1 ? '' : 's'} moved; ${r.lint.ok ? 'nothing overlaps, no wire crosses a card' : lintSummary(r.lint)} (Ctrl+Z undoes it)`
 				: before.ok
 					? 'Already tidy: nothing overlaps, no wire crosses a card'
 					: 'Could not tidy this graph: ' + lintSummary(before)
@@ -1414,7 +1529,7 @@
 	function pasteAt(at?: { x: number; y: number }) {
 		const payload = readClipboard();
 		if (!payload?.nodes?.length) {
-			showToast('Nothing to paste — copy some nodes first (Ctrl+C)');
+			showToast('Nothing to paste. Copy some nodes first (Ctrl+C)');
 			return;
 		}
 		const out = instantiatePayload(payload, () => crypto.randomUUID(), { at: at ?? cursorFlowPos() });
@@ -1461,7 +1576,7 @@
 		if (!targets.length) return;
 		const on = targets.some((n) => !bpSet.has(n.id));
 		for (const n of targets) toggleBreakpoint(n.id, on);
-		showToast(on ? `Breakpoint on ${targets.length === 1 ? 'this node' : targets.length + ' nodes'} — Play pauses when an event reaches it` : 'Breakpoint removed');
+		showToast(on ? `Breakpoint on ${targets.length === 1 ? 'this node' : targets.length + ' nodes'}. Play pauses when an event reaches it` : 'Breakpoint removed');
 	}
 	function toggleCollapse() {
 		const targets = toggleTargets(false);
@@ -1512,7 +1627,7 @@
 		}
 		// the parent's children were rewritten above, so the group must not join it again
 		commitCreate([group], [], extra, { join: false });
-		showToast(`Grouped ${sel.length} node${sel.length === 1 ? '' : 's'} — double-click or Tab to open it`);
+		showToast(`Grouped ${sel.length} node${sel.length === 1 ? '' : 's'}. Double-click or Tab to open it`);
 	}
 	function ungroup(id?: string) {
 		const sn = storeNodesNow();
@@ -1767,7 +1882,7 @@
 	function flowSwitchItems() {
 		const items: any[] = [
 			{
-				label: MAIN_GRAPH_LABEL + ' — the Scene graph',
+				label: MAIN_GRAPH_LABEL + ': the Scene graph',
 				icon: 'waypoints',
 				checked: activeId === SCENE_GRAPH,
 				tooltip: 'The scene-wide graph (deselects the object)',
@@ -1808,14 +1923,14 @@
 				key: 'scene',
 				label: 'Scene',
 				icon: 'house',
-				title: activeId === SCENE_GRAPH ? `Scene — the ${MAIN_GRAPH_LABEL} graph` : 'Scene — every flow in it',
+				title: activeId === SCENE_GRAPH ? `Scene: the ${MAIN_GRAPH_LABEL} graph` : 'Scene: every flow in it',
 				siblings: flowSwitchItems
 			}
 		];
 		if (activeId !== SCENE_GRAPH)
-			list.push({ key: 'object', label: activeOwnerName, icon: 'box', title: activeOwnerName + ' — object flow', siblings: flowSwitchItems });
+			list.push({ key: 'object', label: activeOwnerName, icon: 'box', title: activeOwnerName + ': object flow', siblings: flowSwitchItems });
 		for (const c of crumbs)
-			list.push({ key: 'group:' + c.id, label: c.label, icon: 'group', title: c.label + ' — group', siblings: () => groupSiblingItems(c.id) });
+			list.push({ key: 'group:' + c.id, label: c.label, icon: 'group', title: c.label + ': group', siblings: () => groupSiblingItems(c.id) });
 		return list;
 	});
 
@@ -1960,21 +2075,25 @@
 
 	function addNodeItems(flowPos: { x: number; y: number }) {
 		return [
-			...enabledCatalog([...nodeCatalog, ...$moduleNodeGroups], $disabledNodeTypes).map((group) => ({
+			...paletteCatalog([...nodeCatalog, ...$moduleNodeGroups], $disabledNodeTypes, libraryItems).map((group) => ({
 				label: group.group,
 				children: group.items.map((item: any) => ({
 					label: item.label,
 					action: () => addNode(item.type, item.label, flowPos)
 				}))
 			})),
+			...(libraryItems.length ? [{ label: 'Library', children: libraryItems.map((m: any) => ({ label: m.name, action: () => void addLibraryNode(m.lib, flowPos) })) }] : []),
+			...(mineItems.length ? [{ label: 'My nodes', children: mineItems.map((m: any) => ({ label: m.name, action: () => void addLibraryNode(m.lib, flowPos) })) }] : []),
+			// 116: the community library opens its browser on Nodes; nothing is added from this menu
+			...($libraryProvider ? [{ label: 'Community', children: [{ label: 'Browse community nodes', action: () => openLibraryBrowser({ kind: 'node' }) }] }] : []),
 			{
 				label: 'Custom',
 				children: [
 					...$customNodeDefs.map((def) => ({
 						label: def.name,
-						action: () => addNode('customnode', def.name, flowPos, defDefaults(def))
+						action: () => addCustomNode(def, flowPos)
 					})),
-					{ label: 'New custom node…', action: () => nodeDesignerOpen.set('new') }
+					{ label: 'New custom node…', action: () => nodeDesignerOpen.set({ create: (name: string, code: string) => addNode('script', name, flowPos, { code }) }) }
 				]
 			}
 		];
@@ -2030,7 +2149,7 @@
 				disabled: !onObject,
 				action: () => {
 					const result = insertStarterRecipe(r.id, activeId);
-					showToast(result.ok ? `Added the ${r.label.replace(/ \(.*$/, '').toLowerCase()} recipe — press Play to try it` : result.error);
+					showToast(result.ok ? `Added the ${r.label.replace(/ \(.*$/, '').toLowerCase()} recipe. Press Play to try it` : result.error);
 				}
 			}))
 		};
@@ -2058,6 +2177,7 @@
 		const n = list.length;
 		const items: any[] = [];
 		if (one && (nodeHasCode(one, findNodeSpec(String(one.type))) || nodeUxHasCode(one))) items.push({ label: 'Open code', icon: 'file-text', action: () => openCode(one) });
+		if (one && savableToMine(one)) items.push({ label: 'Save to My nodes', icon: 'bookmark', tooltip: 'Keep this node in your account to add it to any scene', action: () => void saveNodeToMine(one) });
 		// 2.0-n3c: a pure value node becomes a Script node holding its own reference JS; back while unchanged
 		const conv = one ? conversionState(one, $flowGraphs[activeId]) : null;
 		if (conv === 'convert') items.push({ label: 'Convert to code', icon: 'file-code', tooltip: 'Turn this node into a Script node that does the same thing, so you can edit how it works', action: () => runConvert(one.id, false) });
@@ -2173,7 +2293,7 @@
 				paneHeight={paletteColH}
 			/>
 			<div class="min-h-0 flex-1 overflow-y-auto" use:minimalScroll>
-				<Sidebar onPick={addNodeAtCenter} onPlaceAt={addNodeAtScreen} />
+				<Sidebar onPick={addNodeAtCenter} onPlaceAt={addNodeAtScreen} library={libraryItems} mine={mineItems} updates={libraryUpdateRows} onUpdate={runLibraryUpdate} onMineMenu={(lib, x, y) => void openMineMenu(lib, x, y)} />
 			</div>
 		</div>
 	{/if}
@@ -2219,12 +2339,12 @@
 						variant="warn-text"
 						size="sm"
 						icon="circle-alert"
-						title="These nodes come from a module that isn't installed — click to open Modules"
+						title="These nodes come from a module that isn't installed. Click to open Modules"
 						onclick={() => modulesOpen.set(true)}
 					>{unknownHere} node{unknownHere === 1 ? ' needs' : 's need'} modules</KitButton>
 				{/if}
 				<!-- 48 D1: the Debugger panel (breakpoints, watch list, Step / Resume in Play) -->
-				<KitButton id="flow-debugger-open" variant="icon" size="sm" icon="bug" label="Debugger" title={$announceUnread ? $announceUnread + ' new in the Debugger console (Announce in Edit)' : 'Debugger — breakpoints, watch list, step through Play'} onclick={() => setDebugOpen(true)} />
+				<KitButton id="flow-debugger-open" variant="icon" size="sm" icon="bug" label="Debugger" title={$announceUnread ? $announceUnread + ' new in the Debugger console (Announce in Edit)' : 'Debugger: breakpoints, watch list, step through Play'} onclick={() => setDebugOpen(true)} />
 				<!-- 78 F14: an Announce in Edit goes to the Debugger's console; a dot says something arrived -->
 				{#if $announceUnread}<span id="flow-console-dot" class="flow-console-dot" aria-label="{$announceUnread} new console lines"></span>{/if}
 				{#if level}
@@ -2346,7 +2466,7 @@
 				<ControlButton
 					id="flow-animate-edit"
 					class={$animateInEditor ? '' : 'flow-motion-off'}
-					title={$animateInEditor ? 'Animate in editor: on (click to rest every moving object until Play)' : 'Animate in editor: off — moving objects rest until Play (click to animate)'}
+					title={$animateInEditor ? 'Animate in editor: on (click to rest every moving object until Play)' : 'Animate in editor: off: moving objects rest until Play (click to animate)'}
 					aria-label="Animate in editor"
 					aria-pressed={$animateInEditor}
 					onclick={() => toggleAnimateInEditor()}
@@ -2425,11 +2545,9 @@
 					onclick={() => { propsTab = 'info'; LS?.setItem('flowPropsTab', 'info'); }}>ⓘ Params</button>
 				<button id="flow-tab-settings" class="flex-1 rounded-sm px-2 py-1 {shownTab === 'settings' ? 'bg-accent-fill text-on-accent' : 'bg-surface-2 hover:bg-surface-active'}"
 					onclick={() => { propsTab = 'settings'; LS?.setItem('flowPropsTab', 'settings'); }}><Icon name="settings" size={16} class="inline-block shrink-0 align-[-2px]" /> Settings</button>
-				{#if $codeViewFlag}
-					<button id="flow-tab-code" class="rounded-sm px-2 py-1 {shownTab === 'code' ? 'bg-accent-fill text-on-accent' : 'bg-surface-2 hover:bg-surface-active'}"
-						title="The graph as code (read-only)" aria-label="Code" aria-pressed={shownTab === 'code'}
-						onclick={() => { propsTab = 'code'; LS?.setItem('flowPropsTab', 'code'); }}><Icon name="code" size={16} class="inline-block shrink-0 align-[-2px]" />{#if shownTab === 'code'} Code{/if}</button>
-				{/if}
+				<button id="flow-tab-code" class="rounded-sm px-2 py-1 {shownTab === 'code' ? 'bg-accent-fill text-on-accent' : 'bg-surface-2 hover:bg-surface-active'}"
+					title="The graph as code (read-only)" aria-label="Code" aria-pressed={shownTab === 'code'}
+					onclick={() => { propsTab = 'code'; LS?.setItem('flowPropsTab', 'code'); }}><Icon name="code" size={16} class="inline-block shrink-0 align-[-2px]" />{#if shownTab === 'code'} Code{/if}</button>
 			</div>
 			{#if shownTab === 'code'}
 				{#await codePane() then { default: FlowCodePane }}
@@ -2438,8 +2556,9 @@
 			{:else if shownTab === 'info'}
 				{#if selectedNode}
 					<p class="ui-section-label">{selectedNode.data?.label ?? selectedNode.type}</p>
-					{#if nodeDoc(selectedNode.type)}
-						<p id="flow-node-doc" class="text-[11px] leading-snug text-text-muted">{nodeDoc(selectedNode.type)}</p>
+					{@const nodeDocLine = nodeDocTitle($nodeDocsReady, selectedNode.type)}
+					{#if nodeDocLine}
+						<p id="flow-node-doc" class="text-[11px] leading-snug text-text-muted">{nodeDocLine}</p>
 					{/if}
 					{@const sheetConv = conversionState(selectedNode, $flowGraphs[activeId])}
 					{#if sheetConv}
@@ -2455,7 +2574,7 @@
 							><Icon name={sheetConv === 'convert' ? 'file-code' : 'undo-2'} size={16} class="shrink-0" />{sheetConv === 'convert' ? 'Convert to code' : 'Convert back'}</button
 						>
 					{/if}
-					{#if selectedNode.type === 'script' && selectedNode.data?.convertedFrom && (handheld() || $isVRMode)}
+					{#if selectedNode.type === 'script' && selectedNode.data?.convertedFrom && !selectedNode.data.use && (handheld() || $isVRMode)}
 						<p class="ui-section-label">Code · read-only on this device</p>
 						<pre id="flow-node-code-ro" use:minimalScroll class="max-h-64 overflow-auto whitespace-pre-wrap rounded-sm bg-surface-2 p-1 font-mono text-[length:var(--fs-badge)] text-text-2">{selectedNode.data.code}</pre>
 					{/if}
@@ -2493,7 +2612,7 @@
 								value={switcherVType(selectedNode.data)}
 								onchange={(v) => {
 									const removed = setSwitcherType(selectedNode.id, v, activeId);
-									if (removed > 0) showToast(removed + (removed === 1 ? ' wire' : ' wires') + ' removed — they cannot carry ' + v + '.');
+									if (removed > 0) showToast(removed + (removed === 1 ? ' wire' : ' wires') + ' removed. They cannot carry ' + v + '.');
 								}} /></label>
 					{:else if selectedNode.type === 'number'}
 						<label class="flex items-center justify-between gap-2">Step

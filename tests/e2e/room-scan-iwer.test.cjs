@@ -272,19 +272,37 @@ h.run(async () => {
 	await page.evaluate(() => window.__tp.test.v1.history.undo());
 	await h.eventually(() => myRoom(page), (r) => near(by(r, 'Wall 1')?.pos ?? [9, 9, 9], [0, 1.25, -1.51]), 'one undo takes the re-scan back', 10000);
 
-	// ---- 5. a VR session: threlte's VR button asks for plane-detection too, so it scans the same room (no
-	// duplicate); a session WITHOUT plane-detection says how to get room data and creates nothing ----
+	// ---- 5. a VR session asks for the planes on a device that scans (xrEntry.js): the same room, no duplicate. One that was not asked
+	// for them says to enter again, and then it works; one where the person said No says how, and creates nothing ----
+	const scan = () => page.evaluate(() => window.__tp.test.v1.roomScan.scanMyRoom());
+	const flag = (/** @type {string | null} */ set) => page.evaluate((set) => { if (set === '') localStorage.removeItem('room-scan-wanted'); return localStorage.getItem('room-scan-wanted'); }, set);
+	const inHeadset = () => page.evaluate(() => { let s; window.__tp.test.v1.globalScene.subscribe((v) => (s = v))(); return s.getObjectByName('headset-message')?.userData.text ?? ''; });
+	const AGAIN = 'To scan your room, leave VR, enter again and press Scan my room once more.';
 	await iwer.exit(page);
+	h.check((await flag(null)) === '1', 'a scan that worked: this device scans');
 	await page.evaluate(() => window.__tp.test.v1.playMode.choosePlayAs('vr'));
 	await iwer.enter(page);
-	const r5 = await page.evaluate(() => window.__tp.test.v1.roomScan.scanMyRoom());
+	const r5 = await scan();
 	h.check(r5.status === 'ok' && r5.created === 0 && r5.updated === 9, `immersive-vr with plane-detection: the same room, updated (${JSON.stringify({ s: r5.status, c: r5.created, u: r5.updated })})`);
+	await iwer.exit(page);
+	await flag('');
+	await iwer.enter(page);
+	for (const press of [1, 2]) {
+		await page.evaluate(() => window.__tp.test.v1.toastStore.set([]));
+		const r = await scan();
+		h.check(r.status === 'no-planes-feature' && (await toasts(page)).includes(AGAIN) && (await inHeadset()) === AGAIN, `not asked for, press ${press}: enter again, on the page and in the headset (${r.status}: ${await inHeadset()})`);
+	}
+	h.check((await flag(null)) === '1' && (await myRoom(page)).kids.length === 10, 'the wish is kept and nothing changed');
+	await iwer.exit(page);
+	await iwer.enter(page);
+	const r5c = await scan();
+	h.check(r5c.status === 'ok' && r5c.created === 0 && r5c.updated === 9, `entered again: the scan works (${JSON.stringify({ s: r5c.status, c: r5c.created, u: r5c.updated })})`);
 	const r5b = await page.evaluate(() => {
 		const s = window.__iwer.sessions.at(-1).session;
 		Object.defineProperty(s, 'enabledFeatures', { value: ['local-floor'], configurable: true });
 		return window.__tp.test.v1.roomScan.scanMyRoom();
 	});
-	h.check(r5b.status === 'no-planes-feature', `a session without plane-detection is told how (${r5b.status})`);
+	h.check(r5b.status === 'no-planes-feature' && /no room data/.test(await inHeadset()), `asked for and refused: told how (${r5b.status})`);
 	h.check((await toasts(page)).some((t) => /no room data/.test(t)), 'the toast says so');
 	h.check((await myRoom(page)).kids.length === 10, 'and nothing changed');
 	await iwer.exit(page);

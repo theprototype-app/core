@@ -1,5 +1,5 @@
 // Roadmap 96 R4 (lane mac-96-rig-eyes) — HOW A RIG MOVES, IN NUMBERS. `inspect_runtime {motion: {object, seconds?,
-// feet?}}` (the connector's `run {action: "inspect", motion}`) watches a character's feet for a few seconds of what this
+// feet?}}` (the connector's `inspect {action: "inspect", motion}`) watches a character's feet for a few seconds of what this
 // tab draws and answers, per foot, its steps (each time it comes down and plants) and its SLIDE (how far it travels
 // along the ground while planted — the "skating" a walk whose stride does not match its speed shows), with the body's
 // own travel beside it.

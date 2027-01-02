@@ -13,10 +13,12 @@ import {
 	beginPaintStroke,
 	paintStrokeMove,
 	endPaintStroke,
+	cancelPaintStroke,
 	beginScatterStroke,
 	scatterStrokeMove,
 	isMeshHost,
 	endScatterStroke,
+	cancelScatterStroke,
 	terrainStrokeOpen
 } from './terrainPaint';
 // 51 E4: the Scatter brush's edit tools (erase / rotate / scale / relax brushes, select)
@@ -25,6 +27,7 @@ import {
 	beginEditStroke,
 	editStrokeMove,
 	endEditStroke,
+	cancelEditStroke,
 	editStrokeOpen,
 	startScatterEditSession,
 	endScatterEditSession,
@@ -64,6 +67,10 @@ export const sculptStrength = writable(0.5);
 let weld = null;
 /** @type {Float32Array | null} stroke-start snapshot */
 let strokeBefore = null;
+/** did this stroke send a preview? (a cancelled one takes it back on the peers too) */
+let strokeSent = false;
+/** the attribute this stroke brushes: an undo or a peer's edit installs another @type {any} */
+let strokeOn = null;
 let lastPreview = 0;
 /** @type {any} scene-root brush cursor ring */
 let cursor = null;
@@ -99,7 +106,7 @@ const hashStats = { builds: 0, hashed: 0, scanned: 0 };
 /** Load the SpatialHash (idempotent; resolves true once the brush can use it). */
 export function sculptHashReady() {
 	if (!hashLoading)
-		hashLoading = import('./sculptHash.js').then(
+		hashLoading = loadSculptHash().then(
 			(m) => {
 				m.setup(hashStats, () => hashPolicy);
 				H = m;
@@ -506,8 +513,9 @@ export function setSculptGizmo(enabled) {
  * @param {number} x @param {number} z local-space brush center
  * @param {'raise'|'lower'|'smooth'|'flatten'} op
  * @param {number} radius @param {number} strength @param {number=} dt seconds
+ * @param {number=} level flatten only: the LOCAL height to pull to (default: the hit column's)
  */
-export function applyBrushAt(uuid, x, z, op, radius, strength, dt = 0.016) {
+export function applyBrushAt(uuid, x, z, op, radius, strength, dt = 0.016, level) {
 	const object = objectOf(uuid);
 	const position = object?.geometry?.attributes?.position;
 	if (!object || !position) return false;
@@ -527,7 +535,7 @@ export function applyBrushAt(uuid, x, z, op, radius, strength, dt = 0.016) {
 	const colPos = map.colPos;
 	// the hit column (nearest) for flatten's target height (only flatten reads it)
 	let hitKey = null;
-	if (op === 'flatten') {
+	if (op === 'flatten' && level === undefined) {
 		if (h) {
 			const ci = H.nearestVia(h, x, 0, z, radius, (/** @type {number} */ i) => Math.hypot(colPos[i].x - x, colPos[i].z - z));
 			hitKey = ci >= 0 ? colPos[ci].key : null;
@@ -542,7 +550,7 @@ export function applyBrushAt(uuid, x, z, op, radius, strength, dt = 0.016) {
 			}
 		}
 	}
-	const targetHeight = hitKey ? heightOf(hitKey) : 0;
+	const targetHeight = op === 'flatten' && level !== undefined && Number.isFinite(level) ? level : hitKey ? heightOf(hitKey) : 0;
 
 	let touched = false;
 	const count = h ? H.ascendingWithin(h, colPos.length, x, 0, z, H.pad(radius)) : colPos.length;
@@ -551,8 +559,9 @@ export function applyBrushAt(uuid, x, z, op, radius, strength, dt = 0.016) {
 		const col = colPos[h ? H.cand[k] : k];
 		const d = Math.hypot(col.x - x, col.z - z);
 		if (d > radius) continue;
-		// smoothstep falloff 1 -> 0 across the radius
-		const t = 1 - d / radius;
+		// smoothstep falloff 1 -> 0 across the radius; gaps-tools-2: a flatten to a level keeps its inner half FLAT
+		// (weight 1 to radius / 2, then the smoothstep), so a pad is one height wherever its centre falls on the grid
+		const t = op === 'flatten' && level !== undefined ? Math.min(1, (radius - d) / (radius / 2)) : 1 - d / radius;
 		const w = t * t * (3 - 2 * t);
 		const y = position.getY(col.indices[0]);
 		let next = y;
@@ -597,6 +606,8 @@ export function beginStroke(uuid) {
 	const object = objectOf(uuid);
 	if (!object?.geometry?.attributes?.position) return;
 	strokeBefore = object.geometry.attributes.position.array.slice();
+	strokeSent = false;
+	strokeOn = object.geometry.attributes.position;
 	// 99 K6: one mesh-hash build per stroke (the first dab re-indexes; drift starts at 0 again)
 	if (meshWeld) meshWeld.hash = null;
 }
@@ -625,8 +636,10 @@ export function strokeMove(uuid, x, z, dt = 0.016, y = 0) {
 		// carries the result — peers see where you got to, not every pass.
 		const floats = object?.geometry?.attributes?.position?.array?.length ?? 0;
 		// 99 K2: meshCommit's one sender (positions only); false = offline, nothing sent
-		if (object && previewReplicable(floats) && sendMeshGeo(uuid, object.geometry.attributes.position.array))
+		if (object && previewReplicable(floats) && sendMeshGeo(uuid, object.geometry.attributes.position.array)) {
 			lastPreview = now;
+			strokeSent = true;
+		}
 	}
 	pokeScene();
 }
@@ -655,6 +668,28 @@ export function endStroke() {
 		const a = Array.from(after);
 		void withFaceEdit((fe) => fe.commitMeshGeoSnapshot(uuid, b, a));
 	}
+}
+
+/** Drop the open stroke: everything goes back as it was, here and on the peers, with no undo step. */
+export function cancelStroke() {
+	cancelPaintStroke();
+	cancelScatterStroke();
+	cancelEditStroke();
+	const uuid = get(sculptObject);
+	const object = uuid ? objectOf(uuid) : null;
+	const position = object?.geometry?.attributes?.position;
+	// the mesh was changed under the stroke (an undo, a peer's edit): `before` is not its past any more, so the stroke ends
+	if (strokeBefore && position !== strokeOn) return endStroke();
+	const before = strokeBefore;
+	strokeBefore = null;
+	if (!before || !uuid || !position || !positionsDiffer(before, position.array)) return;
+	position.array.set(before);
+	position.needsUpdate = true;
+	object.geometry.computeVertexNormals();
+	object.geometry.computeBoundingSphere();
+	rebuildSculptCaches(object);
+	if (strokeSent) sendMeshGeo(uuid, position.array);
+	pokeScene();
 }
 
 /** 99 K6: did the stroke move anything? The typed-array form of the JSON.stringify compare it replaces, with the
@@ -721,3 +756,9 @@ export function hideCursor() {
 sculptOp.subscribe((op) => {
 	if (op !== 'scatter') clearScatterSelection();
 });
+
+// play-boot-room: hand this module to the viewport (editorToolsHold.js); /play never loads it
+import { adoptEditorTool, loadSculptHash } from './editorToolsHold';
+import './editorTools'; // one import cycle: the three tools share every lazy trigger, so they form ONE chunk group
+import * as terrainSculptModule from './terrainSculpt';
+adoptEditorTool('sculpt', terrainSculptModule);

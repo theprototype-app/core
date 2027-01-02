@@ -180,9 +180,9 @@ h.run(async () => {
 		h.check(inRing, '3a the loop line is in the diagnostics ring (Copy diagnostics keeps it)');
 		await page.waitForTimeout(500);
 		const r3 = await recorded(page);
-		h.check(!r3.toasts.some((t) => /Something went wrong/.test(t)), `3b …and no "Something went wrong" toast (${JSON.stringify(r3.toasts)})`);
+		h.check(!r3.toasts.some((t) => /Unexpected error/.test(t)), `3b …and no "Unexpected error" toast (${JSON.stringify(r3.toasts)})`);
 		await page.evaluate(() => setTimeout(() => window.dispatchEvent(new ErrorEvent('error', { message: 'e2e real failure after a resize' })), 0));
-		await h.eventually(() => recorded(page), (r) => r.toasts.some((/** @type {string} */ t) => /Something went wrong: e2e real failure/.test(t)), '3c control: a real error still toasts', 5000);
+		await h.eventually(() => recorded(page), (r) => r.toasts.some((/** @type {string} */ t) => /Unexpected error: e2e real failure/.test(t)), '3c control: a real error still toasts', 5000);
 	}
 
 	await h.closePeer(P);

@@ -556,7 +556,7 @@ describe('the meshgeo wire', () => {
 		k.splitEdge(k.findEdge(6, 7));
 		k.dissolveEdge(k.findEdge(12, 13));
 		const sentFaces = Array.from(k.faceIds());
-		const sentVerts = Array.from(k.vertexIds()).filter((v) => k.vertexEdges(v).length);
+		const sentVerts = Array.from(k.vertexIds()); // K11: an isolated vertex travels too (it used to be filtered out here)
 		const msg = toMeshGeo(k, { ids: true });
 		// over a structured-clone-like boundary: raw bytes only
 		const { mesh } = fromMeshGeo(structuredClone(msg));

@@ -151,7 +151,7 @@ h.run(async () => {
 
 	// ---- 7 (before C goes). recent changes ----------------------------------------------
 	console.log('\n=== 7. Show their recent changes ===');
-	const box = await inPage(C, 'const u = crypto.randomUUID(); pc.broadcast({ type: "create", command: "/create box", uuid: u }); return u;').catch(() => '');
+	const box = await inPage(C, 'const uuids = () => { let g; s.objectsGroup.subscribe((v) => (g = v))(); return g.children.map((c) => c.uuid); }; const before = new Set(uuids()); s.commandsHandler.sceneCommand("/create box"); return uuids().find((u) => !before.has(u)) ?? "";').catch(() => '');
 	await A.page.waitForTimeout(1500);
 	await inPage(C, 'for (let i = 0; i < 4; i++) pc.broadcast({ type: "move", uuid: arg, pos: [i, 1, 0], rot: [0, 0, 0], scale: [1, 1, 1] });', box);
 	await A.page.waitForTimeout(1200);

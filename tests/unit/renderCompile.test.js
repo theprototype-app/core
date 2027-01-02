@@ -8,7 +8,7 @@ import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { globalScene } from '../../src/stores/sceneStore';
 import { registerLodPass, scanForLod } from '../../src/lib/lod.js';
-import { compileAsync, watchSceneBracket } from '../../src/lib/render/compile.js';
+import { compileAsync, compilesEnd, endCompiles, watchSceneBracket } from '../../src/lib/render/compile.js';
 
 const cam = new THREE.PerspectiveCamera();
 cam.updateMatrixWorld();
@@ -38,12 +38,12 @@ const webgpuLike = {
 };
 
 describe('render seam compileAsync (101 L1a)', () => {
-	it('COUNTERFACTUAL: the raw WebGPU-style compile freezes the LOD pass', async () => {
+	it('even a raw compile cannot freeze the LOD pass: lod.js closes its own open bracket', async () => {
 		const { scene, passes } = lodScene();
 		await webgpuLike.compileAsync(new THREE.Group(), cam, scene);
 		const before = passes();
 		for (let i = 0; i < 3; i++) frame(scene);
-		expect(passes() - before).toBe(0); // every frame reads as nested: LOD never swaps again
+		expect(passes() - before).toBe(3);
 	});
 
 	it('through the seam the bracket is closed and the LOD pass runs every frame', async () => {
@@ -128,5 +128,78 @@ describe('render seam compileAsync (101 L1a)', () => {
 		scene.onBeforeRender = mine;
 		w.release();
 		expect(scene.onBeforeRender).toBe(mine);
+	});
+});
+
+/** three's WebGPU prepare: ONE state per renderer, let go of between two programs */
+function oneState() {
+	const r = {
+		isWebGPURenderer: true,
+		state: null,
+		target: null,
+		log: [],
+		async compileAsync(object) {
+			const mine = { target: r.target };
+			r.log.push(object.name + ' for ' + r.target);
+			for (let i = 0; i < 3; i++) {
+				r.state = mine;
+				await null;
+				if (r.state !== mine) throw new TypeError('_precompilationState is null');
+				r.state = null;
+				await new Promise((f) => setTimeout(f, 1));
+			}
+			r.log.push(object.name + ' done');
+		}
+	};
+	return r;
+}
+const named = (name) => Object.assign(new THREE.Group(), { name });
+
+describe('one preparation at a time on a WebGPU renderer (prepare-at-once)', () => {
+	it('three asked for at once come one after the other, each set up for its own start', async () => {
+		const r = oneState();
+		const into = (t) => (start) => {
+			const was = r.target;
+			r.target = t;
+			try {
+				return start();
+			} finally {
+				r.target = was;
+			}
+		};
+		const all = ['a', 'b', 'c'].map((n) => compileAsync(r, named(n), cam, null, into('atlas ' + n)));
+		expect(r.log).toEqual(['a for atlas a']); // the first starts in the call, as before
+		expect(compilesEnd(r)).not.toBe(null);
+		await Promise.all(all);
+		expect(r.log).toEqual(['a for atlas a', 'a done', 'b for atlas b', 'b done', 'c for atlas c', 'c done']);
+		await new Promise((f) => setTimeout(f));
+		expect(compilesEnd(r)).toBe(null);
+	});
+	it('one that fails is told to its caller and does not hold up the next; one nobody wants any more is not started', async () => {
+		const r = oneState();
+		const bad = compileAsync({ ...r, isWebGPURenderer: true }, named('x'), cam, null, () => {
+			throw new Error('no');
+		});
+		await expect(bad).rejects.toThrow('no');
+		const first = compileAsync(r, named('a'), cam, null, () => Promise.reject(new Error('broke')));
+		const gone = compileAsync(r, named('b'), cam, null, () => null);
+		const next = compileAsync(r, named('c'), cam);
+		await expect(first).rejects.toThrow('broke');
+		await Promise.all([gone, next]);
+		expect(r.log).toEqual(['c for null', 'c done']);
+	});
+	it('the view is left: what waits is not started on the renderer that goes', async () => {
+		const r = oneState();
+		const all = [compileAsync(r, named('a'), cam), compileAsync(r, named('b'), cam)];
+		endCompiles(r);
+		await Promise.all(all);
+		expect(r.log).toEqual(['a for null', 'a done']);
+	});
+	it('a WebGL renderer prepares side by side as ever', () => {
+		const log = [];
+		const gl = { compileAsync: (o) => (log.push(o.name), new Promise(() => {})) };
+		compileAsync(gl, named('a'), cam);
+		compileAsync(gl, named('b'), cam);
+		expect(log).toEqual(['a', 'b']);
 	});
 });

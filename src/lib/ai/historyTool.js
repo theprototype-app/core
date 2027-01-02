@@ -1,24 +1,26 @@
-// Roadmap 107b H1 — HISTORY AND CHANGES for an agent (a lazy chunk: assistTools loads it on the first `undo_last`
+// Roadmap 107b H1 — HISTORY AND CHANGES for an agent (a lazy chunk: assistTools loads it on the first `history`
 // history / press call). The pure half is historyWords.js.
 //
-//   undo_last {history: true}            this tab's undo list in words, newest first, each with who and when; what
+//   history {action: "list"}            this tab's undo list in words, newest first, each with who and when; what
 //                                         Redo would bring back. Reads only.
-//   undo_last {press: "undo" | "redo"}   the PERSON's own Undo / Redo (their Ctrl+Z / Ctrl+Y) pressed for them:
+//   history {action: "undo" | "redo", person: true}   the PERSON's own Undo / Redo (their Ctrl+Z / Ctrl+Y) pressed for them:
 //     count, or to: <a step id>          linear only — always the top of the stack, in order ("undo back to here" =
 //                                         every step down to and including that one). Never one old step out of order.
 //   · Its own first-use question ("press your Undo and Redo"): Always / This time / No, per app, shown in the tab and
-//     answered by the person only; Settings ▸ Privacy lists it with Revoke (showGrants, kind `undo`).
+//     answered by the person only; This time = the one call that asked (the next press asks again); Settings ▸ Privacy lists it with Revoke (showGrants, kind `undo`).
 //   · Refused, nothing changed, when another person has edited an object those steps touch since (an undo would write
 //     old values over their work): the answer names the object and the person.
 // Undo stays per tab and the author is stamped locally (history.js): nothing new is sent.
 
 import { get } from 'svelte/store';
-import { undoStack, redoSteps, undo, redo } from '../history';
-import { historyRows, pressPlan, stepConflicts } from '../historyWords.js';
+import { undoStack, redoSteps, undo, redo, refusalOf } from '../history';
+import { historyRows, pressPlan, stepConflicts, pressBrings } from '../historyWords.js';
+import { environment } from '../environment';
 import { peerEditLog } from '../peerFacts.js';
 import { objectsGroup } from '../../stores/sceneStore.js';
 import { peers } from '../../stores/appStore.js';
 import { askPerson } from './personAsk.js';
+import { ownerOf } from '../agent/confirmCore.js';
 import { sessionAnswers, alwaysAllowed, setAlways } from './showGrants.js';
 
 /** the first-use kind */
@@ -67,13 +69,15 @@ export async function historyList(args) {
 		undoCount: get(undoStack).length,
 		redoCount: redoSteps().length,
 		note:
-			'Newest first. by "you" = the person at this tab. undo_last takes back only your own calls; to press the person\'s own Undo / Redo: undo_last {press: "undo", count} or {press: "undo", to: <id>} (undo back to that step, linear).'
+			'Newest first. by "you" = the person at this tab. history {action: "undo"} takes back only your own calls; to press the person\'s own Undo / Redo: history {action: "undo", person: true, count} or {action: "undo", person: true, to: <id>} (undo back to that step, linear).'
 	};
 }
 
 /** a trusted app name (the Worker could not name it = no Always) @param {string} by */
 const trustedApp = (by) => !/^(an )?ai app$/i.test(by.trim());
-const answerKey = (/** @type {string} */ by) => UNDO_KIND + '\n' + by;
+/** this page's answer, per app; an app with no name of its own shows the same name as every other such app, so its
+ * answer is also keyed by its own connection (as show's answers are) @param {string} by @param {string} [owner] */
+const answerKey = (by, owner) => UNDO_KIND + '\n' + by + (trustedApp(by) ? '' : '\n' + ownerOf(owner));
 
 /**
  * @param {any} args @param {{by?: string, owner?: string}} [ctx] `owner`: the call's own identity (questions it may read)
@@ -83,29 +87,36 @@ export async function pressTool(args, ctx = {}) {
 	const which = args?.press;
 	if (which !== 'undo' && which !== 'redo') return { error: 'press: "undo" or "redo"' };
 	if (args.count !== undefined && args.to !== undefined) return { error: 'give count or to, not both' };
-	if (sessionAnswers.get(answerKey(by)) === 'no')
+	if (sessionAnswers.get(answerKey(by, ctx.owner)) === 'no')
 		return { error: 'the person said no to letting you press their Undo and Redo in this session: ask them to press it (Ctrl+Z / Ctrl+Y)', refused: true, denied: true };
 	// check first (nothing changes), so a refusal never becomes a question on the person's screen
 	const checked = await planPress(which, args);
 	if ('error' in checked) return checked;
-	const run = () => doPress(which, args);
-	if (sessionAnswers.get(answerKey(by)) === 'session' || (trustedApp(by) && alwaysAllowed(UNDO_KIND, by))) return run();
-	return askPerson('undo_last', args, {
+	// a press that starts a storm (it flashes on every screen), rain or wind is asked each time and says so: no standing
+	// yes covers it. What the question named is all the press may bring (the scene may change while it is open)
+	const back = pressBrings(checked.steps, which, get(environment));
+	const storm = back.length > 0;
+	const run = () => doPress(which, args, back);
+	if (!storm && trustedApp(by) && alwaysAllowed(UNDO_KIND, by)) return run();
+	const bring = back.join(' and ');
+	const words = (storm ? 'bring back ' + bring + '; ' : '') + checked.words;
+	return askPerson('history', args, {
 		owner: ctx.owner,
-		summary: 'press your ' + (which === 'undo' ? 'Undo' : 'Redo') + ': ' + checked.words,
-		prompt: 'Let ' + by.replace(/^An /, 'an ') + ' press your Undo and Redo? Now it would ' + (which === 'undo' ? 'undo' : 'redo') + ': ' + checked.words + '.',
+		summary: 'press your ' + (which === 'undo' ? 'Undo' : 'Redo') + ': ' + words,
+		prompt: storm
+			? 'Let ' + by.replace(/^An /, 'an ') + ' press your ' + (which === 'undo' ? 'Undo' : 'Redo') + '? It would bring back ' + bring + ': ' + checked.words + '.'
+			: 'Let ' + by.replace(/^An /, 'an ') + ' press your Undo and Redo? Now it would ' + (which === 'undo' ? 'undo' : 'redo') + ': ' + checked.words + '.',
 		choices: [
-			...(trustedApp(by) ? [{ label: 'Always', value: 'always' }] : []),
-			{ label: 'This time', value: 'session' },
+			...(trustedApp(by) && !storm ? [{ label: 'Always', value: 'always' }] : []),
+			{ label: 'This time', value: 'once' },
 			{ label: 'No', value: 'no', cancel: true }
 		],
 		apply: async (value) => {
 			if (value === 'always') setAlways(UNDO_KIND, true, by);
-			else sessionAnswers.set(answerKey(by), 'session');
 			return run();
 		}
 	}).then((r) => {
-		if (r?.cancelled) sessionAnswers.set(answerKey(by), 'no');
+		if (r?.cancelled) sessionAnswers.set(answerKey(by, ctx.owner), 'no');
 		return r;
 	});
 }
@@ -143,11 +154,16 @@ async function planPress(which, args) {
 	return { steps: plan.steps, words, rows };
 }
 
-/** press it, step by step, re-checking each time that the step is still on top @param {'undo'|'redo'} which @param {any} args */
-async function doPress(which, args) {
+/** press it, step by step, re-checking each time that the step is still on top @param {'undo'|'redo'} which @param {any} args
+ * @param {string[]} [asked] the weather the question said it would bring back */
+async function doPress(which, args, asked = []) {
 	const checked = await planPress(which, args);
 	if ('error' in checked) return checked;
+	const more = pressBrings(checked.steps, which, get(environment)).filter((w) => !asked.includes(w));
+	if (more.length) return { error: 'not ' + (which === 'undo' ? 'undone' : 'redone') + ': the scene changed since the person was asked, and it would now bring back ' + more.join(' and ') + '. Nothing was changed; call again so they are asked about that', refused: true };
 	const done = [];
+	/** @type {string | undefined} */
+	let refused;
 	for (let i = 0; i < checked.steps.length; i++) {
 		const step = checked.steps[i];
 		const stack = which === 'undo' ? get(undoStack) : redoSteps();
@@ -156,13 +172,17 @@ async function doPress(which, args) {
 		else redo();
 		const after = which === 'undo' ? get(undoStack) : redoSteps();
 		if (after.includes(step)) break; // it would not go (an Edit Mesh session's barrier): stop
+		// Q10: the step was refused with words (a peer changed that mesh since) and left the stack: say them, do not count it
+		refused = refusalOf(step) ?? refused;
+		if (!(which === 'undo' ? redoSteps() : get(undoStack)).includes(step)) break;
 		done.push(checked.rows[i]);
 	}
+	if (!done.length && refused) return { error: refused + '. Nothing was changed; that step is gone from the history.', stale: true };
 	if (!done.length) return { error: 'that could not be ' + (which === 'undo' ? 'undone' : 'redone') + ' right now (an Edit Mesh session is open?). Nothing was changed.' };
 	return {
 		[which === 'undo' ? 'undone' : 'redone']: done.map((r) => ({ id: r.id, what: r.what, by: r.by })),
 		count: done.length,
-		...(done.length < checked.steps.length ? { note: 'Only ' + done.length + ' of ' + checked.steps.length + ' went.' } : {}),
+		...(done.length < checked.steps.length || refused ? { note: (done.length < checked.steps.length ? 'Only ' + done.length + ' of ' + checked.steps.length + ' went. ' : '') + (refused ?? '') } : {}),
 		undoCount: get(undoStack).length,
 		redoCount: redoSteps().length
 	};

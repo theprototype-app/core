@@ -6,50 +6,52 @@
 	// a frame at the window's stored rect and size. Once loaded the body is mounted and STAYS mounted, closed
 	// or open, exactly as the static import kept it.
 	import { onDestroy } from 'svelte';
-	import { SvelteFlowProvider } from '@xyflow/svelte';
 	import { lazyPanels, loadPanel, mark } from '$lib/lazyPanels';
 	import { storedPanelLayout } from '$lib/uiLayoutsCore';
+	import { loadPart } from '$lib/chunkReload.js';
 	import { safeStorage } from '$lib/safeStorage';
 	import {
 		setDockOccupant,
 		dockHeight,
-		dockShownKeys,
-		DOCK_TITLES,
-		DOCK_ICONS
+		dockShownKeys
 	} from '$lib/bottomDock';
+	import { WINDOW_BY_KEY } from '$lib/windows/windowTable.js';
 	import { dragWindow } from '$lib/dragWindow';
 	import DockTabs from '../DockTabs.svelte';
 	import Icon from '../ui/Icon.svelte';
 
-	let {
-		key,
-		closed,
-		defaultSize,
-		defaultRect,
-		flow = false
-	}: {
-		key: string;
-		closed: boolean;
-		defaultSize: { w: number; h: number };
-		defaultRect: { left: number; top: number };
-		flow?: boolean;
-	} = $props();
+	// 2.0 EDIT-07: the title, the icon, the default size and place, and whether the body needs the flow provider are
+	// the window table's row for this key
+	let { key, closed }: { key: string; closed: boolean } = $props();
+	const row = $derived(WINDOW_BY_KEY[key]);
+	const lazy = $derived(row?.lazy ?? { w: 640, h: 460, left: 200, top: 120 });
+	const flow = $derived(!!lazy.flow);
+	const defaultRect = $derived({ left: lazy.left, top: lazy.top });
 
-	const title = $derived((DOCK_TITLES as Record<string, string>)[key] ?? key);
-	const icon = $derived((DOCK_ICONS as Record<string, string>)[key] ?? 'square');
-	const Body = $derived(($lazyPanels as Record<string, any>)[key] ?? null);
+	const title = $derived(row?.title ?? key);
+	const icon = $derived(row?.icon ?? 'square');
+	const Loaded = $derived(($lazyPanels as Record<string, any>)[key] ?? null);
 	let failed = $state(false);
+	// nodes-panel-lazy: a flow body (the Shader editor) gets its Svelte Flow provider with it, so @xyflow is not in the
+	// editor's boot (the import resolves to the chunk the body already brought)
+	let Provider = $state<any>(null);
+	const Body = $derived(Loaded && (!flow || Provider) ? Loaded : null);
 
 	$effect(() => {
 		if (closed || Body) return;
 		failed = false;
-		loadPanel(key).catch(() => (failed = true));
+		loadPart(() => Promise.all([loadPanel(key), flow ? import('@xyflow/svelte') : null])).then(
+			([, xy]) => {
+				if (xy) Provider = xy.SvelteFlowProvider;
+			},
+			() => (failed = true)
+		);
 	});
 
 	// the placeholder's layout: the same keys the window itself reads when it mounts
 	const layout = $derived.by(() => {
 		void closed; // re-read on every open (a workspace / layout restore may have changed it)
-		return storedPanelLayout(safeStorage.getItem, key, defaultSize.w, defaultSize.h);
+		return storedPanelLayout(safeStorage.getItem, key, lazy.w, lazy.h);
 	});
 	const placeholder = $derived(!Body && !closed);
 	const dockVisible = $derived(($dockShownKeys as string[]).includes(key));
@@ -77,7 +79,7 @@
 </script>
 
 {#if Body}
-	{#if flow}<SvelteFlowProvider><Body /></SvelteFlowProvider>{:else}<Body />{/if}
+	{#if flow}<Provider><Body /></Provider>{:else}<Body />{/if}
 {:else if placeholder}
 	{#if layout.docked}
 		<div

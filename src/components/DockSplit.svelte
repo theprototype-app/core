@@ -101,7 +101,7 @@
 		aria-valuemax={Math.round((1 - SPLIT_MIN) * 100)}
 		aria-valuenow={Math.round(split.r * 100)}
 		tabindex="0"
-		title="Drag to resize the split — double-click to centre it"
+		title="Drag to resize the split. Double-click to centre it"
 		onpointerdown={down}
 		onpointermove={move}
 		onpointerup={up}

@@ -15,7 +15,8 @@
 // Reduced motion (the app's one setting, motion.js) turns shake to a quarter and flash to a third.
 import { get } from 'svelte/store';
 import { isLocked, editorMode } from '../stores/sceneStore';
-import { reducedMotion } from './motion';
+import { reducedMotion, reducedFlash } from './motion';
+import { flashGuard, safeFlashColor } from './storm/flashGuard.js';
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
@@ -136,9 +137,12 @@ export function screenFlash(opts = {}) {
 	if (typeof document === 'undefined') return false;
 	if (!(playing() || get(editorMode) === 'interact')) return false;
 	let strength = clamp(opts.strength, 0, 1, 0.6);
-	if (reduced()) strength /= 3;
+	const soft = get(reducedFlash);
+	if (soft) strength /= 3;
 	const seconds = clamp(opts.seconds, 0.05, 3, 0.25);
-	const color = /^#[0-9a-f]{3,8}$/i.test(String(opts.color ?? '')) ? String(opts.color) : '#ffffff';
+	// at most two flashes a second over every source, whatever a scene asks for (photosensitivity)
+	if (!flashGuard.allow(now(), soft)) return false;
+	const color = safeFlashColor(opts.color);
 	if (!flashEl || !flashEl.isConnected) {
 		flashEl = document.createElement('div');
 		flashEl.id = 'tp-screen-flash';

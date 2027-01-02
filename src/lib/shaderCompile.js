@@ -332,7 +332,7 @@ function createCompiler(graph, outputType) {
 					errors.push(
 						socket.default != null
 							? 'Node "' + label + '" reads "' + socket.name + '" from the surface, which the ' +
-								(STAGE_LABEL[stage] ?? stage) + ' stage does not have — connect it.'
+								(STAGE_LABEL[stage] ?? stage) + ' stage does not have. Connect it.'
 							: 'Node "' + label + '" needs its "' + socket.name + '" input connected.'
 					);
 					inProgress.delete(nodeId);

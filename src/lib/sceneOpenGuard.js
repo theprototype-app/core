@@ -25,12 +25,12 @@
 
 import { get } from 'svelte/store';
 import { showToast } from '../stores/appStore';
-import { objectsGroup } from '../stores/sceneStore';
-import { currentLevel, publishCurrentIfChanged, saveSceneAsLevel, travelToLevel, travelToScene } from './levels';
+import { currentLevel, publishCurrentIfChanged, restoreSceneVersion, saveSceneAsLevel, travelToLevel, travelToScene } from './levels';
 import { recomputeSceneDirty } from './sceneIdentity';
 import { showChoice } from './confirmDialog';
 import { activeFolder } from './explorer';
 import { peerScenes } from './peerScenes';
+import { sceneHasWork } from './sessionFormat.js';
 
 /**
  * Is there work on screen that replacing the scene would destroy? The PREDICATE half of
@@ -45,7 +45,7 @@ import { peerScenes } from './peerScenes';
 export function sceneAtRisk() {
 	const at = get(currentLevel);
 	const identified = !!at?.name && typeof at?.signature === 'string';
-	return identified ? recomputeSceneDirty() : (get(objectsGroup)?.children?.length ?? 0) > 0;
+	return identified ? recomputeSceneDirty() : sceneHasWork();
 }
 
 /**
@@ -122,6 +122,29 @@ export async function guardSceneReplace(targetLabel) {
 }
 
 /**
+ * RESTORE AN EARLIER VERSION, and never over work that has no copy. The restore keeps the scene on
+ * screen as a version first, but that step is skipped for a private scene, a loose file, a scene with
+ * no name, a guest, and when the write fails: the load then replaced unsaved work with nothing kept.
+ * So the copy is tried here, and when the scene is STILL at risk afterwards the person is asked (the
+ * same question every other scene open asks). A caller with nobody at a dialog (`ask: false`, the
+ * connected AI's restore) gets 'unsaved' back instead and nothing is loaded.
+ * @param {string} name @param {string} hash @param {{ask?: boolean}} [opts]
+ * @returns {Promise<boolean | 'unsaved'>} true = restored; false = cancelled or could not be opened
+ */
+export async function restoreVersionGuarded(name, hash, opts = {}) {
+	try {
+		await publishCurrentIfChanged({ force: true });
+	} catch {
+		/* the question below covers a copy that could not be written */
+	}
+	if (sceneAtRisk()) {
+		if (opts.ask === false) return 'unsaved';
+		if (!(await guardSceneReplace(`${name} (earlier version)`))) return false;
+	}
+	return restoreSceneVersion(name, hash);
+}
+
+/**
  * R22 round 35 — GO TO THE SCENE A PEER IS STANDING IN, extracted from the peers popup so
  * the grant toast ("they shared it — Go to") runs the SAME guarded path rather than a
  * second copy of it. The guard is the reason: two callers, one copy.
@@ -154,7 +177,7 @@ export async function travelToPeerScene(peerId, onGo) {
 	]);
 	if (landed === null)
 		showToast(
-			'Could not fetch "' + scene + '" from your peers yet — it will still open if the bytes arrive.'
+			'Could not fetch "' + scene + '" from your peers yet. It will still open if the bytes arrive.'
 		);
 	return true;
 }

@@ -7,7 +7,7 @@ import { particlePreset, PARTICLE_DEFAULTS } from './particlePresets';
 import { applyBurst } from './particleRuntime';
 
 // Replicating particle-emitter mutators (PFX-A). Config lives on
-// userData.particles (plain JSON -> replicates via objectParameters, rides
+// userData.particles (plain JSON -> replicates via objectparams, rides
 // GLTF extras / sessions / autosave like userData.physics). Each edit records
 // a 'props' undo entry (the handler in objectActions replays it) and the
 // runtime picks the change up on its next tick sweep — no poke needed for
@@ -29,7 +29,7 @@ function poke() {
 
 /**
  * Set (or clear, with null) an object's emitter config — local apply +
- * objectParameters replication + one undoable props entry.
+ * objectparams replication + one undoable props entry.
  * @param {string} uuid @param {any} config
  */
 export function setObjectParticles(uuid, config) {
@@ -41,7 +41,7 @@ export function setObjectParticles(uuid, config) {
 	recordEntry({ kind: 'props', uuid, before: { particles: before }, after: { particles: config ?? null } });
 	/** @type {any} */
 	const peer = get(peers);
-	if (peer) peer.send({ type: 'objectParameters', parameter: 'particles', uuid, particles: config ?? null });
+	if (peer) peer.send({ type: 'objectparams', parameter: 'particles', uuid, particles: config ?? null });
 	poke();
 }
 

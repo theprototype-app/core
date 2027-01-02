@@ -41,8 +41,12 @@ import { bottomDockActive, dockMinimized } from './bottomDock';
 import { showChoice } from './confirmDialog';
 import { sessionHost } from './connectionState';
 import { isViewer } from './objectPermissions';
-import { idbGet, idbPut } from './idb';
+import { idbGet, idbUpdate } from './idb';
+import { log } from './diagnostics';
 import { safeStorage } from './safeStorage';
+import { shareScope } from './shareScope';
+import { REJOIN_WINDOW_MS } from './rejoin'; // a leaf
+import { privateSceneNow } from './privateHold.js'; // a leaf
 
 const IDB_KEY = 'project:manifest';
 /** versions of ONE scene kept locally beyond the pinned set (fork 4) — the DEFAULT of
@@ -83,7 +87,7 @@ export function autoVersionsOff() {
 }
 
 /**
- * @typedef {{history: string[], pinned: string[], labels?: Record<string, string>}} SceneEntry
+ * @typedef {{history: string[], pinned: string[], labels?: Record<string, string>, id?: string}} SceneEntry
  *   history newest-LAST; the pointer is the last element. `labels` (21-G7) names a
  *   version — absent means every version reads as "Auto", so an older manifest is
  *   byte-unchanged.
@@ -314,7 +318,7 @@ export function withoutLocalOnlyDeleted(doc) {
 }
 
 /** the receive half: `base` (the winning side's log) plus OUR `localOnly` rows it lacks
- * @param {any[]} base @param {any[]} mine @returns {any[]} */
+ * @param {any[]|undefined} base @param {any[]|undefined} mine @returns {any[]} */
 export function keepLocalOnlyDeleted(base, mine) {
 	const ours = (mine ?? []).filter((/** @type {any} */ r) => r?.localOnly);
 	if (!ours.length) return normalizeDeleted(base);
@@ -375,9 +379,22 @@ export function normalizeManifest(data) {
 			}
 		/** @type {any} */
 		const cleanEntry = { ...(/** @type {any} */ (entry)), history, pinned };
+		// 1.96 values-by-scene-id: the scene's STABLE id (what its stored values are keyed
+		// by). A new entry mints one (publishSceneVersion); an entry from before 1.96 takes
+		// its first version's hash, so every peer derives the same id with nothing sent.
+		const rawId = typeof cleanEntry.id === 'string' ? cleanEntry.id.trim() : '';
+		cleanEntry.id = rawId || 'h:' + history[0];
 		if (Object.keys(labels).length) cleanEntry.labels = labels;
 		else delete cleanEntry.labels;
 		scenes[clean] = cleanEntry;
+	}
+	// two entries with one id (a copy that kept its source's first version): the later
+	// name in sorted order takes a derived id, the same on every peer
+	const seenIds = new Set();
+	for (const name of Object.keys(scenes).sort()) {
+		const e = /** @type {any} */ (scenes[name]);
+		if (seenIds.has(e.id)) scenes[name] = { ...e, id: e.id + ':' + name };
+		seenIds.add(scenes[name].id);
 	}
 	/** @type {any} */
 	const out = {
@@ -415,6 +432,13 @@ export function normalizeManifest(data) {
 	if (Object.keys(renames).length) out.renames = renames;
 	else delete out.renames;
 	return out;
+}
+
+/** 1.96 values-by-scene-id: a fresh scene id (a new scene, a duplicate). */
+export function newSceneId() {
+	const c = /** @type {any} */ (globalThis).crypto;
+	if (c?.randomUUID) return c.randomUUID();
+	return 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 }
 
 /** The live document. @type {import('svelte/store').Writable<Manifest>} */
@@ -462,19 +486,72 @@ export async function loadProjectManifest() {
 	loaded = true;
 	try {
 		const stored = await idbGet(IDB_KEY);
-		if (stored) {
-			projectManifest.set(normalizeManifest(stored));
+		// a project opened meanwhile replaces the stored one; anything else recorded meanwhile (a scene saved
+		// while this read was under way) is kept beside it
+		if (stored && !replacing) {
+			const before = normalizeManifest(stored);
+			projectManifest.set(manifestInUse() ? mergeManifests(get(projectManifest), before).doc : before);
 			// our own index from last session: the Explorer records carry their own flags,
 			// so this is a no-op reconcile — but a peer's rows we had adopted need re-adopting
 			notifySharedIndex();
 		}
-	} catch {}
+	} catch (error) {
+		// dataloss-index: not loaded, so the next call retries; a write meanwhile MERGES with
+		// what is stored (persist below), so it cannot replace the project with an empty one
+		loaded = false;
+		log('warn', 'project', 'project load failed', String(error));
+	}
 }
 
-async function persist() {
+/** writes run one at a time @type {Promise<boolean>} */
+let persistQueue = Promise.resolve(true);
+
+/**
+ * dataloss-index: the stored document is shared by every tab of the origin, so a write
+ * MERGES with it (the peer merge, `mergeManifests`) inside the one transaction that puts
+ * the result: another tab's newer scene versions survive this tab's write, and a read
+ * that fails writes nothing. Resolves to whether the write landed.
+ * @returns {Promise<boolean>}
+ */
+function persist() {
+	const run = persistQueue.then(persistNow, persistNow);
+	persistQueue = run;
+	return run;
+}
+
+/** Resolves when every write of the project so far has ended: a save that says "saved" waits for it, so a reload
+ * right after it finds the scene. @returns {Promise<boolean>} whether the last one landed */
+export function projectWritten() {
+	return persistQueue;
+}
+
+/** > 0 while an opened project waits to REPLACE the stored one (cleared once that write landed) */
+let replacing = 0;
+
+async function persistNow() {
+	const replace = replacing;
+	if (!replace && !manifestInUse()) return true;
+	/** @type {any} */
+	let mine = null;
+	/** @type {any} */
+	let merged = null;
 	try {
-		if (manifestInUse()) await idbPut(IDB_KEY, get(projectManifest));
-	} catch {}
+		await idbUpdate(IDB_KEY, (stored) => {
+			mine = get(projectManifest);
+			// opening a project is a replace: merged, the project before it would be back at the next start
+			if (replace || stored === undefined || stored === null) return mine;
+			if (typeof stored !== 'object') throw new Error('stored project unreadable');
+			merged = mergeManifests(mine, stored).doc;
+			return sameContent(merged, mine) ? mine : merged;
+		});
+		// the merged document goes to DISK only: this tab's store keeps its own, as before. A scene
+		// another tab keeps private (a per-tab mark) must not reach this tab's room; a reload reads it
+		if (replacing === replace) replacing = 0;
+		return true;
+	} catch (error) {
+		log('warn', 'project', 'project write failed', String(error));
+		return false;
+	}
 }
 
 // ---- the write path ------------------------------------------------------------------
@@ -526,7 +603,7 @@ export function publishSceneVersion(name, hash, opts = {}) {
 	const viewer = isViewer();
 	if (viewer && !opts.own) return false;
 	const m = get(projectManifest);
-	const entry = m.scenes[scene] ?? { history: [], pinned: [] };
+	const entry = m.scenes[scene] ?? { history: [], pinned: [], id: newSceneId() };
 	if (entry.history[entry.history.length - 1] === h) return false;
 	commitManifest(
 		{
@@ -928,6 +1005,10 @@ function mergeSceneEntry(a, b, remoteNewer) {
 		// history membership, so nothing here has to
 		labels: { ...(loser.labels ?? {}), ...(winner.labels ?? {}) }
 	};
+	// 1.96 values-by-scene-id: two peers that each minted an id for one scene agree on the
+	// SMALLER one, whichever side won (the winner alone would differ by who merges)
+	const ids = [a.id, b.id].filter((id) => typeof id === 'string' && id).sort();
+	if (ids.length) entry.id = ids[0];
 	return { entry, clash, novelLoser };
 }
 
@@ -1188,6 +1269,24 @@ let renamedThisSession = false;
  * open, and `sharePrivateScene`), which is what keeps the two from drifting.
  * @type {Set<string>} */
 let privateScenes = new Set();
+/** The marks through a RELOAD: the session goes on (rejoin.js: the host comes back on its id and its people link again, before
+ * anything is restored), so they do too. Per tab, written as the page goes, read once, as long as a session may be rejoined. */
+const MARKS_KEY = 'tp:privatescenes';
+if (typeof window !== 'undefined') {
+	try {
+		const kept = JSON.parse(sessionStorage.getItem(MARKS_KEY) ?? 'null');
+		sessionStorage.removeItem(MARKS_KEY);
+		const age = Date.now() - Number(kept?.at);
+		if (age >= 0 && age <= REJOIN_WINDOW_MS && Array.isArray(kept.names))
+			privateScenes = new Set(kept.names.filter((/** @type {any} */ n) => typeof n === 'string' && n));
+	} catch {}
+	window.addEventListener?.('pagehide', () => {
+		try {
+			if (privateScenes.size) sessionStorage.setItem(MARKS_KEY, JSON.stringify({ at: Date.now(), names: [...privateScenes] }));
+			else sessionStorage.removeItem(MARKS_KEY);
+		} catch {}
+	});
+}
 
 /** Mark (or unmark) a scene as private to this machine for the rest of the session.
  * @param {string} name @param {boolean} on */
@@ -1272,8 +1371,10 @@ export function resetSessionScope() {
 	renamedThisSession = false;
 	// R22 round 35: privacy is a fact about THIS session too. With nobody here there is
 	// nothing to be private FROM, and the next connect re-asks the question the moment the
-	// user opens something the new room has never seen.
-	privateScenes = new Set();
+	// user opens something the new room has never seen. Except the scene still OPEN privately: that promise holds until it
+	// is shared or left, and the person who dropped off a moment ago may be back before either.
+	const open = privateSceneNow();
+	privateScenes = new Set(open ? [open] : []);
 }
 
 /** A received document's scene names are the SESSION's, so they may be carried back. Fed
@@ -1281,6 +1382,50 @@ export function resetSessionScope() {
  * already publishable in the send-back that answers it. @param {Manifest} doc */
 function noteSessionScenes(doc) {
 	for (const name of Object.keys(doc.scenes ?? {})) sessionSceneNames.add(name);
+}
+
+/**
+ * "This project" while we host: the session project's scenes, by name and by file hash (null = the scope does not
+ * narrow). sessionVolumes registers it: it knows the scope, the working project and its records.
+ * `files`: every hash a project record holds; `inFolder`: is this folder inside the project.
+ * @typedef {{names: Set<string>, hashes: Set<string>, open?: string, files?: Set<string>, inFolder?: (folderId: string | null | undefined) => boolean}} ProjectScope
+ * @type {(() => ProjectScope | null) | null}
+ */
+let projectScenesProbe = null;
+/** @param {(() => ProjectScope | null) | null} fn */
+export function setProjectScenesProbe(fn) {
+	projectScenesProbe = fn;
+}
+/** nothing of the device named (the scope is on and its facts cannot be read yet) @returns {ProjectScope} */
+const NO_PROJECT_SCENES = () => ({ names: new Set(), hashes: new Set(), files: new Set(), inFolder: () => false });
+/**
+ * What a host under "This project" may name, or null when the scope does not narrow. The scope is read HERE
+ * (a stored setting, there before any module loads): while the probe is not registered yet, or cannot answer,
+ * the answer is "nothing", never "everything".
+ * @returns {ProjectScope | null}
+ */
+function projectScopeNow() {
+	if (get(shareScope) !== 'thisProject') return null;
+	try {
+		return projectScenesProbe?.() ?? NO_PROJECT_SCENES();
+	} catch {
+		return NO_PROJECT_SCENES();
+	}
+}
+/**
+ * The scenes a host under "This project" names to the room: the ones the project holds (a scene file of that name,
+ * or the scene's current version, is a project record) and the scene everyone stands in. The rest of this device's
+ * scenes stay unnamed, as their files stay unsent.
+ * @param {Record<string, SceneEntry>} scenes @param {ProjectScope} only
+ */
+export function projectScopedScenes(scenes, only) {
+	/** @type {Record<string, SceneEntry>} */
+	const out = {};
+	for (const [name, entry] of Object.entries(scenes ?? {})) {
+		const current = Array.isArray(entry?.history) ? entry.history[entry.history.length - 1] : undefined;
+		if (only.names.has(name) || name === only.open || (typeof current === 'string' && only.hashes.has(current))) out[name] = entry;
+	}
+	return out;
 }
 
 /**
@@ -1294,7 +1439,9 @@ export function outboundManifest(doc) {
 	// the room the name and the whole version history of the file the user has just said is
 	// theirs. Withholding a scene is safe by C3's own merge rule (a scene only one side has
 	// is carried WHOLE, so an omission can never read as a deletion over there).
-	const hidden = privateScenes;
+	// (the scene open privately NOW is hidden by its record, whatever became of its mark)
+	const open = privateSceneNow();
+	const hidden = open ? new Set([...privateScenes, open]) : privateScenes;
 	const drop = (/** @type {Record<string, SceneEntry>} */ scenes) => {
 		if (!hidden.size) return scenes;
 		/** @type {Record<string, SceneEntry>} */
@@ -1317,9 +1464,23 @@ export function outboundManifest(doc) {
 		const { renames: _dropped, ...rest } = scoped;
 		return rest;
 	};
-	// the host — and a solo user, who is one — publishes its project whole
-	if (get(sessionHost) === null)
+	// the host (and a solo user, who is one) publishes its project whole; under "This project" that is the
+	// session project's scenes only (names and version hashes of the device's other scenes never leave it)
+	if (get(sessionHost) === null) {
+		const only = projectScopeNow();
+		if (only) {
+			const scenes = projectScopedScenes(drop(doc.scenes ?? {}), only);
+			// the rest of the document follows: asset hashes and the deleted log name files too
+			const assets = (doc.assets ?? []).filter((h) => !!only.files?.has(h));
+			const deleted = (doc.deleted ?? []).filter((r) => !!r?.folderId && !!only.inFolder?.(r.folderId));
+			/** @type {any} */
+			const scoped = { ...doc, scenes, assets };
+			if (deleted.length) scoped.deleted = deleted;
+			else delete scoped.deleted;
+			return withoutLocalOnlyDeleted(withRenames(scoped, (n) => n in scenes));
+		}
 		return withoutLocalOnlyDeleted(withRenames(hidden.size ? { ...doc, scenes: drop(doc.scenes ?? {}) } : doc, () => true));
+	}
 	const allowed = new Set([...sessionSceneNames, ...openedScenes]);
 	/** @type {Record<string, SceneEntry>} */
 	const scenes = {};
@@ -1360,8 +1521,8 @@ function clashSentence(name, detail) {
 	const n = detail.novelLoser || 1;
 	const saves = n === 1 ? '1 diverging save' : n + ' diverging saves';
 	return detail.remoteWon
-		? `"${name}": their newer save is now current — your ${saves} ${n === 1 ? 'is' : 'are'} kept as ${n === 1 ? 'an earlier version' : 'earlier versions'}.`
-		: `"${name}": your save stays current — their ${saves} ${n === 1 ? 'was' : 'were'} added as ${n === 1 ? 'an earlier version' : 'earlier versions'}.`;
+		? `"${name}": their newer save is now current. Your ${saves} ${n === 1 ? 'is' : 'are'} kept as ${n === 1 ? 'an earlier version' : 'earlier versions'}.`
+		: `"${name}": your save stays current. Their ${saves} ${n === 1 ? 'was' : 'were'} added as ${n === 1 ? 'an earlier version' : 'earlier versions'}.`;
 }
 
 /** @param {string[]} clashes @param {string[]} pointerMoves
@@ -1421,7 +1582,7 @@ function surfaceMerge(clashes, pointerMoves, details) {
 			.join(', ');
 		showToast(
 			named +
-				" now points at a peer's newer save — earlier versions are kept in Version history"
+				" now points at a peer's newer save. Earlier versions are kept in Version history"
 		);
 	}
 }
@@ -1536,6 +1697,7 @@ export function manifestRestore(doc, replicate = false) {
 		for (const name of Object.keys(next.scenes)) noteSceneOpened(name);
 		renamedThisSession = true;
 	}
+	replacing++;
 	commitManifest(next, { replicate });
 	// a .tp open installs somebody else's document, so its index needs adopting too
 	notifySharedIndex();

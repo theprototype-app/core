@@ -17,14 +17,14 @@
 // not (102-boot-diet).
 
 /**
- * @typedef {'node' | 'file' | 'behaviour' | 'module' | 'graph'} TabKind
+ * @typedef {'node' | 'file' | 'behaviour' | 'module' | 'graph' | 'moduledoc' | 'looks'} TabKind
  * @typedef {{ message: string, line: number, col?: number }} CodeError
  * @typedef {{
  *   id: string, kind: TabKind, title: string, lang: 'js' | 'json' | 'text', code: string, saved: string,
  *   readOnly?: boolean, stale?: boolean, external?: string, error?: CodeError | null,
  *   nodeId?: string, graphId?: string, itemId?: string | null, hash?: string, name?: string,
  *   moduleId?: string, line?: number, fromNode?: { nodeId: string, graphId: string } | null,
- *   nodeType?: string, format?: 'json' | 'text'
+ *   nodeType?: string, format?: 'json' | 'text', docKey?: string
  * }} CodeTab
  */
 
@@ -42,6 +42,11 @@ export function tabMatches(tab, spec) {
 			return !!spec.hash && tab.hash === spec.hash;
 		case 'module':
 			return tab.moduleId === spec.moduleId && (tab.name ?? '') === (spec.name ?? '');
+		case 'moduledoc':
+			// a module's own document (api.openDocument): its module and its key
+			return tab.moduleId === spec.moduleId && tab.docKey === spec.docKey;
+		case 'looks':
+			return true; // tpenv-v1: the scene's own .tpenv, one per scene
 		case 'graph':
 			// showhide-v8 §4: one graph opens two ways — graph.json and the compact flow code text
 			return (tab.graphId ?? 'scene') === (spec.graphId ?? 'scene') && (tab.format ?? 'json') === (spec.format ?? 'json');
@@ -118,7 +123,7 @@ export function graphJson(graph) {
 
 /**
  * G1's OpenCodeRequest (graphContract.openCodeRequestFor) carries `ref` as a STRING — a node id
- * (script/behaviour), a def id (customnode) or `module/file` — with `graphId` beside it. Both
+ * (script/behaviour) or `module/file` — with `graphId` beside it. Both
  * that and the object form are accepted; this turns either into the object form.
  * @param {any} req */
 export function normalizeCodeRequest(req) {
@@ -127,8 +132,7 @@ export function normalizeCodeRequest(req) {
 		if (req.source === 'module') {
 			const cut = ref.indexOf('/');
 			ref = cut < 0 ? { moduleId: ref } : { moduleId: ref.slice(0, cut), name: ref.slice(cut + 1) };
-		} else if (req.source === 'customnode') ref = { defId: ref };
-		else ref = { nodeId: ref };
+		} else ref = { nodeId: ref };
 	}
 	if (req?.graphId && !ref.graphId && (ref.nodeId || req.source === 'graph' || req.source === 'flowtext')) ref = { ...ref, graphId: req.graphId };
 	return { ...req, ref };

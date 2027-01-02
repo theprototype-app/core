@@ -58,9 +58,10 @@ export function composeTitle(scene, project, dirty) {
 
 /**
  * The expensive half, run behind all three gates. Returns the verdict it settled on.
+ * @param {{atPlayStart?: boolean}} [opts] `atPlayStart`: the one check that runs with Play on (see startSceneIdentity)
  * @returns {boolean}
  */
-export function recomputeSceneDirty() {
+export function recomputeSceneDirty(opts = {}) {
 	const at = get(currentLevel);
 	// no named scene = nothing to be dirty AGAINST (the "unsaved scene" case; the
 	// ordinary autosave still protects it, it simply has no identity to compare with)
@@ -69,7 +70,7 @@ export function recomputeSceneDirty() {
 		return false;
 	}
 	// playing is not editing
-	if (get(isLocked) === true) return get(sceneDirty);
+	if (get(isLocked) === true && !opts.atPlayStart) return get(sceneDirty);
 	let signature = '';
 	try {
 		// 80a D2: as a file sees it — a draft edit is not an unsaved change of the scene file
@@ -118,4 +119,13 @@ export function startSceneIdentity() {
 	projectManifest.subscribe(apply);
 	sceneDirty.subscribe(apply);
 	dirtyPulse.subscribe(() => scheduleCheck());
+	// an edit made just before Play still waits for its throttled check, and that check says nothing once Play is
+	// on: settle it now, at the press, while the scene is still as edited. What Play reads later (a Travel node
+	// asking whether leaving loses work) is then the truth of the moment Play began.
+	isLocked.subscribe((v) => {
+		if (v !== true || !throttleTimer) return;
+		clearTimeout(throttleTimer);
+		throttleTimer = null;
+		recomputeSceneDirty({ atPlayStart: true });
+	});
 }

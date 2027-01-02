@@ -16,7 +16,7 @@ import {
 } from '../../src/lib/sceneScope.js';
 import { setGameLevels, setGameHelp, gameLevels, gameHelp, resetGameShell, onGameRestart, restartGame } from '../../src/lib/gameShell.js';
 import { registerGameSetting, gameSettingRows, gameSettingValue, debugResetGameSettings } from '../../src/lib/gameSettings.js';
-import { resolvePlaySettings, setRuntimeSpawn } from '../../src/lib/playSettings.js';
+import { resolvePlaySettings, setRuntimeSpawn, runtimeSpawn, runtimeStartsNow } from '../../src/lib/playSettings.js';
 import { safeStorage, debugResetStorage } from '../../src/lib/safeStorage.js';
 import { noteModuleGroup, forgetModuleGroup } from '../../src/lib/moduleContent.js';
 
@@ -130,6 +130,26 @@ describe('what a left-behind module registered stops counting', () => {
 		expect(resolvePlaySettings(null).spawn?.position).toEqual([5, 0, 5]);
 		switchScene(['waves'], []);
 		expect(resolvePlaySettings(null).spawn ?? null).toBe(null);
+	});
+	// roadmap 112: one runtime start per owner (it was one store every owner overwrote)
+	it('spawn: each owner keeps its own start; the last set wins, clearing one gives the start back to the other', () => {
+		setRuntimeSpawn([1, 0, 1], 0, 'levels');
+		setRuntimeSpawn([5, 0, 5], 0, 'waves');
+		expect(resolvePlaySettings(null).spawn?.position).toEqual([5, 0, 5]);
+		expect(runtimeStartsNow().map((s) => s.owner)).toEqual(['levels', 'waves']);
+		setRuntimeSpawn([2, 0, 2], 0, 'levels');
+		expect(resolvePlaySettings(null).spawn?.position).toEqual([2, 0, 2]);
+		setRuntimeSpawn(null, 0, 'levels');
+		expect(resolvePlaySettings(null).spawn?.position).toEqual([5, 0, 5]);
+		expect(get(runtimeSpawn)?.owner).toBe('waves');
+		// an owner outside the scene is passed over, not a reason to have no start
+		setRuntimeSpawn([1, 0, 1], 0, 'levels');
+		setRuntimeSpawn([5, 0, 5], 0, 'waves');
+		switchScene(['waves'], []);
+		expect(resolvePlaySettings(null).spawn?.position).toEqual([1, 0, 1]);
+		setRuntimeSpawn(null);
+		expect(runtimeStartsNow()).toEqual([]);
+		expect(get(runtimeSpawn)).toBe(null);
 	});
 	it('play contract: a kept module group publishing userData.play stops overriding the scene', () => {
 		const group = { name: 'untangle-module', userData: { play: { cursor: 'free', locomotion: { worldGrab: true } } } };

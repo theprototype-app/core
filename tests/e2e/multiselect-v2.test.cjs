@@ -66,11 +66,11 @@ h.run(async () => {
 	const A = await h.setupPage(browser, 'A', { storage: open, context: { viewport: { width: 1400, height: 900 } } });
 	const B = await h.setupPage(browser, 'B');
 	await h.connect(B, A);
-	// the `modules` handshake carrying wb:1 may land after connect() returns
+	// the link may open on A after connect() returns
 	await h.eventually(
-		() => A.page.evaluate(() => { let p; window.__tp.test.v1.peers.subscribe((x) => (p = x))(); return [...p.wireBatchPeers]; }),
-		(caps) => caps.includes(B.id),
-		'premise: B advertised the batch envelope (wb:1) in its handshake',
+		() => A.page.evaluate(() => { let p; window.__tp.test.v1.peers.subscribe((x) => (p = x))(); return Object.keys(p.connections ?? {}).filter((id) => p.connections[id]?.open); }),
+		(open) => open.includes(B.id),
+		'premise: A holds an open link to B',
 		30000
 	);
 
@@ -122,7 +122,7 @@ h.run(async () => {
 	const sent = (await wire(A.page)).filter((m) => m.type !== 'camera' && m.type !== 'vrhands' && m.type !== 'ping');
 	const batches = sent.filter((m) => m.type === 'batch');
 	h.check(
-		batches.length === 1 && batches[0].items.length === 2 && batches[0].items.every((t) => t === 'objectParameters') && !sent.some((m) => m.type === 'objectParameters'),
+		batches.length === 1 && batches[0].items.length === 2 && batches[0].items.every((t) => t === 'objectparams') && !sent.some((m) => m.type === 'objectparams'),
 		`2.1 ticking Cast shadow sent ONE batch with the two members that changed (${JSON.stringify(sent)})`
 	);
 	const castA = await Promise.all([ids.a, ids.b, ids.c].map((u) => objOf(A.page, u, (o) => o.castShadow)));
@@ -132,7 +132,7 @@ h.run(async () => {
 	await wire(A.page);
 	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
 	await A.page.waitForTimeout(400);
-	const undoSent = (await wire(A.page)).filter((m) => m.type === 'batch' || m.type === 'objectParameters');
+	const undoSent = (await wire(A.page)).filter((m) => m.type === 'batch' || m.type === 'objectparams');
 	h.check(undoSent.length === 1 && undoSent[0].type === 'batch', `2.5 the UNDO also replicates as one batch (${JSON.stringify(undoSent)})`);
 	const castUndone = await Promise.all([ids.a, ids.b, ids.c].map((u) => objOf(A.page, u, (o) => o.castShadow)));
 	h.check(castUndone.join() === 'false,false,true', `2.6 one undo restores each member's OWN value (${castUndone})`);
@@ -156,7 +156,7 @@ h.run(async () => {
 		const r = await Promise.all([ids.a, ids.b, ids.c].map((u) => objOf(A.page, u, (o) => o.material.roughness)));
 		h.check(r.every((v) => Math.abs(v - 0.6) < 1e-6), `2.8 typing 0.6 into the dashed Roughness sets all three (${r})`);
 		await h.eventually(() => Promise.all([ids.a, ids.b, ids.c].map((u) => objOf(B.page, u, (o) => o.material.roughness))), (v) => v.every((x) => Math.abs(x - 0.6) < 1e-6), '2.9 B agrees', 10000);
-		const rs = (await wire(A.page)).filter((m) => m.type === 'batch' || m.type === 'objectParameters');
+		const rs = (await wire(A.page)).filter((m) => m.type === 'batch' || m.type === 'objectparams');
 		h.check(rs.some((m) => m.type === 'batch' && m.items.length === 3), `2.10 ...as a batch of three (${JSON.stringify(rs)})`);
 	} else h.check(false, '2.8 the Roughness row has a typeable field');
 

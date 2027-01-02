@@ -28,7 +28,7 @@ function fakeApp(over = {}) {
 		systemPrompt: () => 'PROMPT',
 		summarize: (/** @type {number} */ cap) => ({ objects: [], cap }),
 		beginBatch: () => log.push(['begin']),
-		endBatch: (/** @type {string} */ label) => log.push(['end', label]),
+		endBatch: (/** @type {string} */ label) => void log.push(['end', label]),
 		peerId: () => 'e6f54',
 		role: () => state.role,
 		host: () => state.host,
@@ -61,6 +61,37 @@ describe('tools()', () => {
 		expect(list.map(toolName)).toEqual(['list_scene', 'create_objects', 'install_modules']);
 		expect(list[1].function.parameters.required).toEqual(['objects']);
 		expect(list[2].function.parameters.type).toBe('object');
+	});
+	it('tools({listing: true}) is the list an agent is sent: short text for a briefed tool, tools() stays full (2.0 AGEN-03)', () => {
+		const long = 'Create one or more primitives. ' + 'A worked example that belongs to the help answer. '.repeat(40);
+		const app = fakeApp({ getTools: () => [{ type: 'function', function: { name: 'create_objects', description: long, parameters: { type: 'object', properties: { objects: { type: 'array' } }, required: ['objects'] } } }] });
+		const { agent } = createAgentCore(app.deps);
+		const sent = agent.tools({ listing: true });
+		expect(sent.map(toolName)).toEqual(['create_objects']);
+		expect(sent[0].function.description.length).toBeLessThan(long.length);
+		expect(sent[0].function.description).toContain('what_can_you_do {"tool": "create_objects"}');
+		expect(sent[0].function.parameters.required).toEqual(['objects']);
+		expect(agent.tools()[0].function.description).toBe(long);
+	});
+});
+
+describe('exec(): 113 row 1, "20" / "true" from the agent package', () => {
+	it('reads them as the tool\'s schema wants and names them in coerced; a string field and a plain call are untouched', async () => {
+		const app = fakeApp({
+			getTools: () => [{ type: 'function', function: { name: 'list_scene', description: 'd', parameters: { type: 'object', properties: { brief: { type: 'boolean' }, limit: { type: 'number' }, name: { type: 'string' } } } } }]
+		});
+		app.state.role = 'editor';
+		const { agent } = createAgentCore(app.deps);
+		const res = await agent.exec('list_scene', { brief: 'true', limit: '20', name: '7' });
+		expect(app.log.at(-1)).toEqual(['run', 'list_scene', { brief: true, limit: 20, name: '7' }]);
+		expect(res.coerced).toEqual(['brief: "true" -> true', 'limit: "20" -> 20']);
+		const plain = await agent.exec('list_scene', { brief: false });
+		expect(plain.coerced).toBeUndefined();
+		// "yes" / "20px" are not guessed: refused before anything runs, naming the accepted form (the connector's words)
+		const runs = app.log.length;
+		const yes = await agent.exec('list_scene', { brief: 'yes', limit: '20px' });
+		expect(yes.error).toBe('Invalid arguments for list_scene: nothing ran. args.brief: expected boolean, got string "yes": write true or false, without quotes; args.limit: expected number, got string "20px": write the number alone, e.g. 20');
+		expect(app.log.length).toBe(runs);
 	});
 });
 
@@ -105,7 +136,8 @@ describe('exec()', () => {
 		const app = fakeApp();
 		const { agent } = createAgentCore(app.deps);
 		const res = await agent.exec('boom', {});
-		expect(res.error).toBe('kaput');
+		// tool-always-answers: the answer names the tool and keeps the cause
+		expect(res).toMatchObject({ ok: false, error: 'boom: it stopped on an error (kaput)' });
 		expect(app.log.at(-1)[0]).toBe('end');
 	});
 	it('runs agent-only tools locally, unbatched, even for a viewer', async () => {
@@ -113,6 +145,26 @@ describe('exec()', () => {
 		app.state.role = 'viewer';
 		const { agent } = createAgentCore(app.deps);
 		expect(await agent.exec('install_modules', { ids: ['waves'] })).toEqual({ installed: ['waves'] });
+		expect(app.log).toEqual([]);
+	});
+	it('an agent-only tool marked edit: true is an edit for the gate (a held request refuses it); one without is not', async () => {
+		/** @type {any[]} */ const said = [];
+		/** @type {any} */ let held = null;
+		const ran = /** @type {string[]} */ ([]);
+		const tool = (/** @type {string} */ n, /** @type {any} */ more = {}) => ({ schema: {}, run: () => (ran.push(n), { ok: n }), ...more });
+		const app = fakeApp({
+			extraTools: { accept_offer: tool('accept_offer', { edit: true }), pending_offers: tool('pending_offers') },
+			gate: async (/** @type {string} */ name, /** @type {boolean} */ isEdit) => (said.push([name, isEdit]), isEdit ? held : null)
+		});
+		app.state.role = 'viewer'; // the page's own role is not the question: the request's is
+		const { agent } = createAgentCore(app.deps);
+		expect(await agent.exec('accept_offer', { id: 'o1' })).toEqual({ ok: 'accept_offer' });
+		expect(await agent.exec('pending_offers', {})).toEqual({ ok: 'pending_offers' });
+		expect(said).toEqual([['accept_offer', true], ['pending_offers', false]]);
+		held = { error: 'refused: this request came from a VIEWER', refused: true, role: 'viewer' };
+		expect(await agent.exec('accept_offer', { id: 'o1' })).toMatchObject({ refused: true, role: 'viewer' });
+		expect(await agent.exec('pending_offers', {})).toEqual({ ok: 'pending_offers' });
+		expect(ran).toEqual(['accept_offer', 'pending_offers', 'pending_offers']);
 		expect(app.log).toEqual([]);
 	});
 });
@@ -205,6 +257,18 @@ describe('status()', () => {
 		expect(st.loading).toBe(false);
 		expect(st.objects).toBeUndefined();
 		expect(st.behaviourErrors).toEqual(failing);
+	});
+	it('status carries the loading line a person reads, and what never came', () => {
+		const app = fakeApp();
+		/** @type {any} */
+		let view = { line: 'Loading objects 34 of 120', failed: [] };
+		const { agent } = createAgentCore({ ...app.deps, loading: () => ({ arrived: 34, total: 120 }), loadingLine: () => view });
+		expect(agent.status()).toMatchObject({ loading: true, objects: { arrived: 34, total: 120 }, loadingLine: 'Loading objects 34 of 120' });
+		expect(agent.status().notLoaded).toBeUndefined();
+		view = { line: '2 objects did not load', failed: ['Lamp', 'Boat'] };
+		expect(agent.status()).toMatchObject({ loadingLine: '2 objects did not load', notLoaded: ['Lamp', 'Boat'] });
+		view = null;
+		expect(agent.status().loadingLine).toBeUndefined();
 	});
 	it('a tool called while the scene is still arriving waits for it (55 agent-mcp)', async () => {
 		const app = fakeApp();
@@ -332,6 +396,61 @@ describe('screenshot() / leave()', () => {
 	it('a failing renderer is null, never a throw', async () => {
 		const { agent } = createAgentCore(fakeApp({ screenshot: async () => { throw new Error('gl'); } }).deps);
 		expect(await agent.screenshot()).toBe(null);
+	});
+	it('photo mode is not a read: a viewer, an away host, a left-behind room and the owner gate refuse it; the plain frame is answered', async () => {
+		/** @type {any[]} */ const shots = [];
+		/** @type {any[]} */ const said = [];
+		/** @type {any} */ let away = null;
+		/** @type {any} */ let room = null;
+		/** @type {any} */ let held = null;
+		const app = fakeApp({
+			screenshot: async (/** @type {any} */ o) => (shots.push(o), 'data:image/png;base64,AAAA'),
+			shotAnswer: (/** @type {any} */ a) => said.push(a),
+			hostAway: () => away,
+			room: () => room,
+			gate: async (/** @type {string} */ name, /** @type {boolean} */ isEdit) => (said.push(['gate', name, isEdit]), held)
+		});
+		const { agent } = createAgentCore(app.deps);
+		// an editor: the photo, the saved photo and the film all reach the renderer, after the owner's gate
+		for (const o of [{ mode: 'photo' }, { mode: 'photo', save: true }, { video: { sequence: 's' } }]) expect(await agent.screenshot(o)).toMatch(/^data:/);
+		expect(shots.length).toBe(3);
+		expect(said).toEqual([['gate', 'screenshot', true], ['gate', 'screenshot', true], ['gate', 'screenshot', true]]);
+		shots.length = said.length = 0;
+		// a viewer: every photo-mode call is refused in the viewer's words and never runs; the plain frame is answered
+		app.state.role = 'viewer';
+		for (const o of [{ mode: 'photo' }, { mode: 'photo', save: true }, { video: { sequence: 's' } }, { video: null }]) expect(await agent.screenshot(o)).toBe(null);
+		expect(shots).toEqual([]);
+		const refusals = said.filter((a) => !Array.isArray(a));
+		expect(refusals.length).toBe(4);
+		expect(refusals[0]).toEqual({ error: viewerRefusal('e6f54'), refused: true, role: 'viewer' });
+		expect(await agent.screenshot({ view: 'top' })).toMatch(/^data:/);
+		expect(shots).toEqual([{ view: 'top' }]);
+		// the plain frame never asks the owner's gate
+		expect(said.filter((a) => Array.isArray(a)).length).toBe(4);
+		app.state.role = 'editor';
+		shots.length = said.length = 0;
+		// the host is away
+		away = { host: 'ff637aa', since: 1000, until: Date.now() + 600000, expired: false };
+		expect(await agent.screenshot({ mode: 'photo' })).toBe(null);
+		expect(said[1]).toMatchObject({ refused: true, hostAway: { host: 'ff637aa' } });
+		away = null;
+		// not joined (the host's link is gone)
+		app.state.peers = [];
+		expect(await agent.screenshot({ mode: 'photo' })).toBe(null);
+		expect(said[3]).toMatchObject({ refused: true, joined: false });
+		app.state.peers = [{ id: 'host1', name: 'Alex' }];
+		// the host moved to another scene
+		room = { withHost: false, hostScene: 'B', following: false };
+		expect(await agent.screenshot({ mode: 'photo' })).toBe(null);
+		expect(said[5]).toMatchObject({ refused: true, withHost: false });
+		room = null;
+		// the owner's gate holds it (a viewer's request, a Stop)
+		held = { error: 'stopped', cancelled: true };
+		expect(await agent.screenshot({ mode: 'photo', save: true })).toBe(null);
+		expect(said[7]).toEqual(held);
+		expect(shots).toEqual([]);
+		held = null;
+		expect(await agent.screenshot({ mode: 'photo' })).toMatch(/^data:/);
 	});
 	it('leave() delegates', async () => {
 		const app = fakeApp();
@@ -467,5 +586,40 @@ describe('86 B3: inSession (the Claude connector in a PERSON’s tab)', () => {
 		expect((await agent.exec('create_objects', { objects: [{ kind: 'p' }] })).refused).toBe(true);
 		linked = true;
 		expect((await agent.exec('create_objects', { objects: [{ kind: 'p' }] })).created).toBeTruthy();
+	});
+});
+
+describe('two-writers: an editing call is one turn beside the tab\'s other writer', () => {
+	it('an edit (and history) runs inside deps.turn with its call and tool; a read takes no turn; a busy turn answers and nothing runs', async () => {
+		/** @type {any[]} */ const turns = [];
+		let busy = false;
+		const app = fakeApp({
+			turn: async (/** @type {any} */ call, /** @type {string} */ tool, /** @type {() => Promise<any>} */ fn) => {
+				turns.push([tool, call?.owner ?? null]);
+				if (busy) return { error: 'busy: the other writer is still in the middle of a step', refused: true, busy: true };
+				app.log.push(['turn in']);
+				try {
+					return await fn();
+				} finally {
+					app.log.push(['turn out']);
+				}
+			},
+			writers: () => (busy ? { writing: 'assistant', waiting: ['app'], note: 'waiting for the other writer' } : null)
+		});
+		const { agent } = createAgentCore(app.deps);
+		expect(agent.status().writers).toBeUndefined();
+		await agent.exec('list_scene', {});
+		expect(turns).toEqual([]);
+		expect((await agent.exec('create_objects', { objects: [{ kind: 'p' }] }, { owner: 'connector:1' })).created).toBeTruthy();
+		expect(turns).toEqual([['create_objects', 'connector:1']]);
+		// the batch opens and closes inside the turn
+		const names = app.log.map((/** @type {any[]} */ r) => r[0]);
+		expect(names.slice(names.indexOf('turn in'))).toEqual(['turn in', 'begin', 'run', 'end', 'turn out']);
+		busy = true;
+		const before = app.log.length;
+		const refused = await agent.exec('create_objects', { objects: [{ kind: 'p' }] });
+		expect(refused).toMatchObject({ refused: true, busy: true });
+		expect(app.log.length).toBe(before);
+		expect(agent.status().writers).toEqual({ writing: 'assistant', waiting: ['app'], note: 'waiting for the other writer' });
 	});
 });

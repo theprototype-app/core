@@ -12,6 +12,7 @@ h.run(async () => {
 	// ---- validation + wire packing (pure) ----------------------------------
 	const pure = await A.page.evaluate(() => {
 		const t = window.__tp.test.v1.meshTopology;
+		const te = window.__tp.test.v1.faceEdit;
 		const ok = t.facesValidFor(
 			[
 				[0, 1],
@@ -37,9 +38,9 @@ h.run(async () => {
 		// a partition too big for the wire sends NOTHING rather than a truncated one
 		const huge = [];
 		for (let i = 0; i < t.MAX_FACE_TRIS + 10; i++) huge.push([i]);
-		const capped = Object.keys(t.facesWireFields(huge)).length === 0;
-		const none = Object.keys(t.facesWireFields(null)).length === 0;
-		const fields = t.facesWireFields(faces);
+		const capped = Object.keys(te.facesWireFields(huge)).length === 0;
+		const none = Object.keys(te.facesWireFields(null)).length === 0;
+		const fields = te.facesWireFields(faces);
 		return { ok, dupe, oob, partial, empty, roundTrip, viewOk, capped, none, fieldKeys: Object.keys(fields).sort() };
 	});
 	h.check(pure.ok, 'a partition covering every triangle exactly once is valid');
@@ -248,9 +249,10 @@ h.run(async () => {
 	// ---- P10: composition, and the operators that AUTHOR their faces ---------
 	const compose = await A.page.evaluate(() => {
 		const t = window.__tp.test.v1.meshTopology;
+		const te = window.__tp.test.v1.faceEdit;
 		// authored faces WIN over the carry-over: subdivide's eight children all
 		// descend from one old quad, and calling them one face is the pinwheel bug
-		const composed = t.composeFaces(
+		const composed = te.composeFaces(
 			[[0, 1], [2, 3]],
 			[0, 0, 0, 0, 1, 1, 1, 1, 2, 3],
 			[[0, 1], [2, 3], [4, 5], [6, 7]]
@@ -259,10 +261,10 @@ h.run(async () => {
 		const carried = JSON.stringify(composed.slice(4)) === JSON.stringify([[8, 9]]);
 		const covers = t.facesValidFor(composed, 10);
 		// a brand-new triangle nobody claimed becomes its own face
-		const orphan = t.composeFaces([[0]], [0, -1], []);
+		const orphan = te.composeFaces([[0]], [0, -1], []);
 		const orphanOwn = JSON.stringify(orphan) === JSON.stringify([[1], [0]]);
-		const pairs = t.appendedQuads(4, 10);
-		const odd = t.appendedQuads(4, 9);
+		const pairs = te.appendedQuads(4, 10);
+		const odd = te.appendedQuads(4, 9);
 		return {
 			authoredKept,
 			carried,

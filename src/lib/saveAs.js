@@ -43,7 +43,8 @@ import { get } from 'svelte/store';
 import { objectsGroup } from '../stores/sceneStore';
 import { showToast } from '../stores/appStore';
 import { addPrefabRecord, prefabElementFor, prefabThumbnail, finishPrefabElement, prefabRigFor } from './prefabs';
-import { gltfBytesFor } from './fileHandler.svelte.js';
+import { prefabPivot, shiftGlbRoots } from './prefabSync';
+import { gltfBytesFor, lookPatchFor } from './fileHandler.svelte.js';
 import { draftsInSelection, isDraftUuid, withoutLocalObjects, noteLocalObjectsExcluded } from './objectPermissions';
 
 /**
@@ -58,7 +59,7 @@ export const SAVE_AS_FORMATS = [
 		label: 'Prefab',
 		kind: 'prefab',
 		tooltip:
-			'Reusable copy in your Library, exactly as prefabs have always worked — local, and instances replicate.'
+			'Reusable copy in your Library, exactly as prefabs have always worked, local, and instances replicate.'
 	},
 	{
 		id: 'glb',
@@ -74,7 +75,7 @@ export const SAVE_AS_FORMATS = [
 		kind: 'prefab',
 		ext: 'tpscene',
 		tooltip:
-			'A prefab that IS a .tpscene: the objects plus their animation clips, object flow graphs, shader graphs and the joints between them. The scene itself — sky, look, gravity, music, HUD — stays behind. Drags to the Library as a .tpscene.'
+			'A prefab that IS a .tpscene: the objects plus their animation clips, object flow graphs, shader graphs and the joints between them. The scene itself (sky, look, gravity, music, HUD) stays behind. Drags to the Library as a .tpscene.'
 	},
 	{
 		id: 'download-glb',
@@ -216,8 +217,16 @@ async function saveSelectionAsInner(formatId, uuids, name) {
 }
 
 /** @param {string[]} uuids @returns {Promise<ArrayBuffer|null>} */
-export function glbBytes(uuids) {
-	return gltfBytesFor(rootsOf(uuids), { binary: true, dropLocal: true });
+export async function glbBytes(uuids) {
+	const roots = rootsOf(uuids);
+	const bytes = await gltfBytesFor(roots, { binary: true, dropLocal: true });
+	if (!bytes) return bytes;
+	// the file is written around the prefab's pivot, as its snapshot is: one object keeps its own
+	// origin, a selection its bottom centre. The roots' frame is the objects group's.
+	const group = get(objectsGroup);
+	const pivot = prefabPivot(roots);
+	if (group) group.worldToLocal(pivot);
+	return shiftGlbRoots(bytes, pivot);
 }
 
 /** @param {string} name @param {string[]} uuids @returns {Promise<ArrayBuffer|null>} */
@@ -237,7 +246,11 @@ export async function tpsceneBytes(name, uuids) {
 
 /** the two rows that only download. @param {SaveAsFormat} format @param {string[]} uuids @param {string} [name] */
 async function downloadSelectionAs(format, uuids, name) {
-	const bytes = await gltfBytesFor(rootsOf(uuids), { binary: format.ext === 'glb', dropLocal: true });
+	const roots = rootsOf(uuids);
+	// gltf-bake-export: a file for other tools carries the look as textures (Save options); null = cancelled
+	const lookPatch = await lookPatchFor(roots);
+	if (!lookPatch) return null;
+	const bytes = await gltfBytesFor(roots, { binary: format.ext === 'glb', dropLocal: true, lookPatch });
 	if (!bytes) {
 		showToast('Nothing in the selection could be exported');
 		return null;

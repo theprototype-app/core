@@ -2,10 +2,11 @@
 // fix-export-files: the chunk-group rule (scripts/boot-chunk-groups.cjs) over small synthetic kit
 // graphs — what groups, what does not, the dependency order rolldown is told, and the merge rules.
 import { describe, it, expect } from 'vitest';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { classifyBootModules, kitOwned } = require('../../scripts/boot-chunk-groups.cjs');
+const { phantomImporter, classifyBootModules, classifyLazyLeaves, kitOwned } = require('../../scripts/boot-chunk-groups.cjs');
 
 const N = (n) => `/r/.svelte-kit/generated/build/client-optimized/nodes/${n}.js`;
 const START = '/r/node_modules/@sveltejs/kit/src/runtime/client/entry.js';
@@ -52,6 +53,37 @@ describe('classifyBootModules', () => {
 		for (const id of [START, APP, N(0), N(2)]) expect(names.has(id)).toBe(false);
 	});
 
+	it('diet-2110: listed editor boot code a player loads later is one group, with all it needs that /play does not boot', () => {
+		const PLAY = '/r/src/routes/play/+page.svelte';
+		const L = (n) => `/r/src/lib/${n}.js`;
+		const g = graph({
+			[N(2)]: [[L('tours/builtin'), L('placeDrag'), '/r/src/editorOnly.js', L('shared')]],
+			[N(3)]: [[PLAY]],
+			[PLAY]: [[L('shared')], [L('panelA'), L('panelB')]],
+			[L('shared')]: [],
+			[L('tours/builtin')]: [[L('tourHelp'), L('shared')]],
+			[L('tourHelp')]: [],
+			[L('placeDrag')]: [[L('shared')]],
+			[L('vr/state')]: [[L('shared')]], // no page boots it
+			[L('vr/vrGrip')]: [[L('lazyOnly')]], // needs something that is on no boot: stays apart
+			[L('lazyOnly')]: [],
+			[L('panelA')]: [[L('tours/builtin'), L('vr/state'), L('vr/vrGrip')]],
+			[L('panelB')]: [[L('placeDrag')]],
+			'/r/src/editorOnly.js': [[L('placeDrag')]]
+		}, [0, 1, 2, 3]);
+		const { names, order } = classifyBootModules(g);
+		const one = names.get(L('placeDrag'));
+		expect(one).toBe('vrBootShare');
+		for (const m of ['tours/builtin', 'tourHelp', 'vr/state']) expect(names.get(L(m)), m).toBe(one);
+		for (const m of ['shared', 'lazyOnly', 'vr/vrGrip']) expect(names.get(L(m)), m).not.toBe(one);
+		expect(names.get('/r/src/editorOnly.js')).not.toBe(one);
+		expect(order.indexOf(names.get(L('shared')))).toBeLessThan(order.indexOf(one));
+		// without the rule the two panels' halves are groups of their own
+		const apart = classifyBootModules(g, { later: null }).names;
+		expect(apart.get(L('placeDrag'))).not.toBe(apart.get(L('tours/builtin')));
+		expect(apart.has(L('vr/state'))).toBe(false);
+	});
+
 	it('102-boot-diet-2: a PHANTOM edge (useKtx2 -> KTX2Loader) does not make its target boot code', () => {
 		const KTX = '/r/node_modules/three/examples/jsm/loaders/KTX2Loader.js';
 		const ZSTD = '/r/node_modules/three/examples/jsm/libs/zstddec.module.js';
@@ -73,6 +105,46 @@ describe('classifyBootModules', () => {
 		const other = { ...spec, '/r/src/scene.js': [['/r/src/ktxUser.js'], ['/r/src/gltfLoader.js']], '/r/src/ktxUser.js': [[KTX]] };
 		delete other[HOOK];
 		expect(classifyBootModules(graph(other)).names.has(KTX)).toBe(true);
+	});
+
+	it('boot-diet-2: the unused threlte <Environment> and <TransformControls> do not put their loaders on a boot', () => {
+		const jsm = '/r/node_modules/three/examples/jsm/';
+		const lib = '/r/node_modules/@threlte/extras/dist/components/';
+		const ENV = lib + 'environment/Environment/Environment.svelte';
+		const TC = lib + 'controls/TransformControls/TransformControls.svelte';
+		const [EXR, HDR, RGBE, FFLATE, GIZMO] = ['loaders/EXRLoader.js', 'loaders/HDRLoader.js', 'loaders/RGBELoader.js', 'libs/fflate.module.js', 'controls/TransformControls.js'].map((f) => jsm + f);
+		const spec = {
+			[N(2)]: [['/r/src/scene.js', '/r/src/gizmo.js']],
+			[N(3)]: [['/r/src/scene.js']],
+			'/r/src/scene.js': [[ENV, TC], ['/r/src/sky.js']],
+			'/r/src/gizmo.js': [[GIZMO]],
+			'/r/src/sky.js': [[], [EXR, HDR]],
+			[ENV]: [[EXR, RGBE]],
+			[TC]: [[GIZMO]],
+			[EXR]: [[FFLATE]],
+			[RGBE]: [[HDR]],
+			[HDR]: [],
+			[FFLATE]: [],
+			[GIZMO]: []
+		};
+		const { names, sigs } = classifyBootModules(graph(spec, [0, 1, 2, 3]));
+		for (const id of [EXR, HDR, FFLATE]) expect(names.has(id), id).toBe(false);
+		// vite.config.ts drops the same importers when they are unused, and nothing else of the barrel
+		expect([ENV, TC, GIZMO, lib + 'controls/OrbitControls/OrbitControls.svelte'].map(phantomImporter)).toEqual([true, true, false, false]);
+		// the editor's own gizmo still boots with the editor, and only there
+		expect(sigs.get(GIZMO)).toBe('b2');
+	});
+
+	it('boot-diet-2: src uses none of the threlte parts whose loader edges are treated as phantom', () => {
+		const files = readdirSync('src', { recursive: true }).map(String).filter((f) => /\.(svelte|js|ts)$/.test(f));
+		expect(files.length).toBeGreaterThan(500);
+		const used = [];
+		for (const f of files) {
+			const text = readFileSync('src/' + f, 'utf8');
+			for (const m of text.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"]@threlte\/extras['"]/g)) for (const n of m[1].split(',')) if (/^\s*(Environment|TransformControls|useKtx2)\b/.test(n)) used.push(f + ': ' + n.trim());
+		}
+		// a red here: the part is really used now, so take its row out of PHANTOM_EDGES (scripts/boot-chunk-groups.cjs)
+		expect(used).toEqual([]);
 	});
 
 	it('splits boot code by the lazy entries that fetch it on the OTHER pages (the exact signature)', () => {
@@ -248,6 +320,54 @@ describe('classifyBootModules', () => {
 		});
 	});
 
+	describe('vr-bootkeep-shrink: /play loads every player makes right after boot (AFTER_BOOT)', () => {
+		// a and b are small editor boot modules. On /play the VR controls (primed after boot by the SDK's refs.js)
+		// fetch both; la, a player's own lazy load, also fetches a, and lb (when asked) fetches b alone
+		const PLAY = '/r/src/routes/play/+page.svelte';
+		const REFS = '/r/src/lib/sdk/refs.js';
+		const VRC = '/r/src/lib/vr/vrControls.js';
+		const mk = ({ bPrimed = true, kit = false } = {}) =>
+			graph(
+				{
+					[N(2)]: [['/r/src/a.js', '/r/src/b.js']],
+					[N(3)]: [[PLAY]],
+					[PLAY]: [[REFS], ['/r/src/la.js', '/r/src/lb.js']],
+					[REFS]: [[], [VRC]],
+					[VRC]: [bPrimed ? ['/r/src/a.js', '/r/src/b.js'] : ['/r/src/a.js']],
+					'/r/src/a.js': [[], [], 10],
+					'/r/src/b.js': [[], [], 10],
+					'/r/src/la.js': [['/r/src/a.js']],
+					'/r/src/lb.js': [bPrimed ? [] : ['/r/src/b.js']],
+					...(kit ? { [N(4)]: [[], ['/r/src/lc.js', '/r/src/ld.js']], '/r/src/lc.js': [['/r/src/a.js']], '/r/src/ld.js': [['/r/src/b.js']] } : {})
+				},
+				kit ? [0, 1, 2, 3, 4] : [0, 1, 2, 3]
+			);
+		const same = (g, opts) => {
+			const { names } = classifyBootModules(g, { mergeBelow: 1000, ...opts });
+			return names.get('/r/src/a.js') === names.get('/r/src/b.js');
+		};
+		it('merges two groups the primed VR controls both fetch, though a player load fetches only one', () => {
+			expect(same(mk())).toBe(true);
+			// named for play-entry's allow list, not after its largest module
+			expect(classifyBootModules(mk(), { mergeBelow: 1000 }).names.get('/r/src/a.js')).toBe('vrBootShare');
+			// TP_BOOT_CHUNKS_VR=0, and the exact rule, keep them apart
+			expect(same(mk(), { afterBoot: null })).toBe(false);
+			expect(same(mk(), { relax: false })).toBe(false);
+		});
+		it('keeps them apart when the primed load fetches only one of them', () => {
+			expect(same(mk({ bPrimed: false }))).toBe(false);
+		});
+		it('a load is primed only through refs.js booting on the page (the same import from elsewhere is not)', () => {
+			const g = mk();
+			g.modules.get(PLAY).imports = [];
+			g.modules.get(PLAY).dynamicImports.push(VRC);
+			expect(same(g)).toBe(false);
+		});
+		it('the growth cap still holds on every other page', () => {
+			expect(same(mk({ kit: true }))).toBe(false);
+		});
+	});
+
 	it('names a group after its largest module, the way rolldown names a chunk', () => {
 		const g = graph({
 			[N(2)]: [['/r/src/addObjects.js', '/r/src/tiny.js']],
@@ -270,7 +390,7 @@ describe('classifyBootModules', () => {
 describe('player primes: one list for the build and play-entry', () => {
 	const fs = require('node:fs');
 	const path = require('node:path');
-	const { PLAYER_PRIME_MODULES, PLAYER_PRIME_CHUNKS, PLAYER_PRIMES, runtimePrimesPattern } = require('../../scripts/boot-chunk-groups.cjs');
+	const { PLAYER_PRIME_MODULES, PLAYER_PRIME_CHUNKS, PLAYER_PRIMES, AFTER_BOOT_CHUNK, runtimePrimesPattern } = require('../../scripts/boot-chunk-groups.cjs');
 	/** the names an alternation pattern `(?:a|b|c)` lists, separators normalised to '/' */
 	const alternation = (re) => {
 		const m = /\(\?:([^()]*)\)/.exec(re.source);
@@ -294,11 +414,11 @@ describe('player primes: one list for the build and play-entry', () => {
 		expect(PLAYER_PRIMES.test('/r/src/lib/waterActions.js')).toBe(false);
 	});
 
-	it('runtimePrimesPattern (play-entry) matches exactly the prime chunk names', () => {
+	it('runtimePrimesPattern (play-entry) matches exactly the prime chunk names + the VR controls\' boot share', () => {
 		const re = runtimePrimesPattern();
-		expect(alternation(re)).toEqual([...PLAYER_PRIME_CHUNKS].sort());
+		expect(alternation(re)).toEqual([...PLAYER_PRIME_CHUNKS, AFTER_BOOT_CHUNK].sort());
 		expect(PLAYER_PRIME_CHUNKS).toEqual(PLAYER_PRIME_MODULES.map((m) => path.basename(m)));
-		for (const c of PLAYER_PRIME_CHUNKS) {
+		for (const c of [...PLAYER_PRIME_CHUNKS, AFTER_BOOT_CHUNK]) {
 			expect(re.test(c)).toBe(true);
 			expect(re.test(`${c}2`)).toBe(false);
 			expect(re.test(`x${c}`)).toBe(false);
@@ -311,5 +431,80 @@ describe('player primes: one list for the build and play-entry', () => {
 		const decls = src.split('\n').filter((l) => /\bRUNTIME_PRIMES\s*=/.test(l));
 		expect(decls).toHaveLength(1);
 		expect(decls[0]).toMatch(/require\(['"]\.\.\/\.\.\/scripts\/boot-chunk-groups\.cjs['"]\)\.runtimePrimesPattern\(\)/);
+	});
+});
+
+// 20-file-diet (EDIT-10): tiny lazy leaves of ONE importer share one file
+describe('classifyLazyLeaves', () => {
+	const X = '/r/src/lib/hooks.js';
+	const mod = (imports = [], dynamicImports = [], size = 300, isEntry = false) => ({ imports, dynamicImports, isEntry, size });
+	const g = (extra) => ({ modules: new Map(Object.entries({ [X]: mod([], ['/r/src/a.js', '/r/src/b.js', '/r/src/c.js']), '/r/src/a.js': mod(), '/r/src/b.js': mod(), '/r/src/c.js': mod([], [], 9000), ...extra })) });
+	it('groups the small single-importer siblings, not the big one', () => {
+		const n = classifyLazyLeaves(g(), new Map());
+		expect(n.get('/r/src/a.js')).toBe(n.get('/r/src/b.js'));
+		expect(n.has('/r/src/c.js')).toBe(false);
+		expect(n.has(X)).toBe(false);
+	});
+	it('leaves a lone leaf, a statically imported leaf and boot code alone', () => {
+		expect(classifyLazyLeaves(g(), new Map([['/r/src/a.js', 'boot']])).size).toBe(0);
+		expect(classifyLazyLeaves(g({ '/r/src/z.js': mod(['/r/src/b.js']) }), new Map()).has('/r/src/b.js')).toBe(false);
+	});
+	it('leaves of different modules of ONE boot group share a file; a lazy dependency or a non-free boot pull keeps one apart', () => {
+		const A = '/r/src/lib/a.js';
+		const B = '/r/src/lib/b.js';
+		const boot = new Map([[A, 'three'], [B, 'three'], ['/r/src/lib/play.js', 'playonly'], ['/r/src/lib/ed.js', 'edonly']]);
+		const sigs = new Map([[A, 'b2-4'], [B, 'b2-4'], ['/r/src/lib/play.js', 'b4'], ['/r/src/lib/ed.js', 'b2']]);
+		const gr = {
+			modules: new Map(Object.entries({
+				[A]: mod([], ['/r/src/x.js', '/r/src/dep.js']),
+				[B]: mod([], ['/r/src/y.js', '/r/src/z.js', '/r/src/w.js']),
+				'/r/src/x.js': mod(['/r/src/lib/ed.js']),
+				'/r/src/y.js': mod(['/r/src/lib/a.js']),
+				'/r/src/z.js': mod(['/r/src/lib/play.js']),
+				'/r/src/w.js': mod(['/r/src/lazyhelper.js']),
+				'/r/src/lazyhelper.js': mod(),
+				'/r/src/dep.js': mod(),
+				'/r/src/lib/play.js': mod(),
+				'/r/src/lib/ed.js': mod()
+			}))
+		};
+		const n = classifyLazyLeaves(gr, boot, { sigs, maxLazyDeps: 0 });
+		expect(n.get('/r/src/y.js')).toBe(n.get('/r/src/dep.js'));
+		expect(n.get('/r/src/y.js')).toBeTruthy();
+		expect(n.has('/r/src/w.js')).toBe(false); // a lazy static dependency rides its file: apart
+		expect(n.has('/r/src/z.js')).toBe(false); // pulls a play-only group the editor page never booted
+		expect(n.has('/r/src/x.js')).toBe(false); // pulls an editor-only group a player never booted
+	});
+	it('a leaf that leans on the vector check or acorn stays apart: they keep files of their own', () => {
+		const graph = (/** @type {string} */ dep) => ({
+			modules: new Map(Object.entries({
+				'/r/src/a.js': mod([], ['/r/src/b.js', '/r/src/c.js', '/r/src/d.js']),
+				'/r/src/b.js': mod([dep]),
+				'/r/src/c.js': mod(),
+				'/r/src/d.js': mod(),
+				[dep]: mod()
+			}))
+		});
+		const other = classifyLazyLeaves(graph('/r/src/lib/vector/other.js'), new Map(), { maxLazyDeps: 12 });
+		expect(other.has('/r/src/b.js')).toBe(true); // counterfactual: an ordinary lazy dependency rides along
+		for (const dep of ['/r/src/lib/vector/vectorCore.js', '/r/node_modules/acorn/dist/acorn.mjs']) {
+			const n = classifyLazyLeaves(graph(dep), new Map(), { maxLazyDeps: 12 });
+			expect(n.has('/r/src/b.js')).toBe(false);
+			expect(n.get('/r/src/c.js')).toBe(n.get('/r/src/d.js'));
+			expect(n.get('/r/src/c.js')).toBeTruthy();
+		}
+	});
+	it('the vector check is never merged itself, as the leaf its gate loads', () => {
+		const graph = (/** @type {string} */ leaf) => ({
+			modules: new Map(Object.entries({ '/r/src/a.js': mod([], [leaf, '/r/src/c.js', '/r/src/d.js']), [leaf]: mod(), '/r/src/c.js': mod(), '/r/src/d.js': mod() }))
+		});
+		expect(classifyLazyLeaves(graph('/r/src/lib/vector/other.js'), new Map(), { maxLazyDeps: 12 }).has('/r/src/lib/vector/other.js')).toBe(true);
+		const n = classifyLazyLeaves(graph('/r/src/lib/vector/vectorCore.js'), new Map(), { maxLazyDeps: 12 });
+		expect(n.has('/r/src/lib/vector/vectorCore.js')).toBe(false);
+		expect(n.get('/r/src/c.js')).toBeTruthy();
+	});
+	it('never takes ?raw, node_modules or an entry', () => {
+		const q = { modules: new Map([[X, mod([], ['/r/src/a.js?raw', '/r/node_modules/p/i.js', '/r/src/e.js'])], ['/r/src/a.js?raw', mod()], ['/r/node_modules/p/i.js', mod()], ['/r/src/e.js', mod([], [], 300, true)]]) };
+		expect(classifyLazyLeaves(q, new Map()).size).toBe(0);
 	});
 });

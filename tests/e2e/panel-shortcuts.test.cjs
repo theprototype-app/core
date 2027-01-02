@@ -95,8 +95,7 @@ h.run(async () => {
 			localStorage.setItem(k, 'true');
 		localStorage.removeItem('shortcutOverrides');
 	});
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock, { timeout: 30000 });
+	await h.freshReload(A, { ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock });
 	await A.page.waitForTimeout(600);
 
 	// ------------------------------------------------------ 1. the rows exist
@@ -281,8 +280,7 @@ h.run(async () => {
 	await press(A.page, 't');
 	st = await dockState(A.page);
 	h.check(st.minimized === true, `4.12 premise: minimized before the reload (${st.minimized})`);
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock, { timeout: 30000 });
+	await h.freshReload(A, { ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock });
 	await A.page.waitForTimeout(700);
 	st = await dockState(A.page);
 	h.check(st.minimized === false, `4.13 a reload restores the dock rather than a lost panel (minimized=${st.minimized})`);

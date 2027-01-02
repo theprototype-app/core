@@ -39,11 +39,15 @@ describe('quality notice (F12)', () => {
 	it('once per session: an announced toggle is never announced again', () => {
 		expect(toAnnounce(['water', 'post'], ['post'])).toEqual(['water']);
 		expect(toAnnounce(['water'], ['water'])).toEqual([]);
+		// 1.93 B6: no particles in the scene, no "Lowered particles"
+		expect(toAnnounce(['particles', 'shadows'], [], { particles: false })).toEqual(['shadows']);
+		expect(toAnnounce(['particles'], [], { particles: false })).toEqual([]);
+		expect(toAnnounce(['particles'], [], { particles: true })).toEqual(['particles']);
 	});
 
 	it('every toggle in the list has a lowered rule', () => {
 		// 106 S2b: the contact pre-step rides beside the level (overridesAt never sets it)
-		for (const t of QUALITY_TOGGLES) expect(isLowered(t.key, snap(9, { water: true, fluid: true, contactOff: true }))).toBe(true);
+		for (const t of QUALITY_TOGGLES) expect(isLowered(t.key, snap(9, { water: true, fluid: true, contactOff: true, subdiv: true }))).toBe(true);
 		for (const t of QUALITY_TOGGLES) expect(isLowered(t.key, snap(0))).toBe(false);
 	});
 });

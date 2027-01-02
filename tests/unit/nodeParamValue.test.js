@@ -20,7 +20,7 @@ describe('2.0-n3b paramValue: every editor param is settable', () => {
 		for (const group of nodeCatalog)
 			for (const spec of group.items)
 				for (const p of Array.isArray(spec.params) ? spec.params : []) {
-					if (!p?.key || p.legacy === true) continue;
+					if (!p?.key) continue;
 					const row = paramsOf(spec).find((r) => r.key === p.key);
 					const sample = row?.default ?? (row?.type === 'boolean' ? true : row?.options?.[0] ?? 1);
 					const v = paramValue(spec, p.key, sample);

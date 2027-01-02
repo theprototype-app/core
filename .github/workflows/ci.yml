@@ -59,10 +59,18 @@ jobs:
       - name: boot size
         run: node scripts/boot-size.cjs --check
       # Time: first frame on a throttled phone (slow 4G + 4x CPU), median of 3. Loose lines — a
-      # shared runner is noisy; the byte gate above is the precise one.
+      # shared runner is noisy; the byte gate above is the precise one. The same runs count what the page
+      # really asks for before that frame: the JS its boot fetches by import() has a tight line of its own.
       - run: npx playwright install --with-deps chromium
-      - name: boot first frame
+      - name: boot first frame and real downloads
         run: node scripts/boot-frame.cjs --check
+      # the build changes shader text (it drops comments), so a dev server can be green while the shipped page
+      # draws bald heads: every haircut, phone and computer, on the BUILT app, no shader message. Dry only: drawn in
+      # software one picture of wet curls takes over 40 s; the wet rows run on a graphics card (battery.json desk.gpu)
+      - name: long hair draws on the built app
+        run: |
+          node scripts/serve-build.cjs --port 5323 --http & S=$!; sleep 2
+          HAIR_ROWS=dry APP_URL=http://localhost:5323/ node tests/e2e/hair-built.test.cjs; rc=$?; kill $S; exit $rc
 
   check:
     runs-on: ubuntu-latest
@@ -86,6 +94,9 @@ jobs:
       # the subscriber for the session.
       - name: no bare localStorage
         run: node scripts/check-storage.cjs
+      # NET-12: a message for one peer goes through sendToPeer (src/lib/wire/send.js), never a link's own send
+      - name: one send to a peer
+        run: node scripts/check-link-send.cjs
       # 38 R2/R11: colours come from the redesign tokens — a HARD FAIL since R11 (every
       # component was migrated). A colour that is data, not chrome, carries
       # `tokens-ok: <reason>` on its line; scripts/check-tokens.cjs says how.
@@ -95,6 +106,10 @@ jobs:
       # `z-ok: <reason>` on its line for a number code reads back.
       - name: z-index scale
         run: node scripts/check-zindex.cjs
+      # EDIT-11: no NEW raw select / checkbox / range outside src/components/ui; the allow-list
+      # (scripts/kit-controls-allow.json) may only shrink.
+      - name: kit controls
+        run: node scripts/check-kit-controls.cjs
       # 101 F3: every renderer / render target comes from the renderer seam (src/lib/render/), the
       # one place roadmap 100's view switch swaps
       - name: renderer seam
@@ -103,6 +118,18 @@ jobs:
       # or a custom SVG. Non-UI text (a chat shortcode table) carries `emoji-ok` / `emoji-ok-file`.
       - name: no emoji in the UI
         run: node scripts/check-emoji.cjs
+      # wording 2.0: no em dash in text people read, no aside between two dashes (ratchet, counts only go down:
+      # scripts/wording-baseline.json; CLAUDE.md "Wording house rules")
+      - name: wording ratchet
+        run: node scripts/check-wording.cjs
+      # guidance for agents stays small and reachable (scripts/check-claude-size.cjs): CLAUDE.md + AGENTS.md
+      # 10,000 bytes, a folder CLAUDE.md or a .claude/rules file 8,000, a SKILL.md 15,000; every rule file has
+      # `paths:` that match real files, every folder file is on the map in AGENTS.md.
+      - name: guidance size and reach
+        run: node scripts/check-claude-size.cjs
+      # the e2e suite catalog the e2e-verify skill reads is generated from tests/e2e and must be current
+      - name: e2e suite catalog is current
+        run: node scripts/e2e-catalog.cjs --check
       # 101 F2: three's generic loaders only through src/lib/loadGuard.js (the object schema runs first)
       - name: object loaders behind the schema
         run: node scripts/check-loaders.cjs
@@ -114,6 +141,23 @@ jobs:
       # h.sectionNotRun form (SKIP / skipped / skipping / not judged / untested / not made anywhere in a log line)
       - name: e2e suites skip only through the helpers
         run: npm run check:e2e
+
+  # no private machine details in a public repo: a home folder, an address, a MAC or a listed name in the ADDED lines.
+  # The names are never in the repo: the optional PRIVACY_NAMES secret (empty on a fork = the patterns only).
+  # HEAD^1 = main under a PR's merge commit; on a push it is the merge (or the last commit) that landed.
+  privacy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: no private machine details in the added lines
+        env:
+          PRIVACY_NAMES: ${{ secrets.PRIVACY_NAMES }}
+        run: node scripts/ci/check-privacy.cjs HEAD^1
 
   # 34 B3: scene-lint over every scene core ships (the seed) and every scene of the scenes ref
   # the perf budget is about (perf/budgets.json), with the packs checkout for the kit rules.
@@ -182,7 +226,26 @@ jobs:
       - run: npm ci
       - run: npm run test:unit
       # 86 T4: tools/agent/catalog.json (the Claude connector's + serve's static tool list) matches the app
-      - run: npm run catalog:agent -- --check
+      - run: npm run catalog -- --check --app
+      # 2.0 D0: a tool, action or field name in hand-written text exists in the catalog
+      - run: npm run check:catalog-names
+
+  # 2.0 AGEN-47 / TEST-18: the agent package (its own lockfile, no app install needed) is the public
+  # agent surface; its test files ran by hand only.
+  agent-package:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/agent
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: tools/agent/package-lock.json
+      - run: npm ci
+      - run: npm test
 
   e2e-smoke:
     if: ${{ !inputs.battery }}
@@ -255,6 +318,11 @@ jobs:
             sleep 1
           done
           curl -sk -o /dev/null -w 'dev server: %{http_code}\n' https://localhost:5173/
+      # the first load of a cold dev server takes longer than a suite's boot cap on a slow runner
+      - name: warm the dev server
+        env:
+          APP_URL: https://localhost:5173/
+        run: node scripts/ci/warm-dev.cjs
       - name: axe gate + screen-reader basics
         env:
           APP_URL: https://localhost:5173/

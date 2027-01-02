@@ -7,6 +7,8 @@
 	import ModalDialog from '../ui/ModalDialog.svelte';
 	import Button from '../ui/Button.svelte';
 	import Toggle from '../ui/Toggle.svelte';
+	import Segmented from '../ui/Segmented.svelte';
+	import { officialModulesAuto } from '$lib/meshBoolean'; // officialOffer.js, re-exported there (build files)
 	import Checkbox from '../ui/Checkbox.svelte';
 	import Tabs from '../ui/Tabs.svelte';
 	import SearchField from '../ui/SearchField.svelte';
@@ -64,7 +66,7 @@
 		isModuleLoaded,
 		loadedModulesChanged
 	} from '$lib/moduleSDK';
-	import { coreModules } from '../../modules/index.js';
+	import { coreModules } from '../../modules/games.js';
 	import {
 		userModules,
 		installZip,
@@ -343,11 +345,22 @@
 	{/snippet}
 
 	<div class="mm-body" bind:this={mmBody}>
+	<!-- 99 K7: a tool that needs an official module (a boolean: Mesh booleans) asks first, or loads it when this says Always -->
+	<div class="mm-auto">
+		<span id="official-auto-label">Load official modules when a tool needs them</span>
+		<Segmented
+			id="official-auto"
+			labelledby="official-auto-label"
+			options={[{ value: 'ask', label: 'Ask' }, { value: 'always', label: 'Always' }]}
+			value={$officialModulesAuto ? 'always' : 'ask'}
+			onchange={(/** @type {string} */ v) => officialModulesAuto.set(v === 'always')}
+		/>
+	</div>
 	{#if tab === 'browse'}
 		<div id="module-gallery-tab" class="mm-stack">
 			<p class="mm-trust">
 				<Icon name="circle-alert" size={16} aria-hidden="true" />
-				<span>Modules run unsandboxed in your session — install only sources you trust. This list comes from github.com/theprototype-app/modules.</span>
+				<span>Modules run unsandboxed in your session. Install only sources you trust. This list comes from github.com/theprototype-app/modules.</span>
 			</p>
 			{#if $galleryState === 'loading'}
 				<p class="mm-quiet">Loading the module list…</p>
@@ -525,7 +538,7 @@
 		<div id="user-modules-tab" class="mm-stack">
 			<p class="mm-trust">
 				<Icon name="circle-alert" size={16} aria-hidden="true" />
-				<span>Modules run code inside your session — install only from sources you trust. Every peer needs the same modules for shared behaviour to match.</span>
+				<span>Modules run code inside your session. Install only from sources you trust. Every peer needs the same modules for shared behaviour to match.</span>
 			</p>
 			<!-- ONE install control: paste a URL and press Install, or pick a .zip. Wraps: the field
 			     keeps the whole first line and the buttons drop to the next row when there is not
@@ -534,7 +547,7 @@
 				<input
 					id="install-module-url"
 					class="mm-input"
-					placeholder="Module URL — https://raw.githubusercontent.com/user/repo/main/mymodule (or a github.com/…/tree/… link)"
+					placeholder="Module URL: https://raw.githubusercontent.com/user/repo/main/mymodule (or a github.com/…/tree/… link)"
 					bind:value={installUrlValue}
 					on:input={() => clearInstallStatus()}
 					on:keydown={(e) => {
@@ -570,7 +583,7 @@
 					{/if}
 				{:else if alreadyInstalled}
 					<span class="mm-quiet">
-						Already installed: {alreadyInstalled.name} v{alreadyInstalled.version} — Install will update it
+						Already installed: {alreadyInstalled.name} v{alreadyInstalled.version}. Install will update it
 					</span>
 				{:else if installUrlValue.trim()}
 					<span class="mm-quiet">Will fetch {typedBase}/manifest.json</span>
@@ -653,7 +666,7 @@
 							<input
 								id={'dev-url-' + record.id}
 								class="mm-input mm-input-sm"
-								placeholder="Dev URL (serves manifest.json — defaults to the install URL)"
+								placeholder="Dev URL (serves manifest.json, defaults to the install URL)"
 								aria-label={'Dev URL for ' + record.name}
 								value={record.devUrl ?? (record.source !== 'zip' ? record.source : '')}
 								on:change={(e) => setDevUrl(record.id, e.currentTarget.value)}
@@ -689,7 +702,7 @@
 				<EmptyState
 					icon="package"
 					title="Nothing installed yet"
-					description="Download a core module as a starting point — the entry must be self-contained: no import statements, use api.THREE and api.assetUrl (see the SDK docs)."
+					description="Download a core module as a starting point. The entry must be self-contained: no import statements, use api.THREE and api.assetUrl (see the SDK docs)."
 				/>
 			{:else if userVisible.length === 0}
 				<p class="mm-quiet">No installed module matches “{query}”.</p>
@@ -702,6 +715,16 @@
 <style>
 	.mm-body {
 		padding: 18px 22px 24px;
+	}
+	.mm-auto {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-2) var(--space-3);
+		margin-bottom: var(--space-3);
+		font-size: var(--fs-desc);
+		color: var(--text-muted);
 	}
 	.mm-stack {
 		display: flex;

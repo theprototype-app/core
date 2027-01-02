@@ -630,7 +630,7 @@ const DEFS = [
 			'  vec2 st0 = dFdx(uvCoord);\n' +
 			'  vec2 st1 = dFdy(uvCoord);\n' +
 			'  // a face with no uv variation gives a degenerate basis, and normalize(0) is\n' +
-			'  // NaN — which would paint the whole face black rather than leave it alone\n' +
+			'  // NaN, which would paint the whole face black rather than leave it alone\n' +
 			'  if (length(st0) + length(st1) < 1e-9) return baseN;\n' +
 			'  vec3 S = normalize(q0 * st1.y - q1 * st0.y);\n' +
 			'  vec3 T = normalize(-q0 * st1.x + q1 * st0.x);\n' +
@@ -880,11 +880,11 @@ const DOCS = {
 	// inputs
 	float: 'A single number you can dial, and drive from a Set Shader Uniform flow node.',
 	color: 'A colour you pick. Converted sRGB -> linear, so it matches what the picker shows.',
-	vector2: 'Two numbers — usually a UV offset, a tiling amount or a 2D direction.',
-	vector3: 'Three numbers — a direction, a position offset, or a colour you want as numbers.',
-	uv: "The surface's texture coordinates: 0..1 across the mesh's UV layout — or, in a post graph, the screen position. The starting point for anything that varies across a surface.",
+	vector2: 'Two numbers: usually a UV offset, a tiling amount or a 2D direction.',
+	vector3: 'Three numbers: a direction, a position offset, or a colour you want as numbers.',
+	uv: "The surface's texture coordinates: 0..1 across the mesh's UV layout, or, in a post graph, the screen position. The starting point for anything that varies across a surface.",
 	normal: 'Which way the surface faces. In the surface stage this is the shaded normal; wired into Position it is the object-space normal, which is what you displace along.',
-	viewDirection: 'The direction from the surface towards the camera. Surface stage only — there is no camera vector while vertices are being placed.',
+	viewDirection: 'The direction from the surface towards the camera. Surface stage only. There is no camera vector while vertices are being placed.',
 	time: 'Seconds from the SHARED clock, so anything animated is at the same point for every peer with no messages. Multiply by speed to go faster.',
 	texture: 'Samples an image from your Explorer library. The graph stores a content hash, so the picture travels to peers once and is reused, never re-sent on every edit.',
 
@@ -894,7 +894,7 @@ const DOCS = {
 	multiply: 'a * b. Tinting, masking, scaling a pattern down.',
 	divide: 'a / b. Scaling a value down by an amount you can drive.',
 	sin: 'A smooth wave between -1 and 1. Feed it Time for a pulse, or UV for stripes.',
-	cos: 'Like Sin, a quarter-cycle ahead — the pair makes circular motion.',
+	cos: 'Like Sin, a quarter-cycle ahead. The pair makes circular motion.',
 	fract: 'Keeps only the fractional part, so values wrap 0..1 repeatedly. The usual way to make something tile.',
 	abs: 'Drops the sign, mirroring a pattern about zero.',
 	oneMinus: '1 - a. Inverts a 0..1 mask.',
@@ -902,18 +902,18 @@ const DOCS = {
 	clamp: 'Holds a value between min and max.',
 	dot: 'How much two directions agree: 1 aligned, 0 perpendicular, -1 opposed. Lighting-style falloffs.',
 	power: 'Raises to an exponent, which sharpens a 0..1 falloff (higher = tighter).',
-	smoothstep: 'An eased 0..1 ramp between two edges — a soft-edged mask.',
+	smoothstep: 'An eased 0..1 ramp between two edges: a soft-edged mask.',
 	remap: 'Rescales a range onto another, e.g. -1..1 into 0..1.',
 	floor: 'Rounds down. Quantises a smooth value into steps.',
-	ceil: 'Rounds up, so anything above zero becomes at least 1 — a quick "is this non-zero" mask.',
-	saturate: 'Clamps to 0..1 — a safety net before something is used as a mask.',
+	ceil: 'Rounds up, so anything above zero becomes at least 1: a quick "is this non-zero" mask.',
+	saturate: 'Clamps to 0..1: a safety net before something is used as a mask.',
 	normalize: 'Rescales a direction to length 1. Do this before using a vector as a direction.',
-	min: 'The smaller of two values — an upper limit, or the intersection of two masks.',
-	max: 'The larger of two values — a lower limit, or the union of two masks.',
+	min: 'The smaller of two values: an upper limit, or the intersection of two masks.',
+	max: 'The larger of two values: a lower limit, or the union of two masks.',
 	modulo: 'The remainder of a / b. Repeats a value every b, for bands and grids.',
-	step: '0 below the edge and 1 at or above it — a hard-edged mask.',
+	step: '0 below the edge and 1 at or above it: a hard-edged mask.',
 	length: 'How long a vector is. Distance from the origin, for radial patterns.',
-	distance: 'How far apart two points are — glows and radial falloffs.',
+	distance: 'How far apart two points are: glows and radial falloffs.',
 	cross: 'A direction perpendicular to two others. Building a basis from two directions.',
 
 	// channels
@@ -922,13 +922,13 @@ const DOCS = {
 
 	// uv
 	tilingOffset: 'Repeats and shifts texture coordinates: tiling 3 means the image fits three times, offset slides it.',
-	panner: 'Scrolls texture coordinates over time on the shared clock — flowing water, conveyor belts, moving clouds. Every peer sees the same offset.',
+	panner: 'Scrolls texture coordinates over time on the shared clock: flowing water, conveyor belts, moving clouds. Every peer sees the same offset.',
 	polarCoordinates: 'Turns UV into distance from the centre (radius) and angle around it (0-1 per turn): rings, radar sweeps, a texture wrapped round a disc.',
-	twirl: 'Swirls UV around the centre, more the further out — whirlpools, portals, magic circles. Strength sets how many turns.',
+	twirl: 'Swirls UV around the centre, more the further out: whirlpools, portals, magic circles. Strength sets how many turns.',
 	rotateUV: 'Turns texture coordinates around the centre by rotation radians, plus whatever is wired into angle (wire Time to spin it).',
 
 	// utility
-	fresnel: 'Bright at grazing angles, dark face-on — the rim light that reads as glass, water or a force field. Power tightens the rim.',
+	fresnel: 'Bright at grazing angles, dark face-on: the rim light that reads as glass, water or a force field. Power tightens the rim.',
 	noise: 'A smooth random pattern from UV, identical on every peer (no texture needed). Clouds, grime, variation.',
 	posterize: 'Snaps values into a number of steps, for a banded or cel-shaded look.',
 	gradient: 'A three-colour ramp driven by one number. Feed it Noise, UV or Fresnel to colour-map anything; the midpoint biases where the middle colour sits.',
@@ -937,19 +937,19 @@ const DOCS = {
 
 	// post (P4)
 	sceneColor: 'The frame as rendered so far, before this effect: the colour under this screen pixel. The starting point of every post graph.',
-	sceneSample: 'The frame colour at ANY screen position you give it — offset the UV by a texel to read a neighbour, which is how blurs and edge detectors are built.',
+	sceneSample: 'The frame colour at ANY screen position you give it. Offset the UV by a texel to read a neighbour, which is how blurs and edge detectors are built.',
 	sceneDepth: 'How far away the thing under this pixel is: linear runs 0 (near plane) to 1 (far plane), raw is what the depth buffer holds. Fog, depth tints, edge detection.',
 	sceneNormal: 'Which way the surface under this pixel faces, from a normal pass the chain adds only when a graph asks for it. Creases and outlines that depth alone misses.',
-	resolution: 'The frame size in pixels, and one texel as a UV step — what you multiply a screen offset by so it stays one pixel wide at any window size.',
+	resolution: 'The frame size in pixels, and one texel as a UV step: what you multiply a screen offset by so it stays one pixel wide at any window size.',
 	bayer: 'An ordered-dither threshold pattern locked to the pixel grid, 0..1. Add it (minus a half) before Posterise for retro dithering; scale grows the cells.',
-	edgeDetect: 'A line strength, 0..1, where depth or normals change sharply — silhouettes and creases. Mix a line colour over the scene colour by it for an ink look.',
+	edgeDetect: 'A line strength, 0..1, where depth or normals change sharply. Silhouettes and creases. Mix a line colour over the scene colour by it for an ink look.',
 	ambientOcclusion: 'A cheap screen-space occlusion from depth alone, 0 open to 1 tucked into a corner. Darken the scene colour by it for contact shading you can tune in a graph.',
 
 	// output
 	[POST_OUTPUT_NODE]:
 		"The post graph's output: the colour this effect writes for the pixel, with alpha left to the frame's own unless you wire it. Everything upstream of color is one fullscreen pass.",
 	[SURFACE_NODE]:
-		"The graph's output. Each input replaces one part of the material and anything left unconnected keeps the material's own value: albedo (base colour), emissive (glow), roughness, metalness, normal (surface detail), opacity (needs blending), ao (shades indirect light) and position (moves vertices — note it does not recompute normals or move the shadow)."
+		"The graph's output. Each input replaces one part of the material and anything left unconnected keeps the material's own value: albedo (base colour), emissive (glow), roughness, metalness, normal (surface detail), opacity (needs blending), ao (shades indirect light) and position (moves vertices. Note it does not recompute normals or move the shadow)."
 };
 
 for (const def of DEFS) def.doc = DOCS[def.key] ?? '';

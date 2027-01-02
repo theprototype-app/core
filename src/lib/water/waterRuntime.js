@@ -1,11 +1,13 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
+import { stormSun } from '../storm/stormHook.js';
 import { get } from 'svelte/store';
 import { objectsGroup, TControls, selectedObjects, lockedObjects } from '../../stores/sceneStore';
 import { HELPER_LAYER } from '../helperLayer';
 import { isEditOverlay } from '../editOverlays';
 import { qualityOverrides, settleQuality } from '../qualityGovernor';
 import { noteSimplified } from './simplifiedNotice.js';
+import { filmSeconds } from '../filmClock.js';
 import { sessionNow } from '../sessionClock';
 import { waterVolumes, invertAffine, localBounds } from './volumes.js';
 import { waveComponents } from './waves.js';
@@ -67,7 +69,9 @@ export function waterClock() {
 export function freezeWaterClock(t) {
 	frozenClock = typeof t === 'number' && Number.isFinite(t) ? t : null;
 }
-waterVolumes.setClock(waterClock);
+/** ... and where the water stands in this picture: a film's own clock while one is made */
+const drawnClock = () => frozenClock ?? filmSeconds(waterClock());
+waterVolumes.setClock(drawnClock);
 
 /** @type {any} */ let root = null;
 /** @type {any} */ let sceneRef = null;
@@ -112,7 +116,6 @@ const shared = {
 	uEnvOn: { value: 0 },
 	uEnvRot: { value: new THREE.Matrix3() },
 	uEnvIntensity: { value: 1 },
-	uEnvTexel: { value: new THREE.Vector2(1, 1) },
 	uEnvMaxMip: { value: 0 },
 	uNormalMap: { value: /** @type {any} */ (null) },
 	uSceneColor: { value: /** @type {any} */ (null) },
@@ -129,20 +132,18 @@ const shared = {
 };
 
 // (below `shared`: the subscribe fires synchronously — above it is a TDZ crash of the SSR render)
-// 37-hdri: three's CubeUV size rule (WebGLPrograms getTextureCubeUVSize) and its envMapRotation
+// 37-hdri: three's PMREM mip rule (WebGLPrograms envMapMaxLod) and its envMapRotation
 // convention (the scene Euler NEGATED), so the water samples exactly what a PBR material does
 const _envEuler = new THREE.Euler();
 const _envMat = new THREE.Matrix4();
 skyEnv.subscribe((env) => {
-	const height = env?.texture?.image?.height ?? 0;
-	if (!env || !height) {
+	const levels = env?.texture?.mipmaps?.length ?? 0;
+	if (!env || !levels) {
 		shared.uEnvOn.value = 0;
 		shared.uEnvMap.value = null;
 		return;
 	}
-	const maxMip = Math.log2(height) - 2;
-	shared.uEnvTexel.value.set(1 / (3 * Math.max(Math.pow(2, maxMip), 7 * 16)), 1 / height);
-	shared.uEnvMaxMip.value = maxMip;
+	shared.uEnvMaxMip.value = levels - 1;
 	shared.uEnvMap.value = env.texture;
 	shared.uEnvIntensity.value = env.intensity;
 	shared.uEnvRot.value.setFromMatrix4(_envMat.makeRotationFromEuler(_envEuler.set(0, -env.rotationY, 0)));
@@ -857,6 +858,7 @@ const EDITOR_HELPER_NAMES = new Set([
 	'collider-ground',
 	'lock-highlights',
 	'ping-highlights',
+	'note-marks',
 	'vertex-handles',
 	'face-edit-overlay',
 	'face-edit-hover',
@@ -1311,14 +1313,17 @@ function findLights() {
 const _sp = new THREE.Vector3();
 const _tp = new THREE.Vector3();
 function updateSky() {
-	if (sunLight && sunLight.visible) {
-		_sp.setFromMatrixPosition(sunLight.matrixWorld);
-		_tp.setFromMatrixPosition(sunLight.target?.matrixWorld ?? new THREE.Matrix4());
+	// a lightning strike brighter than the sun is what the crests catch, while it lasts
+	const flash = stormSun.light;
+	const sun = flash && flash.intensity > (sunLight?.visible ? sunLight.intensity : 0) ? flash : sunLight;
+	if (sun && sun.visible) {
+		_sp.setFromMatrixPosition(sun.matrixWorld);
+		_tp.setFromMatrixPosition(sun.target?.matrixWorld ?? new THREE.Matrix4());
 		const d = _sp.sub(_tp);
 		if (d.lengthSq() > 1e-8) shared.uSunDir.value.copy(d.normalize());
 		shared.uSunColor.value
-			.copy(sunLight.color)
-			.multiplyScalar(Math.min(3, sunLight.intensity) * 0.6);
+			.copy(sun.color)
+			.multiplyScalar(Math.min(3, sun.intensity) * (sun === flash ? 0.16 : 0.6));
 	} else {
 		shared.uSunDir.value.set(0.4, 0.8, 0.3).normalize();
 		shared.uSunColor.value.setRGB(0.8, 0.8, 0.8);
@@ -1431,7 +1436,7 @@ function disposeEmitter(em) {
 export function tickWater(_delta) {
 	if (!root) return;
 	frameNo++;
-	const t = waterClock();
+	const t = drawnClock();
 	currentT = t;
 	shared.uTime.value = t % 3600;
 	const nextTier = resolveTier(rendererRef);
@@ -1627,6 +1632,8 @@ export function waterDebug() {
 		},
 		planar: [...entries.values()].filter((e) => e.planar).map((e) => e.uuid),
 		helpersHidden: lastHiddenHelpers,
+		// scene brackets open right now: 0 between frames (stuck at 1 = the water stays its plain stand-in)
+		depth: renderDepth,
 		// 37-hdri: does the sky model sample the scene's HDRI (and which PMREM)?
 		env: { on: shared.uEnvOn.value === 1, texture: shared.uEnvMap.value?.name ?? null, maxMip: shared.uEnvMaxMip.value },
 		drawCalls:

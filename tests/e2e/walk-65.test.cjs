@@ -156,7 +156,7 @@ h.run(async () => {
 	const gap = fa && fb ? Math.max(...fa.feet.map((f, i) => Math.hypot(f.planted[0] - fb.feet[i].planted[0], f.planted[1] - fb.feet[i].planted[1], f.planted[2] - fb.feet[i].planted[2]))) : NaN;
 	h.check(gap <= 0.001, `same feet for everyone: at rest the feet agree to the millimetre (worst ${(gap * 1000).toFixed(2)} mm)`);
 	// a Walk on Legs node set to off in the bug's own graph: both tabs rest the legs
-	const made = await A.page.evaluate((u) => window.__tp.test.v1.aiTools.executeAiTool('create_flow_nodes', { graph: u, nodes: [{ ref: 'walkoff', type: 'walkonlegs', data: { on: false } }] }), bugId);
+	const made = await A.page.evaluate((u) => window.__tp.test.v1.aiTools.executeAiTool('create_flow_nodes', { graph: u, text: 'walkoff = walkonlegs {on: false}' }), bugId);
 	const offId = made?.created?.[0]?.id ?? made?.created?.[0];
 	h.check(!!offId && !made.error, `a Walk on Legs node in the bug's graph (${JSON.stringify(made).slice(0, 120)})`);
 	await Promise.all([A, B].map((p) => driveLoop(p.page, 'Crawler')));
@@ -247,7 +247,7 @@ h.run(async () => {
 	if (EXPORT) {
 		const X = require('./export-helpers.cjs');
 		// a mover that rides the scene: an Orbit node in the bug's own graph
-		await A.page.evaluate((u) => window.__tp.test.v1.aiTools.executeAiTool('create_flow_nodes', { graph: u, nodes: [{ ref: 'orbit', type: 'orbit', data: { radius: 1.2, speed: 0.3 } }] }), bugId);
+		await A.page.evaluate((u) => window.__tp.test.v1.aiTools.executeAiTool('create_flow_nodes', { graph: u, text: 'orbit = orbit {radius: 1.2, speed: 0.3}' }), bugId);
 		await A.page.waitForTimeout(1500);
 		const zip = await X.buildZip(A.page, { preset: 'itch', title: 'Walk' });
 		const work = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'tp-walk-export-'));

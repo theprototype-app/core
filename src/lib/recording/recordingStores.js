@@ -4,7 +4,8 @@
 // graph.
 import { writable, get } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
-import { coerceRecordingPrefs } from './recordingCore.js';
+import { runFilmClock } from '../filmClock.js';
+import { coerceRecordingPrefs } from './recordingPrefs.js'; // boot-diet-196: the boot half
 
 /** the Recording dialog is open @type {import('svelte/store').Writable<boolean>} */
 export const recordingOpen = writable(false);
@@ -17,7 +18,8 @@ export const recordingOpen = writable(false);
  *   elapsed: number, duration: number, frames: number, error: string, result: RecordingResult | null}} RecordingState
  * @typedef {{name: string, url: string, blob: Blob, bytes: number, durationMs: number, width: number,
  *   height: number, fps: number, mime: string, itemId: string | null, savedNote: string,
- *   format?: string, frames?: number, exact?: boolean, encoder?: string, sound?: string | null}} RecordingResult
+ *   format?: string, frames?: number, exact?: boolean, encoder?: string, sound?: string | null,
+ *   written?: number, held?: number, vtt?: {name: string, url: string, cues: number, itemId: string | null, text: string} | null}} RecordingResult
  * (65 M4: `format` mp4|webm|gif|webp|png, `frames` written, `exact` = rendered frame by frame;
  * 102b-sound: `sound` = the audio codec when the file carries the scene's sound, null/absent = silent)
  */
@@ -62,6 +64,8 @@ export function openRecording() {
  * @type {import('svelte/store').Writable<ExportJob | null>}
  */
 export const exportJob = writable(null);
+/** a video is being made frame by frame: every frame is waited for, so time is no reason to leave work out */
+export const frameExact = writable(false);
 
 // ---- boot-diet-191: the recorder's two per-frame stages, without the recorder ---------------------------------
 // RecordingDriver.svelte runs these inside threlte's scheduler (pose: before the render, capture: after it). They
@@ -85,16 +89,22 @@ export function registerRecordingDriver(d) {
 	};
 }
 /** 65 M4: the frame-exact export (offlineRender.js) borrows both stages while it runs. One take at a time.
- * @type {{before: () => void, after: () => void, cancel: () => void} | null} */
+ * @type {{before: () => void, after: () => void, cancel: () => void, time?: () => number} | null} */
 let frameHooks = null;
-/** @param {{before: () => void, after: () => void, cancel: () => void} | null} hooks */
+/** @param {{before: () => void, after: () => void, cancel: () => void, time?: () => number} | null} hooks */
 export function setFrameHooks(hooks) {
 	frameHooks = hooks;
+	runFilmClock(hooks?.time);
 }
 export const frameHooksNow = () => frameHooks;
 /** 110-tour: is a frame-exact export running? It asks for every frame, so a draw-rate cap stands aside @returns {boolean} */
 export function exportOwnsFrames() {
 	return frameHooks !== null;
+}
+/** the second of the FILE the export draws now, null while none runs (the storm keeps the file's time) @returns {number | null} */
+export function exportTime() {
+	const t = frameHooks?.time?.();
+	return t === undefined ? null : Math.max(0, t);
 }
 /** 95 SM1: the moment buffer's tap, called from the capture stage while no recording runs @type {(() => void) | null} */
 let momentTap = null;

@@ -30,6 +30,23 @@ h.run(async () => {
 		timeout: 60000
 	});
 
+	// A build with the cloud plugin (production) gates every message from a peer that is not in the session
+	// (cloudHooks.canApply, the capability provider), so this suite's stub sender 'loadchk1' is a stranger there and
+	// the wire rows cannot arrive: their checks would be red (an object never lands) or vacuous (nothing to inspect).
+	// `gated` runs the rows that need no sender (a scene file, the outside-address watch) and holds the gate itself.
+	const gated = await page.evaluate(() => {
+		const c = window.__tp?.test.v1.cloudHooks;
+		return !!c && c.hasCapabilityProvider() && c.canApply('loadchk1', 'object') === false;
+	});
+	if (gated) {
+		console.log('NOTE gated build (capability provider refuses a stranger): the wire rows (object / objectparams from a stub sender) are not driven');
+		h.check(true, 'a stranger\'s object message is refused by the capability gate of this build');
+	}
+	/** a row that needs a message from the stub sender to land: skipped on a gated build */
+	const wire = (/** @type {any} */ ok, /** @type {string} */ label) => {
+		if (!gated) h.check(ok, label);
+	};
+
 	await page.evaluate(
 		async ({ png }) => {
 			const s = window.__tp?.test.v1;
@@ -41,6 +58,7 @@ h.run(async () => {
 			const handlers = {};
 			const conn = { peer: 'loadchk1', open: true, on: (ev, fn) => (handlers[ev] = fn), send() {} };
 			pc.wireData(conn);
+			handlers.data({ type: 'modules', versions: [], appVersion: '2.0.0', proto: 2, features: ['fc'] }); // protocol 2: a link is held until it has said its protocol
 			const program = (tag) =>
 				new T.ShaderMaterial({
 					vertexShader: 'void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
@@ -107,9 +125,9 @@ h.run(async () => {
 	}, MARK);
 	await settle();
 	const one = await page.evaluate(() => window.__lc.probe('lc-program'));
-	h.check(one.found, `the object still arrives (${JSON.stringify(one)})`);
-	h.check(one.types?.length === 1 && one.types[0] === 'MeshStandardMaterial', `…wearing a standard material (${one.types})`);
-	h.check(!one.compiledProgram, 'no foreign program was compiled');
+	wire(one.found, `the object still arrives (${JSON.stringify(one)})`);
+	wire(one.types?.length === 1 && one.types[0] === 'MeshStandardMaterial', `…wearing a standard material (${one.types})`);
+	wire(!one.compiledProgram, 'no foreign program was compiled');
 
 	// ---- 2. a program material in a materials message --------------------------------------
 	await page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/create box'));
@@ -122,12 +140,12 @@ h.run(async () => {
 		const box = g.children[g.children.length - 1];
 		box.name = 'lc-materials';
 		const json = new T.Mesh(new T.BoxGeometry(), program('two')).toJSON();
-		deliver({ type: 'objectParameters', parameter: 'materials', uuid: box.uuid, payload: { materials: json.materials, textures: [], images: [] } });
+		deliver({ type: 'objectparams', parameter: 'materials', uuid: box.uuid, payload: { materials: json.materials, textures: [], images: [] } });
 		return box.uuid;
 	});
 	await settle();
 	const twoProbe = await page.evaluate(() => window.__lc.probe('lc-materials'));
-	h.check(!!two && twoProbe.types?.[0] === 'MeshStandardMaterial' && !twoProbe.compiledProgram, `a materials message cannot install a program (${JSON.stringify(twoProbe)})`);
+	wire(!!two && twoProbe.types?.[0] === 'MeshStandardMaterial' && !twoProbe.compiledProgram, `a materials message cannot install a program (${JSON.stringify(twoProbe)})`);
 
 	// ---- 3. glTF forms of the object message: image uri, buffer uri, .glb ----------------------
 	await page.evaluate(({ mark, png }) => {
@@ -191,9 +209,9 @@ h.run(async () => {
 
 	h.check(requested.length === 0, `nothing requested an outside address (${JSON.stringify(requested)})`);
 	const totals = await page.evaluate(() => window.__tp.test.v1.loadGuard.loadGuardTotals());
-	h.check(totals.materials >= 3 && totals.refused >= 3, `the checks counted what they changed (${JSON.stringify(totals)})`);
+	wire(totals.materials >= 3 && totals.refused >= 3, `the checks counted what they changed (${JSON.stringify(totals)})`);
 	const counted = await page.evaluate(() => window.__tp.test.v1.wireErrors.wireErrors().filter((e) => e.type.startsWith('checked:')).map((e) => e.peerId + ' ' + e.type));
-	h.check(counted.some((c) => c.startsWith('loadchk1 checked:object')), `…per sender, in the wire counters (${counted})`);
+	wire(counted.some((c) => c.startsWith('loadchk1 checked:object')), `…per sender, in the wire counters (${counted})`);
 
 	// ---- 5. the ordinary forms still arrive whole -------------------------------------------
 	await page.evaluate(async () => {
@@ -216,12 +234,12 @@ h.run(async () => {
 	});
 	await settle(3000);
 	const multi = await page.evaluate(() => window.__lc.probe('lc-multi'));
-	h.check(
+	wire(
 		multi.found && multi.types?.join(',') === 'MeshStandardMaterial,MeshPhysicalMaterial' && multi.maps === 1,
 		`a textured material array arrives as sent (${JSON.stringify(multi)})`
 	);
 	const ok = await page.evaluate(() => window.__lc.probe('lc-gltf-ok'));
-	h.check(ok.found && ok.maps === 1, `an exported glTF arrives with its texture (${JSON.stringify(ok)})`);
+	wire(ok.found && ok.maps === 1, `an exported glTF arrives with its texture (${JSON.stringify(ok)})`);
 	// its own box: section 3 opened a scene file, which replaced everything made before it
 	await page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/create box'));
 	await settle(800);
@@ -236,7 +254,7 @@ h.run(async () => {
 			const json = new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial({ color: 0x00ff00 })).toJSON();
 			json.materials[0].map = 'lc-etex';
 			deliver({
-				type: 'objectParameters',
+				type: 'objectparams',
 				parameter: 'materials',
 				uuid: target.uuid,
 				payload: { materials: json.materials, textures: [{ uuid: 'lc-etex', image: 'lc-eimg' }], images: [{ uuid: 'lc-eimg', url: png }] }
@@ -246,7 +264,7 @@ h.run(async () => {
 		},
 		{ png: PNG }
 	);
-	h.check(embedded.maps === 1 && embedded.types?.[0] === 'MeshStandardMaterial', `a material set with an embedded image keeps it (${JSON.stringify(embedded)})`);
+	wire(embedded.maps === 1 && embedded.types?.[0] === 'MeshStandardMaterial', `a material set with an embedded image keeps it (${JSON.stringify(embedded)})`);
 	h.check(requested.length === 0, `still nothing requested outside (${requested.length})`);
 
 	await h.finish(browser);

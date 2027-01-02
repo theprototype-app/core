@@ -1,3 +1,4 @@
+import { sayTool, sayCall } from '../agent/toolFamilies.js'; // result-hints-profile
 // Roadmap 85 R1 / R4 / R8 (85b, lane 85-runtime) — SEE WHAT THE GAME DOES, the pure half (imports nothing;
 // runtimeTools.js hands in a plain snapshot of the scene's graphs, trigger log and settings).
 //
@@ -11,6 +12,7 @@
 // reaches an object only DOWNSTREAM (On Click → … → Object Selector) or as the owner of its own object graph:
 // the selector wired INTO the On Click is the wrong way round and never fires (R8).
 
+import { liveNodeIsNewer, liveDefinitionOf, nodeVersion } from '../nodes/nodeVersions.js'; // a leaf
 import { isManySelector, describeSelector } from '../selectorCore.js'; // 102b-flows: a pure leaf, like this file
 
 /** a node's display name: its label, else its type @param {any} n */
@@ -43,6 +45,8 @@ const r1 = (n) => Math.round(n * 10) / 10;
  *   isSource: (type: string) => boolean,
  *   isAction: (type: string) => boolean,
  *   isObjectEffect?: (type: string) => boolean,
+ *   isScriptValue?: (data: any) => boolean,
+ *   knownType?: (type: string) => boolean,
  *   inputsOf: (type: string) => {name: string, type: string}[],
  *   edgeTypeProblem?: (source: any, target: any, sourceHandle?: string, targetHandle?: string) => ({refuse?: string, warn?: string} | null),
  *   edgeHandleProblems?: (source: any, target: any, sourceHandle?: string, targetHandle?: string) => string[]
@@ -64,7 +68,7 @@ const HUD_FIELDS = /** @type {Record<string, 'element' | 'screen'>} */ ({
 });
 
 /** sources that reach an object (by a selector downstream or the graph owner) — they need a target */
-const OBJECT_SOURCES = new Set(['onclick', 'ongrab', 'onhit', 'onimpact', 'onrest']);
+const OBJECT_SOURCES = new Set(['onclick', 'ongrab', 'onhit', 'onimpact', 'onstep', 'onrest', 'ontear', 'onbreak']);
 
 /** @param {World} w */
 function index(w) {
@@ -102,6 +106,14 @@ function sourcesUpstream(w, ix, id) {
 		}
 	}
 	return found;
+}
+
+/** a Collect's touch input: on unless its data turns it off, or a wire drives it (then the wire decides)
+ * @param {any} n @param {ReturnType<typeof index>} ix */
+function touchOn(n, ix) {
+	if (ix.into(n.id).some((/** @type {any} */ e) => e.targetHandle === 'touch')) return false;
+	const t = n.data?.touch ?? n.data?.values?.touch;
+	return !(t === false || t === 0 || t === 'false');
 }
 
 /** the object an On Click / On Grab … answers to: selectors downstream, else the owner of its object graph
@@ -186,7 +198,9 @@ export function validateScene(w) {
 		// Selector picking one, no target of its own) does nothing — the node editor card says so too
 		if (
 			w.isObjectEffect?.(n.type) &&
-			!(n.type === 'script' && Array.isArray(n.data?.outputs) && n.data.outputs.length) &&
+			!(n.type === 'script' && (w.isScriptValue ? w.isScriptValue(n.data) : Array.isArray(n.data?.outputs) && n.data.outputs.length)) &&
+			// a library instance (std/compare, std/math …) wired onward hands a value on; it is not an effect
+			!(n.type === 'script' && typeof n.data?.use === 'string' && n.data.use && ix.out(n.id).length) &&
 			(!n.__graph || n.__graph === 'scene') &&
 			!(typeof n.data?.target === 'string' && n.data.target && n.data.target !== '-None-') &&
 			!ix.out(n.id).some((/** @type {any} */ e) => {
@@ -203,7 +217,8 @@ export function validateScene(w) {
 				fix: 'Wire it into an Object Selector naming the object, or move it into that object\'s own graph.'
 			});
 		// an ACTION with no source upstream never runs (kit actions, setgamestate, travel, spawn …)
-		if (w.isAction(n.type) && !w.isSource(n.type)) {
+		// a Collect with touch on is its own source: walking over the pickup takes it, no wire needed
+		if (w.isAction(n.type) && !w.isSource(n.type) && !(n.type === 'kit-pickups-collect' && touchOn(n, ix))) {
 			const triggerWired = ix.into(n.id).length > 0;
 			if (!triggerWired || !sourcesUpstream(w, ix, n.id).length)
 				add({
@@ -211,7 +226,7 @@ export function validateScene(w) {
 					level: triggerWired ? 'warning' : 'error',
 					node: n.id,
 					message: name + (triggerWired ? ' has wires in, but no event source (On Click, On Enter, a key, On Game State…) upstream,' : ' has nothing wired into it,') + ' so it never runs: action nodes run only when an upstream source fires.',
-					fix: 'Wire a source into its trigger input (describe_node_types names the socket).'
+					fix: 'Wire a source into its trigger input (' + sayTool('describe_node_types') + ' names the socket).'
 				});
 		}
 		// 78 F13: Game Start is an action, not an event
@@ -242,7 +257,7 @@ export function validateScene(w) {
 					level: 'warning',
 					node: n.id,
 					message: 'An Object Selector picking objects ' + describeSelector(n.data, (u) => objects[u]?.name ?? null) + ' matches no objects, so what reaches it acts on nothing.',
-					fix: n.data?.pick === 'tag' ? 'Give objects the tag (update_objects {tags}) or fix the match.' : 'Fix its match (the group, or the name pattern).'
+					fix: n.data?.pick === 'tag' ? 'Give objects the tag (' + sayCall('update_objects', ' {tags}') + ') or fix the match.' : 'Fix its match (the group, or the name pattern).'
 				});
 		} else if (n.type === 'objectselector' && ix.into(n.id).length) {
 			const sel = String(n.data?.selected ?? '');
@@ -263,13 +278,13 @@ export function validateScene(w) {
 		});
 	// 78 F11: an all-static walk level starts its world on Play by itself; one with moving bodies
 	// keeps the author's "run physics on Play" choice — and without it nothing stops a player
-	const walks = !!w.play?.grounded || w.nodes.some((n) => n.type === 'charcontroller' && n.data?.mode === 'walk');
+	const walks = !!w.play?.grounded || w.nodes.some((n) => n.type === 'charcontroller' && (n.data?.mode === 'walk' || n.data?.mode === 'drive' || n.data?.mode === 'glide'));
 	if (walks && w.dynamicBodies === true && !w.play?.simOnPlay)
 		add({
 			code: 'walk-no-physics',
 			level: 'warning',
 			message: 'Play walks, but the scene has moving bodies and "run physics on Play" is off, so no physics world starts when someone presses Play: walls and floors will not stop players and sensors only feel the player.',
-			fix: 'Start the simulation with control_simulation action start (it keeps running through Play), or ask the person to turn on "Start the simulation when play mode opens" in Scene, Physics.'
+			fix: 'Start the simulation with ' + sayTool('control_simulation') + ' action start (it keeps running through Play), or ask the person to turn on "Start the simulation when play mode opens" in Scene, Physics.'
 		});
 	// unlit
 	const lights = Object.values(objects).filter((o) => o.light).length;
@@ -361,7 +376,7 @@ export function wiringIssues(w, ix, add) {
 					level: 'warning',
 					node: n.id,
 					message: name + ' takes the pickup, but nothing hides it, so it stays in view after it is taken.',
-					fix: 'Turn on its "Hide when collected" (update_flow_nodes {hide: true}), or in the same graph: a = kit-pickups-available; v = visibility; a -> v.on.'
+					fix: 'Turn on its "Hide when collected" (' + sayCall('update_flow_nodes', ' {hide: true}') + '), or in the same graph: a = kit-pickups-available; v = visibility; a -> v.on.'
 				});
 		}
 		// a toggle each person flips for themselves (a Per-player event: its pulse stays with the presser)
@@ -374,7 +389,7 @@ export function wiringIssues(w, ix, add) {
 					level: 'warning',
 					node: n.id,
 					message: name + '.toggle is fed by ' + nodeName(src) + ' that only fires for the person who pressed it, so each person flips their own copy and nobody else sees it.',
-					fix: 'For something everyone shares, turn Per-player off on ' + nodeName(src) + ' (update_flow_nodes {perPlayer: false}); keep it only for something private.'
+					fix: 'For something everyone shares, turn Per-player off on ' + nodeName(src) + ' (' + sayCall('update_flow_nodes', ' {perPlayer: false}') + '); keep it only for something private.'
 				});
 		}
 	}
@@ -389,6 +404,9 @@ export function nodeRuntime(w, n) {
 	/** @type {any} */
 	const row = { id: n.id, type: n.type, name: nodeName(n), graph: n.__graph ?? 'scene' };
 	if (row.graph !== 'scene') row.graphName = objName(w, row.graph);
+	// 2.0 per-node versions: say it, never guess at settings this build does not know
+	// a core type with no chain of its own is at version 1: a saved v above that is newer too
+	if (liveNodeIsNewer(n) || (nodeVersion(n) > 1 && !liveDefinitionOf(n) && n.type !== 'customnode' && !!w.knownType?.(n.type))) row.newer = 'made with a newer version of this node type: leave its settings as they are';
 	if (trig && Number.isFinite(trig.lastT)) {
 		row.lastFired = { secondsAgo: r1(Math.max(0, stampAge(trig.lastT, w.now ?? trig.lastT))) };
 		if (Number.isFinite(trig.count)) row.count = trig.count;
@@ -425,7 +443,7 @@ export function explainNode(w, id) {
 				const last = fired.sort((a, b) => stampAge(/** @type {any} */ (a.t).lastT, w.now ?? 0) - stampAge(/** @type {any} */ (b.t).lastT, w.now ?? 0))[0];
 				if (!rt.lastFired && w.isAction(n.type)) why.push(nodeName(last.s) + ' fired ' + r1(stampAge(/** @type {any} */ (last.t).lastT, w.now ?? 0)) + ' s ago but ' + name + ' did not run: check the nodes between them (a Latch that is set, a Once already spent, a Select on the other branch).');
 			}
-		} else if (!own.length && (w.isAction(n.type) || ix.into(n.id).length)) why.push('No event source upstream: ' + name + ' runs only when a source (On Click, On Enter, a key …) wired into it fires. Firing an action node directly does nothing.');
+		} else if (!own.length && (w.isAction(n.type) || (ix.into(n.id).length && w.inputsOf(n.type).some((i) => i.type === 'event')))) why.push('No event source upstream: ' + name + ' runs only when a source (On Click, On Enter, a key …) wired into it fires. Firing an action node directly does nothing.');
 		else if (!own.length) why.push(name + ' is a value node: it is evaluated every frame, it does not fire.');
 	}
 	const upstream = ix.into(id).map((e) => ({ from: e.source, name: nodeName(ix.byId.get(e.source)), handle: e.targetHandle ?? undefined }));
@@ -445,6 +463,9 @@ export const WALK_SPEED = 3;
 /** @param {any} v @returns {number[] | null} */
 const vec3 = (v) => (Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= 1e5) ? v : null);
 
+/** a floor point [x, z] @param {any} v @returns {number[] | null} */
+const vec2 = (v) => (Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= 1e5) ? v : null);
+
 /**
  * The steps of a playtest, checked: `{walk: [[x,y,z],…], speed?}` · `{look: [x,y,z]}` · `{click: uuid}` ·
  * `{grab: uuid}` · `{key: 'KeyE', hold?: s}` · `{hud: elementId}` (press a HUD button) · `{wait: s}`.
@@ -463,11 +484,21 @@ export function normalizePlaytest(raw) {
 		if (kinds.length !== 1) return { error: at + 'give exactly one of walk, look, click, grab, key, hud, wait' };
 		const kind = kinds[0];
 		if (kind === 'walk') {
-			const pts = /** @type {any[]} */ (Array.isArray(s.walk) && vec3(s.walk) ? [s.walk] : Array.isArray(s.walk) ? s.walk : []).map(vec3);
-			if (!pts.length || pts.length > 50 || pts.some((p) => !p)) return { error: at + 'walk takes a point [x,y,z] or up to 50 points (metres)' };
+			// gaps-hud-play (G1): a floor point [x, z] is taken too; its y (null) is the floor there, found at run time
+			const one = Array.isArray(s.walk) && (vec3(s.walk) || vec2(s.walk));
+			// gaps-play-3: an object (its uuid or exact name) is taken too: the walk ends `stop` m short of it, on the
+			// floor; resolved at run time ({object} here)
+			const objRef = (/** @type {any} */ p) => (typeof p === 'string' && p.trim() && p.length <= 64 ? { object: p.trim() } : null);
+			const pts = /** @type {any[]} */ (one || objRef(s.walk) ? [s.walk] : Array.isArray(s.walk) ? s.walk : []).map(
+				(/** @type {any} */ p) => vec3(p) ?? (vec2(p) ? [p[0], null, p[1]] : objRef(p))
+			);
+			if (!pts.length || pts.length > 50 || pts.some((p) => !p))
+				return { error: at + 'walk takes a point [x,y,z], a floor point [x,z] or an object (uuid or exact name), or up to 50 of them (metres)' };
 			const speed = s.speed === undefined ? WALK_SPEED : Number(s.speed);
 			if (!Number.isFinite(speed) || speed < 0.2 || speed > 20) return { error: at + 'speed: 0.2 to 20 m/s' };
-			steps.push({ walk: pts, speed });
+			const stop = s.stop === undefined ? 1 : Number(s.stop);
+			if (!Number.isFinite(stop) || stop < 0 || stop > 20) return { error: at + 'stop: 0 to 20 m short of an object' };
+			steps.push(pts.some((p) => !Array.isArray(p)) ? { walk: pts, speed, stop } : { walk: pts, speed });
 		} else if (kind === 'look') {
 			if (!vec3(s.look)) return { error: at + 'look takes a point [x,y,z] to face' };
 			steps.push({ look: s.look });
@@ -490,13 +521,29 @@ export function normalizePlaytest(raw) {
 	return { steps, seconds };
 }
 
-/** how long a walk takes (s) @param {number[]} from @param {number[][]} pts @param {number} speed */
+/**
+ * gaps-play-3: where a walk to an object ends: `stop` m short of its centre, coming from `from`, as a floor point
+ * (y null). Standing on it already (closer than stop) = where the walker is.
+ * @param {number[]} from @param {number[]} target @param {number} stop @returns {(number | null)[]}
+ */
+export function approachPoint(from, target, stop) {
+	const dx = target[0] - from[0];
+	const dz = target[2] - from[2];
+	const d = Math.hypot(dx, dz);
+	if (d <= stop) return [from[0], null, from[2]];
+	const k = (d - stop) / d;
+	return [from[0] + dx * k, null, from[2] + dz * k];
+}
+
+/** how long a walk takes (s) @param {number[]} from @param {(number | null)[][]} pts a floor point has y null @param {number} speed */
 export function walkSeconds(from, pts, speed) {
 	let d = 0;
 	let p = from;
 	for (const q of pts) {
-		d += Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
-		p = q;
+		// a floor point (y null) counts its ground distance: the floor height is found when the walk runs
+		const [x, y, z] = /** @type {number[]} */ (q);
+		d += Math.hypot(x - p[0], q[1] === null ? 0 : y - p[1], z - p[2]);
+		p = [x, q[1] === null ? p[1] : y, z];
 	}
 	return d / speed;
 }

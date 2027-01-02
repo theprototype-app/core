@@ -39,7 +39,7 @@ const inPage = (peer, body, arg) =>
 const read = (peer, store) => inPage(peer, `let v; s.${store}.subscribe((x) => (v = x))(); return v;`);
 
 const EMIT = `
-	const fake = { peer: arg.peer, metadata: arg.metadata, open: false, closed: false, handlers: {},
+	const fake = { peer: arg.peer, metadata: { proto: 2, features: ['fc'], ...(arg.metadata ?? {}) }, open: false, closed: false, handlers: {},
 		on(ev, fn) { this.handlers[ev] = fn; }, close() { this.closed = true; }, send() {} };
 	pc.peer.emit('connection', fake);
 	return { closed: fake.closed };`;
@@ -89,7 +89,7 @@ h.run(async () => {
 	const tok = tokenOfLink(agent.link);
 	h.check(core.isToken(tok) && agent.record.role === 'edit' && agent.record.maxUses === 1, `an agent invite: Edit, single use (${agent.record.role}, ${agent.record.maxUses})`);
 	h.check(new URL(agent.link).hash === '#' + H.id.toUpperCase() + '&agent&invite=' + tok, `the link is #<HOST>&agent&invite=<token> (${new URL(agent.link).hash.replace(tok, '…')})`);
-	h.check(agent.mcp.startsWith("claude mcp add theprototype -- npx -y @theprototype/agent mcp '") && agent.sentence.includes(agent.link), 'the MCP command and the chat sentence carry the link');
+	h.check(agent.mcp.startsWith("claude mcp add theprototype -e TP_AGENT_LINK='") && agent.mcp.endsWith("' -- npx -y @theprototype/agent mcp") && agent.sentence.includes(agent.link), 'the MCP command and the chat sentence carry the link');
 	const stored = await inPage(H, "return localStorage.getItem('tp:invites')");
 	h.check(stored.includes(agent.id) && !stored.includes(tok), 'the host stores the key, never the token');
 
@@ -229,6 +229,19 @@ h.run(async () => {
 	const rolesOn = await A.page.evaluate(() => { let r; window.__tp.test.v1.cloudHooks.rolesInfo.subscribe((v) => (r = v))(); return !!r; });
 	if (rolesOn) h.check((await A.page.locator('#invite-role-edit[aria-checked="true"]').count()) === 1, 'a cloud build offers the role, Edit preselected for an agent');
 	else h.check((await A.page.locator('#invite-role-view').count()) === 0, 'no role choice in the OSS build (everyone edits)');
+	if (!rolesOn) {
+		// the Editor role's sentence under Role, only while Edit is picked (roles switched on for these rows, then off again)
+		await A.page.evaluate(() => window.__tp.test.v1.cloudHooks.rolesInfo.set({ myId: '', myRole: 'admin', amAdmin: true, order: ['viewer', 'editor'], roleOf: () => 'admin', setRole() {}, synced: () => true }));
+		await A.page.locator('#invite-role-edit[aria-checked="true"]').waitFor({ timeout: 5000 });
+		const noteText = await A.page.locator('#invite-editor-note').innerText({ timeout: 3000 }).catch(() => null);
+		h.check(noteText === 'Editors can use any file the scene can reference.', `with Edit picked the sheet says what an Editor covers (${noteText})`);
+		await A.page.locator('#invite-role-view').click({ timeout: 3000 });
+		h.check((await A.page.locator('#invite-editor-note').count()) === 0, 'with View picked the line is gone');
+		await A.page.locator('#invite-role-edit').click({ timeout: 3000 });
+		h.check((await A.page.locator('#invite-editor-note').count()) === 1, 'back on Edit it shows again');
+		await A.page.evaluate(() => window.__tp.test.v1.cloudHooks.rolesInfo.set(null));
+		await A.page.locator('#invite-role-view').waitFor({ state: 'detached', timeout: 5000 });
+	}
 	await A.page.locator('#invite-create').click();
 	const link = await A.page.locator('#invite-link').inputValue({ timeout: 5000 });
 	h.check(/#[A-Z0-9]+&agent&invite=[A-Za-z0-9_-]{22}(~srv=[^&]*)?$/.test(link), `the sheet shows the agent link (${link.replace(/invite=.*/, 'invite=…')})`);

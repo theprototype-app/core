@@ -3,7 +3,8 @@
 // Move extends, Retake replaces + trims, live-control tracks (fov, roll) play back exactly.
 import { describe, it, expect } from 'vitest';
 import { commitTake, filmShots, filmTrackOf, uniformSamples, DEFAULT_BUDGET, MARKERS_REC } from '../../src/lib/film/filmTake.js';
-import { normalizeSequence, propsAt, propTrackOf, shotAt } from '../../src/lib/sequenceCore.js';
+import { normalizeSequence, propTrackOf } from '../../src/lib/sequenceCore.js';
+import { propsAt, shotAt } from '../../src/lib/sequenceEval.js';
 import { sampleCurve, quatAngleDeg, maxError } from '../../src/lib/curveCore.js';
 
 const CAM = 'cam-1';

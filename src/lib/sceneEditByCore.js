@@ -35,7 +35,7 @@ export function sectionsOf(kind, prev, next) {
 	const out = new Set();
 	for (const k of keys) {
 		if (k === 'changedAt' || same(prev?.[k], next?.[k])) continue;
-		if (kind === 'environment') out.add(k === 'lodBias' ? 'Level of detail' : 'Environment');
+		if (kind === 'environment') out.add(k === 'lodBias' ? 'Level of detail' : k === 'wind' ? 'Wind' : k === 'rain' ? 'Rain and wetness' : 'Environment');
 		else if (kind === 'scenephysics') {
 			const s = Object.prototype.hasOwnProperty.call(PHYSICS_KEY_SECTION, k) ? PHYSICS_KEY_SECTION[/** @type {keyof typeof PHYSICS_KEY_SECTION} */ (k)] : 'Physics';
 			if (s) out.add(s);

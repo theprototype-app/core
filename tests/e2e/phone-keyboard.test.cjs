@@ -13,7 +13,7 @@ const SIZES = [
 	{ name: 'folded', viewport: { width: 390, height: 844 }, kb: 360 },
 	{ name: 'unfolded', viewport: { width: 718, height: 587 }, kb: 336 }
 ];
-const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep: nap } = require('./helpers.cjs');
 const focusedText = (page) =>
 	page.evaluate(() => {
 		const a = document.activeElement;

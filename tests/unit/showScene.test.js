@@ -10,7 +10,7 @@ const tool = (name) => PERSON_AI_TOOLS.find((t) => t.function.name === name)?.fu
 
 describe('show: panels', () => {
 	it('the allow-list is the registry (107-panels), by their names and the words people use', () => {
-		expect(Object.values(SHOW_PANELS).map((p) => p.label)).toEqual(['Explorer', 'Objects', 'Inspector', 'Configure Scene', 'Flow editor', 'Animation', 'Timeline', 'UV editor', 'Shader editor', 'HUD editor', 'Code', 'Profiler', 'Statistics', 'Free assets', 'Preview', 'Debugger', 'Chat', 'Assistant']);
+		expect(Object.values(SHOW_PANELS).map((p) => p.label)).toEqual(['Explorer', 'Objects', 'Inspector', 'Configure Scene', 'Flow editor', 'Animation', 'Timeline', 'UV editor', 'Shader editor', 'HUD editor', 'Code', 'Profiler', 'Statistics', 'Free assets', 'Preview', 'Debugger', 'Chat', 'Assistant', 'Notes', 'Layouts', 'Film mode', 'Photo', 'Layers', 'Checkpoints', 'Templates', 'Modules', 'Sessions', 'Storage', 'Publish / Export']); // 2.0 EDIT-07: + the dialogs
 		expect(panelOf('Explorer')).toBe('explorer');
 		expect(panelOf('the Library')).toBe('explorer');
 		expect(panelOf('library')).toBe('explorer');
@@ -23,8 +23,10 @@ describe('show: panels', () => {
 		expect(panelOf('UV editor')).toBe('uv');
 		expect(panelOf('Animation')).toBe('animation');
 	});
-	it('rule 2: sign-in, account, consent, publish, connected apps, payment and settings are denied', () => {
-		for (const n of ['Sign in', 'login', 'Account', 'Consent', 'Publish', 'Connected apps', 'Connect Claude', 'Connect AI', 'payment', 'Billing', 'Settings', 'Roles', 'Privacy settings', 'Export']) expect(deniedPanel(n)).toBe(true);
+	it('rule 2: sign-in, account, consent, sharing a moment, connected apps, payment and settings are denied', () => {
+		for (const n of ['Sign in', 'login', 'Account', 'Consent', 'Share a moment', 'Connected apps', 'Connect Claude', 'Connect AI', 'payment', 'Billing', 'Settings', 'Roles', 'Privacy settings', 'Invite']) expect(deniedPanel(n)).toBe(true);
+		// 2.0 EDIT-07 (owner Q10): Publish / Export is prepare-only (opened through the Publish path), no longer denied
+		for (const n of ['Publish', 'Export']) expect(deniedPanel(n)).toBe(false);
 		for (const n of ['Explorer', 'Objects', 'Inspector', 'Flow editor', 'Code', 'Timeline', 'Assets', 'Preview', 'Chat', 'Profiler', 'Statistics']) expect(deniedPanel(n)).toBe(false);
 	});
 	it('rule 7: 6 a minute, one camera move per 2 s', () => {
@@ -61,17 +63,17 @@ describe('show: camera and code maths', () => {
 
 describe('show + scene: schemas', () => {
 	it('the person tools are files, show, scene', () => {
-		expect(PERSON_TOOL_NAMES).toEqual(['files', 'show', 'scene', 'ui_state', 'scene_stats', 'show_timeline', 'flow_debug', 'select_hud', 'play_mode', 'press_game', 'perf_recording', 'ui_tree', 'point_at']); // 107-ui-state, 107b-timeline, 107b-nodes, 107b-play, 107b-perf
-		expect(PERSON_AI_TOOLS.map((t) => t.function.name)).toEqual(['files', 'show', 'scene', 'ui_state', 'scene_stats', 'show_timeline', 'flow_debug', 'select_hud', 'play_mode', 'press_game', 'perf_recording', 'ui_tree', 'point_at']);
+		expect(PERSON_TOOL_NAMES).toEqual(['files', 'show', 'scene', 'scene_stats', 'show_timeline', 'flow_debug', 'select_hud', 'play_mode', 'press_game', 'perf_recording', 'ui_tree']); // 113-consent row 5; 107-ui-state, 107b-timeline, 107b-nodes, 107b-play, 107b-perf
+		expect(PERSON_AI_TOOLS.map((t) => t.function.name)).toEqual(['files', 'show', 'scene', 'scene_stats', 'show_timeline', 'flow_debug', 'select_hud', 'play_mode', 'press_game', 'perf_recording', 'ui_tree']);
 	});
 	it('show: panels | panel | layout | camera | code | reveal | select | flow | guide_marks | clear_guide_marks | back, and no text to write (rule 8)', () => {
 		const s = tool('show');
-		expect(s.parameters.properties.action.enum).toEqual(['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'preview', 'publish', 'guide_marks', 'clear_guide_marks', 'back', 'view', 'preference']); // 102b: publish (prepare only); 107b L1: arrange; 107b-small: view; 107b F1: preview; 110: preference
-		expect(s.description).toMatch(/preference = one of this device's own preferences/); // 110: an allow-list, never the Settings dialog
+		expect(s.parameters.properties.action.enum).toEqual(['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'preview', 'publish', 'guide_marks', 'clear_guide_marks', 'back', 'view', 'preference', 'steps', 'pace', 'dialog', 'say', 'point', 'assistant']); // 2.0 AGEN-21: say, point, assistant (from the run family); 113-consent: dialog; 102b: publish (prepare only); 107b L1: arrange; 107b-small: view; 107b F1: preview; 110: preference
+		expect(s.description).toMatch(/preference = one Settings row by name; every row has ONE tier/); // 110 + 114: the tier table, never the Settings dialog
 		expect(s.description).toMatch(/Settings dialog is never opened or read/);
 		// 108 U1b: a mark's words are a label (at most 80, plain), never text written into anything
-		expect(s.parameters.properties.marks.maxItems).toBe(12);
-		expect(s.parameters.properties.marks.items.properties.kind.enum).toEqual(['arrow', 'ring', 'number', 'label']);
+		expect(s.parameters.properties.guide_marks.properties.marks.maxItems).toBe(12);
+		expect(s.parameters.properties.guide_marks.properties.marks.items.properties.kind.enum).toEqual(['arrow', 'ring', 'number', 'label', 'glow', 'path']); // card-ai-screen-marks: path
 		expect(s.description).toMatch(/never sent, never in a recording, photo or export, and they take no clicks/);
 		expect(s.description).toMatch(/WITHOUT moving the camera/);
 		expect(s.description).toMatch(/without focusing their editor/);
@@ -84,7 +86,9 @@ describe('show + scene: schemas', () => {
 	});
 	it('scene: list | open | new; discard only on the person\'s words', () => {
 		const s = tool('scene');
-		expect(s.parameters.properties.action.enum).toEqual(['list', 'open', 'new', 'versions', 'label', 'pin', 'restore', 'rename', 'duplicate']); // 107b F1
+		expect(s.parameters.properties.action.enum).toEqual(['list', 'templates', 'open', 'new', 'save', 'export', 'versions', 'label', 'pin', 'restore', 'rename', 'duplicate']); // 107b F1; 2.0 TEMP-02: templates; AGEN-14: save; export (prepare only)
+		expect(s.parameters.properties.template.type).toBe('string');
+		expect(s.description).toMatch(/open \{template: slug\} files that one in their Library as a new scene/);
 		expect(s.description).toMatch(/restore {version} ALWAYS asks the person/);
 		expect(s.parameters.properties.unsaved.enum).toEqual(['save', 'discard']);
 		expect(s.description).toMatch(/"discard" ONLY when the person's own words in this turn/);
@@ -94,6 +98,8 @@ describe('show + scene: schemas', () => {
 	});
 	it('read scope: scene list reads; of show only the panels list reads (107-panels)', () => {
 		expect(personToolReads('scene', { action: 'list' })).toBe(true);
+		expect(personToolReads('scene', { action: 'templates' })).toBe(true); // 2.0 TEMP-02
+		expect(personToolReads('scene', { action: 'open', template: 'x' })).toBe(false);
 		expect(personToolReads('scene', { action: 'open' })).toBe(false);
 		expect(personToolReads('scene', { action: 'new' })).toBe(false);
 		for (const a of ['panel', 'layout', 'camera', 'code', 'back']) expect(personToolReads('show', { action: a })).toBe(false);

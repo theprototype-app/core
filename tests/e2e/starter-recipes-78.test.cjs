@@ -12,7 +12,7 @@
 //   APP_URL=https://theprototype.app:5800/ node tests/e2e/starter-recipes-78.test.cjs
 const h = require('./helpers.cjs');
 
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 const graphOf = (page, id) =>
 	S(page, (id) => new Promise((r) => window.__tp.test.v1.flowGraphs.subscribe((g) => r(JSON.parse(JSON.stringify(g[id] ?? { nodes: [], edges: [] }))))()), id);
 const pose = (page, uuid) =>

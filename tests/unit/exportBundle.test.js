@@ -190,7 +190,7 @@ describe('exportValidate', () => {
 	it('enforces the itch.io limits (files, total, per file, path length, case)', () => {
 		const many = bundle();
 		for (let i = 0; i < ITCH_LIMITS.maxFiles; i++) many.push({ path: `_app/immutable/assets/f${i}.png`, bytes: 10 });
-		expect(validateExport(many).errors.some((e) => /files — the limit is 1000/.test(e))).toBe(true);
+		expect(validateExport(many).errors.some((e) => /files: the limit is 1000/.test(e))).toBe(true);
 
 		const big = bundle();
 		big.push({ path: 'assets/packs/huge.glb', bytes: 201 * 1024 * 1024 });
@@ -198,7 +198,7 @@ describe('exportValidate', () => {
 		big.push({ path: 'assets/packs/huge3.glb', bytes: 150 * 1024 * 1024 });
 		const rb = validateExport(big).errors.join('\n');
 		expect(rb).toMatch(/file over 200 MB: assets\/packs\/huge.glb/);
-		expect(rb).toMatch(/MB extracted — the limit is 500 MB/);
+		expect(rb).toMatch(/MB extracted: the limit is 500 MB/);
 
 		const long = bundle();
 		long.push({ path: 'assets/' + 'a'.repeat(240), bytes: 1 });
@@ -295,5 +295,12 @@ describe('host-injected tags (36-int-121)', () => {
 		const notes = hostRemovalNotes('index.html', stripHostInjected(SERVED));
 		expect(notes.warnings).toEqual([]);
 		expect(notes.details.length).toBeGreaterThan(0);
+	});
+});
+
+describe('the play page loading screen in an export', () => {
+	it('is hidden in the exported page (the author\'s own screen covers the load)', () => {
+		const out = rewriteIndexHtml('<html><head><meta charset="utf-8" /></head><body><div id="tp-load"><h1></h1></div></body></html>', { title: 'G' });
+		expect(out).toContain('<div id="tp-load" hidden>');
 	});
 });

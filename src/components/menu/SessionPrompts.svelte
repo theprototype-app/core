@@ -10,7 +10,7 @@
 	// has never been saved"): `modal frame={false}`, never the full-screen .tp-modal-frame sheet.
 	import ModalDialog from '../ui/ModalDialog.svelte';
 	import Button from '../ui/Button.svelte';
-	import { restoreAvailable, restoreSnapshot, dismissRestore } from '$lib/autosave';
+	import { restoreAvailable, restoreSnapshot, restoreEarlier, dismissRestore } from '$lib/autosave';
 	import { ingestGate, resolveIngestGate } from '$lib/commandsHandler.svelte';
 	import { ingestVerdict, profileFor } from '$lib/sceneBudget';
 
@@ -42,11 +42,23 @@
 	<ModalDialog bind:open={restoreOpen} modal frame={false} width="sm" title="Restore previous session?" id="restore-session-modal">
 		<div class="sp">
 			<p class="sp-msg">
-				{$restoreAvailable.objects} object{$restoreAvailable.objects === 1 ? '' : 's'}, saved {when}.
+				{$restoreAvailable.objects ? $restoreAvailable.objects + ' object' + ($restoreAvailable.objects === 1 ? '' : 's') : 'A scene with no objects yet'}, saved {when}.
 			</p>
 			<!-- 26-G: how the snapshot compares with this device's budget, BEFORE restoring it -->
 			{#if restoreOverBudget($restoreAvailable.objects)}
 				<p class="sp-warn">That is above the {restoreLimit()} recommended for this device.</p>
+			{/if}
+			<!-- dataloss-restore: a change came after this copy was written (a close mid-save, a timed-out write) -->
+			{#if $restoreAvailable.newerChangeAt}
+				<p class="sp-warn" id="restore-session-older">
+					This copy is older than your last change at {new Date($restoreAvailable.newerChangeAt).toLocaleTimeString()}, so the newest changes are not in it.
+				</p>
+			{/if}
+			<!-- the copy kept from before the newest one: the newest may be the short one (a fresh start, a restore that did not finish) -->
+			{#if $restoreAvailable.earlier}
+				<p class="sp-msg" id="restore-session-earlier-note">
+					An earlier copy is also kept: {$restoreAvailable.earlier.objects} object{$restoreAvailable.earlier.objects === 1 ? '' : 's'}, saved {new Date($restoreAvailable.earlier.ts).toLocaleString()}.
+				</p>
 			{/if}
 			<!-- 27-D: the last attempt to restore THIS snapshot never reached a clean flow tick -->
 			{#if $restoreAvailable.risky}
@@ -57,6 +69,9 @@
 		</div>
 		{#snippet footer()}
 			<Button id="restore-session-restore" variant="primary" onclick={() => restoreSnapshot()}>Restore</Button>
+			{#if $restoreAvailable.earlier}
+				<Button id="restore-session-earlier" variant="outline" onclick={() => restoreEarlier()}>Restore earlier copy</Button>
+			{/if}
 			<Button id="restore-session-dismiss" variant="outline" onclick={() => dismissRestore()}>Dismiss</Button>
 		{/snippet}
 	</ModalDialog>
@@ -66,7 +81,7 @@
 	<ModalDialog bind:open={gateOpen} modal frame={false} width="sm" title="This scene is large for this device" id="ingest-gate-modal">
 		<div class="sp">
 			<p class="sp-msg">
-				It has {$ingestGate.count} objects — that would take this device to {$ingestGate.total}, above the
+				It has {$ingestGate.count} objects. That would take this device to {$ingestGate.total}, above the
 				{$ingestGate.limit} recommended here. Nothing is loaded until you choose.
 			</p>
 		</div>

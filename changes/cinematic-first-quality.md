@@ -1,0 +1,1 @@
+- **Cinematic keeps the quality you picked when it starts.** The first time you turned it on, the view could drop a step (High became Standard) on a fast computer too, and stay there, because it counted the slow pictures of its own start. It now waits for the first finished picture before it judges the speed. A computer that stays slow is still lowered a step.

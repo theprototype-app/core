@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { notOnServer } from '$lib/lazyParts'; // 2.0 EDIT-07: the server build holds no import() of a first-open part (its stylesheet would load at boot)
+	import Lazy from '../shared/Lazy.svelte';
 	import ModalDialog from '../ui/ModalDialog.svelte';
 	import { escapeReverts } from '$lib/keyboardNav'; // mac-keyboard-path-2
 	// 36 B14: the sections REGISTER into the sidebar (settingsNav); the two components keep
@@ -45,22 +47,21 @@
 	import AccessibilitySettings from './settings/AccessibilitySettings.svelte'; // 53: UI scale, reduced motion, captions + the other 53 lanes' rows
 	import ControlsSettings from './settings/ControlsSettings.svelte';
 	import InputSettings from './settings/InputSettings.svelte'; // absorbs NodeEditorViewSettings
-	import TouchControlsSettings from './TouchControlsSettings.svelte'; // 36 U8 (its own section)
+	import TouchControlsSettings from './settings/TouchControlsSettings.svelte'; // 36 U8 (its own section)
 	import ShortcutsSettings from './settings/ShortcutsSettings.svelte';
 	import SceneSettings from './settings/SceneSettings.svelte'; // checkpoints, loading, water render inside
 	import ExplorerSettings from './settings/ExplorerSettings.svelte';
 	import StorageSettings from './settings/StorageSettings.svelte'; // 60 Q6: the local asset cache
-	import NodeTypesSection from './NodeTypesSection.svelte'; // 36 B7
+	import NodeTypesSection from './settings/NodeTypesSection.svelte'; // 36 B7
 	// 36-export: the export defaults (its own file; also the Publish / Export modal's Settings tab)
-	import ExportSettingsSection from './ExportSettingsSection.svelte';
-	import SaveOptionsSettingsSection from './SaveOptionsSettingsSection.svelte'; // 56 C13
-	import ImportSettingsSection from './ImportSettingsSection.svelte'; // 46 P2
+	import ExportSettingsSection from './settings/ExportSettingsSection.svelte';
+	import SaveOptionsSettingsSection from './settings/SaveOptionsSettingsSection.svelte'; // 56 C13
+	import ImportSettingsSection from './settings/ImportSettingsSection.svelte'; // 46 P2
 	import PrivacySettings from './settings/PrivacySettings.svelte'; // 48 O1
 	import MomentSettings from './settings/MomentSettings.svelte'; // 95 SM3
 	import AssistantViewSettings from './settings/AssistantViewSettings.svelte'; // 104 C2
 	import { connectorProvider, settingsSlots } from '$lib/cloudHooks';
 	import CloudSlot from '../CloudSlot.svelte';
-	import VRSettingsSection from './VRSettingsSection.svelte'; // the whole VR page
 	// 89 I2: the AI page (+ its provider forms; was Tools & connections). 102-boot-diet-3: a lazy chunk (AiSettings,
 	// ToolsHub, Connected apps, speech input; ~6 KB gz), loaded ONCE when Settings first opens or the page / a search
 	// mounts it. The filter's MutationObserver and the anchor reveal's wait already take bodies that arrive late.
@@ -69,7 +70,7 @@
 	let ConnectedAppsLink: any = null;
 	let aiSettingsLoading: Promise<unknown> | null = null;
 	function loadAiSettings() {
-		aiSettingsLoading ??= Promise.all([import('./settings/AiSettings.svelte'), import('./settings/ConnectedAppsLink.svelte')]).then(
+		aiSettingsLoading ??= (import.meta.env.SSR ? notOnServer() : loadPart(() => Promise.all([import('./settings/AiSettings.svelte'), import('./settings/ConnectedAppsLink.svelte')]))).then(
 			([m, link]) => ((AiSettings = m.default), (ConnectedAppsLink = link.default)),
 			(err) => {
 				aiSettingsLoading = null; // the next open retries (a failure must not latch)
@@ -81,7 +82,9 @@
 	import { settingsOpen, settingsSection, settingsSearchSeed, settingsAnchor, hidePanels, restorePanels, showToast } from '../../stores/appStore.js';
 	import { cloudPluginInfo } from '$lib/cloudHooks';
 	import { phoneShellActive } from '$lib/ui/phoneShell.js';
+	import { loadPart } from '$lib/chunkReload.js';
 	import { versionString } from '$lib/version.js';
+	import SettingsBackupCard from './settings/SettingsBackupCard.svelte'; // settings-export-import: Account ▸ Your settings
 	// 27-B: the diagnostics bundle — clipboard only, nothing leaves the browser
 	import { copyDiagnostics, primeDiagnostics } from '$lib/diagnostics';
 	import { clearSavedSession } from '$lib/autosave';
@@ -619,6 +622,8 @@
 				<AccordionItem bind:open={accessibilityExpanded}>
 					{#snippet header()}Accessibility{/snippet}
 					<AccessibilitySettings />
+					<!-- 77: captions from speech + live captions (a lazy chunk: the page loads with this section) -->
+					<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./settings/CaptionSettings.svelte')} />
 				</AccordionItem>
 				<AccordionItem bind:open={controlsExpanded}>
 					{#snippet header()}Controls{/snippet}
@@ -643,7 +648,7 @@
 				</AccordionItem>
 				<AccordionItem bind:open={vrExpanded}>
 					{#snippet header()}VR{/snippet}
-					<VRSettingsSection />
+					<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./settings/VRSettingsSection.svelte')} />
 				</AccordionItem>
 				<AccordionItem bind:open={aiExpanded}>
 					{#snippet header()}AI{/snippet}
@@ -667,17 +672,17 @@
 					<MomentSettings />
 					<AssistantViewSettings />
 				</AccordionItem>
-				{#if $settingsSlots.account || $connectorProvider}
-					<!-- profile-notify: the cloud plugin draws its groups (Email, and since uir-account Sign-in methods + Devices);
-					     core gives the page and draws Connected apps (86 B5) under them. Each row carries its own keywords. -->
-					<AccordionItem bind:open={accountExpanded}>
-						{#snippet header()}Account{/snippet}
-						<div id="settings-account" class="settings-account" data-keywords="account">
-							{#if $settingsSlots.account}<CloudSlot mount={$settingsSlots.account} />{/if}
-							{#if ConnectedAppsLink}<svelte:component this={ConnectedAppsLink} />{/if}
-						</div>
-					</AccordionItem>
-				{/if}
+				<!-- profile-notify: the cloud plugin draws its groups (Email, and since uir-account Sign-in methods + Devices);
+				     core gives the page and draws Connected apps (86 B5) under them. Each row carries its own keywords.
+				     settings-export-import (1.96): + Your settings (Export / Import), so the page is always there. -->
+				<AccordionItem bind:open={accountExpanded}>
+					{#snippet header()}Account{/snippet}
+					<div id="settings-account" class="settings-account" data-keywords="account">
+						{#if $settingsSlots.account}<CloudSlot mount={$settingsSlots.account} />{/if}
+						{#if $settingsSlots.account || $connectorProvider}{#if ConnectedAppsLink}<svelte:component this={ConnectedAppsLink} />{/if}{/if}
+						<SettingsBackupCard />
+					</div>
+				</AccordionItem>
 				<AccordionItem bind:open={nodeTypesExpanded}>
 					{#snippet header()}Node types{/snippet}
 					<NodeTypesSection />
@@ -700,7 +705,7 @@
 							{#if $cloudPluginInfo}
 								<KitRow id="about-cloud-plugin" label="Cloud plugin"><span class="settings-mono">{$cloudPluginInfo.name} {$cloudPluginInfo.version}</span></KitRow>
 							{/if}
-							<KitRow label="Diagnostics" description="Copies the version, this session’s peer and scene counts and the last 300 log lines to your clipboard — for a bug report.">
+							<KitRow label="Diagnostics" description="Copies the version, this session’s peer and scene counts and the last 300 log lines to your clipboard, for a bug report.">
 								<KitButton
 									id="about-copy-diagnostics"
 									size="sm"

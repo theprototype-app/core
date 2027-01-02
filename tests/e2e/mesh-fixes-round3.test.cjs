@@ -235,7 +235,7 @@ h.run(async () => {
 	// 1/2/3 went back to being the gizmo's Move/Rotate/Scale everywhere. They
 	// used to switch modes, which is why shortcuts.js had to suppress them for
 	// the whole session - leaving a live session with no transform keys at all.
-	const modeKeys = await A.page.evaluate(() => {
+	const modeKeys = await A.page.evaluate(async () => {
 		const read = () => {
 			let f, v;
 			window.__tp.test.v1.faceEdit.faceEditObject.subscribe((x) => (f = x))();
@@ -246,16 +246,25 @@ h.run(async () => {
 		};
 		const press = (k, shift = false) =>
 			window.dispatchEvent(new KeyboardEvent('keydown', { key: k, shiftKey: shift, bubbles: true }));
+		// the toolbox keeps its mode in a reactive variable the store writes reach a microtask later, and a switch to
+		// edges / faces loads its session lazily: a press made before the last one has landed steps from the OLD
+		// mode (the flake). Each press waits for the mode to change, as a person's next key press would.
+		const moved = async (from) => {
+			for (let i = 0; i < 100 && read() === from; i++) await new Promise((r) => setTimeout(r, 50));
+			await new Promise((r) => setTimeout(r, 100));
+			return read();
+		};
 		const start = read();
 		press('Tab');
-		const afterTab = read();
+		const afterTab = await moved(start);
 		press('Tab');
-		const afterTab2 = read();
+		const afterTab2 = await moved(afterTab);
 		press('Tab', true);
-		const afterBack = read();
+		const afterBack = await moved(afterTab2);
 		// and a digit must leave the element mode alone now
 		const beforeDigit = read();
 		press('2');
+		await new Promise((r) => setTimeout(r, 400)); // long enough for a mode switch to have landed, were there one
 		return { start, afterTab, afterTab2, afterBack, beforeDigit, afterDigit: read() };
 	});
 	h.check(

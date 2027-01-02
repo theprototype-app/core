@@ -58,7 +58,7 @@ h.run(async () => {
 	const res = (r) => r?.result ?? {};
 	const answerAsk = async (label) => {
 		const btn = page.locator('button', { hasText: new RegExp('^\\s*' + label + '\\s*$') }).last();
-		if ((await btn.isVisible().catch(() => false)) && (await btn.dispatchEvent('click', {}, { timeout: 3000 }).then(() => true, () => false))) return 'clicked';
+		if ((await btn.isVisible().catch(() => false)) && (await h.pressArmed(btn, { timeout: 5000 }))) return 'clicked';
 		return (await page.evaluate((l) => window.__tp.test.v1.personAsk.answerNewestAsk(l), label)) ? 'hook' : 'none';
 	};
 	const toasts = () =>
@@ -79,27 +79,27 @@ h.run(async () => {
 	const grantsOf = (kind) => page.evaluate((k) => window.__tp.test.v1.showGrants.showGrants().filter((g) => g.kind === k), kind);
 	const isOn = (sel) => page.evaluate((s) => document.querySelector(s)?.getAttribute('aria-pressed') ?? '', sel);
 	const SHOW = 'show';
-	const pref = (name, value, extra = {}) => ({ action: 'preference', ...(name === undefined ? {} : { name }), ...(value === undefined ? {} : { value }), ...extra });
+	const pref = (name, value, extra = {}) => ({ action: 'preference', preference: { ...(name === undefined ? {} : { name }), ...(value === undefined ? {} : { value }) }, ...extra });
 
 	// a clean device with known rows
 	await page.evaluate(() => {
 		const s = window.__tp.test.v1;
 		s.showGrants.revokeAllGrants();
 		s.showGrants.sessionAnswers.clear();
-		s.gizmoPrefs.gizmoStyle.set('auto');
+		s.gizmoPrefs.gizmoStyle.set('B');
 		s.gizmoPrefs.gizmoSize.set('M');
 		s.trackpadNav.panEnabled.set(true);
 	});
 	await page.waitForTimeout(1200);
 	await page.evaluate(() => window.__tp.test.v1.overloadGuard.pauseRendering('e2e: connector-prefs-110 asserts no frame'));
 	const start = await stored();
-	h.check(start.style === 'auto' && start.size === 'M' && start.pan === true, `premise: gizmo style auto, handle size M, two-finger pan on (${short(start)})`);
+	h.check(start.style === 'B' && start.size === 'M' && start.pan === true, `premise: gizmo style all in one, handle size M, two-finger pan on (${short(start)})`);
 
 	// ---- 1 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 1. the agent package lists it ===');
 	const listed = catalog.connector.tools.find((t) => t.name === SHOW);
-	h.check(!!listed && listed.inputSchema.properties.action.enum.includes('preference') && !!listed.inputSchema.properties.value, 'the connector listing: show has the action preference and the field value');
-	h.check(/preference = this device's own preferences/.test(listed?.description ?? ''), 'the listing says what preference is, in one clause');
+	h.check(!!listed && listed.inputSchema.properties.action.enum.includes('preference') && !!listed.inputSchema.properties.preference?.properties?.value, 'the connector listing: show has the action preference and its object\'s field value');
+	h.check(/preference \(a Settings row by name; name \+ value changes it if its tier allows\)/.test(listed?.description ?? ''), 'the listing says what preference is, in one clause (114)');
 	h.check(resolveFamilyCall(catalog.connector.families, SHOW, pref('gizmo_style', 'box')) === null, 'show is a tool of its own: the call goes as it is');
 	h.check(JSON.stringify(resolveFamilyCall(catalog.connector.families, 'set_look', { action: 'quality', quality: { level: 'low' } })) === '{"tool":"set_quality","args":{"level":"low"}}', 'set_look {quality} resolves to set_quality');
 	h.check(tabTools().includes('show') && tabTools().includes('set_quality'), 'the connector tab answers show and set_quality');
@@ -109,11 +109,11 @@ h.run(async () => {
 	const before = (await toasts()).length;
 	const list = await call(SHOW, pref());
 	const items = res(list).items ?? [];
-	h.check(res(list).count === 20 && items.length === 20 && res(list).more === 0 && !res(list).needsConfirm, `the list is narrow: 20 rows, more 0 (${short({ count: res(list).count, groups: res(list).summary?.groups })})`);
+	h.check(res(list).count === 26 && items.length === 26 && res(list).more === 0 && !res(list).needsConfirm, `the list is narrow: 26 rows (1.93: + speak_replies; Q27: + vertex_dot_size, triangulation_wire; 1.97: + thinking_effort, reply_details), more 0 (${short({ count: res(list).count, groups: res(list).summary?.groups })})`);
 	h.check(items.every((i) => !('value' in i)) && /hidden/.test(String(res(list).summary?.values)), 'no value is shown before the person has answered');
 	h.check(/Never, not even with a question: privacy, safety/.test(String(res(list).summary?.never)), 'the list says what is never changed');
 	const controls = await call(SHOW, pref('controls'));
-	h.check(res(controls).count === 13 && (res(controls).items ?? []).every((i) => i.group === 'controls'), `a group lists its rows (controls: ${res(controls).count})`);
+	h.check(res(controls).count === 16 && (res(controls).items ?? []).every((i) => i.group === 'controls'), `a group lists its rows (controls: ${res(controls).count})`);
 	h.check((await toasts()).length === before && (await cards()).length === 0, 'reading the list asked nothing');
 
 	// ---- 3 ----------------------------------------------------------------------------------------------------
@@ -124,12 +124,12 @@ h.run(async () => {
 	const card = (await cards())[0]?.text ?? '';
 	h.check(/^Let Claude change this device's preferences \(quality, controls, gizmo and layout\)\? First: Gizmo style: box\. Each change shows here and can be put back\. Privacy, safety, sign-in, account and connection are never changed\.$/.test(card), `the card, word for word (${short(card)})`);
 	h.check(!/open and close|move your view|open code|Undo and Redo|names and values/.test(card), 'the card names only preferences, never show\'s other kinds');
-	h.check((await stored()).style === 'auto', 'nothing changed before the answer');
+	h.check((await stored()).style === 'B', 'nothing changed before the answer');
 	h.check((await answerAsk('Always')) !== 'none', 'the person answers Always');
 	const done = await call(SHOW, pref(undefined, undefined, { confirmId: res(ask).confirmId, wait: 10 }));
-	h.check(res(done).preference === 'gizmo_style' && res(done).value === 'box' && res(done).was === 'auto', `applied: gizmo_style auto -> box (${short(done)})`);
+	h.check(res(done).preference === 'gizmo_style' && res(done).value === 'box' && res(done).was === 'all_in_one', `applied: gizmo_style all_in_one -> box (${short(done)})`);
 	const ch = res(done).changed ?? {};
-	h.check(JSON.stringify(ch.preferences) === '[{"name":"gizmo_style","before":"auto","after":"box"}]' && Array.isArray(ch.objects) && ch.objects.length === 0 && /this device only/.test(String(ch.say)), `the answer carries changed (${short(ch)})`);
+	h.check(JSON.stringify(ch.preferences) === '[{"name":"gizmo_style","before":"all_in_one","after":"box"}]' && Array.isArray(ch.objects) && ch.objects.length === 0 && /this device only/.test(String(ch.say)), `the answer carries changed (${short(ch)})`);
 	h.check((await stored()).style === 'D', 'the gizmo store holds the box style (D)');
 	const line = (await toasts()).find((t) => t.id === 'show-line');
 	h.check(line?.text === 'Claude set Gizmo style to box on this device.' && line.actions.includes('Back'), `a line with Back on the person's screen (${short(line)})`);
@@ -148,10 +148,10 @@ h.run(async () => {
 	h.check(gr.length === 1 && gr[0].answer === 'always' && gr[0].app === 'Claude' && /change this device's preferences/.test(gr[0].what), `the grants list names it (${short(gr)})`);
 	const others = await page.evaluate(() => ['panel', 'camera', 'code', 'undo', 'play', 'press', 'read', 'assistant'].map((k) => window.__tp.test.v1.showGrants.alwaysAllowed(k, 'Claude')));
 	h.check(others.every((x) => x === false), `Always for preferences covers no other kind (${short(others)})`);
-	const panelAsk = await call(SHOW, { action: 'panel', name: 'Profiler', state: 'open' });
+	const panelAsk = await call(SHOW, { action: 'panel', panel: { name: 'Profiler', state: 'open' } });
 	h.check(res(panelAsk).needsConfirm === true, 'show {panel} still asks its own question');
 	await answerAsk('No');
-	await call(SHOW, { action: 'panel', name: 'Profiler', state: 'open', confirmId: res(panelAsk).confirmId, wait: 10 });
+	await call(SHOW, { action: 'panel', panel: { name: 'Profiler', state: 'open' }, confirmId: res(panelAsk).confirmId, wait: 10 });
 	const one = await call(SHOW, pref('two_finger_pan'));
 	h.check(res(one).preference?.value === false && /Settings > Controls/.test(String(res(one).where)), `one row reads its value and where the person finds it (${short(one)})`);
 
@@ -162,26 +162,99 @@ h.run(async () => {
 	await h.eventually(async () => (await stored()).pan, (v) => v === true, 'the person\'s Back puts two-finger pan back on', 5000);
 	h.check(pressed, 'the person pressed Back on the line');
 	const back = await call(SHOW, { action: 'back' });
-	h.check(res(back).back === true && /Gizmo style back to auto/.test(String(res(back).did)) && (await stored()).style === 'auto', `show {back} puts the gizmo style back (${short(back)})`);
+	h.check(res(back).back === true && /Gizmo style back to all_in_one/.test(String(res(back).did)) && (await stored()).style === 'B', `show {back} puts the gizmo style back (${short(back)})`);
+	// Q27: the two mesh-edit display rows go through the same question (already Always) and write the toolbar's own keys.
+	// After the Back rows (194-int): two more changes in section 4 would be the newest on the Back line, so Back took them instead of the gizmo style
+	const dot = await call(SHOW, pref('vertex_dot_size', 2));
+	const tri = await call(SHOW, pref('triangulation_wire', true));
+	const keys = await page.evaluate(() => [localStorage.getItem('vertexHandleScale'), localStorage.getItem('meshEditTriWire')]);
+	h.check(!res(dot).needsConfirm && res(dot).value === 2 && res(tri).value === true && keys[0] === '2' && keys[1] === 'true', `vertex dot size and triangulation wire apply and are stored (${short(keys)})`);
+	// 197-chat-wait: the in-app chat's thinking level (ONE field of the person's ACTIVE chat provider) and the details
+	// line switch go through the same question (already Always). The provider here is made up: no request leaves.
+	const provId = await page.evaluate(() => {
+		const p = window.__tp.test.v1.aiProviders;
+		const id = p.addAiProvider({ preset: 'custom', label: 'PrefsMock', baseUrl: 'https://mock.invalid/v1', apiKey: 'k', model: 'mock-1' });
+		p.setAiActiveProvider(id);
+		return id;
+	});
+	const provRow = () => page.evaluate((id) => new Promise((r) => window.__tp.test.v1.aiProviders.aiProviders.subscribe((l) => r(l.find((x) => x.id === id) ?? null))()), provId);
+	const think = await call(SHOW, pref('thinking_effort', 'high'));
+	const thinkRow = await provRow();
+	h.check(!res(think).needsConfirm && res(think).preference === 'thinking_effort' && res(think).value === 'high' && res(think).was === 'default', `197: thinking_effort default -> high through show {preference} (${short(think).slice(0, 160)})`);
+	h.check(thinkRow?.thinking === 'high' && thinkRow.baseUrl === 'https://mock.invalid/v1' && thinkRow.apiKey === 'k' && thinkRow.model === 'mock-1', `197: only the thinking field of the active provider changed (${short({ thinking: thinkRow?.thinking, model: thinkRow?.model })})`);
+	const thinkBad = await call(SHOW, pref('thinking_effort', 'maximum'));
+	h.check(!!err(thinkBad) && (await provRow())?.thinking === 'high', `197: a level that does not exist changes nothing (${short(err(thinkBad)).slice(0, 110)})`);
+	const details = await call(SHOW, pref('reply_details', true));
+	const detailsNow = await call(SHOW, pref('reply_details'));
+	h.check(!res(details).needsConfirm && res(details).value === true && res(details).was === false && res(detailsNow).preference?.value === true, `197: reply_details off -> on, and reads back on (${short(details).slice(0, 140)})`);
+	for (const name of ['thinking_budget', 'idle_wait', 'ai_api_key', 'ai_model']) {
+		const no = await call(SHOW, pref(name, 1));
+		h.check(!!err(no) && !res(no).needsConfirm, `197: ${name} is not a preference row (${short(err(no)).slice(0, 80)})`);
+	}
+	await call(SHOW, pref('reply_details', false));
+	await page.evaluate((id) => window.__tp.test.v1.aiProviders.removeAiProvider(id), provId); // its thinking level goes with it
+	// applied preference changes are paced (10 a minute) and these rows spent three: let the minute pass, so the rows
+	// below meet the same budget they had before
+	await new Promise((r) => setTimeout(r, 61000));
+
+	const dotBad = await call(SHOW, pref('vertex_dot_size', 9));
+	h.check(/0\.2 to 3/.test(err(dotBad)), `a dot size out of range is refused with the range (${short(err(dotBad)).slice(0, 90)})`);
 
 	// ---- 6 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 6. Never, and nothing by guess ===');
 	const n0 = (await toasts()).length;
-	for (const [name, surface] of [['privacy', 'privacy'], ['analytics', 'privacy'], ['ai_api_key', 'AI keys'], ['connection_server', 'connection'], ['account_email', 'sign-in and account'], ['comfort_vignette', 'safety'], ['sharing', 'sharing']]) {
+	for (const [name, surface] of [['privacy', 'privacy'], ['analytics', 'privacy'], ['ai_api_key', 'AI keys'], ['connection_server', 'connection'], ['account_email', 'sign-in and account'], ['vr_comfort', 'safety'], ['sharing', 'sharing']]) {
 		const r = await call(SHOW, pref(name, true));
 		h.check(new RegExp('belongs to ' + surface).test(err(r)) && /an app never changes it, not even with a question/.test(err(r)) && !res(r).needsConfirm, `"${name}" is refused by name (${short(err(r)).slice(0, 150)})`);
 	}
 	const theme = await call(SHOW, pref('theme', 'dark'));
-	h.check(/no preference "theme" that an app can change: nothing changed/.test(err(theme)) && /gizmo_style/.test(err(theme)), `a row outside the list is refused and the names are given (${short(err(theme)).slice(0, 130)})`);
+	// 114: every Settings row answers by its own tier (the owner's approved map)
+	h.check(/"Theme" is ask once, but an app cannot change it yet/.test(err(theme)) && /nothing changed/.test(err(theme)) && !res(theme).needsConfirm, `an ask-once row with no binding says so (${short(err(theme)).slice(0, 130)})`);
+	const turning = await call(SHOW, pref('Turning', 'smooth'));
+	h.check(/"Turning" is never changed by an app, not even with a question: motion comfort/.test(err(turning)) && !res(turning).needsConfirm, `a VR comfort row is an explicit never (${short(err(turning)).slice(0, 130)})`);
+	const autosave = await call(SHOW, pref('Autosave', false));
+	h.check(/prepare is not on yet: the person changes this in Settings/.test(err(autosave)) && !res(autosave).needsConfirm, `a prepare row waits for the person (${short(err(autosave)).slice(0, 130)})`);
+	const near = await call(SHOW, pref('shadowz', 'low'));
+	h.check(/no preference "shadowz": nothing changed\. Nearest: shadow_quality/.test(err(near)) && err(near).length < 700, `no such row names the 5 nearest (${short(err(near)).slice(0, 130)})`);
 	const wrong = await call(SHOW, pref('gizmo_style', 'banana'));
-	h.check(!!err(wrong) && !res(wrong).needsConfirm && (await stored()).style === 'auto', `a wrong value changes nothing (${short(err(wrong)).slice(0, 150)})`);
+	h.check(!!err(wrong) && !res(wrong).needsConfirm && (await stored()).style === 'B', `a wrong value changes nothing (${short(err(wrong)).slice(0, 150)})`);
 	h.check((await cards()).length === 0 && (await toasts()).filter((t) => t.id !== 'show-line').length <= n0, 'none of them put a question up');
 	h.check(!(await page.locator('#settings-main').first().isVisible().catch(() => false)) && !(await page.locator('#settings-search').first().isVisible().catch(() => false)), 'the Settings dialog never opened');
+
+	// ---- 6b (114 row 4) ------------------------------------------------------------------------------------------
+	console.log('\n=== 6b. Prepare: the agent fills it, the person presses Apply (flag ai-prepare-card) ===');
+	await page.evaluate(() => localStorage.setItem('flag:ai-prepare-card', 'on'));
+	const auto0 = res(await call(SHOW, pref('Autosave'))).preference?.value;
+	h.check(typeof auto0 === 'boolean', `a prepare row reads its value (${auto0})`);
+	const onOff = (v) => (v ? 'on' : 'off');
+	const prep = await call(SHOW, pref('Autosave', !auto0));
+	h.check(res(prep).status === 'pending' && res(prep).waitingFor === 'the person' && /^waiting for the person/.test(res(prep).note ?? '') && !res(prep).needsConfirm, `the agent is told "waiting for the person" (${short(prep)})`);
+	await page.locator('#prepare-card').waitFor({ state: 'visible', timeout: 10000 });
+	const prepText = await page.evaluate(() => document.getElementById('prepare-card-text')?.textContent ?? '');
+	h.check(prepText === `Claude prepared a change: Autosave from ${onOff(auto0)} to ${onOff(!auto0)}. Apply it?`, `the card says master Q2 (${short(prepText)})`);
+	const skip = await page.evaluate(() => { const c = document.getElementById('prepare-card'); return !!c && c.hasAttribute('data-tree-skip') && c.getAttribute('role') === 'alertdialog'; });
+	h.check(skip, 'the card is skipped by the ui tree: no agent reads or presses it');
+	const autoMid = res(await call(SHOW, pref('Autosave'))).preference?.value;
+	h.check(autoMid === auto0, `nothing changed before the press (${autoMid})`);
+	const reading = call(SHOW, pref('Autosave', undefined, { confirmId: res(prep).confirmId, wait: 20 }));
+	await page.locator('#prepare-card-apply').dispatchEvent('click'); // the person's press (dispatch: a headless tab's render-paused overlay covers the screen)
+	const applied = await reading;
+	h.check(res(applied).applied === true && res(applied).value === !auto0 && res(applied).answer === 'Apply', `the person's Apply wrote it; the agent reads applied (${short(applied)})`);
+	h.check((await page.locator('#prepare-card').count()) === 0, 'the card is gone after the press');
+	const bin0 = res(await call(SHOW, pref('Keep a recycle bin'))).preference?.value;
+	const prep2 = await call(SHOW, pref('Keep a recycle bin', !bin0));
+	await page.locator('#prepare-card').waitFor({ state: 'visible', timeout: 10000 });
+	await page.locator('#prepare-card-not-now').dispatchEvent('click');
+	const notNow = await call(SHOW, pref('Keep a recycle bin', undefined, { confirmId: res(prep2).confirmId, wait: 5 }));
+	h.check(res(notNow).cancelled === true && res(await call(SHOW, pref('Keep a recycle bin'))).preference?.value === bin0, `Not now: nothing changed (${short(notNow)})`);
+	const backPrep = await call(SHOW, { action: 'back' });
+	h.check(!err(backPrep) && res(await call(SHOW, pref('Autosave'))).preference?.value === auto0, `Back undoes the applied change (${short(backPrep)})`);
+	await page.evaluate(() => localStorage.removeItem('flag:ai-prepare-card'));
 
 	// ---- 7 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 7. another app is asked for itself ===');
 	const gptList = await call(SHOW, pref('gizmo'), 'g_2');
-	h.check((res(gptList).items ?? []).length === 2 && (res(gptList).items ?? []).every((i) => !('value' in i)), 'ChatGPT sees no value: Claude\'s answer is not its own');
+	h.check((res(gptList).items ?? []).length === 5 /* gizmo group: style, size, hold + Q27 dot size, triangulation */ && (res(gptList).items ?? []).every((i) => !('value' in i)), 'ChatGPT sees no value: Claude\'s answer is not its own');
 	const gptAsk = await call(SHOW, pref('gizmo_size', 'large'), 'g_2');
 	h.check(res(gptAsk).needsConfirm === true, `ChatGPT's first change asks (${short(gptAsk)})`);
 	const gptCard = (await cards())[0]?.text ?? '';
@@ -244,14 +317,14 @@ h.run(async () => {
 	const qNo = await call('set_look', { action: 'quality', quality: { confirmId: res(qAsk).confirmId, wait: 10 } });
 	h.check(res(qNo).cancelled === true && (await stored()).quality === q0, `No: the preset stays ${q0} (${short(qNo)})`);
 	const after = await call(SHOW, pref('gizmo_style', 'box'));
-	h.check(/said no/.test(err(after)) && (await stored()).style === 'auto', 'the No covers show {preference} too: one question, one answer');
+	h.check(/said no/.test(err(after)) && (await stored()).style === 'B', 'the No covers show {preference} too: one question, one answer');
 
 	// leave the device as it was found
 	await page.evaluate(() => {
 		const s = window.__tp.test.v1;
 		s.showGrants.revokeAllGrants();
 		s.showGrants.sessionAnswers.clear();
-		s.gizmoPrefs.gizmoStyle.set('auto');
+		s.gizmoPrefs.gizmoStyle.set('B');
 		s.gizmoPrefs.gizmoSize.set('M');
 		s.trackpadNav.panEnabled.set(true);
 	});

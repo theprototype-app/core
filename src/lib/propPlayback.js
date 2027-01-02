@@ -14,7 +14,7 @@
 import { get } from 'svelte/store';
 import { objectsGroup, pokeScene } from '../stores/sceneStore';
 import { getProp, setProp } from './propTracks';
-import { registerParkHook } from './parkHooks';
+import { registerPosePark } from './parkHooks';
 
 /** "uuid|path" -> {uuid, path, base, owner, value} */
 /** @type {Map<string, {uuid: string, path: string, base: any, owner: string, value: any}>} */
@@ -89,20 +89,23 @@ export function propPlaybackDebug() {
 }
 
 // every serializer parks: restore the bases, then re-apply what was showing
-registerParkHook(() => {
+registerPosePark(() => {
 	if (!posed.size) return null;
 	const live = [...posed.values()];
+	/** @type {Set<any>} */
+	const nodes = new Set();
 	for (const e of live) {
 		const object = objectOf(e.uuid);
 		if (object) {
 			setProp(object, e.path, e.base);
 			object.updateMatrix?.();
+			nodes.add(object);
 		}
 	}
-	return () => {
+	return Object.assign(() => {
 		for (const e of live) {
 			const object = objectOf(e.uuid);
 			if (object && posed.get(e.uuid + '|' + e.path) === e) setProp(object, e.path, e.value);
 		}
-	};
+	}, { nodes });
 });

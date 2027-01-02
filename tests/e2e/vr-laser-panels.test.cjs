@@ -76,7 +76,11 @@ h.run(async () => {
 	const frames = (n = 4) => page.waitForTimeout(n * 40);
 
 	for (const game of GAMES) {
-		const file = path.join(SCENES, game, 'scene.tpscene');
+		// SCENES_DIR is the scenes repo root in every other suite; accept both layouts
+		// (<dir>/games/<game>/ and <dir>/<game>/).
+		const file = [path.join(SCENES, 'games', game), path.join(SCENES, game)]
+			.map((d) => path.join(d, 'scene.tpscene'))
+			.find((f) => fs.existsSync(f)) || path.join(SCENES, game, 'scene.tpscene');
 		if (!fs.existsSync(file)) {
 			h.check(false, 'FIXTURE MISSING ' + game + ': no ' + file);
 			continue;
@@ -160,7 +164,7 @@ h.run(async () => {
 				name: 'Laser test',
 				version: '1.0.0',
 				description: '31 G5',
-				register(api) {
+				sdk: 2, register(api) {
 					const THREE = api.THREE;
 					const g = new THREE.Group();
 					g.name = 'laser31-board';

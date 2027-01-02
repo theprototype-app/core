@@ -148,7 +148,7 @@ h.run(async () => {
 	h.check(back?.withHost === true, `host and agent together in Run2 again (${JSON.stringify(back && { scene: back.scene, hostScene: back.hostScene, withHost: back.withHost })})`);
 	const built = await exec(B, 'create_objects', { objects: [1, 2, 3, 4, 5, 6].map((i) => ({ kind: 'primitive', primitive: 'Box', name: 'Gem' + i, position: [i, 0.5, -2] })) });
 	const uuid = built?.created?.[0]?.uuid;
-	const flow = uuid ? await exec(B, 'create_flow_nodes', { graph: uuid, nodes: [{ type: 'spin' }] }) : null;
+	const flow = uuid ? await exec(B, 'create_flow_nodes', { graph: uuid, text: 'n1 = spin' }) : null;
 	h.check(built?.created?.length === 6 && !!flow && !flow.error, 'the agent built 6 gems + a spin flow in Run2: ' + JSON.stringify(flow).slice(0, 100));
 	await until(() => where(A), (w) => w.objects.filter((n) => /^Gem\d$/.test(n)).length === 6 && w.flowNodes > 0);
 	await wait(1500); // every node the spin brought along has landed

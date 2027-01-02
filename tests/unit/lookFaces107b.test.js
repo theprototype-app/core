@@ -205,7 +205,7 @@ describe('copy a whole material: the tool', () => {
 		expect(table.material.metalness).toBeCloseTo(0.7);
 		expect(table.material.uuid).toBe(keepUuid);
 		expect(table.material).not.toBe(chair.material);
-		expect(sent.filter((m) => m.type === 'objectParameters' && m.parameter === 'materials').map((m) => m.uuid)).toEqual([table.uuid]);
+		expect(sent.filter((m) => m.type === 'objectparams' && m.parameter === 'materials').map((m) => m.uuid)).toEqual([table.uuid]);
 		expect(stack().length).toBe(1);
 		history.undo();
 		expect('#' + table.material.color.getHexString()).toBe('#808080');

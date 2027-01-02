@@ -4,7 +4,6 @@
 import { editorMode } from '../../stores/sceneStore';
 import { customGeometryBuilders } from '../customGeometries';
 import { noteModuleGroup, forgetModuleGroup } from '../moduleContent';
-import { ownerInScope } from '../sceneScope';
 import { get } from 'svelte/store';
 import {
 	modulePrimitiveGroups,
@@ -145,18 +144,6 @@ export function sdkScene(ctx) {
 			onDispose(() => arrayRemove(sceneClearHandlers, fn), 'sceneClear');
 		},
 		/**
-		 * 33 (L4): does the scene on screen still count this module? False once a scene switch
-		 * LEFT IT BEHIND — the person kept it loaded, but the scene now open does not use it
-		 * (Waves kept while Towers is open). Core already keeps such a module's levels, help,
-		 * settings rows, Restart, music and spawn out of the new game; what core cannot stop is
-		 * the module's OWN drawing and listening (a gun in the hand), so a game module stands
-		 * down while this reads false. True for a module no switch has left behind (a fresh
-		 * install in a blank scene is in scope). LOCAL, read-only. @returns {boolean}
-		 */
-		inScene() {
-			return ownerInScope(moduleId);
-		},
-		/**
 		 * 30 integrate (modules DEVX #35): the editor's click mode on THIS screen —
 		 * 'edit' | 'interact'. LOCAL and read-only; `isPlaying()` says whether Play is on
 		 * top of it. A module whose own pointer listeners run outside core's click routing
@@ -182,6 +169,5 @@ sdkScene.surface = {
 	registerSystemGroup: 'registers',
 	registerListedGroup: 'registers',
 	onSceneClear: 'registers',
-	inScene: 'read',
 	editorMode: 'read'
 };

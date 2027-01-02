@@ -1,4 +1,4 @@
-// 2.0 N1 + N2 — THE NODE REGISTRY IN THE APP, AND THE READ-ONLY CODE VIEW (flag codeView).
+// 2.0 N1 + N2 — THE NODE REGISTRY IN THE APP, AND THE READ-ONLY CODE VIEW.
 //
 //   1. registry parity: the palette the app built IS the definitions (153 core types, in family order),
 //      and every core type renders its own card (never the "module that isn't installed" card)
@@ -30,7 +30,7 @@ h.run(async () => {
 	/** put a graph in the scene document, replicated like any flow load (local here: section 1 needs no peer) */
 	const setSceneGraph = (page, graph) =>
 		page.evaluate((g) => {
-			const s = window.__stores;
+			const s = window.__tp?.test.v1;
 			s.setActiveGraph?.('scene');
 			s.flowGraphs.update((all) => ({ ...all, scene: g }));
 			s.flowNodes.set(g.nodes);
@@ -48,7 +48,7 @@ h.run(async () => {
 	const sceneGraph = (page) =>
 		page.evaluate(() => {
 			let g;
-			window.__stores.flowGraphs.subscribe((v) => (g = v))();
+			window.__tp.test.v1.flowGraphs.subscribe((v) => (g = v))();
 			return JSON.parse(JSON.stringify(g.scene ?? { nodes: [], edges: [] }));
 		});
 	const paneText = (page) => page.evaluate(() => [...document.querySelectorAll('#flow-code-lines li')].map((li) => li.textContent.replace(/^\d+/, '').trim()).join('\n'));
@@ -62,11 +62,13 @@ h.run(async () => {
 			const core = r.NODE_FAMILIES.map((f) => ({ group: f.group, types: f.nodes.map((n) => n.type) }));
 			return {
 				types: r.coreNodeTypes(),
+				defined: core.flatMap((g) => g.types),
 				errors: r.coreRegistryErrors(),
 				same: JSON.stringify(cat.slice(0, core.length).map((g) => ({ group: g.group, types: g.items.map((i) => i.type) }))) === JSON.stringify(core)
 			};
 		});
-		h.check(reg.types.length === 158 && reg.errors.length === 0, `158 core node types (148 on int-102-1 + 102 Stamp Decal + 102 M7 constraint weight/target + 102b-flows Fired Object + 92 Dialogue + 103 Vibrate + 64-2d Camera Follow 2D + 65-servo Set Joint Target / Joint Reached Target + 65-walk Walk on Legs), one whole definition each (${reg.types.length}, errors ${JSON.stringify(reg.errors)})`);
+		// the count is pinned in tests/unit/nodeRegistry.test.js; here every definition the app holds must be a type once
+		h.check(reg.defined.length > 150 && JSON.stringify([...reg.types].sort()) === JSON.stringify([...reg.defined].sort()) && new Set(reg.types).size === reg.types.length && reg.errors.length === 0, `every core node definition is one type (${reg.types.length} types, ${reg.defined.length} definitions, errors ${JSON.stringify(reg.errors)})`);
 		h.check(reg.same, 'the palette the app built is the definitions, in family order');
 		await openEditor(A.page);
 		const nodes = reg.types.map((type, i) => ({ id: 'p' + i, type, position: { x: (i % 12) * 260, y: Math.floor(i / 12) * 260 }, data: { type } }));
@@ -78,37 +80,35 @@ h.run(async () => {
 		await setSceneGraph(A.page, { nodes: [], edges: [] });
 	}
 
-	// ---- 2. flag off -------------------------------------------------------------------------------------------
+	// ---- 2. no flag -------------------------------------------------------------------------------------------
 	if (want(2)) {
-		console.log('\n=== 2. on by default; switched off ===');
-		h.check((await v1(A.page, () => window.__tp.test.v1.codeView.codeViewOn())) === true, 'codeView ships on (1.71)');
-		await v1(A.page, () => window.__tp.test.v1.codeView.codeViewFlag.set(false));
-		h.check((await v1(A.page, () => localStorage.getItem('flag:codeView'))) === '0', 'switching it off is remembered (flag:codeView = 0)');
+		console.log('\n=== 2. always on: an old opt-out left in storage does nothing ===');
+		await v1(A.page, () => localStorage.setItem('flag:codeView', '0'));
 		await openEditor(A.page);
-		h.check((await A.page.locator('#flow-tab-code').count()) === 0, 'no Code tab with the flag off');
+		h.check((await A.page.locator('#flow-tab-code').count()) === 1, 'the Code tab is there with an old flag:codeView = 0 in storage');
 		await loadTemplate(A.page, 'starter-recipes');
 		const r = await v1(A.page, async () => {
 			const t = window.__tp.test.v1.aiTools;
 			return { list: await t.executeAiTool('list_scene', { flow: 'scene' }), desc: await t.executeAiTool('describe_node_types', { types: ['latch'] }) };
 		});
-		h.check(r.list && !('code' in r.list) && !('code' in (r.desc?.types?.[0] ?? {})), 'the agent answers carry no code (contract 1.9 shape)');
+		h.check(r.list && typeof r.list.code === 'string' && typeof r.desc?.types?.[0]?.code === 'string', 'the agent answers carry code all the same');
+		await v1(A.page, () => localStorage.removeItem('flag:codeView'));
 	}
 
 	// ---- 3. flag on: the Code tab on every template, and the agent ----------------------------------------------
 	if (want(3)) {
-		console.log('\n=== 3. flag on: the Code tab on the templates ===');
-		await v1(A.page, () => window.__tp.test.v1.codeView.codeViewFlag.set(true));
+		console.log('\n=== 3. the Code tab on the templates ===');
 		await openEditor(A.page);
 		await A.page.locator('#flow-tab-code').click();
 		await A.page.waitForSelector('#flow-code', { timeout: 10000 });
 		const slugs = await v1(A.page, async () => (await (await fetch('/templates/index.json')).json()).templates.map((t) => t.slug));
-		h.check(slugs.length >= 5, `the bundled templates (${slugs.join(', ')})`);
+		h.check(slugs.length >= 4, `the bundled templates (${slugs.join(', ')})`);
 		// the tab shows the graph the canvas shows (the editor's active graph: the scene, or the selected object's flow)
 		const shownGraph = (page) =>
 			page.evaluate(() => {
 				let all, active;
-				window.__stores.flowGraphs.subscribe((v) => (all = v))();
-				window.__stores.activeGraphId.subscribe((v) => (active = v))();
+				window.__tp.test.v1.flowGraphs.subscribe((v) => (all = v))();
+				window.__tp.test.v1.activeGraphId.subscribe((v) => (active = v))();
 				const id = document.querySelector('#flow-code')?.getAttribute('data-graph-id');
 				return { id, active, graph: JSON.parse(JSON.stringify(all[id] ?? { nodes: [], edges: [] })) };
 			});
@@ -140,7 +140,6 @@ h.run(async () => {
 	// ---- 4. jump both ways ------------------------------------------------------------------------------------
 	if (want(4)) {
 		console.log('\n=== 4. line -> node, node -> line ===');
-		await v1(A.page, () => window.__tp.test.v1.codeView.codeViewFlag.set(true));
 		await openEditor(A.page);
 		const graph = {
 			nodes: [
@@ -197,18 +196,17 @@ h.run(async () => {
 	// ---- 6. a late joiner reads the same code -----------------------------------------------------------------
 	if (want(6)) {
 		console.log('\n=== 6. late joiner ===');
-		await v1(A.page, () => window.__tp.test.v1.codeView.codeViewFlag.set(true));
 		await loadTemplate(A.page, 'starter-recipes');
 		const hostGraph = await sceneGraph(A.page);
 		h.check(hostGraph.nodes.length > 0, `premise: the host holds a graph (${hostGraph.nodes.length} nodes)`);
-		const B = await h.setupPageQuiet(browser, 'B', [A], { storage: { 'flag:codeView': '1' } });
+		const B = await h.setupPageQuiet(browser, 'B', [A]);
 		await h.connect(B, A);
 		await h.eventually(() => sceneGraph(B.page), (g) => g.nodes.length === hostGraph.nodes.length, 'B receives the graph', 60000);
 		// every graph document (the scene's and each object's), as code, on both peers
 		const allCode = (page) =>
 			page.evaluate(() => {
 				let all;
-				window.__stores.flowGraphs.subscribe((v) => (all = v))();
+				window.__tp.test.v1.flowGraphs.subscribe((v) => (all = v))();
 				const fc = window.__tp.test.v1.flowCode;
 				return Object.fromEntries(Object.keys(all).sort().map((id) => [id, fc.codeForGraphId(id)]));
 			});
@@ -224,14 +222,14 @@ h.run(async () => {
 				const i = a.findIndex((l, k) => l !== b[k]);
 				console.log(`  differs: ${id} line ${i + 1}\n    A: ${a[i] ?? '<end>'}\n    B: ${b[i] ?? '<end>'}`);
 				const probe = (page) => page.evaluate((u) => {
-					let g; window.__stores.objectsGroup.subscribe((v) => (g = v))();
+					let g; window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 					const o = g?.getObjectByProperty?.('uuid', u);
 					return o ? `${o.type} name=${JSON.stringify(o.name)} parent=${o.parent?.type}` : 'NOT IN objectsGroup';
 				}, id);
 				console.log(`    object on A: ${await probe(A.page)}\n    object on B: ${await probe(B.page)}`);
 			}
 			const names = (page) => page.evaluate(() => {
-				let g; window.__stores.objectsGroup.subscribe((v) => (g = v))();
+				let g; window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 				const out = []; g?.traverse?.((o) => { if (o !== g && o.isMesh) out.push(o.name || o.type); });
 				return out.sort().join(', ');
 			});

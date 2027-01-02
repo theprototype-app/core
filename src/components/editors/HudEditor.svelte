@@ -1,6 +1,6 @@
 <script>
-	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
-	import { onLayoutRestore, storedPanelLayout } from '$lib/uiLayoutsCore';
+	import { keyLabel, noEsc } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
+	import { createDockWindow } from '$lib/windows/dockWindow.svelte.js';
 	import { escapeReverts } from '$lib/keyboardNav'; // mac-keyboard-path-2: Escape in a field leaves it without committing
 	// A4 — the HUD dock tab: a 2D layout editor and the SIXTH FLOW_FAMILY member.
 	//
@@ -26,6 +26,7 @@
 	// and it belongs on this side of the seam.
 	import { untrack } from 'svelte';
 	import Icon from '../ui/Icon.svelte';
+	import Toggle from '../ui/Toggle.svelte';
 	import HeadDockPop from '../ui/HeadDockPop.svelte'; // uir-polish G2/G3
 	import { hudEditorClose, showToast } from '../../stores/appStore.js';
 	import {
@@ -64,12 +65,12 @@
 	import DragRow from '../ui/DragRow.svelte';
 	import { dragWindow } from '$lib/dragWindow';
 	import { focusStack } from '$lib/windowFocus';
-	import { tabbable, resizeGroup, tabGroups } from '$lib/windowTabs';
-	import { clampWinSize, clampResize, anchorOf } from '$lib/windowSize';
-	import { setDockOccupant, dockHeight, visibleDockKey, dockShownKeys, dockPaneOf, dockMinimized, activateDock, dockModeArm, forgetDockTab } from '$lib/bottomDock';
+	import { tabbable } from '$lib/windowTabs';
+	import { setDockOccupant, dockHeight, visibleDockKey, dockPaneOf, dockMinimized } from '$lib/bottomDock';
 	import { bottomDockable } from '$lib/bottomDockDrop';
 	import { safeStorage } from '$lib/safeStorage';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
+	import { markMadeHere } from '$lib/sandbox/madeHere.js';
 
 	// 21-D5: WHICH document is being authored. `hudDocs` was already keyed
 	// `'scene' | objectUuid`, so "attach this HUD to a camera" is simply authoring the
@@ -128,68 +129,21 @@
 	// docked vs floating — UvEditor's split verbatim
 	// 70 W2: `popped` = this instance lives in a pop-out window ($lib/windows/panelHost mounts it there)
 	let { popped = false } = $props();
-	let docked = $state(true);
-	const WIN_MIN = { minW: 380, minH: 280 };
-	const WIN_DEFAULT = { w: 680, h: 480 };
-	let winW = $state(680);
-	let winH = $state(480);
-	if (typeof localStorage !== 'undefined') {
-		docked = safeStorage.getItem('hudDocked') !== 'false';
-		const saved = clampWinSize(
-			parseInt(safeStorage.getItem('hudWinW') ?? '680') || 680,
-			parseInt(safeStorage.getItem('hudWinH') ?? '480') || 480,
-			WIN_MIN
-		);
-		winW = saved.w;
-		winH = saved.h;
-	}
-	// 37 R14: a named workspace layout was applied — re-read the mode + floating size
-	// this panel read ONCE above (it stays mounted while closed, so nothing else would)
-	// 70 W2: a popped-out instance renders its floating layout inside its window, never docked
-	// svelte-ignore state_referenced_locally
-	if (popped) docked = false;
-	$effect(() =>
-		popped ? undefined : onLayoutRestore(() => {
-			const stored = storedPanelLayout(safeStorage.getItem, 'hud', 680, 480);
-			docked = !!(stored.docked);
-			const fit = clampWinSize(stored.w, stored.h, WIN_MIN);
-			winW = fit.w;
-			winH = fit.h;
-		})
-	);
-
-	function setDocked(/** @type {boolean} */ v) {
-		docked = v;
-		safeStorage.setItem('hudDocked', String(v));
-		if (v) activateDock('hud');
-		else forgetDockTab('hud'); // an undock gives up its slot, so re-docking is a fresh add at the end of the strip
-	}
-
-	// W5: consume the shared dock-mode arm — the tab strip's right-click menu asks
-	// through it (the Explorer has had this exact effect since 4b). `docked` is read
-	// from localStorage ONCE at mount, so writing that flag from outside is inert;
-	// `setDocked` owns the mode and is what has to run. Cleared as it is acted on.
-	$effect(() => {
-		if (popped) return; // 70 W2: the main window's instance answers the arm
-		const arm = $dockModeArm;
-		if (!arm || arm.key !== 'hud') return;
-		dockModeArm.set(null);
-		untrack(() => {
-			if (arm.docked !== docked) setDocked(arm.docked);
-			hudEditorClose.set(false);
-		});
+	// 2.0 EDIT-05: the dock / float / resize scaffold every dock view shares ($lib/windows/dockWindow.svelte.js)
+	// svelte-ignore state_referenced_locally (popped is fixed for the life of an instance)
+	const win = createDockWindow({
+		key: 'hud',
+		popped,
+		size: { w: 680, h: 480 },
+		min: { minW: 380, minH: 280 },
+		open: () => !$hudEditorClose,
+		show: () => hudEditorClose.set(false)
 	});
-	const myGroup = $derived($tabGroups.find((g) => g.members.includes('hud')) ?? null);
-	const effW = $derived(myGroup ? myGroup.rect.width : winW);
-	const effH = $derived(myGroup ? myGroup.rect.height : winH);
-	$effect(() => {
-		if (popped) return; // 70 W2: a popped panel is no dock tab
-		setDockOccupant('hud', !$hudEditorClose && docked, $dockHeight);
-		return () => setDockOccupant('hud', false);
-	});
-	// W2: a MINIMIZED dock renders nothing while every tab stays open (the occupant
-	// report above is untouched, so the strip comes back with its tabs intact)
-	const dockVisible = $derived($dockShownKeys.includes('hud'));
+	const docked = $derived(win.docked);
+	const effW = $derived(win.effW);
+	const effH = $derived(win.effH);
+	const dockVisible = $derived(win.dockVisible);
+	const { setDocked, startResize, doResize, endResize, startWinResize, doWinResize, endWinResize, resetWinSize, fitToViewport } = win;
 
 	// While the editor is open the artboard shows the screen being EDITED, so the runtime
 	// layer is pointed at it too — otherwise you would lay out one screen and watch
@@ -551,7 +505,7 @@
 		const next = arrangeRects(opKey, members);
 		const ids = Object.keys(next);
 		if (!ids.length) {
-			showToast('Nothing to do — they are already arranged that way');
+			showToast('Nothing to do. They are already arranged that way');
 			return;
 		}
 		beginHudGesture(docKey);
@@ -820,6 +774,19 @@
 			screens: doc.screens.map((sc) => (sc.id === sid ? { ...sc, input } : sc))
 		});
 	}
+	/** the finish card (roundBest.js) on this screen: only "off" is written @param {string} sid @param {boolean} on */
+	function setScreenShowBest(sid, on) {
+		const doc = hudDocOf(docKey);
+		if (!doc) return;
+		setHudDocFor(docKey, {
+			...doc,
+			screens: doc.screens.map((sc) => {
+				if (sc.id !== sid) return sc;
+				const { showBest: _off, ...rest } = sc;
+				return on ? rest : { ...rest, showBest: false };
+			})
+		});
+	}
 	/** @param {string} sid @param {string} state */
 	function setScreenShowWhile(sid, state) {
 		const doc = hudDocOf(docKey);
@@ -859,12 +826,16 @@
 	function editElementCode(el) {
 		if (!el || el.kind !== 'custom') return;
 		const sid = screenId;
+		const prev = String(el.code ?? '');
 		openTextEditor({
 			title: 'HUD code · ' + el.id,
 			code: String(el.code ?? ''),
 			// writes through the SAME single path every other element edit uses, so it
 			// replicates, undoes and saves with no special case
-			onSave: (/** @type {string} */ next) => updateHudElement(docKey, sid, el.id, { code: next })
+			onSave: (/** @type {string} */ next) => {
+				markMadeHere(next, { prev }); // 116: the person saved it here
+				return updateHudElement(docKey, sid, el.id, { code: next });
+			}
 		});
 	}
 
@@ -890,7 +861,7 @@
 		endHudGesture(docKey);
 		showToast(
 			(selected.length ? targets.length + ' element' + (targets.length === 1 ? '' : 's') : 'This screen') +
-				' restyled — Ctrl+Z puts it back'
+				' restyled. Ctrl+Z puts it back'
 		);
 	}
 	/** @param {string} key @param {any} value */
@@ -957,50 +928,6 @@
 		menu = { x: e.clientX, y: e.clientY, items };
 	}
 
-	// resize: docked = the shared dock height, floating = a corner grip (UvEditor's)
-	const clampDockH = (/** @type {number} */ h) =>
-		Math.min(Math.max(h || 320, 200), Math.round(window.innerHeight * 0.8));
-	let resizing = $state(false);
-	let winResizing = $state(false);
-	function startResize(/** @type {any} */ e) { resizing = true; e.currentTarget.setPointerCapture(e.pointerId); e.preventDefault(); }
-	function doResize(/** @type {any} */ e) { if (resizing) dockHeight.update((h) => clampDockH(h - e.movementY)); }
-	function endResize(/** @type {any} */ e) { if (resizing) { resizing = false; e.currentTarget.releasePointerCapture?.(e.pointerId); } }
-	function startWinResize(/** @type {any} */ e) { winResizing = true; e.currentTarget.setPointerCapture(e.pointerId); e.preventDefault(); e.stopPropagation(); }
-	function doWinResize(/** @type {any} */ e) {
-		if (!winResizing) return;
-		const baseW = myGroup ? myGroup.rect.width : winW;
-		const baseH = myGroup ? myGroup.rect.height : winH;
-		const at = anchorOf(e.currentTarget.parentElement);
-		const fit = clampResize(baseW + e.movementX, baseH + e.movementY, at.left, at.top, WIN_MIN);
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup('hud', winW, winH);
-	}
-	function endWinResize(/** @type {any} */ e) {
-		if (!winResizing) return;
-		winResizing = false;
-		e.currentTarget.releasePointerCapture?.(e.pointerId);
-		saveWinSize();
-	}
-	function saveWinSize() {
-		safeStorage.setItem('hudWinW', String(winW));
-		safeStorage.setItem('hudWinH', String(winH));
-	}
-	function resetWinSize() {
-		const fit = clampWinSize(WIN_DEFAULT.w, WIN_DEFAULT.h, WIN_MIN);
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup('hud', winW, winH);
-		saveWinSize();
-	}
-	function fitToViewport() {
-		const fit = clampWinSize(winW, winH, WIN_MIN);
-		if (fit.w === winW && fit.h === winH) return;
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup('hud', winW, winH);
-	}
-
 	// A document must exist whenever the editor is OPEN, not just when the component
 	// mounts: this component is in the tree from boot with the editor closed, so an
 	// onMount-only ensure left the artboard with nothing to author into.
@@ -1025,7 +952,7 @@
 					class="hud-btn"
 					aria-pressed={tool === 'select'}
 					aria-label="Select tool"
-					title="Select — click an element to pick it, drag it to move it, Shift to add"
+					title="Select: click an element to pick it, drag it to move it, Shift to add"
 					onclick={() => (tool = 'select')}><Icon name="mouse-pointer-2" size={16} aria-hidden="true" /></button
 				>
 				<button
@@ -1033,7 +960,7 @@
 					class="hud-btn"
 					aria-pressed={tool === 'marquee'}
 					aria-label="Multi-select tool"
-					title="Multi-select — drag a box on the board to select everything it touches (Shift adds to the selection)"
+					title="Multi-select: drag a box on the board to select everything it touches (Shift adds to the selection)"
 					onclick={() => (tool = 'marquee')}><Icon name="box-select" size={16} aria-hidden="true" /></button
 				>
 				<span class="hud-sep"></span>
@@ -1050,7 +977,7 @@
 						data-hud-arrange={op.key}
 						disabled={selected.length < op.min}
 						aria-label={op.label}
-						title="{op.label} — {op.hint}{selected.length < op.min
+						title="{op.label}: {op.hint}{selected.length < op.min
 							? ' (needs ' + op.min + ' selected)'
 							: ''}"
 						onclick={() => runArrange(op.key)}><Icon name={glyph} size={16} aria-hidden="true" /></button
@@ -1141,7 +1068,7 @@
 							class="hud-mini"
 							data-hud-star={s.id}
 							title={doc?.active === s.id
-								? 'The default screen everyone starts on — click to un-star it, and then nothing shows until a node, a game state or a peer asks for a screen'
+								? 'The default screen everyone starts on. Click to un-star it, and then nothing shows until a node, a game state or a peer asks for a screen'
 								: 'Make this the default screen everyone starts on'} aria-label="Default screen"
 							aria-pressed={doc?.active === s.id}
 							onclick={() => setActiveHudScreen(docKey, doc?.active === s.id ? '' : s.id)}>★</button
@@ -1163,6 +1090,12 @@
 								{#each GAME_STATES as g (g)}<option value={g}>{g}</option>{/each}
 							</select>
 						</label>
+						{#if s.showWhile === 'over'}
+							<div class="hud-showwhile" id="hud-screen-best-{s.id}" title="Adds the round's time and score with this device's best to the finish screen. Left out by itself when the screen already shows a best.">
+								<span>time and best</span>
+								<Toggle checked={s.showBest !== false} onchange={(/** @type {boolean} */ on) => setScreenShowBest(s.id, on)} label="Show time and best" />
+							</div>
+						{/if}
 						<!-- 21-E3: a MENU screen frees the pointer while it is up in play mode -->
 						<label
 							class="hud-showwhile"
@@ -1184,7 +1117,7 @@
 				<button class="hud-add-screen" onclick={addScreen}>＋ Screen</button>
 				<p class="hud-note">
 					A screen shows per PEER: one player can sit on the menu while another plays. ★ marks
-					the one everyone starts on — un-star it and nothing shows until a node, a game state
+					the one everyone starts on. Un-star it and nothing shows until a node, a game state
 					or this peer asks for a screen.
 				</p>
 			</div>
@@ -1340,12 +1273,12 @@
 			<!-- mac-keyboard-path-2: Escape in a field leaves it without committing (it blurred, and so committed) -->
 			<div class="flex flex-col gap-1.5 p-2 text-xs" use:escapeReverts>
 				{#if $hudPickArm}
-					<p class="hud-arm">Click an element on the artboard to bind it. Esc cancels.</p>
+					<p class="hud-arm">{noEsc('Click an element on the artboard to bind it. Esc cancels.')}</p>
 				{/if}
 				{#if !one}
 					<p class="hud-note">
 						{selected.length > 1
-							? selected.length + ' elements selected — drag them together, or pick one to edit.'
+							? selected.length + ' elements selected. Drag them together, or pick one to edit.'
 							: 'Select an element to edit it.'}
 					</p>
 					<!-- E1.7: with nothing selected this pane was ONE line of prose, while the snap
@@ -1393,7 +1326,7 @@
 					</p>
 					<p class="hud-note">
 						Positions are pixels against a {STAGE.w}×{STAGE.h} reference. Your window is
-						{viewW}×{viewH}{ghost.same ? ' — the same shape' : ', a different shape'}; the dashed
+						{viewW}×{viewH}{ghost.same ? ', the same shape' : ', a different shape'}; the dashed
 						outline on the board is where that window ends.
 					</p>
 				{:else}
@@ -1632,6 +1565,9 @@
 	/* E1.3: 1:1 layout, scaled as a whole. transform-origin top-left, so the box maths
 	   above (left/top in stage px) needs no offset. */
 	.hud-stage {
+		/* the page's own font, as the game draws an element with no font of its own: this window's UI font is
+		   another one, wider on Windows, so a label that fits in the game was cut off here */
+		font-family: var(--default-font-family, var(--font-sans));
 		position: absolute;
 		left: 0;
 		top: 0;

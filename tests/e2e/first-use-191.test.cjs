@@ -94,9 +94,9 @@ h.run(async () => {
 	// ---- U the first drop menu, the window, the first gizmo press ---------------------------------------------
 	step = 2;
 	await drop();
-	const item = page.locator('[role="menuitem"]', { hasText: 'Use as reference — on the ground' }).first();
+	const item = page.locator('[role="menuitem"]', { hasText: 'Use as reference, on the ground' }).first();
 	await item.waitFor({ state: 'visible', timeout: 15000 });
-	h.check(true, 'U1 the next drop loads the window: "Use as reference — on the ground" is offered');
+	h.check(true, 'U1 the next drop loads the window: "Use as reference, on the ground" is offered');
 	step = 3;
 	await item.click();
 	await h.eventually(ul, (s) => s.mine === 1 && s.open, 'U2 choosing it adds the image, then the window opens', 15000);

@@ -19,11 +19,15 @@
   import '$lib/troikaFonts.js';
   import { onMount } from 'svelte';
   import { get } from 'svelte/store';
-  import { Canvas } from '@threlte/core';
   // 101 F3: the main renderer comes from the renderer seam (see App.svelte)
-  import { createMainRenderer, MAIN_SHADOW_MAP } from '$lib/render/mainRenderer.js';
+  import MainCanvas from './components/MainCanvas.svelte';
   import Scene from './components/Scene.svelte';
-  import ConfirmModal from './components/menu/ConfirmModalLazy.svelte'; // boot-diet-190: loaded on the first confirm
+  import Lazy from './components/shared/Lazy.svelte'; // 2.0 EDIT-06: every part that loads on first need
+  import { loadConfirmModal, loadGameShellMenu, loadSceneLoadBar } from '$lib/lazyParts';
+  import { loadHeld } from '$lib/play/loadHold.js';
+  import { sceneLoad } from '$lib/sceneLoader';
+  import { sessionHost } from '$lib/connectionState';
+  import { confirmDialog, resolveConfirm } from '$lib/confirmDialog';
   import ContextLostOverlay from './components/ContextLostOverlay.svelte';
   import NoWebGLScreen from './components/NoWebGLScreen.svelte';
   import RenderPausedOverlay from './components/RenderPausedOverlay.svelte';
@@ -38,19 +42,23 @@
   import HudLayer from './components/hud/HudLayer.svelte';
   import PlayNotices from './components/play/PlayNotices.svelte'; // mac-play-notices: what a player must read (no toasts here)
   import LevelTransition from './components/hud/LevelTransition.svelte'; // 93 LP1/LP2
-  import GameShellMenu from './components/hud/GameShellMenuLazy.svelte'; // 92-int: loaded on first need
+  import { isLocked, editorMode } from './stores/sceneStore';
+  import { shellMenu } from '$lib/gameShell';
+  import { titleScreen } from '$lib/gameMenus';
   import CaptionOverlay from './components/play/CaptionOverlay.svelte';
+  import { sectionCutRows } from '$lib/sectionCuts'; // section-cut: the Play slider mounts only while a cut is open to players
   import PlayerColorFilter from './components/play/PlayerColorFilter.svelte';
   import FpsCounter from './components/hud/FpsCounter.svelte';
   import AutoQualityNotice from './components/AutoQualityNotice.svelte';
   import LiveRegions from './components/ui/LiveRegions.svelte';
   import { probeWebGL2, reportNoWebGL } from '$lib/webglSupport.js';
   import { installChunkReload } from '$lib/chunkReload.js';
+  import { installTouchSlider } from '$lib/touchSlider.js';
   import './lib/overloadGuard';
   import './lib/textSelection';
   import { flowPaused } from './stores/flowStore';
   import { initModules, disabledModules } from '$lib/moduleSDK';
-  import { coreModules } from './modules/index.js';
+  import { bootModules } from './modules/boot.js';
   import { startDiagnostics } from '$lib/diagnostics';
   import { startWireErrors } from '$lib/wireErrors';
   import { startErrorReports } from '$lib/errorReports';
@@ -89,8 +97,8 @@
   import { startMaterialTiers } from '$lib/materialTiers.js';
   import { startShaderSync } from '$lib/shaderSync';
   import { startHudSync } from '$lib/hudSync';
-  import { startSequenceSync } from '$lib/sequenceSync';
-  import { startSequencePlayer } from '$lib/sequencePlayer';
+  import { startSequenceSync } from '$lib/sequenceBoot'; // boot-diet-195: sync loads with the first sequence
+  import { startSequencePlayer } from '$lib/sequenceBoot'; // boot-diet-195: the player loads with the first sequence
   import { startHudImages } from '$lib/hudImages';
   import { startGameSync } from '$lib/gameSync';
   import { startGamePresence } from '$lib/gamePresence';
@@ -102,16 +110,20 @@
   // creates the same PeerConnection here, during its own init. An invite hash is read by the
   // constructor exactly as in the app (94-routes A4).
   import { createPeer, PeerConnection } from '$lib/peerHandler.svelte';
-  import { peers } from './stores/appStore';
+  import { peers, waitingForApproval } from './stores/appStore';
+  import { noKeepRunning } from '$lib/sandbox/engine.js';
+  // 116 moderation: a play page never offers Keep running for code the community library removed
+  noKeepRunning();
 
   // before children mount: node components / effects must exist when the runtime first looks them up.
   // Not under the Node prerender (see App.svelte): no module load is attempted there
-  if (typeof window !== 'undefined') initModules(coreModules.filter((mod) => !get(disabledModules).includes(mod.id)));
+  if (typeof window !== 'undefined') initModules(bootModules.filter((mod) => !get(disabledModules).includes(mod.id)));
 
   if (typeof window !== 'undefined' && !get(peers)) peers.set(new PeerConnection(createPeer(), () => {}));
 
   const webglOk = probeWebGL2();
   installChunkReload();
+  onMount(() => installTouchSlider());
 
   onMount(() => {
     startDiagnostics();
@@ -181,7 +193,8 @@
 <EmbedChrome />
 <XrButtons />
 <MadeWithBadge />
-<ConfirmModal />
+<!-- the confirm dialog, on the first question; a load that fails answers the asker false (the cancel path) -->
+<Lazy load={loadConfirmModal} when={!!$confirmDialog} keep close={() => resolveConfirm(false)} />
 <ContextLostOverlay />
 <RenderPausedOverlay />
 <DungeonMinimap />
@@ -193,18 +206,31 @@
 <PlayNotices />
 <!-- 93: the level-change cover, the game's loading screen, the checkpoint flash (LOCAL) -->
 <LevelTransition />
+<!-- a link that only joins a session has no scene file: the loading screen ends at once (the host may still have to let the
+     player in), and the host's objects come after it. They show as the editor's loading line. Only for them: what a scene
+     file still loads far away after the start stays quiet, as before (loadScreen.js). Fetched while the player waits to
+     be let in: once the objects come, the page is too busy to fetch and mount it in time -->
+<Lazy load={loadSceneLoadBar} when={!$loadHeld && !$sceneLoad && (!!$sessionHost || $waitingForApproval.length > 0)} />
 <LiveRegions />
 <AutoQualityNotice />
-<GameShellMenu />
+<!-- the pause menu (its pages, the corner Menu button, the join card, the title over editor Play), the moment a
+     game can want it, so the first Escape finds it loaded -->
+<Lazy
+  load={loadGameShellMenu}
+  when={$isLocked === true || $editorMode === 'interact' || $shellMenu.open || $titleScreen.open}
+  keep
+/>
 <CaptionOverlay />
+<!-- section-cut: players slide the cuts their author left open (local view only) -->
+<Lazy load={() => import('./components/play/SectionCutSlider.svelte')} when={($isLocked === true || $editorMode === 'interact') && $sectionCutRows.some((r) => r.on && r.visitors)} />
 <PlayerColorFilter />
 <FpsCounter />
 
 <div id="viewport" role="region" aria-label="3D viewport" class="viewport">
   {#if webglOk}
-  <Canvas shadows={MAIN_SHADOW_MAP} createRenderer={createMainRenderer}>
+  <MainCanvas>
     <Scene />
-  </Canvas>
+  </MainCanvas>
   {/if}
 </div>
 {#if !webglOk}<NoWebGLScreen />{/if}

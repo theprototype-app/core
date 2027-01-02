@@ -13,7 +13,7 @@
 // proof ran 1000. UPK_REPORT=1 prints the table.
 import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
 import * as THREE from 'three';
-import RAPIER from '@dimforge/rapier3d-compat';
+import * as RAPIER from '../../src/lib/sim/rapierRuntime.js';
 
 let rt = null;
 vi.mock('$lib/physics', () => ({ physicsRuntime: () => rt, playerWorldRuntime: () => rt }));

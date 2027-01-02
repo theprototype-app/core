@@ -59,7 +59,7 @@ h.run(async () => {
 	const st1 = await until(() => status(B), (st) => st.host === C.id && st.joined === true && st.withHost !== false, 60000);
 	h.check(st1?.host === C.id, `status().host is C, the person who remains (${JSON.stringify({ host: st1?.host, joined: st1?.joined, withHost: st1?.withHost, hostAway: st1?.hostAway })})`);
 	h.check(st1?.joined === true && !st1?.hostAway, 'joined, and not paused (status matches: its edits reach C)');
-	h.check((st1?.notices || []).some((n) => /host left — continuing with/.test(n)), 'and it was told why: ' + JSON.stringify((st1?.notices || []).slice(-2)));
+	h.check((st1?.notices || []).some((n) => /host left: continuing with/.test(n)), 'and it was told why: ' + JSON.stringify((st1?.notices || []).slice(-2)));
 	const made = await exec(B, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'AfterHostLeft', position: [0, 0.5, 0] }] });
 	h.check(!!made?.created?.length, 'it builds: ' + JSON.stringify(made).slice(0, 120));
 	const onC = await until(() => objects(C), (o) => o.includes('AfterHostLeft'));

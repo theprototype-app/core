@@ -8,6 +8,7 @@ import { buildSurface, surfaceInstancesOf, maskOf, maskIsEmpty, passesMask, spla
 import { lodObject, releaseOwner } from './lod';
 import { EXPLICIT_MIN_TRIANGLES } from './lodCore';
 import { registerThinMesh, unregisterThinMesh } from './scatterThin';
+import { needWind, windRt } from './wind/windField.js';
 
 // 47 T1 + T2 — HOW A PAINTED / SCATTERED TERRAIN LOOKS, on every peer. A LEAF: three, the
 // scene store and the two pure cores; no history, no peers (terrainPaint.js is the write
@@ -500,6 +501,7 @@ function clearHolder(holder) {
 	releaseOwner(holder); // 47-int: the cells' LOD entries (lod.js holds them until their owner lets go)
 	for (const child of [...holder.children]) {
 		unregisterThinMesh(child);
+		windRt?.stillScatter(child);
 		holder.remove(child);
 		child.dispose?.();
 	}
@@ -848,6 +850,7 @@ function layoutScatter(object, holder, sets) {
 					if (lodded) lodObject(mesh, {}, holder);
 					// 51: far instances thin to this device's budget (draws only — colliders read the set)
 					registerThinMesh(mesh, trianglesOfGeo(part.geometry));
+					if (set.wind) needWind().then((rt) => mesh.parent && rt?.blowScatter(mesh, holder, set.wind, parts.map((q) => q.geometry)));
 				}
 			}
 		});
@@ -969,7 +972,7 @@ export function applyTerrainScatter(uuid, block) {
 
 // ---- remote applier (commandsHandler objectParameters, dynamic import) ----------------
 
-/** @param {any} data an `objectParameters` message with parameter terrainSplat / terrainLayers / terrainScatter */
+/** @param {any} data an `objectparams` message with parameter terrainSplat / terrainLayers / terrainScatter */
 export async function applyRemoteTerrainParam(data) {
 	if (data.parameter === 'terrainSplat') {
 		if (data.bytes == null) return applyTerrainSplat(data.uuid, null);

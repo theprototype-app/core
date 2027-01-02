@@ -60,9 +60,11 @@ export function postState() {
  * @returns {Promise<{pixels: Float32Array | Uint8Array, float: boolean} | {error: string}>}
  */
 export async function renderWithPost(renderer, scene, camera, w, h, entries, hide) {
-	const [{ EffectComposer, RenderPass, CopyPass }, { compilePostStack, disposePostStack, loadN8ao }] = await Promise.all([import('postprocessing'), import('$lib/postEffects')]);
+	const [{ EffectComposer, RenderPass, CopyPass }, { compilePostStack, disposePostStack, loadN8ao, loadFilmLook, needsFilmLook }] = await Promise.all([import('postprocessing'), import('$lib/postEffects')]);
 	// 102-boot-diet-2: N8AO is a lazy chunk; the compile is synchronous, so an AO entry needs it loaded first
 	if (entries.some((/** @type {any} */ e) => e?.kind === 'ao')) await loadN8ao().catch(() => {});
+	// boot-diet-195: so is the film look's (dof, letterbox)
+	if (needsFilmLook(entries)) await loadFilmLook().catch(() => {});
 	const float = !!renderer.extensions?.has?.('EXT_color_buffer_float');
 	const target = createRenderTarget(w, h, { type: float ? THREE.FloatType : THREE.UnsignedByteType, depthBuffer: false });
 	// no renderer at construction: setRenderer would resize the canvas to its own size and switch autoClear off
@@ -80,12 +82,18 @@ export async function renderWithPost(renderer, scene, camera, w, h, entries, hid
 		for (const pass of passes) composer.addPass(pass);
 		composer.inputBuffer.setSize(w, h);
 		composer.outputBuffer.setSize(w, h);
+		// the depth the passes read (ambient occlusion) has its own buffer: left at the canvas size, the copy into it failed
+		// and the shot had no occlusion
+		composer.depthRenderTarget?.setSize(w, h);
 		const alpha = renderer.getContext().getContextAttributes()?.alpha ?? false;
 		for (const pass of passes) {
 			pass.renderToScreen = false;
 			pass.initialize?.(renderer, alpha, THREE.HalfFloatType);
 			pass.setSize?.(w, h);
 		}
+		// the copy pass takes the frame's half float type on when it starts; read as what we made it for, that is an
+		// invalid operation, and the picture stayed black
+		target.texture.type = float ? THREE.FloatType : THREE.UnsignedByteType;
 		for (const instance of compiled.instances) instance.def?.resize?.(instance.object, w, h, dpr);
 		const pixels = float ? new Float32Array(w * h * 4) : new Uint8Array(w * h * 4);
 		const unhide = hide?.();

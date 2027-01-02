@@ -230,6 +230,25 @@ export function leanSchema(schema) {
 }
 
 /**
+ * local-tool-compact (Q22): a schema with its default values taken out — every `default` key, and the default clauses of
+ * its descriptions ("(the default)", "(default 0.5)", ", the default"). Nothing else changes.
+ * @param {any} schema @returns {any}
+ */
+export function withoutDefaults(schema) {
+	if (Array.isArray(schema)) return schema.map(withoutDefaults);
+	if (!schema || typeof schema !== 'object') return schema;
+	/** @type {Record<string, any>} */
+	const out = {};
+	for (const [k, v] of Object.entries(schema)) {
+		if (k === 'default') continue;
+		if (k === 'description' && typeof v === 'string') out[k] = v.replace(/\s*\((?:the )?default\b[^)]*\)/gi, '').replace(/,\s*the default(?=[;,)])/gi, '');
+		else if (k === 'properties' && v && typeof v === 'object') out[k] = Object.fromEntries(Object.entries(v).map(([name, s]) => [name, withoutDefaults(s)]));
+		else out[k] = withoutDefaults(v);
+	}
+	return out;
+}
+
+/**
  * 107b-tier3 — a THIRD-TIER action's schema as the listing carries it: no fields but the ones a consent text describes
  * (confirmId / wait, word for word) and the `required` names. The agent reads what_can_you_do {tool, action} first; the
  * tab checks the call against the full schema either way, and its refusal names that call.
@@ -242,6 +261,34 @@ export function askFirstSchema(schema) {
 		...(consent.length ? { properties: Object.fromEntries(consent.map(([name, p]) => [name, leanSchema(p)])) } : {}),
 		...(Array.isArray(schema?.required) && schema.required.length ? { required: schema.required } : {})
 	};
+}
+
+/**
+ * listing-diet (1.95): a nested object that lists its `properties` drops `"type": "object"`, and an array that lists its
+ * `items` drops `"type": "array"`: the properties / items say it (~2.2 KB of the connector listing). The root keeps its
+ * type (MCP wants an object there), and so does an alternative of an anyOf / oneOf (there the type tells the
+ * alternatives apart), an object with no properties and an array with no items (`{"type": "array"}` is the only thing
+ * that says it). The tab checks every call against the full schema either way.
+ * @param {any} schema @param {boolean} [root] the root, or an anyOf / oneOf alternative: its type stays @returns {any}
+ */
+export function impliedObjects(schema, root = true) {
+	if (Array.isArray(schema)) return schema.map((s) => impliedObjects(s, false));
+	if (!schema || typeof schema !== 'object') return schema;
+	/** @type {Record<string, any>} */
+	const out = {};
+	const implied =
+		!root &&
+		((schema.type === 'object' && schema.properties && typeof schema.properties === 'object' && Object.keys(schema.properties).length > 0) ||
+			(schema.type === 'array' && schema.items && typeof schema.items === 'object' && !Array.isArray(schema.items)));
+	for (const [k, v] of Object.entries(schema)) {
+		if (k === 'type' && implied) continue;
+		if (k === 'properties' && v && typeof v === 'object') out[k] = Object.fromEntries(Object.entries(v).map(([name, s]) => [name, impliedObjects(s, false)]));
+		else if ((k === 'anyOf' || k === 'oneOf') && Array.isArray(v)) out[k] = v.map((s) => impliedObjects(s, true));
+		else if (k === 'items') out[k] = impliedObjects(v, false);
+		else if (k === 'enum' || k === 'required' || k === 'const' || k === 'default' || k === 'description' || k === 'examples') out[k] = v;
+		else out[k] = impliedObjects(v, false);
+	}
+	return out;
 }
 
 /**
@@ -286,4 +333,43 @@ export function shareFields(actions) {
 			}
 		])
 	};
+}
+
+/**
+ * listing-headroom (1.95): a field text the listing already carries is not sent twice. A field whose NAME and
+ * (shortened) text both repeat a field met earlier in the walk is listed bare: its type, enum, required and
+ * structure stay, only the repeated prose goes. `seen` (name -> texts) carries over between calls, so one tool
+ * can be walked against another first (update_objects after create_objects, LIKE_FIELDS). Consent texts stay
+ * whole wherever they repeat (rule 5). The fine schema keeps every text: what_can_you_do {tool} answers it.
+ * @param {any} schema @param {Map<string, Set<string>>} [seen] filled in as it walks @returns {any}
+ */
+export function bareRepeats(schema, seen = new Map()) {
+	/** @param {any} s @returns {any} */
+	const walk = (s) => {
+		if (Array.isArray(s)) return s.map(walk);
+		if (!s || typeof s !== 'object') return s;
+		/** @type {Record<string, any>} */
+		const out = {};
+		for (const [k, v] of Object.entries(s)) {
+			if (k !== 'properties' || !v || typeof v !== 'object' || Array.isArray(v)) {
+				out[k] = walk(v);
+				continue;
+			}
+			out[k] = Object.fromEntries(
+				Object.entries(v).map(([name, f]) => {
+					const text = f?.description;
+					if (typeof text !== 'string' || CONSENT.test(text)) return [name, walk(f)];
+					const texts = seen.get(name) ?? new Set();
+					if (!texts.has(text)) {
+						seen.set(name, texts.add(text));
+						return [name, walk(f)];
+					}
+					const { description: _d, ...rest } = f;
+					return [name, walk(rest)];
+				})
+			);
+		}
+		return out;
+	};
+	return walk(schema);
 }

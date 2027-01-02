@@ -55,8 +55,14 @@ h.run(async () => {
 		"1.1 A anchors B's body to B's walker (feet on the wire, y 0)",
 		8000
 	);
-	const ry = await rootY(A.page, B.id);
-	h.check(ry !== null && Math.abs(ry - 1.7) < 0.05, `1.2 the head A receives is B's WORLD eye (${ry?.toFixed(3)} m, was 0.8 = the local position)`);
+	// the head and the feet arrive in separate updates: on a loaded slot A can still hold a head from the fall
+	// (2.9 m) when the feet already read the floor, so wait for the head to settle; the local position (0.8) never does
+	await until(
+		() => rootY(A.page, B.id),
+		(ry) => ry !== null && Math.abs(ry - 1.7) < 0.05,
+		"1.2 the head A receives is B's WORLD eye (1.7 m; 0.8 would be the local position)",
+		5000
+	);
 	// 1.1's instant is still inside the entry settle: the body comes down from the head anchor and the sole clamp
 	// follows it (probe, both builds: v1.88.1 -3.5 cm at 0.3 s, 0.0 cm from 0.9 s). "Standing" is the settled pose, so
 	// the row waits up to 3 s for it and says how long it took; a sole that stays under the floor still fails

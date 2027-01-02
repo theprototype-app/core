@@ -63,6 +63,9 @@ h.run(async () => {
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1440, height: 900 } } });
 	const page = A.page;
 	await L.installProbes(page);
+	// 2.0 TEMP-19: the game modules load with their scene now; the lock is about what exists once they are in
+	// (Race brings 3 shortcuts and their Settings rows), so load them all first
+	await page.evaluate(() => window.__tp.test.v1.gameModules.ensureAllGameModules());
 
 	// a scene to act on: two boxes, one selected
 	await page.evaluate(() => {

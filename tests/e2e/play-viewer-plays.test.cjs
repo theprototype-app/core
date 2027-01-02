@@ -14,6 +14,8 @@
 //   9  host out of Play: dropped (the 1.89.1 behaviour)
 //  10  still a viewer in Play: move / transformset / create / delete / nodedata / clearscene / gamevarop / peervars
 //  11  pose jump then touch: admitted (ruling Q4)
+//  12  what visitors may click (plan 208 A1): a viewer's rule for the game, its mark on a thing and its click of a marked thing
+//      change nothing on the host; made an editor, the same person sets both
 //  Q2  host + viewer + a third EDITOR C, all in Play: the three agree
 // Raw sends go through B's OWN link to A (`peers.connections[A]`). ROWS=2,5,Q2 runs only those (premise + setup
 // always run).
@@ -299,18 +301,18 @@ h.run(async () => {
 	const joinInPlay = async (P, answer) => {
 		await (await h.openDial(P.page)).fill(A.id);
 		await P.page.getByRole('button', { name: 'Connect', exact: true }).click();
-		const re = new RegExp('^' + answer + '$', 'i');
-		const t0 = Date.now();
-		let clicked = false;
-		while (!clicked && Date.now() - t0 < 30000) {
-			await A.page.waitForTimeout(1000);
-			if (await A.page.locator('#play-join-card').count()) await A.page.locator('#play-join-card button').first().click().catch(() => {});
-			clicked = await A.page.evaluate((src) => {
-				const b = [...document.querySelectorAll('button')].find((x) => new RegExp(src, 'i').test(x.textContent?.trim() || ''));
-				if (b) /** @type {any} */ (b).click();
-				return !!b;
-			}, re.source);
-		}
+		// Play hides the request card's own buttons (a host answers on the pause menu's page), and this suite is about what
+		// happens after the answer: give it through the same call those buttons make
+		await h.eventually(() => A.page.evaluate(() => { let v; window.__tp.test.v1.pendingApprovals.subscribe((x) => (v = x))(); return (v || []).map((c) => c.peerId); }), (v) => v.includes(P.id), `premise: the request of ${P.id} reached the host in Play`, 30000);
+		const clicked = await A.page.evaluate(async ([id, role]) => {
+			const { rolesInfo } = window.__tp.test.v1.cloudHooks;
+			const s = window.__tp.test.v1;
+			const read = (st) => new Promise((r) => st.subscribe(r)());
+			if (!(await read(s.pendingApprovals)).some((c) => c.peerId === id)) return false;
+			s.peerApproval.approvePeer(id);
+			if (role) (await read(rolesInfo))?.setRole?.(id, role);
+			return true;
+		}, [P.id, /editor/i.test(answer) ? 'editor' : null]);
 		h.check(clicked, `premise: the host answered ${P.id}'s join with "${answer}"`);
 		await P.page.waitForTimeout(9000);
 		const deadline = Date.now() + 45000;
@@ -443,6 +445,12 @@ h.run(async () => {
 		await A.page.waitForTimeout(2000);
 		const s1 = await gateStats(A), d1 = await slices();
 		row('4 direct kit asks', d0 === d1 && dr(s0, s1, 'kit-op') === asks.length, `kit document ${d0 === d1 ? 'unchanged' : 'CHANGED ' + d0.slice(0, 120) + ' -> ' + d1.slice(0, 120)}, kit-op +${dr(s0, s1, 'kit-op')} of ${asks.length}`);
+		// roadmap 112: the start rule, a team and a start are the game's; a viewer's ask for any of them is refused
+		const startAsks = [['starts', 'setRule', ['random', 4]], ['starts', 'setTeam', [3, B.id]], ['starts', 'setStart', [{ position: [5, 0, 5], yaw: 0 }, A.id]]];
+		await sendRaw(B, A.id, startAsks.map(([piece, op, args], i) => ({ type: 'kitreq', rid: 'e2e:starts:' + i, piece, op, args, from: B.id })));
+		await A.page.waitForTimeout(2000);
+		const s2 = await gateStats(A), d2 = await slices();
+		row('4 start rule asks', d1 === d2 && dr(s1, s2, 'kit-op') === startAsks.length, `kit document ${d1 === d2 ? 'unchanged' : 'CHANGED ' + d1.slice(0, 120) + ' -> ' + d2.slice(0, 120)}, kit-op +${dr(s1, s2, 'kit-op')} of ${startAsks.length}`);
 	}
 
 	// 5. On Enter by id from 20 m
@@ -580,7 +588,7 @@ h.run(async () => {
 		await sendRaw(B, A.id, [
 			{ type: 'move', uuid: ids.dummy, pos: [0, 9, 0], rot: [0, 0, 0], scale: [1, 1, 1] },
 			{ type: 'transformset', uuid: ids.dummy, pos: [0, 9, 0], rot: [0, 0, 0], scale: [1, 1, 1] },
-			{ type: 'create', command: '/create Box 3 3 3', uuid: '00000000-e2e0-4000-8000-000000000001' },
+			{ type: 'object', made: true, element: { metadata: { version: 4.7, type: 'Object', generator: 'Object3D.toJSON' }, geometries: [{ uuid: '00000000-e2e0-4000-8000-000000000002', type: 'BoxGeometry', width: 3, height: 3, depth: 3 }], materials: [{ uuid: '00000000-e2e0-4000-8000-000000000003', type: 'MeshStandardMaterial', color: 16777215 }], object: { uuid: '00000000-e2e0-4000-8000-000000000001', type: 'Mesh', name: 'Box', layers: 1, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], geometry: '00000000-e2e0-4000-8000-000000000002', material: '00000000-e2e0-4000-8000-000000000003' } } },
 			{ type: 'delete', uuid: ids.dummy2 },
 			{ type: 'nodedata', id: 'count-s1', data: { label: 'Counter', op: 'up', step: 100 }, graphId: 'scene' },
 			{ type: 'gamevarop', rid: 'e2e:gv:1', name: 'hacked', op: 'set', value: 42 },
@@ -685,6 +693,62 @@ h.run(async () => {
 		row('Q2 host + viewer + editor in Play agree', roleC === 'editor' && agree,
 			`C is ${roleC} (B on C: ${roleBonC}, C-B link ${cb}); gemQ by B on A ${v1.A.taken.gemQ === B.id} B ${v1.B.taken.gemQ === B.id} C ${v1.C.taken.gemQ === B.id}; counter +${d('A')}/+${d('B')}/+${d('C')}; score ${v1.A.score}/${v1.B.score}/${v1.C.score}; gates admitted A +${sa1.g.admitted - sa0.g.admitted} C +${sc1.g.admitted - sc0.g.admitted}, refused A ${why(sa0, sa1)} C ${why(sc0, sc1)}`);
 		h.check(h.pageErrors(C).length === 0, 'no page error on C');
+	}
+
+	// 12. what visitors may click: only an editor says it (last: B becomes an editor here)
+	if (want('12')) {
+		const rules = () =>
+			A.page.evaluate(([plain, marked]) => {
+				const s = window.__tp.test.v1;
+				/** @type {any} */ let g, t;
+				s.objectsGroup.subscribe((v) => (g = v))();
+				s.flowTriggers.subscribe((v) => (t = v))();
+				const of = (/** @type {string} */ u) => g.getObjectByProperty('uuid', u)?.userData.visitorClick ?? null;
+				return { game: s.scenePhysics.scenePhysicsState().play?.visitors ?? null, mark: of(plain), marked: of(marked), click: t?.click1?.lastT ?? null };
+			}, [ids.dummy, ids.gemO]);
+		// neither thing may be held by the host: an edit of a thing it has selected is refused for that reason, and a refused
+		// viewer would prove nothing (the last box made stays selected)
+		const held = await A.page.evaluate(() => {
+			/** @type {any} */ let v;
+			window.__tp.test.v1.selectedObjects.subscribe((/** @type {any} */ x) => (v = x))();
+			return [...(v ?? [])].map((o) => o?.uuid ?? o);
+		});
+		console.log(`   REPORT the host has selected: ${JSON.stringify(held)} (Dummy2 = ${ids.dummy2})`);
+		h.check(!held.includes(ids.dummy) && !held.includes(ids.gemO), 'premise: the host holds neither of the two things of row 12');
+		// one thing the maker marked, so the viewer's click is tried on a marked thing and its `null` has a mark to take away
+		await A.page.evaluate((u) => {
+			const s = window.__tp.test.v1;
+			/** @type {any} */ let g;
+			s.objectsGroup.subscribe((v) => (g = v))();
+			g.getObjectByProperty('uuid', u).userData.visitorClick = { v: 1, once: true };
+		}, ids.gemO);
+		const said = async () => {
+			const rule = await A.page.evaluate(() => {
+				const s = window.__tp.test.v1, state = JSON.parse(JSON.stringify(s.scenePhysics.scenePhysicsState()));
+				return { ...state, type: 'scenephysics', play: { ...state.play, visitors: { v: 1, mode: 'marked', reach: 20, wait: 0.2 } }, changedAt: s.sessionClock.sessionNow() + 1 };
+			});
+			await sendRaw(B, A.id, [
+				rule,
+				{ type: 'objectparams', parameter: 'visitorClick', uuid: ids.dummy, visitorClick: { v: 1 } },
+				{ type: 'objectparams', parameter: 'visitorClick', uuid: ids.gemO, visitorClick: null }
+			]);
+			await A.page.waitForTimeout(2000);
+		};
+		const r0 = await rules();
+		await said();
+		await sendRaw(B, A.id, [{ type: 'nodetrigger', id: 'click1', t: 'NOW', other: 'player', obj: ids.gemO }]);
+		await A.page.waitForTimeout(1000);
+		const r1 = await rules();
+		row('12 a viewer sets no rule for clicks and cannot click', r0.game === null && r0.marked?.once === true && JSON.stringify(r1) === JSON.stringify(r0), `host before ${JSON.stringify(r0)}, after ${JSON.stringify(r1)}`);
+		await A.page.evaluate((id) => {
+			/** @type {any} */ let ri;
+			window.__tp.test.v1.cloudHooks.rolesInfo.subscribe((v) => (ri = v))();
+			ri.setRole(id, 'editor');
+		}, B.id);
+		await until(() => roleOf(A, B.id), (v) => v === 'editor', 10000);
+		await said();
+		const r2 = await rules();
+		row('12b the same person as an editor sets both', r2.game?.mode === 'marked' && JSON.stringify(r2.mark) === '{"v":1}' && r2.marked === null, `role ${await roleOf(A, B.id)}, host ${JSON.stringify(r2)}`);
 	}
 
 	for (const P of [A, B]) h.check(h.pageErrors(P).length === 0, `no page error on ${P.id}`);

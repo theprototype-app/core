@@ -192,6 +192,16 @@ export function isHeadsetUA(ua) {
 	return /OculusBrowser|Quest|Pico|VRShell|Wolvic|Vive/i.test(String(ua ?? ''));
 }
 
+/**
+ * Whether the start card leads with Enter VR (when the device can do it at all). A headset browser
+ * does; a phone or tablet does not, although Chrome on Android reports immersive-vr: there a flat
+ * Play comes first and Enter VR stays as the second choice. A desktop (PC VR) keeps Enter VR first.
+ * @param {string} ua
+ */
+export function vrLeadsStartCard(ua) {
+	return isHeadsetUA(ua) || !/Android|iPhone|iPad|iPod/i.test(String(ua ?? ''));
+}
+
 /** The source width each tier caps at (an upload bigger than this is box-filtered down) */
 export const TIER_MAX_WIDTH = { full: 1024, low: 512 };
 

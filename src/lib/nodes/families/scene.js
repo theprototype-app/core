@@ -3,19 +3,20 @@
 // used to live elsewhere: `sockets` (flowSockets OUTPUT / INPUT / OUTPUT_HANDLES), `card` (the
 // Nodes.svelte component key) and `eval` (evalNodeBody's case; runtime helpers come in as `rt`).
 // A LEAF: nothing here imports the runtime. Adding a node = one entry in this file.
+import * as shared from '../evalShared.js';
+import { CORE_NODE_VERSIONS } from '../nodeVersions.js'; // 2.0: per-node versions (the steps live there, a leaf)
 
 /** @type {import('../registry.js').NodeFamily} */
 export default {
 	group: 'Scene',
 	nodes: [
 		{
-			type: 'objectselector', label: 'Object Selector', defaults: { selected: '-None-' },
-			// 102b-flows: what it picks — absent (`legacy`) = the one `selected` object, every saved selector
+			type: 'objectselector', label: 'Object Selector', ...CORE_NODE_VERSIONS.objectselector, defaults: { selected: '-None-', pick: 'object' },
+			// 102b-flows: what it picks: 'object' = the one `selected` object (a selector from before the key gets it written, its v1 step)
 			params: [
-				{ key: 'pick', kind: 'select', options: ['object', 'tag', 'group', 'name'], legacy: 'object' },
+				{ key: 'pick', kind: 'select', options: ['object', 'tag', 'group', 'name'] },
 				{ key: 'match', kind: 'text', maxLength: 120, doc: 'tag: a tag; group: a group uuid; name: a glob (Star*, ? = one character, no * = contains)' }
 			],
-			note: 'Pick by tag, group or name: effects act on every match, a trigger fires for any (Fired Object says which).',
 			sockets: { out: 'object', in: { _default: 'effect' } },
 			card: 'ObjectSelectorNode',
 			eval(node, { d }, rt) {
@@ -34,7 +35,6 @@ export default {
 			label: 'Fired Object',
 			defaults: {},
 			inputs: ['trigger'],
-			note: 'The object the wired trigger fired for last.',
 			sockets: { out: 'object', in: { trigger: 'event' } },
 			card: 'AnimationNode',
 			eval(node, { allEdges }, rt) {
@@ -53,6 +53,7 @@ export default {
 			// CL-C: live speed readout
 			sockets: { out: 'number', in: { target: 'object' } },
 			// CL-C
+			flags: ['needsPhysics'],
 			card: 'VelocityNode',
 			eval(node, { input, ctx }, rt) {
 				// CL-C: live speed (m/s) of the wired object (or the graph owner).
@@ -61,6 +62,101 @@ export default {
 				const target = input('target', null) || rt.implicitOwnerOf(node);
 				return typeof target === 'string' && ctx && ctx.speed ? ctx.speed(target) : 0;
 			}
+		},
+		// the air where an object stands: a windmill's speed, a weather vane's heading, a gust as an event (compare it)
+		{
+			type: 'readwind',
+			label: 'Read Wind',
+			defaults: {},
+			inputs: ['target'],
+			inputLabels: { target: 'target object' },
+			sockets: { out: 'number', in: { target: 'object' }, outHandles: { direction: 'number', vector: 'vector3' } },
+			card: 'AnimationNode',
+			eval(node, { input, time }, rt) {
+				const target = input('target', null) || rt.implicitOwnerOf(node);
+				const e = typeof target === 'string' ? rt.sceneObjects?.getObjectByProperty('uuid', target)?.matrixWorld?.elements : undefined;
+				return rt.windNow()?.readWind(e, rt.effectTime(time)) ?? { __default: 0, __handles: { direction: 0, vector: [0, 0, 0] } };
+			}
+		},
+		// a cloth came apart (the runtime half of these two is lazy: softbody/tearNodes.js)
+		{
+			type: 'ontear',
+			label: 'On Tear',
+			defaults: { pulse: 0.3, when: 'first' },
+			params: [{ key: 'when', kind: 'select', options: ['first', 'every', 'piece'] }],
+			sockets: { out: 'event', outHandles: { torn: 'number' } },
+			card: 'AnimationNode',
+			eval: (node, at, rt) => ({ ...shared.evalSensorEdge(node, at, rt), __handles: { torn: rt.softNow()?.tornShare.get(node.id) ?? 0 } })
+		},
+		// the other way round: a node tears it
+		{
+			type: 'tearcloth',
+			label: 'Tear Cloth',
+			defaults: { how: 'seam' },
+			inputs: ['trigger', 'target', 'blade'],
+			params: [{ key: 'how', kind: 'select', options: ['seam', 'down', 'across', 'strips', 'blade'] }],
+			sockets: { out: 'effect', in: { trigger: 'event', target: 'object', blade: 'object' } },
+			flags: ['directTarget'],
+			card: 'AnimationNode'
+		},
+		// a thing broke, and the other way round (their runtime half is lazy too: breaking/breakNodes.js)
+		{
+			type: 'onbreak',
+			label: 'On Break',
+			defaults: { pulse: 0.3, when: 'first' },
+			params: [{ key: 'when', kind: 'select', options: ['first', 'every', 'gone'] }],
+			sockets: { out: 'event', outHandles: { broken: 'number', place: 'vector3' } },
+			card: 'AnimationNode',
+			eval(node, at, rt) {
+				const b = rt.softNow()?.brokenShare.get(node.id);
+				return { ...shared.evalSensorEdge(node, at, rt), __handles: { broken: b?.share ?? 0, place: b?.at ?? [0, 0, 0] } };
+			}
+		},
+		{
+			type: 'break',
+			label: 'Break',
+			defaults: { how: 'all', radius: 0.5 },
+			inputs: ['trigger', 'target', 'at'],
+			params: [
+				{ key: 'how', kind: 'select', options: ['all', 'place', 'mend'] },
+				{ key: 'radius', kind: 'range', min: 0.05, max: 10, step: 0.05 }
+			],
+			sockets: { out: 'effect', in: { trigger: 'event', target: 'object', at: 'vector3', radius: 'number' } },
+			flags: ['directTarget'],
+			card: 'AnimationNode'
+		},
+		// how taut a rope is: a bell pull, a mooring that strains, a tripwire (compare it)
+		{
+			type: 'readrope',
+			label: 'Read Rope',
+			defaults: {},
+			inputs: ['target'],
+			inputLabels: { target: 'rope' },
+			note: '0 = its ends are together, 1 = pulled straight; span is the metres between them.',
+			sockets: { out: 'number', in: { target: 'object' }, outHandles: { span: 'number', length: 'number' } },
+			card: 'AnimationNode',
+			eval(node, { input }, rt) {
+				const target = input('target', null) || rt.implicitOwnerOf(node);
+				const s = typeof target === 'string' ? rt.softNow()?.ropePull(rt.sceneObjects, rt.sceneObjects?.getObjectByProperty('uuid', target)) : null;
+				return { __default: s?.pull ?? 0, __handles: { span: s?.span ?? 0, length: s?.length ?? 0 } };
+			}
+		},
+		// the wind of the whole scene from logic (a storm that starts, a slider): over the scene's own wind while it is
+		// on. State, not a press, so someone who joins later has the same wind
+		{
+			type: 'setwind',
+			label: 'Set Wind',
+			defaults: { strength: 8, direction: 0, gust: 0.5, enabled: true },
+			inputs: ['enabled'],
+			inputLabels: { enabled: 'on' },
+			params: [
+				{ key: 'strength', kind: 'range', min: 0, max: 40, step: 0.5, doc: 'm/s (3 a breeze, 8 windy, 14 strong, 24 a storm)' },
+				{ key: 'direction', kind: 'range', min: -180, max: 180, step: 1, doc: 'degrees it blows toward: 0 = +x, 90 = -z' },
+				{ key: 'gust', kind: 'range', min: 0, max: 1, step: 0.05 },
+				{ key: 'enabled', kind: 'toggle', label: 'on' }
+			],
+			sockets: { out: 'effect', in: { strength: 'number', direction: 'number', gust: 'number', enabled: 'boolean' } },
+			card: 'AnimationNode'
 		},
 		// B6: the numbers a rule graph asks for — how tall is this, where is its
 		// top. From colliderSpecOf, the same spec physics builds the body from.
@@ -116,10 +212,10 @@ export default {
 			},
 			inputs: ['trigger', 'at', 'source', 'position'],
 			inputLabels: {
-				at: 'at — offset from the template (wire a Vector 3)',
+				at: 'at: offset from the template (wire a Vector 3)',
 				// 31: a PLACE (the On Clap point) wins over the offset
-				position: 'place — copies land exactly here (e.g. an On Clap point)',
-				source: 'template — the object copies are made from'
+				position: 'place: copies land exactly here (e.g. an On Clap point)',
+				source: 'template: the object copies are made from'
 			},
 			// `count`/`maxAlive` are CLAMPED again in spawner.js (20 and 200): a param is
 			// an authored value, never a limit — a peer's edited node arrives as data.
@@ -130,7 +226,6 @@ export default {
 				{ key: 'spread', kind: 'range', min: 0, max: 5, step: 0.1 }
 			],
 			// the two things that WILL be reported otherwise
-			note: 'Copies exist only while the simulation runs — never saved. The host spawns; every peer receives the copy.',
 			// B7: a spawner's Object Selector names the TEMPLATE it copies, not a target it
 			// writes to — but the channel is the same one, so no coercion table change
 			// B7: `source` is the alternative to an Object Selector edge (impulse's `target`
@@ -154,10 +249,10 @@ export default {
 			defaults: { size: 0.4, depth: 0.3, lifetime: 10, cap: 64 },
 			inputs: ['trigger', 'source', 'target', 'point', 'normal'],
 			inputLabels: {
-				source: 'look — a Decal object to copy the image, tint and opacity from',
-				target: 'on — the object to mark (default: what the wired On Impact hit)',
-				point: 'at — a world point (default: where the wired On Impact touched)',
-				normal: 'facing — the surface direction at that point (default: up)'
+				source: 'look: a Decal object to copy the image, tint and opacity from',
+				target: 'on: the object to mark (default: what the wired On Impact hit)',
+				point: 'at: a world point (default: where the wired On Impact touched)',
+				normal: 'facing: the surface direction at that point (default: up)'
 			},
 			params: [
 				{ key: 'size', kind: 'range', min: 0.05, max: 5, step: 0.05, label: 'size (m)' },
@@ -165,9 +260,56 @@ export default {
 				{ key: 'lifetime', kind: 'range', min: 0, max: 600, step: 1, label: 'seconds (0 = for the run)' },
 				{ key: 'cap', kind: 'range', min: 1, max: 64, step: 1, label: 'most at once (oldest go)' }
 			],
-			note: 'Marks exist only while the game runs. The peer running physics stamps; everyone sees the same marks.',
 			sockets: { out: 'effect', in: { trigger: 'event', source: 'object', target: 'object', point: 'vector3', normal: 'vector3' } },
 			card: 'AnimationNode'
+		},
+		// THE STORM: Lightning strikes a place, Set Storm turns the weather for this Play, On Lightning listens to it.
+		// Every device draws from the one replicated stamp (or works the storm's own strikes out): nothing new is sent.
+		{
+			type: 'lightning',
+			label: 'Lightning',
+			defaults: { distance: 300, thunder: 0.9, color: '#cfd8ff' },
+			inputs: ['trigger', 'target', 'position'],
+			inputLabels: {
+				target: 'object it strikes',
+				position: 'world point'
+			},
+			params: [
+				{ key: 'distance', kind: 'range', min: 20, max: 5000, step: 10, label: 'how far (m)' },
+				{ key: 'thunder', kind: 'range', min: 0, max: 1, step: 0.05 },
+				{ key: 'color', kind: 'color' }
+			],
+			sockets: { out: 'effect', in: { trigger: 'event', target: 'object', position: 'vector3' } },
+			aliases: ['bolt', 'thunder', 'strike'],
+			card: 'AnimationNode',
+			fire: { gate: 'seen', run: (node, { data, stamp }, rt) => rt.runStorm(node, data, stamp) }
+		},
+		{
+			type: 'setstorm',
+			label: 'Set Storm',
+			defaults: { storm: 'rolling' },
+			inputs: ['trigger'],
+			params: [{ key: 'storm', kind: 'select', options: ['off', 'distant', 'rolling', 'violent', 'scene'] }],
+			sockets: { out: 'effect', in: { trigger: 'event' } },
+			aliases: ['storm'],
+			card: 'AnimationNode',
+			fire: { gate: 'seen', run: (node, { data, stamp }, rt) => rt.runStorm(node, data, stamp) }
+		},
+		{
+			type: 'onlightning',
+			label: 'On Lightning',
+			defaults: { on: 'flash', within: 0, pulse: 0.3 },
+			params: [
+				{ key: 'on', kind: 'select', options: ['flash', 'thunder'] },
+				{ key: 'within', kind: 'number', min: 0, max: 5000, step: 10, label: 'within (m, 0 = any)' }
+			],
+			sockets: { out: 'event' },
+			aliases: ['onthunder', 'onstrike'],
+			schedule: { beat: 'storm' },
+			card: 'AnimationNode',
+			eval(node, { ctx, time, d }, rt) {
+				return rt.pulseAt(rt.scheduledFireAt(node, null, ctx), time, rt.num(d.pulse ?? 0.3));
+			}
 		}
 	]
 };

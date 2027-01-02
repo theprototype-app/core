@@ -52,9 +52,6 @@ export function loadAnalyzer() {
 		}));
 }
 
-/** has app.js loaded? */
-export const behavioursLoaded = () => !!mod;
-
 /** flowRuntime: what to do with the module once it is in (runs at once when it already is) @param {(m: any) => void} fn */
 export function onBehavioursLoad(fn) {
 	starter = fn;
@@ -80,6 +77,12 @@ export function loadBehaviours() {
 			console.warn('behaviours failed to load', error);
 			return null;
 		}));
+}
+
+/** flow-text-newlines: is app.js on its way in (asked for, not in yet)? The agent's status says "loading" then, not
+ * "not in this build", and the bridge waits for it before its first tool list @returns {boolean} */
+export function behavioursLoading() {
+	return !!loading && !mod;
 }
 
 /** does a list of flow nodes hold a behaviour? (flowRuntime's graph watch) @param {Iterable<any>} nodes */

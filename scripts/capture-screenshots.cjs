@@ -39,12 +39,12 @@ const OUT = path.join(__dirname, '../.github/assets');
 	const page = await ctx.newPage();
 	page.on('pageerror', (e) => console.log('PAGEERROR: ' + e.message.split('\n')[0]));
 	await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
-	await page.waitForFunction(() => window.__stores && !!window.__stores.moduleSDK, { timeout: 40000 });
+	await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, { timeout: 40000 });
 	await page.waitForTimeout(3000);
 
 	async function shotEarly(name, locator) {
 		await page.evaluate(() => {
-			const s = window.__stores;
+			const s = window.__tp?.test.v1;
 			s.toastStore.set([]);
 			s.notifications.set([]);
 			s.notificationsUnread.set(0);
@@ -57,17 +57,17 @@ const OUT = path.join(__dirname, '../.github/assets');
 	}
 
 	// ---- welcome overlay FIRST, over the clean default viewport --------------
-	await page.evaluate(() => window.__stores.whatsNew.openWelcome());
+	await page.evaluate(() => window.__tp.test.v1.whatsNew.openWelcome());
 	await page.waitForTimeout(900);
 	await shotEarly('welcome.jpg');
-	await page.evaluate(() => window.__stores.whatsNew.closeWelcome());
+	await page.evaluate(() => window.__tp.test.v1.whatsNew.closeWelcome());
 	await page.waitForTimeout(400);
 
 	// ---- build a scene worth looking at ------------------------------------
-	await page.evaluate(() => window.__stores.environment.setEnvironment('daylight', 1.05));
+	await page.evaluate(() => window.__tp.test.v1.environment.setEnvironment('daylight', 1.05));
 	await page.waitForTimeout(800);
 	await page.evaluate(() => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		const cmd = (c) => s.commandsHandler.sceneCommand(c);
 		cmd('/create terrain 60 60');
 		cmd('/create box 3 3 3');
@@ -81,7 +81,7 @@ const OUT = path.join(__dirname, '../.github/assets');
 	await page.waitForTimeout(1500);
 	// spread them out + settle the camera (local-only tweak, no replication needed)
 	await page.evaluate(() => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		let group;
 		s.objectsGroup.subscribe((g) => (group = g))();
 		const spots = [
@@ -111,7 +111,7 @@ const OUT = path.join(__dirname, '../.github/assets');
 	async function shot(name, locator) {
 		// transient toasts / unread badges are noise in a screenshot
 		await page.evaluate(() => {
-			const s = window.__stores;
+			const s = window.__tp?.test.v1;
 			s.toastStore.set([]);
 			s.notifications.set([]);
 			s.notificationsUnread.set(0);
@@ -124,13 +124,13 @@ const OUT = path.join(__dirname, '../.github/assets');
 	}
 
 	// 1. hero — the app as you meet it, object list open so it reads as an editor
-	await page.evaluate(() => window.__stores.objectListClose.set(false));
+	await page.evaluate(() => window.__tp.test.v1.objectListClose.set(false));
 	await page.waitForTimeout(900);
 	await shot('hero.jpg');
 
 	// 2. flow editor with a small graph (object list closed so it doesn't overlap)
 	await page.evaluate(() => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		s.objectListClose.set(true);
 		const mk = (id, type, x, y, data) => s.nodesHandler.createFlowNode({ id, type, position: { x, y }, data: data || {} });
 		mk('shot-time', 'time', 340, 60, {});
@@ -151,7 +151,7 @@ const OUT = path.join(__dirname, '../.github/assets');
 	await shot('flow.jpg');
 
 	// 3. what's new
-	await page.evaluate(() => window.__stores.whatsNew.openWhatsNew());
+	await page.evaluate(() => window.__tp.test.v1.whatsNew.openWhatsNew());
 	await page.waitForTimeout(900);
 	await shot('whats-new.png', '#whats-new-window');
 

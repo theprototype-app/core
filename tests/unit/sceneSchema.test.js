@@ -361,13 +361,13 @@ describe('wireValidate rows use the schema verdicts', async () => {
 		expect(validateWireMessage({ type: 'object', element: mesh({ geometries: [{ uuid: 'g', type: 'BoxGeometry', widthSegments: 1e6, heightSegments: 1e6 }] }) })).toBe(false);
 		expect(validateWireMessage({ type: 'object', element: {}, uuids: ['a'] })).toBe(true);
 	});
-	it('objectParameters materials: refused unless it is a slot list', () => {
+	it('objectparams materials: refused unless it is a slot list', () => {
 		const ok = { materials: [{ uuid: 'a', type: 'MeshBasicMaterial' }], textures: [], images: [] };
-		expect(validateWireMessage({ type: 'objectParameters', parameter: 'materials', uuid: 'u', payload: ok })).toBe(true);
-		expect(validateWireMessage({ type: 'objectParameters', parameter: 'materials', uuid: 'u', payload: 'junk' })).toBe(false);
-		expect(validateWireMessage({ type: 'objectParameters', parameter: 'materials', uuid: 'u', payload: { materials: [] } })).toBe(false);
-		expect(validateWireMessage({ type: 'objectParameters', parameter: 'materials', uuid: 'u', payload: { materials: [1] } })).toBe(false);
-		expect(validateWireMessage({ type: 'objectParameters', parameter: 'materials', payload: ok })).toBe(false);
+		expect(validateWireMessage({ type: 'objectparams', parameter: 'materials', uuid: 'u', payload: ok })).toBe(true);
+		expect(validateWireMessage({ type: 'objectparams', parameter: 'materials', uuid: 'u', payload: 'junk' })).toBe(false);
+		expect(validateWireMessage({ type: 'objectparams', parameter: 'materials', uuid: 'u', payload: { materials: [] } })).toBe(false);
+		expect(validateWireMessage({ type: 'objectparams', parameter: 'materials', uuid: 'u', payload: { materials: [1] } })).toBe(false);
+		expect(validateWireMessage({ type: 'objectparams', parameter: 'materials', payload: ok })).toBe(false);
 	});
 	it('the verdicts edit nothing', () => {
 		const el = mesh({ extra: 1 });

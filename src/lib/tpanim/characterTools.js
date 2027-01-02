@@ -3,7 +3,7 @@
 // assets are the same dynamic imports clipAssets / the Animation window already make), so no new chunk file.
 //
 // NO NEW MESSAGE, NO NEW HISTORY KIND — every write is the editor's own path:
-//   · pose      = a humanoid .tpanim (poseCore.js) written by clipEdit.saveClip + ONE setClipRefs (one `objectParameters
+//   · pose      = a humanoid .tpanim (poseCore.js) written by clipEdit.saveClip + ONE setClipRefs (one `objectparams
 //                 'clipRefs'` message, one `clipRefs` undo entry) + setAnimationState: a 1.84 peer binds it through the
 //                 roadmap 57 path like any clip file. Refused BEFORE anything is written when a joint is unknown, the
 //                 character is not a mapped humanoid, the name belongs to a clip that is not a pose, or the model is
@@ -12,9 +12,15 @@
 //                 or a clip file as a ref).
 //   · locomotion= the Animation states window's Locomotion preset (that window now calls this one), inside ONE batch.
 //   · joints    = a read: the humanoid joints, what rest looks like, the clips.
+//   · motion    = (card motion clip) a pose over time: several keys in one humanoid .tpanim, the same write as pose;
+//                 a motion call on its own earlier motion clip edits its keys by time.
+//   · creature  = every clip of an animal on four legs, made from its own skeleton (creatureFit.js), plus the Animation
+//                 states graph that ties them together: clip files, one setClipRefs and one setAnimGraph in ONE batch.
 
 import { get } from 'svelte/store';
-import { objectsGroup } from '../../stores/sceneStore';
+import { Vector3 } from 'three';
+import { refProblem } from '../ai/objectRefScene.js';
+import { objectsGroup, lockedObjects } from '../../stores/sceneStore';
 import {
 	animatedObjects,
 	clipRefsOf,
@@ -23,12 +29,13 @@ import {
 	setAnimationState,
 	setAnimGraph,
 	hasAnimatedImport,
-	animatedImportPayload,
-	MAX_SAVED_BYTES,
-	threeClipOf
+	threeClipOf,
+	restRowsOf,
+	restPoseOf
 } from '../animatedImports';
-import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '../history';
-import { restOf, checkJoints, buildPoseClip, poseOfClip, jointFacts, POSE_CLIP } from './poseCore.js';
+import { busyRefusal } from '../busyMarkers.js';
+import { beginHistoryBatch, endHistoryBatch, historyBatchOpen, keepHistoryTag } from '../history';
+import { restOf, checkJoints, buildPoseClip, poseOfClip, jointFacts, POSE_CLIP, checkMotionKeys, buildMotionClip, motionOfClip, MOTION_CLIP } from './poseCore.js';
 import { saveClip } from './clipEdit.js';
 
 /** a top-level object by uuid or exact name (then any case) @param {any} want */
@@ -49,7 +56,7 @@ const label = (root) => '"' + (root?.name || 'the model') + '"';
  */
 async function humanoid(want) {
 	const root = rootOf(want);
-	if (!root) return { error: 'no object "' + String(want ?? '').slice(0, 60) + '" — pass its uuid (list_scene) or exact name' };
+	if (!root) return { error: refProblem(want) };
 	if (!hasAnimatedImport(root.uuid))
 		return { error: label(root) + ' is not a rigged character (no skeleton). Named parts of a model: animate_parts {object, clip, tracks}; joints of a built object: rig.' };
 	const hr = await import('../humanoid/humanoidRig.js');
@@ -58,24 +65,6 @@ async function humanoid(want) {
 	if (!h.ok)
 		return { error: label(root) + "'s skeleton is not mapped as a humanoid yet (missing " + h.missing.join(', ') + '): the person fixes the map in Inspector ▸ Character. Its bones can still be keyed by name: animate_parts {object, clip, tracks: [{part: <bone>, keys}]}.' };
 	return { root, h, hr };
-}
-
-/**
- * The size refusal: a model over the bytes a scene saves it with (and that is not a pack piece, which saves by
- * reference) would lose its pose on a reload. null = fine.
- * @param {any} root
- */
-export function sizeRefusal(root) {
-	const bytes = /** @type {any} */ (animatedImportPayload(root.uuid));
-	const n = Number(bytes?.byteLength) || 0;
-	if (root.userData?.animRef?.path || n <= MAX_SAVED_BYTES) return null;
-	const mb = (/** @type {number} */ x) => Math.round((x / 1048576) * 10) / 10 + ' MB';
-	return {
-		error: label(root) + ' is ' + mb(n) + ', over the ' + mb(MAX_SAVED_BYTES) + ' a scene saves a rigged model with: a pose on it would not come back after a reload. Nothing was changed.',
-		refused: true,
-		size: n,
-		limit: MAX_SAVED_BYTES
-	};
 }
 
 /** `rig` limit constraints on the joints this pose named @param {any} root @param {Record<string, string>} map @param {string[]} bones */
@@ -105,12 +94,10 @@ export async function poseCharacter(spec) {
 	if ('error' in got) return got;
 	const { root, h, hr } = got;
 	const snap = hr.restSnapshotOf(root.uuid);
-	if (!snap) return { error: label(root) + ' has no rest pose recorded yet — try again once it has loaded' };
+	if (!snap) return { error: label(root) + ' has no rest pose recorded yet. Try again once it has loaded' };
 	const rest = restOf(snap);
 	const check = checkJoints(spec.joints, h.map, rest.bones);
 	if (!check.ok) return { error: 'nothing was posed: ' + check.errors.join('; '), joints: jointFacts(rest, h.map).joints };
-	const big = sizeRefusal(root);
-	if (big) return big;
 	const name = String(spec.clip || POSE_CLIP).trim().slice(0, 80) || POSE_CLIP;
 	const ref = clipRefsOf(root).find((r) => r.name === name);
 	if (!ref && clipInfo(root.uuid).some((c) => c.name === name))
@@ -120,15 +107,14 @@ export async function poseCharacter(spec) {
 	if (ref && spec.reset !== true) {
 		const { loadClip } = await import('./clipAssets.js');
 		const tp = await loadClip(ref.hash);
-		if (!tp) return { error: 'the clip "' + name + '" on ' + label(root) + ' is still arriving from a peer — try again in a moment, or reset: true to start from rest' };
+		if (!tp) return { error: 'the clip "' + name + '" on ' + label(root) + ' is still arriving from a peer. Try again in a moment, or reset: true to start from rest' };
 		prev = poseOfClip(tp);
 		if (!prev) return { error: '"' + name + '" on ' + label(root) + ' is a motion clip, not a pose: name the pose something else (clip), or reset: true to replace it' };
 	}
 	const built = buildPoseClip(rest, check.specs, { name, prev });
 	const saved = await saveClip(built.tp, (root.name ? root.name + ' - ' : '') + name);
 	if (!saved) return { error: 'the pose could not be written to the Explorer' };
-	const refs = clipRefsOf(root).filter((r) => r.name !== name);
-	setClipRefs(root.uuid, [...refs, { hash: saved.hash, name }]);
+	setClipRefs(root.uuid, withNewFile(root, name, saved.hash, spec.reset === true));
 	if (spec.play !== false) setAnimationState(root.uuid, { clip: name, playing: true, ...(Number(spec.fade) > 0 ? { fade: Math.min(5, Number(spec.fade)) } : {}) });
 	const limits = limitsOn(root, h.map, [...check.specs.keys()]);
 	return {
@@ -141,6 +127,70 @@ export async function poseCharacter(spec) {
 		posed: built.posed,
 		...(limits.length ? { limits, limitNote: 'A rig limit on these joints still holds them inside its range every frame.' } : {}),
 		note: 'One clip on ' + label(root) + ' (Animation panel ▸ ' + name + '), saved with the scene; every peer sees it. ' + (spec.play === false ? 'Not playing yet.' : 'It is playing now.') + ' Another pose call with the same clip changes the named joints and keeps the rest.'
+	};
+}
+
+/**
+ * The model's clip list with a clip's new file in it. The clip keeps what was set on it (speed, layer, weight, mask):
+ * a second call on it changes the keys only. `fresh` = started again, so with nothing set.
+ * @param {any} root @param {string} name @param {string} hash @param {boolean} fresh @param {boolean} [loop]
+ */
+function withNewFile(root, name, hash, fresh, loop) {
+	const refs = clipRefsOf(root);
+	/** @type {any} */
+	const next = { ...(fresh ? {} : refs.find((r) => r.name === name)), hash, name };
+	if (loop === false) next.loop = false;
+	else if (loop) delete next.loop;
+	return [...refs.filter((r) => r.name !== name), next];
+}
+
+/**
+ * motion: a character MOTION by joint name (a wave, a nod, a jump): keys of poses over time, kept as one clip on the
+ * character, played on every peer. The same write as pose; checked whole before anything is written.
+ * @param {any} spec {object, keys: [{t, joints, ease}], clip?, reset?, loop?, play?, fade?}
+ */
+export async function animateCharacter(spec) {
+	const got = await humanoid(spec?.object);
+	if ('error' in got) return got;
+	const { root, h, hr } = got;
+	const snap = hr.restSnapshotOf(root.uuid);
+	if (!snap) return { error: label(root) + ' has no rest pose recorded yet. Try again once it has loaded' };
+	const rest = restOf(snap);
+	const check = checkMotionKeys(spec.keys, h.map, rest.bones);
+	if (!check.ok) return { error: 'nothing was written: ' + check.errors.slice(0, 8).join('; '), joints: jointFacts(rest, h.map).joints };
+	const name = String(spec.clip || MOTION_CLIP).trim().slice(0, 80) || MOTION_CLIP;
+	const ref = clipRefsOf(root).find((r) => r.name === name);
+	if (!ref && clipInfo(root.uuid).some((c) => c.name === name))
+		return { error: label(root) + ' already has its own clip "' + name + '" (from its file or an applied clip): name the motion something else (clip)' };
+	/** @type {ReturnType<typeof motionOfClip>} */
+	let prev = null;
+	if (ref && spec.reset !== true) {
+		const { loadClip } = await import('./clipAssets.js');
+		const tp = await loadClip(ref.hash);
+		if (!tp) return { error: 'the clip "' + name + '" on ' + label(root) + ' is still arriving from a peer. Try again in a moment, or reset: true to start again' };
+		prev = motionOfClip(tp);
+		if (!prev) return { error: '"' + name + '" on ' + label(root) + ' is not a motion made by this action (a pose or a clip file): name the motion something else (clip), or reset: true to replace it' };
+	}
+	const loop = typeof spec.loop === 'boolean' ? spec.loop : spec.reset === true || ref?.loop !== false; // not said: as it was set
+	const built = buildMotionClip(rest, check.keys, { name, prev, loop });
+	if ('error' in built) return { error: 'nothing was written: ' + built.error };
+	const saved = await saveClip(built.tp, (root.name ? root.name + ' - ' : '') + name);
+	if (!saved) return { error: 'the motion could not be written to the Explorer' };
+	setClipRefs(root.uuid, withNewFile(root, name, saved.hash, spec.reset === true, loop));
+	if (spec.play !== false) setAnimationState(root.uuid, { clip: name, playing: true, ...(Number(spec.fade) > 0 ? { fade: Math.min(5, Number(spec.fade)) } : {}) });
+	const limits = limitsOn(root, h.map, [...new Set(check.keys.flatMap((k) => [...k.specs.keys()]))]);
+	return {
+		ok: true,
+		uuid: root.uuid,
+		object: root.name,
+		clip: name,
+		hash: saved.hash,
+		seconds: built.duration,
+		keys: built.keys,
+		allKeys: built.tp.provenance?.keys,
+		posed: built.posed,
+		...(limits.length ? { limits, limitNote: 'A rig limit on these joints still holds them inside its range every frame.' } : {}),
+		note: 'One clip on ' + label(root) + ' (Animation panel ▸ ' + name + '), saved with the scene; every peer sees it. ' + (spec.play === false ? 'Not playing yet.' : 'It is playing now' + (!loop ? ', once.' : ', looping (end on the first key\'s pose for a seamless loop).')) + ' Another motion call with the same clip changes the keys at the times it names and keeps the rest; reset: true starts again.'
 	};
 }
 
@@ -187,7 +237,7 @@ export async function applyCharacterClip(spec) {
 	let fromName = '';
 	if (spec.from !== undefined && spec.from !== '') {
 		const source = rootOf(spec.from);
-		if (!source) return { error: 'from: no object "' + String(spec.from).slice(0, 60) + '" — the character whose clip to use (uuid or exact name)' };
+		if (!source) return { error: 'from: ' + refProblem(spec.from) };
 		if (source.uuid === root.uuid) return { error: 'from is the same character: its clips already play on it (animate_parts is for another character\'s clip)' };
 		const names = /** @type {string[]} */ (/** @type {any} */ (get(animatedObjects))[source.uuid]?.clips ?? clipInfo(source.uuid).map((c) => c.name));
 		if (!names.length) return { error: label(source) + ' has no clips to give' };
@@ -211,9 +261,10 @@ export async function applyCharacterClip(spec) {
 			const { motionClips } = await import('./motionKit.js');
 			const motion = (await motionClips().catch(() => [])).map((/** @type {any} */ c) => String(c.name));
 			const mp = pickClip(motion, want);
-			if ('error' in mp) return { error: 'no clip "' + want + '" in the Explorer or the Motion pack; from: <character> uses another character\'s clip', ...(motion.length ? { motionPack: motion.slice(0, 40) } : {}) };
-			src = { motion: mp.name };
-			fromName = 'the Motion pack';
+			const avatar = 'error' in mp ? pickClip(await hr.avatarClipNames(), want) : mp;
+			if ('error' in avatar) return { error: 'no clip "' + want + '" in the Explorer or the Motion pack; from: <character> uses another character\'s clip', ...(motion.length ? { motionPack: motion.slice(0, 40) } : {}) };
+			src = 'error' in mp ? { lib: 'avatars', clip: avatar.name } : { motion: mp.name };
+			fromName = 'error' in mp ? 'the avatar motions' : 'the Motion pack';
 		}
 	}
 	const before = new Set(clipInfo(root.uuid).map((c) => c.name));
@@ -221,7 +272,7 @@ export async function applyCharacterClip(spec) {
 	if (!res.applied.length) return { error: 'not applied: ' + (res.refused[0]?.why ?? 'the clip is not available yet') };
 	const cfgName = /** @type {any} */ (hr.configOf(root.uuid)).clips?.slice(-1)[0]?.name;
 	const added = clipInfo(root.uuid).map((c) => c.name).filter((n) => !before.has(n));
-	const clip = 'uuid' in src ? cfgName : (added[0] ?? clipRefsOf(root).slice(-1)[0]?.name);
+	const clip = 'uuid' in src || 'lib' in src ? cfgName : (added[0] ?? clipRefsOf(root).slice(-1)[0]?.name);
 	return {
 		ok: true,
 		uuid: root.uuid,
@@ -285,7 +336,7 @@ export async function locomotionFor(uuid) {
 /** locomotion: the preset on a character by tool @param {any} spec {object} */
 export async function characterLocomotion(spec) {
 	const root = rootOf(spec?.object);
-	if (!root) return { error: 'no object "' + String(spec?.object ?? '').slice(0, 60) + '" — pass its uuid (list_scene) or exact name' };
+	if (!root) return { error: refProblem(spec?.object) };
 	if (!hasAnimatedImport(root.uuid)) return { error: label(root) + ' is not a rigged character (no clips to blend)' };
 	const out = await locomotionFor(root.uuid);
 	if ('error' in out) return out;
@@ -302,6 +353,107 @@ export async function characterLocomotion(spec) {
 	};
 }
 
+/**
+ * Why `creature` may not write on this model right now, or null. Clips of the same names and Animation states are replaced
+ * only when asked: what a clip file says made it is anybody's word, so it is no reason to let go of one.
+ * @param {any} root @param {string[]} names the clips to write @param {boolean} reset @param {boolean} [states] the states are written too
+ * @returns {string | null}
+ */
+function creatureBlocker(root, names, reset, states = true) {
+	if (get(lockedObjects).some((/** @type {any} */ l) => l[1] === root.uuid) || busyRefusal(root.uuid)) return 'that object is being edited by another peer';
+	const refs = clipRefsOf(root).map((r) => r.name);
+	const own = clipInfo(root.uuid).map((c) => c.name).filter((n) => names.includes(n) && !refs.includes(n));
+	if (own.length) return label(root) + ' already has its own clips with these names (' + own.join(', ') + '). Nothing changed';
+	if (reset) return null;
+	const same = refs.filter((n) => names.includes(n));
+	if (same.length) return label(root) + ' already plays clips with these names (' + same.join(', ') + '): reset: true puts the new ones in their place';
+	return states && root.userData?.animGraph ? label(root) + ' already has Animation states: reset: true replaces them' : null;
+}
+
+/**
+ * An animal's clips made from its own skeleton, nothing written (the Animations window shows them before one is used).
+ * @param {any} root @param {string} [animal] without it its body decides
+ */
+export async function makeCreature(root, animal) {
+	const { creatureSkin, fitCreature, creatureClipsFor, restMatrices } = await import('./creatureFit.js');
+	const rows = restRowsOf(root.uuid);
+	const { head, ...toes } = creatureSkin(root, rows, restMatrices(rows));
+	const fit = fitCreature(rows, { toes, head, animal });
+	if ('error' in fit) return { error: String(fit.error) };
+	const made = creatureClipsFor(fit, Math.max(Math.abs(root.getWorldScale(new Vector3()).y), 0.001));
+	const { AnimationClip, QuaternionKeyframeTrack, VectorKeyframeTrack } = await import('three');
+	const clips = made.clips.map((c) => {
+		const tracks = c.tracks.map((t) => {
+			const node = rows[t.row].name;
+			return t.path === 'rotation' ? new QuaternionKeyframeTrack(node + '.quaternion', t.times, t.values) : new VectorKeyframeTrack(node + (t.path === 'scale' ? '.scale' : '.position'), t.times, t.values);
+		});
+		return { name: c.name, fps: c.fps, loop: c.loop, clip: new AnimationClip(c.name, c.seconds, tracks) };
+	});
+	return { animal: fit.animal, clips, graph: made.graph, short: made.short };
+}
+
+/**
+ * creature: idle, walk, trot, gallop, sit and howl for an animal on four legs, made from its own skeleton, with the
+ * Animation states graph that ties them together. ONE undo step. Everything is made before anything is written.
+ * @param {any} spec {object, animal?: 'wolf' | 'cat', reset?, clip?} without animal its body decides; clip = just that one, by its
+ *   name, played at once and without the states (the Animations window's Use)
+ */
+export async function creatureCharacter(spec) {
+	if (spec?.animal !== undefined && spec.animal !== 'wolf' && spec.animal !== 'cat') return { error: 'animal: "wolf" (dogs and foxes too) or "cat"; leave it out and its body decides' };
+	const root = rootOf(spec?.object);
+	if (!root) return { error: refProblem(spec?.object) };
+	if (!hasAnimatedImport(root.uuid)) return { error: label(root) + ' has no skeleton yet. Give it one first: bones with four-leg landmarks (create_bones)' };
+	const made = await makeCreature(root, spec.animal);
+	if ('error' in made) return { error: label(root) + ' cannot take the four-legged clips: ' + made.error + '. The clips need the bone names the four-leg landmarks of create_bones make' };
+	const only = spec.clip === undefined ? null : String(spec.clip);
+	const clips = made.clips.filter((c) => !only || c.name === only);
+	if (!clips.length) return { error: 'clip: one of ' + made.clips.map((c) => c.name).join(', ') };
+	const names = clips.map((c) => c.name);
+	const before = creatureBlocker(root, names, spec.reset === true, !only);
+	if (before) return { error: before };
+	const { tpFromThreeClip } = await import('./format.js');
+	const rest = restPoseOf(root.uuid);
+	const keep = keepHistoryTag(); // the step is this call's, though it lands after the files are written
+	/** @type {any[]} */
+	const added = [];
+	for (const c of clips) {
+		const tp = tpFromThreeClip(root, c.clip, { rest, fps: c.fps, loop: c.loop, rootMotion: 'inplace', provenance: { tool: 'creature', source: root.name || 'model', date: new Date().toISOString().slice(0, 10) } });
+		const saved = await saveClip(tp, (root.name ? root.name + ' - ' : '') + c.name);
+		if (!saved) return { error: 'the clips could not be written to the Explorer. Nothing changed on ' + label(root) };
+		added.push({ hash: saved.hash, name: c.name, ...(c.loop ? {} : { loop: false }) });
+	}
+	if (rootOf(root.uuid) !== root) return { error: label(root) + ' changed while its clips were being made. Try again' };
+	const now = creatureBlocker(root, names, spec.reset === true, !only); // somebody may have taken the model or given it clips since
+	if (now) return { error: now };
+	await keep(async () => {
+		const mine = !historyBatchOpen();
+		if (mine) beginHistoryBatch();
+		try {
+			setClipRefs(root.uuid, [...clipRefsOf(root).filter((r) => !names.includes(r.name)), ...added]);
+			if (!only) await setAnimGraph(root.uuid, made.graph);
+		} finally {
+			if (mine) endHistoryBatch('Four-legged clips');
+		}
+	});
+	if (only) {
+		setAnimationState(root.uuid, { clip: only, playing: true });
+		return { ok: true, uuid: root.uuid, object: root.name, animal: made.animal, clip: only };
+	}
+	const move = made.graph.states[0].blend;
+	return {
+		ok: true,
+		uuid: root.uuid,
+		object: root.name,
+		animal: made.animal,
+		clips: names,
+		states: made.graph.states.map((/** @type {any} */ s) => s.name),
+		speeds: { walk: move.walkSpeed, run: move.runSpeed, sprint: move.sprintSpeed },
+		params: { sit: 'yes / no: sit down and stay, or stand up', howl: 'trigger: howl once, standing or sitting' },
+		...(made.short.length ? { warning: 'The feet do not reach every step in ' + made.short.join(', ') + ': look at them from the side' } : {}),
+		note: (spec.animal ? '' : 'It moves like a ' + made.animal + ', by its body: animal: "' + (made.animal === 'cat' ? 'wolf' : 'cat') + '" with reset: true if that is wrong. ') + 'It idles now, and walks, trots and gallops by how fast ' + label(root) + ' moves (m/s in speeds). Set sit and howl with a Set Animation Parameter node or in Animation states. After resizing the model call this again with reset: true: the speeds follow its size. One undo step.'
+	};
+}
+
 /** the actions animate_parts takes besides keys on parts @type {Record<string, (spec: any) => Promise<any>>} */
 /**
  * 108 clip-keys — clip: a READ. One clip of a model, by name: a clip file on it, one of its own clips, or a clip of
@@ -311,7 +463,7 @@ export async function characterLocomotion(spec) {
  */
 export async function characterClipRead(spec) {
 	const root = rootOf(spec?.object);
-	if (!root) return { error: 'no object "' + String(spec?.object ?? '').slice(0, 60) + '" — pass its uuid (list_scene) or exact name' };
+	if (!root) return { error: refProblem(spec?.object) };
 	const ap = await import('../animationPreview');
 	const own = clipInfo(root.uuid).map((c) => c.name);
 	const keyed = ap.clipList(root.uuid).map((c) => c.name);
@@ -373,4 +525,11 @@ export async function characterClipRead(spec) {
 	};
 }
 
-export const CHARACTER_ACTIONS = { pose: poseCharacter, joints: characterJoints, apply: applyCharacterClip, locomotion: characterLocomotion, clip: characterClipRead };
+/** list: a READ. What a figure can do: its own clips, the ones made from its skeleton, packs, other figures, files @param {any} spec {object, clip?} */
+export async function characterMoves(spec) {
+	const root = rootOf(spec?.object);
+	if (!root) return { error: refProblem(spec?.object) };
+	return (await import('./movesRun.js')).listForTool(root, String(spec?.clip ?? ''));
+}
+
+export const CHARACTER_ACTIONS = { list: characterMoves, pose: poseCharacter, motion: animateCharacter, joints: characterJoints, apply: applyCharacterClip, locomotion: characterLocomotion, clip: characterClipRead, creature: creatureCharacter };

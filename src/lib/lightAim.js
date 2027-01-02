@@ -50,7 +50,7 @@ export function startLightAimPick(uuid, onPoint) {
 		e.preventDefault();
 		e.stopPropagation();
 		if (!hit) {
-			showToast('Nothing under the cursor — click an object to aim at it');
+			showToast('Nothing under the cursor. Click an object to aim at it');
 			return;
 		}
 		cancelLightAimPick();

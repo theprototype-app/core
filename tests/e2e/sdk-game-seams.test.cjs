@@ -59,30 +59,40 @@ const installSeamsModule = (peer) =>
 				name: 'Seams test',
 				version: '1.0.0',
 				description: 'proves the R3a seams',
+				sdk: 2,
+				provides: {
+					nodes: [
+						{
+							type: 'seamcollect',
+							group: 'Seams',
+							label: 'Seam Collect',
+							def: {
+								run(inputs, params, ctx) {
+									window.__seams.effectCtx = ctx ? { id: ctx.id, trigger: ctx.trigger } : null;
+									if (params.hide !== false && ctx?.trigger) ctx.object.visible = false;
+								}
+							}
+						},
+						{
+							type: 'seamvalue',
+							group: 'Seams',
+							label: 'Seam Value',
+							def: {
+								outputs: { out: { id: 'out', type: 'number' } },
+								eval(inputs, params, ctx) {
+									window.__seams.valueCtx = { id: ctx?.id, trigger: ctx?.trigger ?? null };
+									return { out: ctx?.trigger ? 1 : 0 };
+								}
+							}
+						}
+					]
+				},
 				register(api) {
 					window.__seams.api = api;
 					// the collectible shape: an EFFECT node that hides its target while its
 					// own trigger-log entry reads collected (ctx.trigger, round-aware)
-					api.registerEffect(
-						'seamcollect',
-						(object, base, data, time, ctx) => {
-							window.__seams.effectCtx = ctx ? { id: ctx.id, trigger: ctx.trigger } : null;
-							if (data.hide !== false && ctx?.trigger) object.visible = false;
-						},
-						{}
-					);
-					// a VALUE node that reports its ctx — the module-collectcount read path
-					api.registerValueNode('seamvalue', (data, time, ctx) => {
-						window.__seams.valueCtx = { id: ctx?.id, trigger: ctx?.trigger ?? null };
-						return ctx?.trigger ? 1 : 0;
-					});
-					api.registerNodeGroup({
-						group: 'Seams',
-						items: [
-							{ type: 'seamcollect', label: 'Seam Collect', defaults: {} },
-							{ type: 'seamvalue', label: 'Seam Value', defaults: {} }
-						]
-					});
+					// (the nodes are in `provides` below: an EFFECT node that hides its target while its own
+					// trigger-log entry reads collected, and a VALUE node that reports its ctx)
 					api.hud.registerDebugLine(() => 'seams: line-alive');
 					api.hud.registerAction({
 						key: 'showseam',

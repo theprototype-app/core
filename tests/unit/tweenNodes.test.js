@@ -238,6 +238,15 @@ describe('light nodes (N4)', () => {
 		pruneLightNodes(new Set());
 		expect(light.intensity).toBe(8);
 	});
+	it('gaps-play-3: a wired true / false level is full / off from the first tick (was 1 for both)', () => {
+		resetLightNodes();
+		const { g, light } = lamp();
+		applyLightIntensity(g, { level: false, fade: 0.5 }, 1, 'n|bool');
+		expect(light.intensity).toBe(0);
+		applyLightIntensity(g, { level: true, fade: 0 }, 2, 'n|bool');
+		expect(light.intensity).toBe(3);
+		resetLightNodes();
+	});
 	it('a save (the park) sees the authored values, then the driven ones come back', () => {
 		resetLightNodes();
 		const { g, light } = lamp();

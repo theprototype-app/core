@@ -25,6 +25,8 @@
 // paints the rounded point too). The truth is the commit that follows (`map`, `mapSlot`, `meshgeo`), so a late
 // joiner gets the texture, never the path history. Both types are ROOM_SCOPED.
 import * as THREE from 'three';
+import { refusePart } from './objectPermissions';
+import { PART_WORDS } from './partKeys.js';
 import { carrierRefusal } from './proxyCarrier.js'; // 102-int-2: decals and splats draw nothing of their own
 import { get, derived } from 'svelte/store';
 import { objectsGroup, pokeScene, globalScene, globalCamera, globalRenderer } from '../stores/sceneStore';
@@ -80,10 +82,23 @@ import {
 	SMOOTH_MAX_PX,
 	accumulate,
 	pressureEffect,
-	pressureModeOf
+	pressureModeOf,
+	isChannelKey,
+	BRUSH_DEFAULTS,
+	normalizeRule,
+	sharpEdges,
+	segmentGrid,
+	nearestSegment,
+	ruleAlpha,
+	RULE_MAX_TRIS,
+	RULE_PATCHES,
+	RULE_MAX_EDGES,
+	RULE_MAX_WORK
 } from './meshPaintCore.js';
+import { MAX_SNAPSHOT, tooLargeMessage } from './meshBudget';
 import { quantizePoint } from './meshPaintWire.js';
 import { notePointer, mayDraw } from './penInput';
+import { brushFingers, holdBrushTouch } from './brushTouch.js';
 
 // 102 M6 (boot rule): the UV editor reads the brush state through this lazy chunk, so the prefs leaf and the
 // brush panel stay out of the boot bundle. `newBrush` = a channel other than colour or a brush other than the
@@ -696,8 +711,20 @@ async function openStroke(spec, local) {
 		if (!pos) return null;
 		let attr = geometry.attributes.color;
 		const hadColors = !!attr;
+		/** an imported model's own attribute (four parts, or packed), put back when the stroke is abandoned */
+		let original = null;
+		/** @type {Float32Array | null} its fourth part, which paint leaves alone */
+		let alpha = null;
 		if (!attr) {
 			attr = new THREE.BufferAttribute(new Float32Array(pos.count * 3).fill(1), 3);
+			geometry.setAttribute('color', attr);
+		} else if (attr.itemSize !== 3 || !(attr.array instanceof Float32Array) || attr.isInterleavedBufferAttribute) {
+			// painted as plain red, green, blue numbers; the commit puts the fourth part back beside them
+			original = attr;
+			if (attr.itemSize === 4) alpha = Float32Array.from({ length: pos.count }, (_, i) => attr.getW(i));
+			const plain = new Float32Array(pos.count * 3);
+			for (let i = 0; i < pos.count; i++) plain.set([attr.getX(i), attr.getY(i), attr.getZ(i)], i * 3);
+			attr = new THREE.BufferAttribute(plain, 3);
 			geometry.setAttribute('color', attr);
 		}
 		const material = object.material;
@@ -708,10 +735,13 @@ async function openStroke(spec, local) {
 		}
 		const lin = hexToRgb(spec.c).map(srgbToLinear);
 		s.vertex = {
+			geometry,
 			positions: pos.array,
 			normals: geometry.attributes.normal?.array ?? null,
 			attr,
 			hadColors,
+			original,
+			alpha,
 			wasVertexColors,
 			base: new Float32Array(attr.array),
 			out: attr.array,
@@ -810,7 +840,7 @@ export function unlinkForEveryone(uuid) {
 	if (!unlinkMaterial(uuid)) return false;
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'objectParameters', parameter: 'materialUnlink', uuid });
+	peer?.send({ type: 'objectparams', parameter: 'materialUnlink', uuid });
 	return true;
 }
 
@@ -855,9 +885,10 @@ function mapDims(mesh, slot, ch) {
  * @param {{uuid: string, slot?: number, sp: 'uv'|'obj', at: number[], w?: number, normal?: number[], tri?: number}} opts
  */
 export async function beginStroke(opts) {
+	if (ruleBusy) return false; // a Paint by rule is opening this layer: its undo image must stay its own
 	if (stroke) endStroke();
 	const object = objectOf(opts.uuid);
-	if (!object?.geometry) return false;
+	if (!object?.geometry || refusePart(object)) return false;
 	const carrier = carrierRefusal(object, 'paint');
 	if (carrier) {
 		showToast(carrier);
@@ -879,7 +910,7 @@ export async function beginStroke(opts) {
 	}
 	const material = materialAt(object, slot);
 	if (!material || (sp !== 'vtx' && !(channelOf(ch).map in material))) {
-		showToast('This material has no ' + channelOf(ch).label.toLowerCase() + ' — switch it to Standard in the Inspector to paint it.');
+		showToast('This material has no ' + channelOf(ch).label.toLowerCase() + '. Switch it to Standard in the Inspector to paint it.');
 		return false;
 	}
 	const pending = { opening: true, queue: /** @type {any[]} */ ([]), ending: false, cancelled: false };
@@ -1011,9 +1042,19 @@ export function endStroke() {
 	flush(s);
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'meshpaintend', id: s.id });
+	// a stroke that cannot be sent is taken back everywhere: the peers have been watching it too
+	const sendable = !s.vertex || vertexSendable(s);
+	peer?.send({ type: 'meshpaintend', id: s.id, ...(sendable ? {} : { cancel: 1 }) });
 	present(s);
 	const ok = s.dabs > 0 ? commit(s) : (cancelOpened(s), false);
+	if (!ok && s.dabs > 0 && s.vertex) {
+		// it could not be sent: nobody else has it, so it does not stay here either
+		cancelOpened(s);
+		const g = s.object.geometry;
+		const floats = (g.index ? g.index.count : g.attributes.position.count) * 3;
+		if (floats > MAX_SNAPSHOT) showToast(tooLargeMessage(floats, 'painted mesh'));
+		else if (g !== s.vertex.geometry) showToast('The mesh was edited while you painted: that stroke was taken back');
+	}
 	release(s);
 	// the stroke as a peer received it (spec + every rounded point), so a suite can REPLAY it and compare pixels
 	lastStroke = { id: s.id, uuid: s.uuid, slot: s.slot, sp: s.sp, ch: s.ch, c: s.c, r: s.r, b: s.b, pm: s.pm, n: s.n, dabs: s.dabs, committed: ok, points: s.points.length <= 2048 ? s.points.map((/** @type {number[]} */ p) => [...p]) : null };
@@ -1036,10 +1077,57 @@ export function cancelStroke() {
 	release(s);
 }
 
+/**
+ * The mesh was edited under the stroke. An edit without colours carried the half-painted ones over: those corners get
+ * the colour they had before the stroke; corners the edit coloured itself stay. @param {any} s
+ */
+function dropCarriedPaint(s) {
+	const v = s.vertex, g = s.object.geometry, now = g.attributes.color, old = v.geometry.index;
+	const count = g.attributes.position?.count ?? 0;
+	const at = old?.count === count ? (/** @type {number} */ i) => old.getX(i) : v.acc.length === count ? (/** @type {number} */ i) => i : null;
+	let own = 0;
+	if (now && at)
+		for (let i = 0; i < count; i++) {
+			const j = at(i) * 3;
+			if (now.getX(i) !== v.out[j] || now.getY(i) !== v.out[j + 1] || now.getZ(i) !== v.out[j + 2]) own++;
+			else now.setXYZ(i, v.base[j], v.base[j + 1], v.base[j + 2]);
+		}
+	const material = s.object.material;
+	if (!v.hadColors && !own) g.deleteAttribute('color');
+	else if (now) {
+		if (v.alpha && at && now.itemSize === 3 && !own) {
+			const out = new Float32Array(count * 4);
+			for (let i = 0; i < count; i++) out.set([now.getX(i), now.getY(i), now.getZ(i), v.alpha[at(i)]], i * 4);
+			g.setAttribute('color', new THREE.BufferAttribute(out, 4));
+		} else now.needsUpdate = true;
+	}
+	if (!v.wasVertexColors && !own && material && !Array.isArray(material)) {
+		material.vertexColors = false;
+		material.needsUpdate = true;
+	}
+	pokeScene();
+}
+
+/** A watched stroke ended: the colours get their fourth part back, so the commit that follows finds it. @param {any} s */
+function giveAlphaBack(s) {
+	const v = s.vertex;
+	if (!v?.alpha || s.object.geometry !== v.geometry) return;
+	const out = new Float32Array(v.alpha.length * 4);
+	for (let i = 0; i < v.alpha.length; i++) out.set([v.out[i * 3], v.out[i * 3 + 1], v.out[i * 3 + 2], v.alpha[i]], i * 4);
+	v.geometry.setAttribute('color', new THREE.BufferAttribute(out, 4));
+}
+
+/** Whether a vertex stroke can still be committed: small enough to send, on the geometry it began on. @param {any} s */
+function vertexSendable(s) {
+	const g = s.object.geometry;
+	return g === s.vertex.geometry && (g.index ? g.index.count : g.attributes.position.count) * 3 <= MAX_SNAPSHOT;
+}
+
 /** Put an opened stroke's target back: base pixels, the previous map, the lift, the colours. @param {any} s */
 function cancelOpened(s) {
 	if (s.vertex) {
 		const v = s.vertex;
+		if (s.object.geometry !== v.geometry) return dropCarriedPaint(s);
 		if (v.base) v.out.set(v.base);
 		v.attr.needsUpdate = true;
 		const material = s.object.material;
@@ -1048,6 +1136,7 @@ function cancelOpened(s) {
 			material.needsUpdate = true;
 		}
 		if (!v.hadColors) s.object.geometry.deleteAttribute('color');
+		else if (v.original) s.object.geometry.setAttribute('color', v.original);
 		pokeScene();
 		return;
 	}
@@ -1075,7 +1164,7 @@ function commit(s) {
 		if (s.ch === 'color') {
 			recordMaterialChange(s.uuid, 'map', null, s.before, url, s.slot);
 			applyMap(s.object, url, s.slot);
-			broadcastMaterial({ type: 'objectParameters', parameter: 'map', uuid: s.uuid, map: url, ...(s.slot ? { slot: s.slot } : {}) });
+			broadcastMaterial({ type: 'objectparams', parameter: 'map', uuid: s.uuid, map: url, ...(s.slot ? { slot: s.slot } : {}) });
 			s.surface.seededFrom = url;
 			return true;
 		}
@@ -1102,16 +1191,18 @@ function commitVertex(s) {
 	const object = s.object;
 	const geometry = object.geometry;
 	const v = s.vertex;
+	// too large to send: nothing is recorded or told to anyone (the caller puts the colours back)
+	if (!vertexSendable(s)) return false;
 	const tris = readTriangles(geometry);
 	const expand = (/** @type {Float32Array} */ src) => {
 		const index = geometry.index;
 		const count = index ? index.count : geometry.attributes.position.count;
-		const out = new Array(count * 3);
+		const size = v.alpha ? 4 : 3;
+		const out = new Array(count * size);
 		for (let i = 0; i < count; i++) {
 			const j = index ? index.getX(i) : i;
-			out[i * 3] = src[j * 3];
-			out[i * 3 + 1] = src[j * 3 + 1];
-			out[i * 3 + 2] = src[j * 3 + 2];
+			for (let k = 0; k < 3; k++) out[i * size + k] = src[j * 3 + k];
+			if (v.alpha) out[i * size + 3] = v.alpha[j];
 		}
 		return out;
 	};
@@ -1126,6 +1217,288 @@ function commitVertex(s) {
 		setMaterialParam(object.uuid, 'vertexColors', true);
 	}
 	return commitMeshGeoTriple(object.uuid, before, after);
+}
+
+// ---- paint by rule (card ai-paint-rule) -----------------------------------------------------------------------------
+// Edges, cavity or top over the WHOLE object in one go, for the panel's "Paint by rule" row and the AI's
+// paint_by_rule. It opens a stroke exactly as a brush does (same map or vertex target, same new-map seed, same
+// shared-material answer), fills the stroke layer from the rule's mask instead of dabs, and commits through
+// commit(): one undo step, and peers get the map / meshgeo commit they already know (no live preview message).
+
+let ruleBusy = false;
+
+/** CSS colour name or hex to '#rrggbb', or null. @param {any} v */
+function ruleColor(v) {
+	if (typeof v !== 'string') return null;
+	const s = v.trim().toLowerCase();
+	if (/^#[0-9a-f]{6}$/.test(s)) return s;
+	if (/^#[0-9a-f]{3}$/.test(s)) return '#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
+	if (!Object.hasOwn(THREE.Color.NAMES, s)) return null;
+	return '#' + new THREE.Color(/** @type {any} */ (THREE.Color.NAMES)[s]).getHexString();
+}
+
+/**
+ * Paint one object by a rule. opts: {uuid, slot?, rule: 'edges'|'cavity'|'top'|'contact', width? (m), angle? (deg), uneven?, patch? (m),
+ * hardness?, color?, value?, channel?, opacity?, erase?, shared?: 'all'|'this'} (no `shared` = ask the person,
+ * as a brush stroke does). Brush colour, value, channel and opacity come from the panel when not given.
+ * @param {any} opts
+ * @returns {Promise<any>} {ok, mode, painted, edges?} or {error} or {cancelled}
+ */
+export async function paintByRule(opts) {
+	if (stroke || ruleBusy) return { error: 'a stroke is being painted on this device; try again when it ends' };
+	const rule = normalizeRule(opts);
+	if ('error' in rule) return rule;
+	const object = objectOf(String(opts?.uuid ?? ''));
+	if (!object?.geometry?.attributes?.position) return { error: 'not a mesh: give the uuid of a mesh object' };
+	const carrier = carrierRefusal(object, 'paint') || (refusePart(object) ? PART_WORDS : '');
+	if (carrier) return { error: carrier };
+	const slot = Number.isInteger(opts.slot) && opts.slot >= 0 ? opts.slot : 0;
+	const ch = opts.channel === undefined ? get(paintChannel) : String(opts.channel);
+	if (!isChannelKey(ch)) return { error: 'channel: color, roughness, metalness or emissive' };
+	let color = get(uvBrushColor);
+	if (opts.color !== undefined) {
+		const c = ruleColor(opts.color);
+		if (!c) return { error: 'color: hex (#7a4a2a) or a CSS colour name' };
+		color = c;
+	}
+	const value = opts.value === undefined ? get(paintValue) : Number(opts.value);
+	if (!(value >= 0 && value <= 1)) return { error: 'value: 0 to 1' };
+	const opacity = opts.opacity === undefined ? get(BRUSH_STORES.opacity) : Number(opts.opacity);
+	if (!(opacity > 0 && opacity <= 1)) return { error: 'opacity: above 0, at most 1' };
+	const model = meshModel(object, slot);
+	if (!model || !model.n) return { error: 'this object has no triangles in material slot ' + slot };
+	if (model.n > RULE_MAX_TRIS) return { error: 'too many triangles (' + model.n + ', at most ' + RULE_MAX_TRIS + '): simplify it first' };
+	const sp = /** @type {'vtx' | 'obj'} */ (model.target.mode === 'vertex' ? 'vtx' : 'obj');
+	if (sp === 'vtx' && ch !== 'color') return { error: channelOf(ch).label + ' needs a UV map, and this mesh has none it can paint on. Paint colour (vertex colours), or unwrap it first.' };
+	const material = materialAt(object, slot);
+	if (!material || (sp === 'vtx' ? Array.isArray(object.material) : !(channelOf(ch).map in material)))
+		return { error: 'this material cannot be painted: switch it to Standard first' };
+
+	ruleBusy = true;
+	try {
+		// before the material is copied for this object: a refusal changes nothing
+		/** @type {any} */
+		const near = rule.rule === 'contact' ? (await import('./meshBake.js')).contactGrid(object, rule.width) : null;
+		if (near?.error) return near;
+		const no = opts.refused?.(false);
+		if (no) return { error: no };
+		if (opts.shared === 'all') {
+			/* paint every object that wears it */
+		} else if (opts.shared === 'this') {
+			if (isSharedMaterial(object.uuid)) unlinkForEveryone(object.uuid);
+		} else if (!(await settleSharing(object))) return { cancelled: true };
+		const spec = {
+			id: (get(peers)?.peer?.id ?? 'local') + ':r' + ++seq,
+			uuid: object.uuid,
+			slot,
+			ch,
+			sp,
+			c: paintStyle(ch, color, value, opts.erase === undefined ? !!get(BRUSH_STORES.erase) : opts.erase === true),
+			r: 1,
+			b: brushWire({ ...BRUSH_DEFAULTS, opacity }),
+			pm: 'off',
+			n: null
+		};
+		const before = sp === 'vtx' || ch !== 'color' ? null : colourBefore(object, slot);
+		const s = await openStroke(spec, true);
+		if (!s) return { error: 'could not open this object\'s paint layer' };
+		const late = opts.refused?.(true);
+		if (late) {
+			cancelOpened(s);
+			release(s);
+			return { error: late };
+		}
+		if (sp !== 'vtx') s.before = ch === 'color' ? before : s.surface.before;
+
+		object.updateMatrixWorld(true);
+		const sc = new THREE.Vector3().setFromMatrixScale(object.matrixWorld);
+		const scale = (Math.abs(sc.x) + Math.abs(sc.y) + Math.abs(sc.z)) / 3 || 1;
+		// never wider than the object itself: a wide rule on a small prop would make every texel test every edge
+		const w = Math.min(rule.width / scale, model.diag);
+		const patch = rule.patch > 0 ? rule.patch / scale : model.diag / RULE_PATCHES;
+		const nm = new THREE.Matrix3().getNormalMatrix(object.matrixWorld).elements;
+		const upY = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => {
+			const wx = nm[0] * x + nm[3] * y + nm[6] * z;
+			const wy = nm[1] * x + nm[4] * y + nm[7] * z;
+			const wz = nm[2] * x + nm[5] * y + nm[8] * z;
+			const len = Math.hypot(wx, wy, wz);
+			return len > 0 ? wy / len : 0;
+		};
+		let grid = null;
+		let edgeCount = 0;
+		if (rule.rule === 'contact') {
+			grid = near;
+			edgeCount = near.objects;
+		} else if (rule.rule !== 'top') {
+			const edges = sharpEdges(model.positions, rule.angle);
+			const segs = rule.rule === 'edges' ? edges.convex : edges.concave;
+			edgeCount = segs.length / 6;
+			if (edgeCount > RULE_MAX_EDGES) {
+				cancelOpened(s);
+				release(s);
+				return { error: 'too many sharp edges (' + edgeCount + ', at most ' + RULE_MAX_EDGES + '): raise angle or simplify it first' };
+			}
+			grid = segmentGrid(segs, Math.max(w, model.diag / 64));
+		}
+		let painted = 0;
+		if (sp === 'vtx') {
+			const v = s.vertex;
+			const P = v.positions;
+			const N = v.normals;
+			/** @type {number[]} */
+			const touched = [];
+			for (let i = 0; i * 3 < P.length; i++) {
+				const p = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
+				const a = ruleAlpha(rule, p, N ? upY(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]) : 0, grid, w, patch);
+				if (grid && grid.work > RULE_MAX_WORK) {
+					cancelOpened(s);
+					release(s);
+					return { error: 'this rule is too much work for this object: use a smaller width, a higher angle, or simplify it first' };
+				}
+				if (a > 0) {
+					v.acc[i] = a;
+					touched.push(i);
+				}
+			}
+			if (touched.length) {
+				blendVertexColors(v.base, v.target, v.acc, opacity, v.out, touched);
+				v.attr.needsUpdate = true;
+			}
+			painted = touched.length;
+		} else {
+			painted = rasterRule(s, model, rule, grid, w, upY, patch);
+			if (painted < 0) {
+				cancelOpened(s);
+				release(s);
+				return { error: 'this rule is too much work for this object: use a smaller width, a higher angle, or simplify it first' };
+			}
+			if (painted) composite(s.layer, s.rgb, opacity);
+		}
+		if (!painted) {
+			cancelOpened(s);
+			release(s);
+			const why =
+				rule.rule === 'top'
+					? 'no face looks up within ' + rule.angle + ' degrees'
+					: rule.rule === 'contact'
+						? 'no other object is within ' + rule.width + ' m of its surface'
+						: edgeCount
+						? 'no surface lies within ' + rule.width + ' m of its ' + (rule.rule === 'edges' ? 'outer' : 'inner') + ' edges'
+						: 'this mesh has no ' + (rule.rule === 'edges' ? 'outer' : 'inner') + ' edges sharper than ' + rule.angle + ' degrees (try a lower angle)';
+			return { ok: true, painted: 0, note: 'nothing painted: ' + why };
+		}
+		s.dabs = 1;
+		pokeScene();
+		const ok = commit(s);
+		if (!ok && s.vertex) cancelOpened(s);
+		release(s);
+		lastStroke = { id: s.id, uuid: s.uuid, slot, sp, ch, c: s.c, rule: rule.rule, painted, committed: ok };
+		if (!ok) return { error: 'the paint could not be committed' };
+		return { ok: true, mode: sp === 'vtx' ? 'vertex colours' : 'map', channel: ch, painted, ...(rule.rule === 'contact' ? { near: edgeCount } : grid ? { edges: edgeCount } : {}) };
+	} finally {
+		ruleBusy = false;
+	}
+}
+
+/**
+ * Soft shading: multiply an object's vertex colours by how open each vertex is (meshBake.measureVertexAo). Commits
+ * the way painted vertex colours do (undo, every peer, the save); a shared material is copied for this object first.
+ * @param {string} uuid @param {{open: Float32Array, stamp: any}} shade @param {number} strength 0 to 1
+ * @returns {Promise<{ok: true, darkest: number} | {error: string}>}
+ */
+export async function shadeVertices(uuid, shade, strength) {
+	if (stroke || ruleBusy) return { error: 'a stroke is being painted on this device; try again when it ends' };
+	const object = objectOf(uuid);
+	const pos = object?.geometry?.attributes?.position;
+	if (!pos || pos !== shade.stamp || pos.count !== shade.open.length) return { error: 'the object changed while it was measured; try again' };
+	if (refusePart(object)) return { error: PART_WORDS };
+	if (!object.material || Array.isArray(object.material)) return { error: 'this object has no single material to shade' };
+	ruleBusy = true;
+	try {
+		if (isSharedMaterial(uuid)) unlinkForEveryone(uuid);
+		const s = await openStroke({ id: 'shade:' + ++seq, uuid, slot: 0, ch: 'color', sp: 'vtx', c: '#000000', r: 1, b: brushWire({ ...BRUSH_DEFAULTS }), pm: 'off', n: null }, true);
+		if (!s?.vertex) return { error: 'could not open this object\'s vertex colours' };
+		const v = s.vertex;
+		let darkest = 1;
+		for (let i = 0; i < shade.open.length; i++) {
+			const k = 1 - strength * (1 - shade.open[i]);
+			darkest = Math.min(darkest, k);
+			for (let c = 0; c < 3; c++) v.out[i * 3 + c] = v.base[i * 3 + c] * k;
+		}
+		v.attr.needsUpdate = true;
+		const ok = commit(s);
+		if (!ok) cancelOpened(s);
+		release(s);
+		pokeScene();
+		return ok ? { ok: true, darkest } : { error: 'the shading could not be saved on this object' };
+	} finally {
+		ruleBusy = false;
+	}
+}
+
+/** Fill the stroke layer from the rule, texel by texel (owner triangles first, then the seam padding nobody owns).
+ * @param {any} s @param {any} model @param {any} rule @param {any} grid @param {number} w
+ * @param {(x: number, y: number, z: number) => number} upY @param {number} patch @returns {number} texels painted */
+function rasterRule(s, model, rule, grid, w, upY, patch) {
+	const layer = s.layer;
+	const W = layer.W;
+	const H = layer.H;
+	const flip = s.flip;
+	layer.dab = 1;
+	const cov = coverageOf(model, W, H, flip);
+	let painted = 0;
+	for (let pass = 0; pass < 2; pass++)
+		for (let t = 0; t < model.n; t++) {
+			const f = frameOf(model, t);
+			if (!f) continue;
+			const T = planeToCanvas(f, W, H, flip);
+			const det = T[0] * T[3] - T[2] * T[1];
+			if (Math.abs(det) < 1e-18) continue;
+			const inv = [T[3] / det, -T[2] / det, -T[1] / det, T[0] / det];
+			const P0 = f.uv.map((/** @type {number[]} */ uv) => uvToCanvas(uv, W, H, flip));
+			const pts = pass ? padTri(P0, PAD) : P0;
+			const o = t * 9;
+			const Q = model.positions;
+			const ux = Q[o + 3] - Q[o], uy = Q[o + 4] - Q[o + 1], uz = Q[o + 5] - Q[o + 2];
+			const vx = Q[o + 6] - Q[o], vy = Q[o + 7] - Q[o + 1], vz = Q[o + 8] - Q[o + 2];
+			const up = rule.rule === 'top' ? upY(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) : 0;
+			// a whole triangle the rule cannot reach is skipped (most of a box far from its edges, every side face for top)
+			if (rule.rule === 'top' && ruleAlpha(rule, [0, 0, 0], up, null, w) <= 0) continue;
+			if (grid) {
+				const c = [(Q[o] + Q[o + 3] + Q[o + 6]) / 3, (Q[o + 1] + Q[o + 4] + Q[o + 7]) / 3, (Q[o + 2] + Q[o + 5] + Q[o + 8]) / 3];
+				let rad = 0;
+				for (let k = 0; k < 3; k++) rad = Math.max(rad, Math.hypot(Q[o + k * 3] - c[0], Q[o + k * 3 + 1] - c[1], Q[o + k * 3 + 2] - c[2]));
+				const near = nearestSegment(grid, c, w + rad);
+				if (grid.work > RULE_MAX_WORK) return -1;
+				if (near === Infinity) continue;
+			}
+			const x0 = Math.max(0, Math.floor(Math.min(pts[0][0], pts[1][0], pts[2][0])));
+			const x1 = Math.min(W - 1, Math.ceil(Math.max(pts[0][0], pts[1][0], pts[2][0])));
+			const y0 = Math.max(0, Math.floor(Math.min(pts[0][1], pts[1][1], pts[2][1])));
+			const y1 = Math.min(H - 1, Math.ceil(Math.max(pts[0][1], pts[1][1], pts[2][1])));
+			const p = [0, 0, 0];
+			for (let y = y0; y <= y1; y++)
+				for (let x = x0; x <= x1; x++) {
+					const px = x + 0.5;
+					const py = y + 0.5;
+					if (pass === 0) {
+						if (!insideTri(P0, px, py)) continue;
+					} else if (cov[y * W + x] || !insideTri(pts, px, py)) continue;
+					const ex = px - T[4];
+					const ey = py - T[5];
+					const qx = inv[0] * ex + inv[1] * ey;
+					const qy = inv[2] * ex + inv[3] * ey;
+					p[0] = f.o[0] + f.e1[0] * qx + f.e2[0] * qy;
+					p[1] = f.o[1] + f.e1[1] * qx + f.e2[1] * qy;
+					p[2] = f.o[2] + f.e1[2] * qx + f.e2[2] * qy;
+					const a = ruleAlpha(rule, p, up, grid, w, patch);
+					if (grid && grid.work > RULE_MAX_WORK) return -1;
+					if (a <= 0) continue;
+					touch(layer, x, y, a);
+					painted++;
+				}
+		}
+	return painted;
 }
 
 // ---- the receive side ---------------------------------------------------------------------------------------------
@@ -1156,7 +1529,10 @@ export async function applyMeshPaintEnd(data) {
 	const s = await entry.ready;
 	if (!s) return;
 	if (data.cancel) cancelOpened(s);
-	else present(s);
+	else {
+		present(s);
+		giveAlphaBack(s);
+	}
 	release(s);
 }
 
@@ -1345,11 +1721,16 @@ export function attachViewportPainting(opts) {
 	/** @type {any} */ let lastRaw = null;
 	/** @param {any} e @param {number[]} at */
 	const at = (e, at) => ({ clientX: at[0], clientY: at[1], pressure: e.pressure, pointerType: e.pointerType });
-	// 103 H2: the pointer that owns the stroke; a pen's or a finger's stroke answers to it alone (a palm under the pen)
-	let ownId = -1;
-	let ownType = '';
-	/** @param {PointerEvent} e */
-	const foreign = (e) => active && (ownType === 'pen' || ownType === 'touch') && e.pointerId !== ownId;
+	// 103 H2: a pen's or a finger's stroke answers to its own pointer alone; a second finger drops the stroke with no dot
+	// left behind and both turn the view (brushTouch.js)
+	const release = holdBrushTouch();
+	let strokes = 0;
+	const fingers = brushFingers(() => {
+		if (active) cancelStroke();
+		active = false;
+		lastRaw = null;
+		hideRing();
+	});
 	/** @param {any} e */
 	const hitAt = (e) => {
 		const cam = /** @type {any} */ (get(globalCamera));
@@ -1370,46 +1751,37 @@ export function attachViewportPainting(opts) {
 	/** @param {PointerEvent} e */
 	const down = (e) => {
 		notePointer(e);
-		if (foreign(e)) {
-			if (ownType === 'touch' && e.pointerType === 'touch') {
-				// a second finger: the camera's pinch, never a stroke — drop the open one with no dot left behind
-				cancelStroke();
-				active = false;
-				lastRaw = null;
-				return;
-			}
-			// a palm while the pen paints: keep it from the camera too
-			e.stopPropagation();
-			e.stopImmediatePropagation();
-			return;
-		}
 		if (e.button !== 0) return;
-		// once a pen is seen a finger orbits the camera instead ("Pen only draws")
-		if (!mayDraw(e)) return;
 		const canvas = /** @type {any} */ (get(globalRenderer))?.domElement;
 		if (!canvas || e.target !== canvas) return;
-		const found = hitAt(e);
-		if (!found) return;
+		// a press on the viewport is the brush's or (two fingers) the camera's, never a click on what is beside the object
 		e.stopPropagation();
 		e.stopImmediatePropagation();
+		// once a pen is seen one finger does nothing ("Pen only draws")
+		if (!fingers.press(e) || !mayDraw(e)) return;
+		const found = hitAt(e);
+		if (!found) return;
 		e.preventDefault();
 		if (e.altKey) {
 			pickAt(found.mesh, slotOfHit(found.mesh, found.hit, opts.slot()), found.hit);
 			return;
 		}
 		active = true;
-		ownId = e.pointerId;
-		ownType = e.pointerType || 'mouse';
+		const turn = ++strokes;
+		fingers.own(e);
 		brushAt = [e.clientX, e.clientY];
 		lastRaw = null;
 		const h = localHit(found.mesh, found.hit);
 		void beginStroke({ uuid: found.mesh.uuid, slot: slotOfHit(found.mesh, found.hit, opts.slot()), sp: 'obj', at: h.local, w: pressure(e), normal: h.normal }).then((ok) => {
-			if (!ok) active = false;
+			if (ok || turn !== strokes) return; // a dropped stroke's late answer is not the next one's
+			active = false;
+			fingers.done();
 		});
 	};
 	/** @param {PointerEvent} e */
 	const move = (e) => {
-		if (foreign(e)) return;
+		fingers.track(e);
+		if (fingers.foreign(e) || fingers.viewing()) return;
 		if (active) {
 			e.stopPropagation();
 			let samples = [];
@@ -1435,9 +1807,11 @@ export function attachViewportPainting(opts) {
 	};
 	/** @param {PointerEvent} e */
 	const up = (e) => {
-		if (!active || foreign(e)) return;
+		fingers.lift(e);
+		if (!active || fingers.foreign(e)) return;
 		e.stopPropagation();
 		active = false;
+		fingers.done();
 		// a smoothed stroke catches up: it ends where the pen lifted, not a string's length short of it
 		if (lastRaw && smoothPx() > 0) {
 			const found = hitAt(lastRaw);
@@ -1456,6 +1830,7 @@ export function attachViewportPainting(opts) {
 		} else if (e.key === 'Escape' && stroke) {
 			cancelStroke();
 			active = false;
+			fingers.done();
 		}
 	};
 	window.addEventListener('pointerdown', down, true);
@@ -1471,6 +1846,7 @@ export function attachViewportPainting(opts) {
 		window.removeEventListener('keydown', key, true);
 		if (active) endStroke();
 		active = false;
+		release();
 		hideRing();
 	};
 }

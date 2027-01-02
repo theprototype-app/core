@@ -1,5 +1,6 @@
 import { writable, get } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
+import { localList } from '../localList.js';
 import { registerSecretSource } from '../diagnostics';
 import { normalizeEndpointUrl } from './url.js'; // fix-batch-2 B1: a leaf
 
@@ -56,29 +57,24 @@ const PROVIDERS_KEY = 'meshProviders';
 const ACTIVE_KEY = 'meshActiveProvider';
 const ENABLED_KEY = 'meshGenEnabled';
 
-/** @returns {MeshProviderConfig[]} */
-function loadProviders() {
-	try {
-		const raw = safeStorage.getItem(PROVIDERS_KEY);
-		const parsed = raw ? JSON.parse(raw) : null;
-		// fix-batch-2 B1: a URL saved before the shared rule (`host:8188`) works on load
-		return Array.isArray(parsed)
-			? parsed.map((p) => (p && typeof p.baseUrl === 'string' ? { ...p, baseUrl: meshBaseUrl(p.baseUrl, p.kind) } : p))
-			: [];
-	} catch {
-		return [];
-	}
+/** fix-batch-2 B1: a URL saved before the shared rule (`host:8188`) works on load. A row that is right stays the same object
+ * @param {MeshProviderConfig[]} list */
+const cleanUrls = (list) =>
+	list.map((p) => {
+		const baseUrl = typeof p.baseUrl === 'string' ? meshBaseUrl(p.baseUrl, p.kind) : p.baseUrl;
+		return baseUrl === p.baseUrl ? p : { ...p, baseUrl };
+	});
+
+/** another tab removed the provider in use here: turn to the one it chose (its own choice is stored already) */
+function followActive() {
+	const has = (/** @type {string|null} */ id) => get(meshProviders).some((p) => p.id === id);
+	if (!get(meshActiveProvider) || has(get(meshActiveProvider))) return;
+	const chosen = safeStorage.getItem(ACTIVE_KEY);
+	meshActiveProvider.set(has(chosen) ? chosen : (get(meshProviders)[0]?.id ?? null));
 }
 
-/** @param {MeshProviderConfig[]} list */
-function persist(list) {
-	try {
-		safeStorage.setItem(PROVIDERS_KEY, JSON.stringify(list));
-	} catch {}
-}
-
-/** Saved mesh-provider configs. @type {import('svelte/store').Writable<MeshProviderConfig[]>} */
-export const meshProviders = writable(loadProviders());
+/** Saved mesh-provider configs. One list for every tab (localList.js). */
+export const meshProviders = /** @type {ReturnType<typeof localList<MeshProviderConfig>>} */ (localList({ key: PROVIDERS_KEY, clean: cleanUrls, onRemote: followActive }));
 // 69 T2: the keys never reach a pasted diagnostics bundle
 registerSecretSource(() => get(meshProviders).map((p) => p.apiKey));
 
@@ -103,6 +99,36 @@ export const meshGenEnabled = writable(
 		}
 	})()
 );
+
+/** 1.92.2: how many meshes guests (people and agents in the session) may generate with this device's
+ * provider in one session, after the host's Allow for each of them. Settings ▸ AI; this device only. */
+export const PEER_MESH_LIMIT_KEY = 'ai:peerMeshLimit';
+export const PEER_MESH_LIMIT_DEFAULT = 5;
+export const PEER_MESH_LIMIT_MAX = 50;
+/** @param {any} v @returns {number} 0..PEER_MESH_LIMIT_MAX, the default for anything unreadable */
+export function clampPeerMeshLimit(v) {
+	const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+	return Number.isFinite(n) ? Math.max(0, Math.min(PEER_MESH_LIMIT_MAX, Math.round(n))) : PEER_MESH_LIMIT_DEFAULT;
+}
+export const peerMeshLimit = writable(
+	(() => {
+		try {
+			return clampPeerMeshLimit(safeStorage.getItem(PEER_MESH_LIMIT_KEY));
+		} catch {
+			return PEER_MESH_LIMIT_DEFAULT;
+		}
+	})()
+);
+let peerMeshLimitRead = false;
+peerMeshLimit.subscribe((v) => {
+	// the first call is the value just read: nothing to write
+	if (!peerMeshLimitRead) return void (peerMeshLimitRead = true);
+	try {
+		safeStorage.setItem(PEER_MESH_LIMIT_KEY, String(clampPeerMeshLimit(v)));
+	} catch {
+		/* safeStorage degrades per key */
+	}
+});
 
 let idCounter = 0;
 /** @returns {string} */
@@ -145,9 +171,7 @@ export function addMeshProvider(config) {
 		// v3.1: a plugin-managed preset keeps its tag
 		...(typeof config.managedBy === 'string' && config.managedBy ? { managedBy: config.managedBy } : {})
 	};
-	const list = [...get(meshProviders), entry];
-	meshProviders.set(list);
-	persist(list);
+	meshProviders.update((list) => [...list, entry]);
 	if (!get(meshActiveProvider)) setMeshActiveProvider(entry.id);
 	return entry.id;
 }
@@ -157,7 +181,7 @@ export function addMeshProvider(config) {
  * @param {Partial<MeshProviderConfig>} patch
  */
 export function updateMeshProvider(id, patch) {
-	const list = get(meshProviders).map((p) => {
+	meshProviders.update((list) => list.map((p) => {
 		if (p.id !== id) return p;
 		const next = { ...p, ...patch };
 		if (typeof next.baseUrl === 'string') next.baseUrl = meshBaseUrl(next.baseUrl, next.kind);
@@ -166,16 +190,13 @@ export function updateMeshProvider(id, patch) {
 		if (typeof next.outputNodeId === 'string') next.outputNodeId = next.outputNodeId.trim();
 		if (typeof next.assetProxy === 'string') next.assetProxy = next.assetProxy.trim();
 		return next;
-	});
-	meshProviders.set(list);
-	persist(list);
+	}));
 }
 
 /** @param {string} id */
 export function removeMeshProvider(id) {
-	const list = get(meshProviders).filter((p) => p.id !== id);
-	meshProviders.set(list);
-	persist(list);
+	meshProviders.update((all) => all.filter((p) => p.id !== id));
+	const list = get(meshProviders);
 	if (get(meshActiveProvider) === id) setMeshActiveProvider(list.length ? list[0].id : null);
 }
 

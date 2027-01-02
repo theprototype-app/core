@@ -18,7 +18,8 @@ const CALLS = /** @type {Record<string, {actions: number, opts: number}>} */ ({
 	showLastingToast: { actions: 1, opts: 2 },
 	showToastById: { actions: 2, opts: 3 },
 	showInfoToast: { actions: 2, opts: 5 },
-	// #776 (191-int): a person's ask card (never an agent offer); its opts carry only `play`
+	// #776 (191-int): a person's ask card; decision-toasts-sweep-2 (claude:9): an ask an agent page may answer names
+	// its kind in opts (`offer`), and only the kinds tests/unit/decisionToasts.test.js allows
 	showAskToast: { actions: 2, opts: 4 }
 });
 
@@ -35,17 +36,21 @@ const SITES = {
 	'src/components/editors/AssetBrowser.svelte': { person: 1 },
 	'src/components/editors/Explorer.svelte': { person: 5 },
 	'src/components/film/FilmMode.svelte': { person: 2 },
-	'src/components/menu/Connect.svelte': { person: 1 },
+	'src/components/menu/chat/ChatHistory.svelte': { person: 1 },
+	'src/components/menu/connect/Connect.svelte': { person: 1 },
 	'src/components/menu/Toasts.svelte': { person: 4 },
-	'src/lib/agent/confirmGate.js': { person: 1 },
+	'src/lib/agent/confirmGate.js': { person: 2 }, // +1 fable-read-193: the inviter's Chat card is a sticky ask (the person's, withdrawn on expiry)
+	'src/lib/agent/hostRelay.js': { person: 1 }, // 1.92.2: the host's Allow for a guest's first mesh request (an ask card)
 	'src/lib/agentChat.js': { person: 1 },
 	'src/lib/agentLog.js': { person: 1 },
+	'src/lib/ai/assistant.js': { person: 1 }, // 1.99: Undo of Retry / Resend, the person's own chat
 	'src/lib/ai/lookTools.js': { person: 2 },
 	'src/lib/ai/perfRecordTool.js': { person: 1 },
 	'src/lib/ai/personAsk.js': { person: 1 },
+	'src/lib/ai/trustToast.js': { person: 1 }, // ai trust level: the suggestion after Allow everything (its Settings button)
 	'src/lib/ai/playTool.js': { person: 1 },
 	'src/lib/ai/referenceAsk.js': { person: 1 },
-	'src/lib/ai/sceneTool.js': { person: 1 },
+	'src/lib/ai/sceneTool.js': { person: 2 },
 	'src/lib/ai/showLayout.js': { person: 1 },
 	'src/lib/ai/showTool.js': { person: 1 },
 	'src/lib/ai/uiStateTool.js': { person: 1 },
@@ -55,17 +60,23 @@ const SITES = {
 	'src/lib/autosave.js': { person: 1 },
 	'src/lib/checkpoints.js': { person: 1 },
 	'src/lib/chunkReload.js': { person: 1 },
+	'src/lib/community/denyCheck.js': { person: 1 },
 	'src/lib/connector/handover.js': { person: 2 },
 	'src/lib/explorerDrop.js': { person: 1 },
+	// 81 X3: a 2:1 picture asks sky or picture (the person drops it)
+	'src/lib/explorerImagePlane.js': { person: 1 },
 	'src/lib/faceEditState.js': { person: 1 },
-	'src/lib/fileHandler.svelte.js': { person: 1 },
+	'src/lib/fileHandler.svelte.js': { person: 2 }, // gaps-play-3: a failed save to file says so, with Try again
 	'src/lib/film/filmMode.js': { person: 1 },
 	'src/lib/film/filmPresence.js': { person: 1 },
-	'src/lib/flowRuntime.js': { person: 1 },
+	'src/lib/flowRuntime.js': { person: 2 }, // 116: Resume on the notice of code paused for using too much time
+	'src/lib/gltfLookBake.js': { person: 1 }, // gltf-bake-export: Cancel on the export's progress row
 	'src/lib/importOptimize.js': { person: 1 },
 	'src/lib/launchInbox.js': { person: 1 },
-	'src/lib/levels.js': { person: 1 },
-	'src/lib/lockControl.js': { person: 2 },
+	'src/lib/levels.js': { person: 2 }, // + a Travel node outside Play asks Go / Stay
+	// decision-toasts-sweep-2 (claude:9): the take-control ask is answered by an agent page for its own lock
+	'src/lib/lockControl.js': { person: 1, 'take-control': 1 },
+	'src/lib/meshBoolean.js': { person: 1 }, // the progress chip's Cancel (plan 99 K7)
 	'src/lib/meshSimplifyAction.js': { person: 1 },
 	'src/lib/modelReplace.js': { person: 1 },
 	'src/lib/modelWatch.js': { person: 1 },
@@ -74,7 +85,7 @@ const SITES = {
 	'src/lib/objectPermissions.js': { person: 1 },
 	'src/lib/onboarding/firstWin.js': { person: 1 },
 	'src/lib/peerApproval.js': { person: 3 },
-	'src/lib/peerHandler.svelte.js': { person: 5 },
+	'src/lib/peerHandler.svelte.js': { person: 3 },
 	'src/lib/peerModeration.js': { person: 2 },
 	'src/lib/peerRateGate.js': { person: 1 },
 	'src/lib/perf/beacon.js': { person: 1 },
@@ -87,16 +98,25 @@ const SITES = {
 	// #768 (191-int): the session-load ask is proposalAccept's sticky card now (same kind), its stop notice proposalStopped's
 	'src/lib/proposalAccept.js': { person: 1, 'session-load': 1 },
 	'src/lib/proposalStopped.js': { person: 1 },
+	'src/lib/restoreKept.js': { person: 1 },
 	'src/lib/scenePrivacy.js': { person: 2 },
 	'src/lib/sceneSwitch.js': { person: 1 },
 	'src/lib/sceneTemplates.js': { person: 1 },
-	'src/lib/sessions.js': { person: 4, 'scene-share': 1 },
+	// FORM-08: sessions.js's 4 + 1 split across its modules, unchanged
+	'src/lib/sessionApply.js': { person: 2 },
+	'src/lib/sessionFormat.js': { person: 1 },
+	'src/lib/sessionHandshake.js': { person: 1, 'scene-share': 1 },
+	'src/lib/sessionProject.js': { person: 2 }, // session projects P1: Make project / Not now, and Copy into project / Not now (sharing choices: never an agent's)
+	'src/lib/sessionProjectSync.js': { person: 2 }, // session projects P2: Take the host's version / Keep mine, and Download for waiting files (the person's own files: never an agent's)
+	'src/lib/settings/settingsImportNotice.js': { person: 1 }, // settings-export-import: Undo import (settings tier: never an agent's)
+	'src/lib/sessionVolumes.js': { person: 1 }, // My files in a scene: Share / Keep private
 	'src/lib/shortcuts.js': { person: 1 },
 	'src/lib/staleModules.js': { person: 1 },
 	'src/lib/tours/builtin.js': { person: 1 },
 	'src/lib/updateCheck.js': { person: 1 },
 	'src/lib/whatsNew.js': { person: 1 },
 	'src/lib/windows/panelHost.js': { person: 1 },
+	'src/lib/wire/admit.js': { person: 2 },
 	'src/stores/appStore.js': { forward: 2 }
 };
 
@@ -104,7 +124,7 @@ const SITES = {
  * read by hand: none passes an `offer`. @type {Record<string, number>} */
 const HANDED = {
 	'src/components/editors/Nodes.svelte': 1,
-	'src/components/menu/Chat.svelte': 1,
+	'src/components/menu/chat/Chat.svelte': 1,
 	'src/components/menu/scene/GameMenusSection.svelte': 1,
 	'src/lib/addObjects.js': 1,
 	'src/lib/explorer.js': 1,
@@ -114,7 +134,7 @@ const HANDED = {
 /** file -> how many times it writes the toast stack directly (adds or removes a row), outside the store's
  * own file. Read by hand: none of the rows carries an `offer`. @type {Record<string, number>} */
 const RAW = {
-	'src/components/menu/ConnectInfoDrawer.svelte': 1,
+	'src/components/menu/connect/ConnectInfoDrawer.svelte': 1,
 	'src/components/play/PlayNotices.svelte': 1,
 	'src/lib/agent/tpAgent.js': 1,
 	'src/lib/explorerDrop.js': 2,

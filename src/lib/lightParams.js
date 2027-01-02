@@ -72,6 +72,16 @@ export function cappedShadowSize(wanted) {
 	return Math.min(wanted || 1024, cap);
 }
 
+/** The person's own shadow softness: under Soft and Far `radius` is what the level draws, and the own value waits in
+ * `authoredRadius` (shadowLevels.js). @param {any} shadow @returns {number | undefined} */
+export const ownSoftness = (shadow) => shadow?.authoredRadius ?? shadow?.radius;
+
+/** Set the own softness; what a level draws stays. @param {any} shadow @param {number} v */
+export function setOwnSoftness(shadow, v) {
+	if (shadow.authoredRadius === undefined) shadow.radius = v;
+	else shadow.authoredRadius = v;
+}
+
 /** re-apply the cap to every shadow-casting light (on quality change) —
  * walks both objectsGroup and the scene-root environment rig, and toggles the
  * renderer's shadow map on the 'off' setting */
@@ -104,6 +114,9 @@ contactShadowsMode.subscribe((m) => {
 export function asContactMode(v) {
 	return v === 'on' || v === 'off' ? v : 'auto';
 }
+
+/** 106 S2c: the resolution the contact pass draws at (1 = per pixel, 0.5 = half; shadowLevels.js writes it by tier). Never saved. */
+export const contactShadowsRes = writable(/** @type {1 | 0.5} */ (1));
 
 /** 106 S2b: the lazy cost meter's frame seam around the composer's render (Outline.svelte; null = no meter). */
 export const contactFrameProbe = { on: /** @type {null | { begin: (r: any) => void, end: (drawn: boolean) => void }} */ (null) };
@@ -147,7 +160,7 @@ export function setShadowMapSize(light, size) {
 
 /**
  * 24-E1: ROTATION DRIVES DIRECTION (Blender sun/spot, Unity, Unreal, Godot). A
- * directional or spot light shines along its local -Z, exactly like a camera —
+ * directional, spot or rectarea light shines along its local -Z, exactly like a camera —
  * `Object3D.lookAt` special-cases `isLight` for this — and `lightHelpers` places
  * `light.target` along that forward every frame, so the rotate gizmo, the Inspector's
  * rotation rows and this one-shot all aim the same way and shadows follow. "Aim at" is
@@ -157,27 +170,13 @@ export function setShadowMapSize(light, size) {
  * @returns {boolean} whether anything changed
  */
 export function aimLight(light, point) {
-	if (!light?.isDirectionalLight && !light?.isSpotLight) return false;
+	if (!light?.isDirectionalLight && !light?.isSpotLight && !light?.isRectAreaLight) return false;
 	const target = Array.isArray(point) ? new THREE.Vector3().fromArray(point) : point.clone();
 	const before = light.quaternion.clone();
 	light.updateMatrixWorld?.(true);
 	light.lookAt(target);
 	light.updateMatrixWorld?.(true);
 	return !before.equals(light.quaternion);
-}
-
-/**
- * Receiver side of `lighttarget` — kept in the dispatcher for one release (an older
- * peer still sends it for a spot). It used to persist `userData.spotTarget` and enforce
- * it per frame; now it performs the same one-shot `lookAt`, so an old peer's aim lands
- * as a rotation here. @param {any} data
- */
-export function applyLightTarget(data) {
-	const group = get(objectsGroup);
-	const light = group?.getObjectByProperty('uuid', data.uuid);
-	if (!light || !Array.isArray(data.pos)) return;
-	aimLight(light, data.pos);
-	delete light.userData.spotTarget;
 }
 
 let started = false;
@@ -194,4 +193,14 @@ export function startLightParams() {
 		lastShadowsOff = o.shadowsOff;
 		applyShadowQualityCap();
 	});
+}
+
+/**
+ * A light as it goes on the wire. toJSON writes the stored matrix, which is only as new as the last drawn frame: a light
+ * placed and set in one step went out at its old place, and stood apart from its lamp on every other screen.
+ * @param {any} light
+ */
+export function lightElement(light) {
+	if (light.matrixAutoUpdate) light.updateMatrix();
+	return light.toJSON();
 }

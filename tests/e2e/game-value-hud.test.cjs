@@ -158,16 +158,23 @@ h.run(async () => {
 		const k = window.__tp.test.v1.gameKit.gameFeelFx;
 		const m = await import('/src/lib/motion.js').catch(() => null);
 		const out = {};
+		// at most two flashes a second over the whole app (one in two seconds when reduced): let the ones above pass
+		const rest = () => new Promise((r) => setTimeout(r, 2100));
+		await rest();
 		k.screenFlash({ strength: 0.9 });
 		out.full = k.gameFeelFxDebug().lastFlash.strength;
+		k.screenFlash({ strength: 0.1 });
+		out.third = k.screenFlash({ strength: 0.2 });
 		if (m) {
 			m.motionPref.set('reduce');
+			await rest();
 			k.screenFlash({ strength: 0.9 });
 			out.reduced = k.gameFeelFxDebug().lastFlash.strength;
 			m.motionPref.set('system');
 		}
 		return out;
 	});
+	h.check(strengths.third === false, 'a third flash within a second is refused', JSON.stringify(strengths));
 	if (strengths.reduced !== undefined) h.check(Math.abs(strengths.reduced - 0.3) < 1e-6 && strengths.full === 0.9, 'reduced motion: the flash at a third', JSON.stringify(strengths));
 	else console.log('  (motion module not reachable on a built app: covered by tests/unit/gameFeelFx)');
 

@@ -5,10 +5,10 @@
 	// @ts-ignore - the Text typing re-exports a const enum that clashes with verbatimModuleSyntax
 	import { Text } from '@threlte/extras'
 	import { vrMenuHand } from '../../stores/sceneStore'
-	import { vrHovered, vrKeyboardGroup, controllerIndexFor } from '$lib/vrControls'
-	import { vrKeyboardTarget, KEY_ROWS, keyLabel } from '$lib/vrKeyboard'
-	import { applyWindowPose } from '$lib/vrWindowPoses'
-	import { menuPoseFromController } from '$lib/vrRadialMenu'
+	import { vrHovered, vrKeyboardGroup, controllerIndexFor } from '$lib/vr/vrControls'
+	import { vrKeyboardTarget, KEY_ROWS, keyLabel } from '$lib/vr/vrKeyboard'
+	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
+	import { menuPoseFromController } from '$lib/vr/vrRadialMenu'
 
 	// VR keyboard (116, expert call: native key grid over an external dep). Key
 	// meshes are named vrkey-* for the vrControls raycast; presses route through
@@ -84,7 +84,7 @@
 		<!-- backdrop -->
 		<T.Mesh position={[0, 0, -0.004]}>
 			<T.PlaneGeometry args={[WIDTH + 0.03, plateH + 0.02]} />
-			<T.MeshBasicMaterial color="#11151c" transparent opacity={0.92} side={THREE.DoubleSide} />
+			<T.MeshBasicMaterial color="#11151c" transparent forceSinglePass opacity={0.92} side={THREE.DoubleSide} />
 		</T.Mesh>
 		<!-- title -->
 		<Text
@@ -101,7 +101,7 @@
 			<T.MeshBasicMaterial color="#05070b" side={THREE.DoubleSide} />
 		</T.Mesh>
 		<Text
-			text={($vrKeyboardTarget.buffer || '') + '▏'}
+			text={($vrKeyboardTarget.buffer || '') + '|'}
 			color="#e8ecf2"
 			fontSize={0.013}
 			anchorX="left"

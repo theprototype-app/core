@@ -140,7 +140,7 @@ h.run(async () => {
 	);
 	h.check(undoInfo.length === undoLen0 + 1 && undoInfo.topKind === 'aibatch', 'create + transform committed as ONE undo batch');
 	let sent = await A.page.evaluate(() => window.__sent);
-	h.check(sent.includes('create') && sent.includes('move'), 'replicated create + final move broadcast');
+	h.check(sent.includes('object') && sent.includes('move'), 'replicated new object + final move broadcast');
 	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
 	await h.eventually(() => count(A), (n) => n === base0, 'one undo reverted the placed primitive');
 

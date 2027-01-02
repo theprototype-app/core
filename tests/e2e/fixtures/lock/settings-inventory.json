@@ -299,8 +299,8 @@
 			"desc": ""
 		},
 		{
-			"name": "Move (grab) — same as 1",
-			"kind": "button:Rebind Move (grab) — same as 1",
+			"name": "Move (grab): same as 1",
+			"kind": "button:Rebind Move (grab): same as 1",
 			"desc": ""
 		},
 		{
@@ -389,7 +389,7 @@
 			"desc": ""
 		},
 		{
-			"name": "Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits) — on a measurement, edit its points",
+			"name": "Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits). On a measurement, edit its points",
 			"kind": "button:Rebind Enter mesh edit mode (inside it Tab cycles Vertices/E",
 			"desc": ""
 		},
@@ -609,8 +609,8 @@
 			"desc": ""
 		},
 		{
-			"name": "Add a node at the cursor (search) — Space",
-			"kind": "button:Rebind Add a node at the cursor (search) — Space",
+			"name": "Add a node at the cursor (search): Space",
+			"kind": "button:Rebind Add a node at the cursor (search): Space",
 			"desc": ""
 		},
 		{

@@ -23,17 +23,18 @@ import {
 	flowGraphs,
 	scriptEditorOpen,
 	scriptFileErrors,
-	customNodeDefs,
-	nodeDesignerOpen,
 	SCENE_GRAPH,
 	findNodeAnyGraph,
 	setActiveGraph
 } from '../stores/flowStore';
 import { codeWorkspaceClose, showToast, focusFlowNode } from '../stores/appStore';
 import { setNodeData, serializeNode, serializeEdge } from './nodesHandler';
+import { markMadeHere } from './sandbox/madeHere.js';
 import { recordFlowNodesEntry } from './flowGraphs';
 import { safeStorage } from './safeStorage';
+import { serializeTpenv, parseTpenv, lookFromState, stateFromLook, sceneTpenvName } from './tpenvCore.js'; // tpenv-v1
 import { flowHolderOf, heldByOther, nameOf } from './lockHeld'; // 80a K4
+import { isViewer } from './objectPermissions'; // tpenv-v1: a viewer's scene look save stays local-only (none)
 import { graphToText, textToGraph } from './graphText';
 import {
 	findTab,
@@ -56,8 +57,8 @@ import {
 	startScriptAssets
 } from './scriptAssets';
 import { itemByHash, itemById, itemBlob, explorerItems, explorerFolders, loadExplorer } from './explorer';
-import { scriptInputs, scriptOutputs, RESERVED } from './scriptIO';
-import { setScriptSockets } from './scriptSockets';
+import { scriptInputs, scriptOutputs, isCodeModule, RESERVED } from './scriptIO';
+import { setScriptSockets, pruneScriptEdges } from './scriptSockets';
 import { followCode } from './scriptDerive';
 import { codeOfNode, isBuiltinCodeType, BUILTIN_CODE } from './builtinCode.js';
 import { nodeHasCode, openCodeRequestFor } from './graphContract.js';
@@ -117,7 +118,7 @@ export function registerCodeSource(source, impl) {
 
 // the raw sources of every core module (lazy chunks, loaded only when one is opened) — the
 // ModulesManager download precedent — so a module's code is readable with nothing registered
-const coreModuleSources = import.meta.glob('../modules/**/*.js', { query: '?raw', import: 'default' });
+const coreModuleSources = import.meta.glob('../modules/*/**/*.js', { query: '?raw', import: 'default' });
 
 /**
  * The default 'module' resolver: a core module's file, else an installed user module's file
@@ -164,7 +165,7 @@ async function defaultModuleFork(ref, code) {
 	const name = (ref.moduleId ? ref.moduleId + '-' : '') + base + ' (copy).js';
 	const item = await addItemFromBytes(/** @type {ArrayBuffer} */ (new TextEncoder().encode(String(code ?? '')).buffer), name, null, {});
 	if (!item) return null;
-	showToast('Copied to your Library as ' + item.name + '. The module keeps running its own code — use "Use file…" on a Script node to run your copy.');
+	showToast('Copied to your Library as ' + item.name + '. The module keeps running its own code. Use "Use file…" on a Script node to run your copy.');
 	return { source: 'script', ref: { itemId: item.id } };
 }
 
@@ -217,6 +218,11 @@ async function resolve(req) {
 		const graphId = ref.graphId ?? SCENE_GRAPH;
 		const text = graphJson(serializedGraph(graphId));
 		return { id, kind: 'graph', title: await graphTitle(graphId), lang: 'json', code: text, saved: text, graphId };
+	}
+	if (req.source === 'looks') {
+		// tpenv-v1: the scene's own looks file, made from the environment state (scene > project > built-in)
+		const text = await sceneLooksText();
+		return { id, kind: 'looks', title: sceneTpenvName(null), lang: 'json', code: text, saved: text };
 	}
 	if (req.source === 'module') {
 		const impl = sources.get('module');
@@ -278,18 +284,12 @@ async function resolve(req) {
  * OPEN SOURCE CODE IN THE WORKSPACE — the G1 entry point. Raises an already-open tab.
  * `ref` is an object (`{nodeId, graphId?}` · `{itemId}` · `{hash}` · `{moduleId, name?, code?}`
  * · `{graphId}`) or G1's string form (see `normalizeCodeRequest`).
- * @param {{source: 'script' | 'behaviour' | 'module' | 'graph' | 'flowtext' | 'customnode' | 'text', ref: any, graphId?: string, line?: number, readonly?: boolean}} request
+ * @param {{source: 'script' | 'behaviour' | 'module' | 'graph' | 'flowtext' | 'text' | 'looks', ref: any, graphId?: string, line?: number, readonly?: boolean}} request
  * @returns {Promise<string | null>} the tab id
  */
 export async function openCode(request) {
 	startCodeWorkspace();
 	const req = normalizeCodeRequest(request);
-	if (req.source === 'customnode') {
-		// a custom node's code is its DEF's, edited where defs are (NodeDesigner)
-		const def = get(customNodeDefs).find((/** @type {any} */ d) => d.id === req.ref.defId);
-		if (def) nodeDesignerOpen.set(/** @type {any} */ (def));
-		return null;
-	}
 	const tab = await resolve(req);
 	if (!tab) {
 		// a module file we cannot read is declined quietly: the Module source window takes it
@@ -309,6 +309,76 @@ export async function openCode(request) {
 	return tabId;
 }
 
+// ---------------------------------------------------------------- a module's own documents
+
+/** api.openDocument: the Apply hook of each open module document, by `moduleId + '\n' + key`
+ * @type {Map<string, {apply: (text: string) => any}>} */
+const moduleDocs = new Map();
+/** @param {string} moduleId @param {string} key */
+const docId = (moduleId, key) => moduleId + '\n' + key;
+
+/**
+ * A MODULE'S OWN TEXT in a Code tab (api.openDocument): plain text the person edits; Save/Apply
+ * (Ctrl+S) hands it to the module's `apply(text)`, which answers `{error: {message, line?}}` to
+ * keep the tab dirty with the error inline, or anything else for done. Opening the same key again
+ * raises the tab; a clean tab takes the new text, a dirty one is marked stale (never overwritten).
+ * Not shared with peers (the module syncs what Apply does). Returns the tab id.
+ * @param {string} moduleId @param {{key: string, title?: string, text?: string, apply: (text: string) => any, raise?: boolean}} doc
+ */
+export function openModuleDocument(moduleId, doc) {
+	startCodeWorkspace();
+	const key = String(doc.key ?? '').slice(0, 120);
+	const text = String(doc.text ?? '');
+	const title = String(doc.title ?? key).slice(0, 80);
+	moduleDocs.set(docId(moduleId, key), { apply: doc.apply });
+	const held = findTab(get(codeTabs), { kind: 'moduledoc', moduleId, docKey: key });
+	/** @type {string} */
+	let tabId;
+	if (held) {
+		patchTab(held.id, (t) => ({ ...reconcileExternal(t, text), title }));
+		tabId = held.id;
+		if (doc.raise === false) return tabId;
+		codeWorkspaceRaise.update((n) => n + 1);
+	} else {
+		if (doc.raise === false) return null;
+		tabId = 'code-' + ++seq;
+		codeTabs.update((list) => [...list, { id: tabId, kind: 'moduledoc', moduleId, docKey: key, title, lang: 'text', code: text, saved: text }]);
+	}
+	activeCodeTab.set(tabId);
+	codeWorkspaceClose.set(false);
+	import('./bottomDock').then((m) => m.activateDock('code')).catch(() => {});
+	return tabId;
+}
+
+/** a module unloaded: its documents close (unsaved text with them) and their hooks go @param {string} moduleId */
+export function closeModuleDocuments(moduleId) {
+	for (const k of [...moduleDocs.keys()]) if (k.startsWith(moduleId + '\n')) moduleDocs.delete(k);
+	for (const t of get(codeTabs)) if (t.kind === 'moduledoc' && t.moduleId === moduleId) closeCodeTab(t.id, { force: true });
+}
+
+/** Save of a module document: the module's apply answers @param {string} id @param {CodeTab} tab
+ * @returns {Promise<{ok: boolean, error?: import('./codeTabs').CodeError}>} */
+async function saveModuleDocument(id, tab) {
+	const code = tab.code;
+	const hook = moduleDocs.get(docId(tab.moduleId ?? '', tab.docKey ?? ''));
+	/** @type {any} */
+	let out;
+	try {
+		if (!hook) throw new Error('The module that opened this text is not loaded');
+		out = await hook.apply(code);
+	} catch (e) {
+		out = { error: { message: String(/** @type {any} */ (e)?.message ?? e) } };
+	}
+	if (out && typeof out === 'object' && out.error) {
+		const raw = out.error;
+		const error = { message: String(raw?.message ?? raw).slice(0, 300), line: Math.max(1, Math.floor(Number(raw?.line) || 1)) };
+		patchTab(id, (t) => ({ ...t, error }));
+		return { ok: false, error };
+	}
+	patchTab(id, (t) => ({ ...t, saved: code, error: null, stale: false, external: undefined }));
+	return { ok: true };
+}
+
 // ---------------------------------------------------------------- editing / closing
 
 /** @param {string} id @param {(t: CodeTab) => CodeTab} fn */
@@ -320,6 +390,21 @@ export const tabById = (id) => get(codeTabs).find((t) => t.id === id) ?? null;
 
 /** @type {Map<string, any>} */
 const liveTimers = new Map();
+/** tabs whose shared buffer took a peer's edit since the last Save pressed here */
+const othersTyped = new Set();
+/**
+ * 116: a save in an editor here marks the text as made here, unless others typed into the shared buffer
+ * since the last Save: then the text is not this person's alone and stays unmarked (it still saves and
+ * runs). The quiet apply-live save never clears that; a pressed Save does.
+ * @param {string} id @param {string} code @param {unknown} prev @param {boolean} quiet
+ */
+function markSaved(id, code, prev, quiet) {
+	if (othersTyped.has(id)) {
+		if (!quiet) othersTyped.delete(id);
+		return;
+	}
+	markMadeHere(code, { prev });
+}
 
 /**
  * the editor's text changed. 50 Y1: `remote` = it arrived through the shared buffer (a peer's
@@ -328,6 +413,8 @@ const liveTimers = new Map();
  * @param {string} id @param {string} code @param {{remote?: boolean}} [meta]
  */
 export function setTabCode(id, code, meta = {}) {
+	// a peer's keys changed this buffer: the next save here is not this person's text alone
+	if (meta.remote && tabById(id)?.code !== code) othersTyped.add(id);
 	patchTab(id, (t) => (t.readOnly ? t : { ...t, code }));
 	const tab = tabById(id);
 	if (meta.remote || !tab || !get(codeApplyLive) || (tab.kind !== 'node' && tab.kind !== 'behaviour')) return;
@@ -399,9 +486,14 @@ export function discardAllCodeTabs() {
  *  by `askCloseCode`; the window answers through `resolve` @type {import('svelte/store').Writable<null | {resolve: (ok: boolean) => void}>} */
 export const codeCloseAsk = writable(null);
 let askHosts = 0;
+/** askers that found the window open but its component not mounted yet (it loads lazily): woken when a host mounts @type {Array<() => void>} */
+let hostWaiters = [];
 /** a mounted Code window can answer `codeCloseAsk`; call on mount, call the result on destroy @returns {() => void} */
 export function hostCodeCloseAsk() {
 	askHosts++;
+	const waiting = hostWaiters;
+	hostWaiters = [];
+	for (const wake of waiting) wake();
 	return () => {
 		askHosts--;
 		// the last window went away mid-question (closed some other way): the asker does not wait for ever
@@ -413,10 +505,22 @@ export function hostCodeCloseAsk() {
  * Something other than the window's own ✕ (Windows > Layouts) is about to close the Code window: ask the person
  * first, the way the ✕ does. Resolves true when it may close (nothing unsaved, no window on screen, Save all saved
  * everything, Don't save), false on Cancel. The text never depended on the window (codeTabs lives outside it):
- * the question is so a layout does not shut the person's unsaved work away unasked. @returns {Promise<boolean>}
+ * the question is so a layout does not shut the person's unsaved work away unasked. 'unasked' (fable-read-931): the
+ * store says Code is open but no window mounted in time to ask (it never loaded): the caller must not close it as
+ * if the person had said yes. @returns {Promise<boolean | 'unasked'>}
  */
 export function askCloseCode() {
-	if (get(codeWorkspaceClose) || !askHosts || !dirtyTabs().length) return Promise.resolve(true);
+	if (get(codeWorkspaceClose) || !dirtyTabs().length) return Promise.resolve(true);
+	// the store says Code is open but its lazily loaded window has not mounted yet (a cold or slow load): it cannot
+	// answer, and closing now would shut unsaved tabs away unasked. Wait for it (up to 4 s), then ask. No window by
+	// then (its load failed): 'unasked', never a yes nobody gave.
+	if (!askHosts) {
+		return new Promise((resolve) => {
+			const wake = () => { clearTimeout(t); resolve(askCloseCode()); };
+			const t = setTimeout(() => { hostWaiters = hostWaiters.filter((w) => w !== wake); resolve(dirtyTabs().length ? 'unasked' : true); }, 4000);
+			hostWaiters.push(wake);
+		});
+	}
 	get(codeCloseAsk)?.resolve(false);
 	return new Promise((resolve) => {
 		const ask = {
@@ -483,6 +587,41 @@ export function saveCodeTab(id, opts = {}) {
 /** @type {Map<string, Promise<any>>} */
 const saving = new Map();
 
+/** tpenv-v1: the scene's .tpenv text as the environment holds it now */
+export async function sceneLooksText() {
+	// lazy: environment.js reaches the runes modules, and this file loads in unit tests
+	const { environment } = await import('./environment');
+	const state = get(environment);
+	return serializeTpenv({ look: lookFromState(state), looks: state.looks ?? {} });
+}
+
+/**
+ * tpenv-v1: Ctrl+S on the scene's .tpenv: validate, then the look and its named looks as ONE undo step,
+ * replicated like any environment edit. A file that does not parse writes nothing.
+ * @param {string} id @param {CodeTab} tab @param {{quiet?: boolean}} opts
+ */
+async function saveSceneLooks(id, tab, opts) {
+	// the scene's look is scene data: a viewer's save neither applies here nor goes out (the other scene edits' rule)
+	if (isViewer()) {
+		if (!opts.quiet) showToast('View only: the scene look can be changed by editors (ask the host for editor access)');
+		return { ok: false };
+	}
+	const parsed = parseTpenv(tab.code);
+	if (!parsed.ok) {
+		const error = { message: parsed.problems[0] ?? 'not a looks file', line: 1 };
+		patchTab(id, (t) => ({ ...t, error }));
+		return { ok: false, error };
+	}
+	const { envUndoable } = await import('./envPresetActions.js');
+	const { environment, commitEnvironment, ENVIRONMENT_PRESETS } = await import('./environment');
+	const look = parsed.look ? stateFromLook(parsed.look, ENVIRONMENT_PRESETS) : {};
+	await envUndoable(() => commitEnvironment({ ...get(environment), ...look, looks: parsed.looks }));
+	const text = await sceneLooksText();
+	patchTab(id, (t) => ({ ...t, code: text, saved: text, error: null }));
+	if (parsed.problems.length && !opts.quiet) showToast(sceneTpenvName(null) + ': ' + parsed.problems.slice(0, 2).join('; '));
+	return { ok: true };
+}
+
 /** @param {string} id @param {{quiet?: boolean}} opts
  * @returns {Promise<{ok: boolean, error?: import('./codeTabs').CodeError, nodes?: number}>} */
 async function saveNow(id, opts) {
@@ -491,9 +630,11 @@ async function saveNow(id, opts) {
 	const tab = tabById(id);
 	if (!tab) return { ok: false };
 	if (tab.readOnly) {
-		if (!opts.quiet) showToast('This source is read-only — use "Make editable copy" to change it');
+		if (!opts.quiet) showToast('This source is read-only. Use "Make editable copy" to change it');
 		return { ok: false };
 	}
+	if (tab.kind === 'moduledoc') return saveModuleDocument(id, tab);
+	if (tab.kind === 'looks') return saveSceneLooks(id, tab, opts);
 	const code = tab.code;
 	const bound = boundNodesOf(tab);
 	const ids = bound.map((b) => b.node.id);
@@ -541,11 +682,14 @@ async function saveNow(id, opts) {
 	if (tab.lang === 'text' && tab.kind === 'file') return saveTextFile(id, tab, code);
 	if (error) {
 		patchTab(id, (t) => ({ ...t, error }));
-		markNodes(ids, 'edit not applied — line ' + error.line + ': ' + error.message);
+		markNodes(ids, 'edit not applied, line ' + error.line + ': ' + error.message);
 		return { ok: false, error };
 	}
 
+	// 116: the person saved this text in an editor on this device, so it counts as made here (a
+	// foreign text saved unchanged stays foreign: markMadeHere compares with the text it replaces)
 	if (tab.kind === 'file') {
+		markSaved(id, code, tab.saved, opts.quiet === true);
 		const out = await saveScriptFile({ hash: tab.hash ?? '', name: tab.name ?? tab.title, itemId: tab.itemId }, code);
 		patchTab(id, (t) => ({ ...t, hash: out.hash, itemId: out.itemId, saved: code, error: null, stale: false, external: undefined }));
 		markNodes(ids, null);
@@ -561,6 +705,7 @@ async function saveNow(id, opts) {
 	}
 	const ref = assetSrcOf(target.node);
 	if (ref) {
+		markSaved(id, code, tab.saved, opts.quiet === true);
 		const out = await saveScriptFile({ hash: ref.hash, name: ref.name }, code);
 		patchTab(id, (t) => ({ ...t, saved: code, error: null, stale: false, external: undefined }));
 		markNodes(ids, null);
@@ -569,6 +714,7 @@ async function saveNow(id, opts) {
 	}
 	const before = String(target.node.data?.code ?? '');
 	if (before !== code) {
+		markSaved(id, code, before, opts.quiet === true);
 		setNodeData(target.node.id, { code }, target.graphId);
 		recordFlowNodesEntry({ op: 'data', graphId: target.graphId, items: [{ id: target.node.id, before: { code: before }, after: { code } }] });
 	}
@@ -605,6 +751,11 @@ async function saveTextFile(id, tab, code) {
 function followSockets(targets, code) {
 	for (const { node, graphId } of targets) {
 		if (node.type !== 'script') continue;
+		// LIB-01: a node({...}) module declares its own sockets; a wire into one the save removed goes
+		if (isCodeModule({ ...node.data, code })) {
+			pruneScriptEdges(node.id, graphId, { ...node.data, code });
+			continue;
+		}
 		const ins = scriptInputs(node.data);
 		const outs = scriptOutputs(node.data);
 		if (!ins && !outs.length) continue; // v1: a, b, c — nothing to grow
@@ -944,7 +1095,6 @@ export function startCodeWorkspace() {
 	import('./codeOpen')
 		.then((m) =>
 			m.registerCodeOpener(async (req) => {
-				if (req.source === 'customnode') return false; // NodeDesigner is the def's editor
 				return (await openCode(/** @type {any} */ (req))) !== null;
 			})
 		)

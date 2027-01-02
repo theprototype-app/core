@@ -56,7 +56,11 @@ export const BUILTIN_ACTIONS = /** @type {Record<string, {label: string, icon: s
 	reload: { label: 'Reload', icon: 'reload', keys: ['KeyR'] },
 	// E rises and Q sinks — PointerLockControls' and editorNavigation's own convention
 	up: { label: 'Up', icon: 'up', keys: ['KeyE'] },
-	down: { label: 'Down', icon: 'down', keys: ['KeyQ'] }
+	down: { label: 'Down', icon: 'down', keys: ['KeyQ'] },
+	// a gliding bird (lib/flight/flightPlay): the same keys as the keyboard and the pad
+	beat: { label: 'Beat', icon: 'up', keys: ['Space'] },
+	dive: { label: 'Dive', icon: 'down', keys: ['ShiftLeft'] },
+	trick: { label: 'Trick', icon: 'reload', keys: ['KeyE'] }
 });
 
 /**
@@ -75,6 +79,8 @@ export const TOUCH_PRESETS = /** @type {Record<string, {stick: boolean, look: bo
 	// camera frames the car), and the pedals come from the game's own actions (gas first, so it
 	// takes the big bottom-right slot under the right thumb, brake beside it)
 	drive: { stick: true, look: false, buttons: [] },
+	// a gliding bird: the stick steers and climbs, the camera follows by itself
+	glide: { stick: true, look: false, buttons: ['beat', 'dive', 'trick'] },
 	explore: { stick: true, look: true, buttons: [] },
 	custom: { stick: true, look: true, buttons: [] }
 });
@@ -183,10 +189,10 @@ const FLY_ACTIONS = new Set(['up', 'down']);
  * What the overlay draws for this scene, PURE (the unit layer drives it).
  * 37 R24: `canFly` false (the scene's play rules do not allow flying) hides the Up/Down buttons
  * whoever asked for them — a module's 'fly' preset falls back to 'explore'.
- * @param {{declared?: TouchDeclaration[], walk?: boolean, fly?: boolean, canFly?: boolean, keyCodes?: string[]}} input
+ * @param {{declared?: TouchDeclaration[], walk?: boolean, fly?: boolean, glide?: boolean, canFly?: boolean, keyCodes?: string[], walkStick?: boolean}} input
  * @returns {TouchControlsSpec}
  */
-export function resolveTouchControls({ declared = [], walk = false, fly = false, canFly = true, keyCodes = [] } = {}) {
+export function resolveTouchControls({ declared = [], walk = false, fly = false, glide = false, canFly = true, keyCodes = [], walkStick = true } = {}) {
 	/** @type {TouchAction[]} */
 	const actions = [];
 	const add = (/** @type {TouchAction | null} */ a) => {
@@ -194,10 +200,11 @@ export function resolveTouchControls({ declared = [], walk = false, fly = false,
 		if (!actions.some((x) => x.id === a.id) && actions.length < MAX_BUTTONS) actions.push(a);
 	};
 	const withPreset = [...declared].reverse().find((d) => d.preset);
-	let preset = withPreset?.preset || (declared.length ? 'custom' : walk ? 'platformer' : fly && canFly ? 'fly' : 'explore');
+	let preset = withPreset?.preset || (declared.length ? 'custom' : glide ? 'glide' : walk ? 'platformer' : fly && canFly ? 'fly' : 'explore');
 	if (preset === 'fly' && !canFly) preset = 'explore';
 	const frame = TOUCH_PRESETS[preset] ?? TOUCH_PRESETS.custom;
-	let stick = frame.stick;
+	// the scene's own switch; a module that asks for the stick by name still gets it (it reads it itself)
+	let stick = frame.stick && walkStick;
 	let look = frame.look;
 	for (const d of declared) {
 		if (typeof d.stick === 'boolean') stick = d.stick;
@@ -224,22 +231,34 @@ export function resolveTouchControls({ declared = [], walk = false, fly = false,
 
 /**
  * @typedef {object} TouchPrefs
- * @property {'auto' | 'always' | 'never'} visibility  auto = `(pointer: coarse)` or a touch seen
+ * @property {'auto' | 'always' | 'autohide' | 'never'} visibility  auto = `(pointer: coarse)` or a touch seen
+ *   play-hud-options: the row offers THREE choices: Shown ('auto'), Auto-hide ('autohide': shown where 'auto' shows
+ *   them, faded out after TOUCH_AUTOHIDE_MS without a touch), Hidden ('never'). 'always' (the old third choice) is still
+ *   read and still means what it did; the row shows it as Shown. Nothing is rewritten: the old on (auto / always) IS
+ *   Shown and the old off (never) IS Hidden (TouchControlsSettings shows 'always' as Shown).
  * @property {boolean} showInEdit  draw the buttons in Edit/Interact too (never the stick)
+ * @property {boolean} showExit    play-hud-options: the X that ends Play on a touch screen (its own row; Esc / Back too)
+ * @property {boolean} showDot     play-hud-options: the centre dot (PlayReticle) in Play, on every device
  * @property {boolean} haptics     103 (H13): READ ONLY by the migration to Settings ▸ Touch feedback (uiHaptics)
  * @property {'game' | 'global'} scope  where "Edit layout" saves: this game, or every game
  */
 
 const PREFS_KEY = 'touchControlsPrefs';
 /** @type {TouchPrefs} */
-export const DEFAULT_TOUCH_PREFS = { visibility: 'auto', showInEdit: false, haptics: true, scope: 'game' };
+export const DEFAULT_TOUCH_PREFS = { visibility: 'auto', showInEdit: false, showExit: true, showDot: true, haptics: true, scope: 'game' };
+const VISIBILITIES = ['auto', 'always', 'autohide', 'never'];
+
+/** play-hud-options: Auto-hide fades the touch controls this long after the last finger lifts (said in the row) */
+export const TOUCH_AUTOHIDE_MS = 4000;
 
 /** @param {any} raw @returns {TouchPrefs} */
 export function coerceTouchPrefs(raw) {
 	const r = raw && typeof raw === 'object' ? raw : {};
 	return {
-		visibility: ['auto', 'always', 'never'].includes(r.visibility) ? r.visibility : DEFAULT_TOUCH_PREFS.visibility,
+		visibility: VISIBILITIES.includes(r.visibility) ? r.visibility : DEFAULT_TOUCH_PREFS.visibility,
 		showInEdit: typeof r.showInEdit === 'boolean' ? r.showInEdit : DEFAULT_TOUCH_PREFS.showInEdit,
+		showExit: typeof r.showExit === 'boolean' ? r.showExit : DEFAULT_TOUCH_PREFS.showExit,
+		showDot: typeof r.showDot === 'boolean' ? r.showDot : DEFAULT_TOUCH_PREFS.showDot,
 		haptics: typeof r.haptics === 'boolean' ? r.haptics : DEFAULT_TOUCH_PREFS.haptics,
 		scope: r.scope === 'global' ? 'global' : 'game'
 	};
@@ -289,6 +308,17 @@ export function touchWanted(visibility, coarse, seen) {
 	if (visibility === 'never') return false;
 	if (visibility === 'always') return true;
 	return coarse || seen;
+}
+
+/**
+ * play-hud-options: does this device draw the X that ends Play? Its OWN choice, no longer the touch controls': Hidden
+ * touch controls used to take the only on-screen way out with them. Shown wherever the touch controls would be (a
+ * touch screen, a touch seen, or the old Always), whatever they are set to. PURE.
+ * @param {Pick<TouchPrefs, 'visibility' | 'showExit'>} prefs @param {boolean} coarse @param {boolean} seen
+ */
+export function exitButtonWanted(prefs, coarse, seen) {
+	if (!prefs.showExit) return false;
+	return prefs.visibility === 'always' || coarse || seen;
 }
 
 /* ------------------------------------------------------------------ layouts ---- */

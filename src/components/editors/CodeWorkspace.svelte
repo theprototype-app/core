@@ -1,7 +1,7 @@
 <script>
 	import { keyLabel, keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { behavioursModule } from '$lib/behaviours/load.js'; // 102-boot-diet
-	import { onLayoutRestore, storedPanelLayout } from '$lib/uiLayoutsCore';
+	import { createDockWindow } from '$lib/windows/dockWindow.svelte.js';
 	// 36-code (plan 75.2) — THE CODE WORKSPACE: a notebook of sources, docked as the bottom
 	// dock's `code` tab or floating (FlowCode's shell). Every tab buffers its text; Ctrl+S
 	// saves — re-validates, writes, and hot-reloads the node(s) the tab feeds. The verbs and the
@@ -74,13 +74,12 @@
 	import { isDirty } from '$lib/codeTabs';
 	import { BUILTIN_CODE } from '$lib/builtinCode.js';
 	import { explorerItems, revealItem } from '$lib/explorer';
-	import { scriptInputs, scriptOutputs, SCRIPT_INPUT_TYPES, SCRIPT_OUTPUT_TYPES } from '$lib/scriptIO';
+	import { scriptInputs, scriptOutputs, isCodeModule, SCRIPT_INPUT_TYPES, SCRIPT_OUTPUT_TYPES } from '$lib/scriptIO';
 	import { setScriptSockets, upgradeScriptToV2 } from '$lib/scriptSockets';
-	import { lintScript } from '$lib/scriptLint';
 	import { dragWindow } from '$lib/dragWindow';
 	import { focusStack, raiseWindow } from '$lib/windowFocus';
-	import { tabbable, resizeGroup, tabGroups } from '$lib/windowTabs';
-	import { setDockOccupant, dockHeight, visibleDockKey, dockShownKeys, dockPaneOf, dockMinimized, activateDock, dockModeArm, forgetDockTab } from '$lib/bottomDock';
+	import { tabbable } from '$lib/windowTabs';
+	import { dockHeight, visibleDockKey, dockPaneOf, dockMinimized, activateDock } from '$lib/bottomDock';
 	import { bottomDockable } from '$lib/bottomDockDrop';
 	import { safeStorage } from '$lib/safeStorage';
 	import { keyOf } from '$lib/keyOf';
@@ -106,56 +105,29 @@
 		void popOutCode();
 	}
 
-	let docked = $state(true);
-	let winW = $state(900);
-	let winH = $state(500);
-	if (typeof localStorage !== 'undefined') {
-		docked = safeStorage.getItem('codeDocked') !== 'false';
-		winW = parseInt(safeStorage.getItem('codeWinW') ?? '900') || 900;
-		winH = parseInt(safeStorage.getItem('codeWinH') ?? '500') || 500;
-	}
-	// 37 R14: a named workspace layout was applied — re-read the mode + floating size
-	// this panel read ONCE above (it stays mounted while closed, so nothing else would)
-	$effect(() =>
-		popped ? undefined : onLayoutRestore(() => {
-			const stored = storedPanelLayout(safeStorage.getItem, 'code', 900, 500);
-			docked = !!(stored.docked);
-			winW = stored.w;
-			winH = stored.h;
-		})
-	);
+	// 2.0 EDIT-05: the dock / float / resize scaffold every dock view shares ($lib/windows/dockWindow.svelte.js)
+	// svelte-ignore state_referenced_locally (popped is fixed for the life of an instance)
+	const win = createDockWindow({
+		key: 'code',
+		popped,
+		size: { w: 900, h: 500 },
+		min: { minW: 360, minH: 260 },
+		clamp: 'fixed',
+		poppedFloats: false,
+		open: () => true,
+		show: () => codeWorkspaceClose.set(false)
+	});
+	const docked = $derived(win.docked);
+	const effW = $derived(win.effW);
+	const effH = $derived(win.effH);
+	const dockVisible = $derived(win.dockVisible);
+	const { setDocked, startResize, doResize, endResize, startWinResize, doWinResize, endWinResize } = win;
 
-	function setDocked(/** @type {boolean} */ v) {
-		docked = v;
-		safeStorage.setItem('codeDocked', String(v));
-		if (v) activateDock('code');
-		else forgetDockTab('code');
-	}
-	// the shared dock-mode arm (tab strip menu, drag a tab out, the "+" menu)
-	$effect(() => {
-		const arm = $dockModeArm;
-		if (popped || !arm || arm.key !== 'code') return;
-		dockModeArm.set(null);
-		untrack(() => {
-			if (arm.docked !== docked) setDocked(arm.docked);
-			codeWorkspaceClose.set(false);
-		});
-	});
-	$effect(() => {
-		if (popped) return;
-		setDockOccupant('code', docked, $dockHeight);
-		return () => setDockOccupant('code', false);
-	});
-	const dockVisible = $derived($dockShownKeys.includes('code'));
 	// a repeat open RAISES (the previewRaise shape): a docked view becomes the dock tab
 	$effect(() => {
 		if (!$codeWorkspaceRaise) return;
 		untrack(() => (popped ? hostDoc().defaultView?.focus() : docked ? activateDock('code') : raiseWindow('code')));
 	});
-
-	const myGroup = $derived($tabGroups.find((g) => g.members.includes('code')) ?? null);
-	const effW = $derived(myGroup ? myGroup.rect.width : winW);
-	const effH = $derived(myGroup ? myGroup.rect.height : winH);
 
 	// ------------------------------------------------------------- the active tab
 
@@ -208,7 +180,7 @@
 	 * problems the panel reads itself, live) @param {any} tab @returns {{message: string, line?: number}[]} */
 	function runtimeOf(tab) {
 		const out = [];
-		if (tab.error && tab.kind !== 'graph') out.push({ message: 'not saved — line ' + tab.error.line + ': ' + tab.error.message, line: tab.error.line });
+		if (tab.error && tab.kind !== 'graph') out.push({ message: 'not saved, line ' + tab.error.line + ': ' + tab.error.message, line: tab.error.line });
 		for (const b of boundNodesOf(tab)) {
 			const label = b.node.data?.name || b.node.data?.label || b.node.type;
 			if ($scriptErrors[b.node.id]) out.push({ message: label + ': ' + $scriptErrors[b.node.id] });
@@ -231,7 +203,8 @@
 
 	// ------------------------------------------------------------- script sockets (from ScriptPanel)
 
-	const sNode = $derived(socketNode?.node ?? null);
+	// LIB-01: a node({...}) module (or a library instance) declares its sockets in its code: no socket rows
+	const sNode = $derived(socketNode && !isCodeModule(socketNode.node.data) ? socketNode.node : null);
 	const sInputs = $derived(sNode ? scriptInputs(sNode.data) : null);
 	const sOutputs = $derived(sNode ? scriptOutputs(sNode.data) : []);
 	const sV2 = $derived(!!sInputs || sOutputs.length > 0);
@@ -239,7 +212,13 @@
 		{ kind: /** @type {'inputs'} */ ('inputs'), list: sInputs ?? [], types: SCRIPT_INPUT_TYPES },
 		{ kind: /** @type {'outputs'} */ ('outputs'), list: sOutputs, types: SCRIPT_OUTPUT_TYPES }
 	]);
-	const advice = $derived(sNode && !sV2 && active ? lintScript(active.code) : []);
+	// The lint is ADVICE for every Script (LIB-01 (d): the compile no longer refuses on it). It carries acorn, so
+	// it loads when a Script tab is first shown, not with the workspace (which every editor loads).
+	let lintScript = $state(/** @type {null | ((code: string) => {line: number, message: string}[])} */ (null));
+	$effect(() => {
+		if (sNode && !lintScript) void import('$lib/scriptLint').then((m) => (lintScript = m.lintScript));
+	});
+	const advice = $derived(sNode && active && lintScript ? lintScript(active.code) : []);
 	/** @param {'inputs' | 'outputs'} kind @param {any[]} list */
 	function writeSockets(kind, list) {
 		if (socketNode) setScriptSockets(socketNode.node.id, { [kind]: list }, socketNode.graphId);
@@ -296,7 +275,7 @@
 	async function save() {
 		if (!active) return;
 		const r = await saveCodeTab(active.id);
-		if (r.ok && r.nodes && r.nodes > 1) showToast('Saved — ' + r.nodes + ' nodes reloaded');
+		if (r.ok && r.nodes && r.nodes > 1) showToast('Saved: ' + r.nodes + ' nodes reloaded');
 	}
 
 	let menu = $state(/** @type {{x: number, y: number, items: any[]} | null} */ (null));
@@ -539,28 +518,6 @@
 	}
 	/** @param {any} tab */
 	const badOf = (tab) => problemsOf(tab, $scriptErrors, $scriptFileErrors, $flowGraphs).length > 0;
-
-	// resize: docked = shared dock height; floating = corner grip
-	const clampH = (/** @type {number} */ h) => Math.min(Math.max(h || 320, 200), Math.round(window.innerHeight * 0.8));
-	let resizing = false;
-	let winResizing = false;
-	function startResize(/** @type {any} */ e) { resizing = true; e.currentTarget.setPointerCapture(e.pointerId); e.preventDefault(); }
-	function doResize(/** @type {any} */ e) { if (resizing) dockHeight.update((h) => clampH(h - e.movementY)); }
-	function endResize(/** @type {any} */ e) { if (resizing) { resizing = false; e.currentTarget.releasePointerCapture?.(e.pointerId); } }
-	function startWinResize(/** @type {any} */ e) { winResizing = true; e.currentTarget.setPointerCapture(e.pointerId); e.preventDefault(); e.stopPropagation(); }
-	function doWinResize(/** @type {any} */ e) {
-		if (!winResizing) return;
-		winW = Math.min(Math.max(360, (myGroup ? myGroup.rect.width : winW) + e.movementX), window.innerWidth - 8);
-		winH = Math.min(Math.max(260, (myGroup ? myGroup.rect.height : winH) + e.movementY), window.innerHeight);
-		resizeGroup('code', winW, winH);
-	}
-	function endWinResize(/** @type {any} */ e) {
-		if (!winResizing) return;
-		winResizing = false;
-		e.currentTarget.releasePointerCapture?.(e.pointerId);
-		safeStorage.setItem('codeWinW', String(winW));
-		safeStorage.setItem('codeWinH', String(winH));
-	}
 </script>
 
 {#snippet strip()}
@@ -615,7 +572,7 @@
 			<span class="code-kind" data-kind={active.kind}>{kindLabel(active)}</span>
 			<span class="flex-1"></span>
 			{#if active.readOnly && (active.kind === 'node' || active.kind === 'behaviour')}
-				<span id="script-readonly" class="code-muted">a module's code — read-only</span>
+				<span id="script-readonly" class="code-muted">a module's code, read-only</span>
 				<button id="script-make-editable" class="ui-button-quiet" title="Copy this code into a script file you own; the node then runs your copy" onclick={() => forkNodeTab(active.id)}><Icon name="copy" size={16} aria-hidden="true" />Make editable copy</button>
 				{#if bound.length}
 					<button id="code-ws-goto" class="ui-button-quiet" title="Show the node in the Node editor" onclick={openGoto}><Icon name="crosshair" size={16} aria-hidden="true" />Go to node</button>
@@ -647,7 +604,7 @@
 					<label class="code-live" title={keyLabel('Apply inline node edits as you type (otherwise Ctrl+S)')}><input id="code-ws-live" type="checkbox" class="tp-check" bind:checked={$codeApplyLive} />Live</label>
 				{/if}
 				{#if active.stale || isDirty(active)}
-					<button id="code-ws-reload" class="ui-button-quiet" title={activeShared ? 'Throw away the unsaved edits — everyone\'s in this shared file — and show the source as it is now' : 'Throw away your edits and show the source as it is now'} onclick={() => reloadCodeTab(active.id)}><Icon name="rotate-ccw" size={16} aria-hidden="true" />Revert</button>
+					<button id="code-ws-reload" class="ui-button-quiet" title={activeShared ? 'Throw away the unsaved edits (everyone\'s in this shared file) and show the source as it is now' : 'Throw away your edits and show the source as it is now'} onclick={() => reloadCodeTab(active.id)}><Icon name="rotate-ccw" size={16} aria-hidden="true" />Revert</button>
 				{/if}
 				<button id="code-ws-save" class="ui-button-quiet" class:code-save-armed={isDirty(active)} title={active.kind === 'graph' ? (active.format === 'text' ? keyLabel('Apply the flow code to the graph (Ctrl+S)') : keyLabel('Apply the JSON to the graph (Ctrl+S)')) : keyLabel('Save and reload what runs it (Ctrl+S)')} onclick={save}><Icon name="save" size={16} aria-hidden="true" />{active.kind === 'graph' ? 'Apply' : 'Save'}</button>
 			{/if}
@@ -682,14 +639,14 @@
 	{#if problems.length}
 		<div id="code-ws-error" class="code-banner code-banner-bad" role="alert">
 			<button class="code-banner-text" title={active?.error ? 'Go to the line' : ''} onclick={revealError}><Icon name="triangle-alert" size={16} class="inline-block shrink-0 align-[-2px]" /> {problems[0]}{problems.length > 1 ? ' (+' + (problems.length - 1) + ' more)' : ''}</button>
-			{#if active?.error && bound.length}<span class="code-muted">not applied — the nodes keep the last good version</span>{/if}
+			{#if active?.error && bound.length}<span class="code-muted">not applied: the nodes keep the last good version</span>{/if}
 		</div>
 	{/if}
 	{#if sNode && active && !active.readOnly}
 		<div id="script-sockets" class="flex max-h-[30%] shrink-0 flex-col gap-1 overflow-auto px-1 pb-1 text-xs" use:minimalScroll>
 			{#if !sV2}
 				<div class="flex items-center gap-2">
-					<span class="code-muted flex-1">Inputs a, b, c (numbers) — no outputs.</span>
+					<span class="code-muted flex-1">Inputs a, b, c (numbers). No outputs.</span>
 					<button id="script-upgrade-v2" class="ui-button-quiet" title="Declare typed inputs and outputs (the code returns its outputs)" onclick={() => socketNode && upgradeScriptToV2(socketNode.node.id, socketNode.graphId)}>Typed sockets…</button>
 				</div>
 			{:else}
@@ -712,8 +669,8 @@
 				<button id="script-back-v1" class="code-muted self-start underline" onclick={() => socketNode && setScriptSockets(socketNode.node.id, { inputs: null, outputs: null }, socketNode.graphId)}>Back to a, b, c</button>
 			{/if}
 			<p class="code-muted">
-				{#if sV2}inputs.&lt;name&gt;, time, dist/lerp/clamp — {sOutputs.length ? 'return { ' + sOutputs.map((o) => o.name).join(', ') + ' }' : 'drives its object (object, base, data)'}. No DOM, Math.random, Date.now or storage: peers must agree.
-				{:else}object, base ({'{'}pos, rot, scale, visible{'}'}), data, time — keep it a pure function of these so peers stay in sync.{/if}
+				{#if sV2}inputs.&lt;name&gt;, time, dist/lerp/clamp: {sOutputs.length ? 'return { ' + sOutputs.map((o) => o.name).join(', ') + ' }' : 'drives its object (object, base, data)'}. No DOM, Math.random, Date.now or storage: peers must agree.
+				{:else}object, base ({'{'}pos, rot, scale, visible{'}'}), data, time. Keep it a pure function of these so peers stay in sync.{/if}
 			</p>
 			{#if advice.length}
 				<p id="script-lint-advice" class="code-warn">line {advice[0].line}: {advice[0].message}{advice.length > 1 ? ' (+' + (advice.length - 1) + ' more)' : ''}</p>
@@ -732,7 +689,7 @@
 					label={tab.title + ' — ' + kindLabel(tab)}
 					shareKey={sharedDocKey(tab)}
 					onChange={(/** @type {string} */ c, /** @type {{remote: boolean}} */ meta) => setTabCode(tab.id, c, meta)}
-					onSave={() => saveCodeTab(tab.id).then((r) => r.ok && r.nodes && r.nodes > 1 && showToast('Saved — ' + r.nodes + ' nodes reloaded'))}
+					onSave={() => saveCodeTab(tab.id).then((r) => r.ok && r.nodes && r.nodes > 1 && showToast('Saved: ' + r.nodes + ' nodes reloaded'))}
 					reveal={jump && jump.tabId === tab.id ? jump : revealLineOf(tab)}
 					diagnostic={tab.error ? { line: tab.error.line, message: tab.error.message } : null}
 				/>
@@ -742,14 +699,15 @@
 			<p class="code-muted p-4">No open sources. Pick one in Project ({keyText('Ctrl+B')}), "Edit code" or double-click a code node, double-click a .js file in the Explorer, or open the graph as JSON with "Graph JSON".</p>
 		{/if}
 		{#if confirmClose}
-			<div id="code-ws-confirm" class="absolute inset-0 z-10 flex items-center justify-center bg-scrim">
+			<!-- 113-consent: data-ai-dialog marks the app's own unsaved-changes question (inspect ui lists it, show dialog answers it) -->
+			<div id="code-ws-confirm" class="absolute inset-0 z-10 flex items-center justify-center bg-scrim" role="alertdialog" aria-modal="true" aria-labelledby="code-ws-confirm-title" data-ai-dialog="unsaved" data-file={tabById(confirmClose)?.title}>
 				<div class="ui-panel w-80 rounded-lg p-4 text-sm shadow-2xl">
-					<p class="mb-3 font-semibold">Save changes to {tabById(confirmClose)?.title}?</p>
+					<p id="code-ws-confirm-title" class="mb-3 font-semibold">Save changes to {tabById(confirmClose)?.title}?</p>
 					<p class="code-muted mb-4 text-xs">Your edits are lost if you close without saving.</p>
 					<div class="flex justify-end gap-2">
-						<button id="code-ws-confirm-cancel" class="ui-button-quiet" onclick={() => (confirmClose = null)}>Cancel</button>
-						<button id="code-ws-confirm-discard" class="ui-button-quiet code-bad" onclick={confirmDiscard}>Don't save</button>
-						<button id="code-ws-confirm-save" class="ui-button-quiet code-save-armed" onclick={confirmSave}>Save</button>
+						<button id="code-ws-confirm-cancel" data-choice="cancel" class="ui-button-quiet" onclick={() => (confirmClose = null)}>Cancel</button>
+						<button id="code-ws-confirm-discard" data-choice="discard" class="ui-button-quiet code-bad" onclick={confirmDiscard}>Don't save</button>
+						<button id="code-ws-confirm-save" data-choice="save" class="ui-button-quiet code-save-armed" onclick={confirmSave}>Save</button>
 					</div>
 				</div>
 			</div>
@@ -782,17 +740,18 @@
 			/>
 		{/if}
 		{#if confirmCloseAll}
-			<div id="code-ws-confirm-all" class="absolute inset-0 z-29 flex items-center justify-center bg-scrim" role="dialog" aria-modal="true" aria-label="Unsaved changes">
+			<!-- 113-consent: the window's own close question is the owner's case (show Code close): marked like code-ws-confirm -->
+			<div id="code-ws-confirm-all" class="absolute inset-0 z-29 flex items-center justify-center bg-scrim" role="dialog" aria-modal="true" aria-label="Unsaved changes" data-ai-dialog="unsaved" data-file={dirtyTabs().map((t) => t.title).join(', ')}>
 				<div class="ui-panel w-96 rounded-lg p-4 text-sm shadow-2xl">
 					<p class="mb-2 font-semibold">{dirtyTabs().length === 1 ? '1 file has' : dirtyTabs().length + ' files have'} unsaved changes</p>
 					<ul class="code-muted mb-3 max-h-24 overflow-auto text-xs" use:minimalScroll>
 						{#each dirtyTabs() as t (t.id)}<li>● {t.title}</li>{/each}
 					</ul>
-					{#if closeFailed}<p class="code-bad mb-3 text-xs">{closeFailed} could not be saved — their code has an error (shown in the editor). Fix it, or close without saving.</p>{/if}
+					{#if closeFailed}<p class="code-bad mb-3 text-xs">{closeFailed} could not be saved. Their code has an error (shown in the editor). Fix it, or close without saving.</p>{/if}
 					<div class="flex justify-end gap-2">
-						<button id="code-ws-confirm-all-cancel" class="ui-button-quiet" onclick={() => answerClose(false)}>Cancel</button>
-						<button id="code-ws-confirm-all-discard" class="ui-button-quiet code-bad" onclick={closeDiscarding}>Don't save</button>
-						<button id="code-ws-confirm-all-save" class="ui-button-quiet code-save-armed" onclick={closeSavingAll}>Save all</button>
+						<button id="code-ws-confirm-all-cancel" data-choice="cancel" class="ui-button-quiet" onclick={() => answerClose(false)}>Cancel</button>
+						<button id="code-ws-confirm-all-discard" data-choice="discard" class="ui-button-quiet code-bad" onclick={closeDiscarding}>Don't save</button>
+						<button id="code-ws-confirm-all-save" data-choice="save" class="ui-button-quiet code-save-armed" onclick={closeSavingAll}>Save all</button>
 					</div>
 				</div>
 			</div>

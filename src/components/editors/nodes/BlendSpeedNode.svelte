@@ -29,7 +29,7 @@
 	<Socket kind="source" nodeType={data.type} position={Position.Right} />
 	<Socket kind="target" nodeType={data.type} position={Position.Left} id="speed" style="top: 34px" />
 	<div class="flex w-full flex-col gap-1">
-		<span class="text-[10px] text-text-muted">speed (m/s) — unwired: its own</span>
+		<span class="text-[10px] text-text-muted">speed (m/s), unwired: its own</span>
 		{#each SLOTS as slot (slot.key)}
 			<label class="flex flex-col">
 				<span>{slot.key}</span>

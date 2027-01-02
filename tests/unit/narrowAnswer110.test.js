@@ -200,3 +200,24 @@ describe('boxes', () => {
 		expect(unionBounds([])).toBe(null);
 	});
 });
+
+describe('fw-mcp-enhance C: rows that failed the same way say it once', () => {
+	it('keeps the first text, points the others at it, and leaves the order', async () => {
+		const { foldSameErrors } = await import('../../src/lib/agent/narrowAnswer.js');
+		const why = 'unknown primitive "Bx" — one of Box, Sphere, Cylinder, Cone, Torus, Plane';
+		const rows = [{ error: why }, { uuid: 'a', name: 'Ok' }, { error: why }, { uuid: 'b', error: why }, { error: 'another reason, long enough to fold' }];
+		const out = foldSameErrors(rows);
+		expect(out).toEqual([{ error: why }, { uuid: 'a', name: 'Ok' }, { error: 'same as item 0' }, { uuid: 'b', error: 'same as item 0' }, { error: 'another reason, long enough to fold' }]);
+		expect(out.filter((r) => r.error).length).toBe(4);
+		expect(JSON.stringify(out).length).toBeLessThan(JSON.stringify(rows).length - 100);
+		expect(rows[2].error).toBe(why);
+	});
+	it('returns the same rows when nothing repeats, and leaves short texts alone', async () => {
+		const { foldSameErrors } = await import('../../src/lib/agent/narrowAnswer.js');
+		const rows = [{ error: 'a first reason that is long enough' }, { ok: true }];
+		expect(foldSameErrors(rows)).toBe(rows);
+		const short = [{ error: 'no object' }, { error: 'no object' }];
+		expect(foldSameErrors(short)).toBe(short);
+		expect(foldSameErrors(/** @type {any} */ (null))).toBe(null);
+	});
+});

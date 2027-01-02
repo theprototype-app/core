@@ -11,14 +11,24 @@
 //     slow          headers never come (the Test must time out, not spin)
 //     unknownmodel  lists `other-model`; a chat for anything else is vLLM's 404 "does not exist"
 //     notools       a chat that carries tools + tool_choice "auto" is vLLM's 400 without the flags
-//   `requests` = every request seen: {mode, path, method, body}.
+//     noauthheader  ok, but Access-Control-Allow-Headers leaves out Authorization (provider-cors-message:
+//                   what a '*' there means to Firefox and Safari; this Chromium still lets '*' cover it,
+//                   so the suite names the header set explicitly). A request WITH a key fails its
+//                   preflight; without one it works.
+//     needkey       ok, but 401 unless Authorization is `Bearer good-key`
+//     redirect      the preflight is fine, every other request is a 307 the page MAY read (it has
+//                   Access-Control-Allow-Origin) to `opts.redirectTo` + the route (provider-redirect).
+//                   Default target: this server's own /ok mode.
+//     redirectblind the same 307 WITHOUT Access-Control-Allow-Origin (the browser refuses to show it)
+//   `requests` = every request seen: {mode, path, method, body, headers} (headers: the few a probe
+//   must not carry, plus sec-fetch-mode).
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '../..');
 
-/** @param {{port?: number, host?: string}} [opts] */
+/** @param {{port?: number, host?: string, redirectTo?: string}} [opts] */
 function startMockOpenAi(opts = {}) {
 	const host = opts.host ?? 'localhost';
 	/** @type {{mode: string, path: string, method: string, body: any}[]} */
@@ -36,7 +46,7 @@ function startMockOpenAi(opts = {}) {
 					? { 'Cache-Control': 'no-store' }
 					: {
 							'Access-Control-Allow-Origin': '*',
-							'Access-Control-Allow-Headers': 'authorization, content-type',
+							'Access-Control-Allow-Headers': mode === 'noauthheader' ? 'content-type' : 'authorization, content-type',
 							'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
 							'Cache-Control': 'no-store'
 						};
@@ -47,9 +57,16 @@ function startMockOpenAi(opts = {}) {
 				try {
 					body = raw ? JSON.parse(raw) : null;
 				} catch {}
-				requests.push({ mode, path: route, method: req.method || '', body });
+				const hd = req.headers;
+				const headers = { authorization: hd.authorization, cookie: hd.cookie, referer: hd.referer, 'sec-fetch-mode': hd['sec-fetch-mode'] };
+				requests.push({ mode, path: route, method: req.method || '', body, headers });
 				if (req.method === 'OPTIONS') {
 					res.writeHead(204, cors);
+					return res.end();
+				}
+				if (mode === 'redirect' || mode === 'redirectblind') {
+					const to = (opts.redirectTo || 'https://' + req.headers.host + '/ok') + route;
+					res.writeHead(307, { ...(mode === 'redirect' ? cors : { 'Cache-Control': 'no-store' }), Location: to });
 					return res.end();
 				}
 				if (mode === 'slow') {
@@ -70,6 +87,8 @@ function startMockOpenAi(opts = {}) {
 							details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'API_KEY_INVALID' }]
 						}
 					});
+				if (mode === 'needkey' && req.headers.authorization !== 'Bearer good-key')
+					return json(401, { error: { message: 'Incorrect API key provided', type: 'invalid_request_error' } });
 				if (route.endsWith('/models'))
 					return json(200, {
 						object: 'list',

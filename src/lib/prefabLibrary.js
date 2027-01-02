@@ -1,6 +1,7 @@
 import { writable, get } from 'svelte/store';
 import { prefabs, patchPrefabs } from './prefabs';
-import { idbGet, idbPut } from './idb';
+import { idbPut } from './idb';
+import { readIdb, sayNotRead } from './storedRead.js';
 import { showToast } from '../stores/appStore';
 import { normFolder, normFolderName, parseTags, folderPaths, freeFolderName, rebase, parentOf, within } from './prefabLibraryCore';
 
@@ -16,17 +17,24 @@ export const prefabTagFilter = writable([]);
 export const prefabFolderList = writable([]);
 
 const KEY = 'prefab-folders-v1';
-let loaded = false;
+/** the one read, shared by every caller; a failed one is forgotten, so the next caller tries again @type {Promise<boolean> | null} */
+let loading = null;
 
-export async function loadPrefabFolders() {
-	if (loaded || typeof indexedDB === 'undefined') return;
-	loaded = true;
-	try {
-		const list = await idbGet(KEY);
-		if (Array.isArray(list)) prefabFolderList.set(list.map(normFolder).filter(Boolean));
-	} catch (error) {
-		console.log('prefab folders load failed', error);
-	}
+/** @returns {Promise<boolean>} false = the stored list could not be read, so it must not be written either */
+export function loadPrefabFolders() {
+	if (typeof indexedDB === 'undefined') return Promise.resolve(true);
+	return (loading ??= readIdb(KEY).then(({ ok, value }) => {
+		if (Array.isArray(value)) prefabFolderList.set(value.map(normFolder).filter(Boolean));
+		if (!ok) loading = null;
+		return ok;
+	}));
+}
+
+/** Before every change of the list: is the stored one known? Says so when it is not. */
+async function known() {
+	const ok = await loadPrefabFolders();
+	if (!ok) sayNotRead('your prefab folders');
+	return ok;
 }
 
 async function persistFolders() {
@@ -42,8 +50,9 @@ function existing() {
 	return folderPaths(get(prefabs), get(prefabFolderList));
 }
 
-/** Make a folder under `parent`. Returns its path. @param {string} parent @param {string} [name] */
+/** Make a folder under `parent`. Returns its path, or null when the stored folders could not be read. @param {string} parent @param {string} [name] */
 export async function createPrefabFolder(parent, name) {
+	if (!(await known())) return null;
 	const base = normFolder(parent);
 	const leaf = normFolderName(name) || freeFolderName(existing(), base);
 	const path = base ? base + '/' + leaf : leaf;
@@ -58,6 +67,7 @@ export async function createPrefabFolder(parent, name) {
 
 /** Rename the folder at `path` (its contents and sub-folders go with it). @param {string} path @param {string} name */
 export async function renamePrefabFolder(path, name) {
+	if (!(await known())) return null;
 	const from = normFolder(path);
 	const leaf = normFolderName(name);
 	if (!from || !leaf) return null;
@@ -92,7 +102,7 @@ async function moveFolder(from, to) {
  * @param {string} path */
 export async function deletePrefabFolder(path) {
 	const from = normFolder(path);
-	if (!from) return;
+	if (!from || !(await known())) return;
 	const parent = parentOf(from);
 	prefabFolderList.update((list) => list.filter((p) => !within(p, from)));
 	await persistFolders();

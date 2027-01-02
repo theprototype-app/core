@@ -80,8 +80,7 @@ h.run(async () => {
 			})
 		);
 	});
-	await page.reload({ waitUntil: 'domcontentloaded' });
-	await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock, { timeout: 30000 });
+	await h.freshReload({ page }, { ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock });
 	await page.waitForTimeout(1200);
 
 	const bar = await page.evaluate(() =>

@@ -20,12 +20,24 @@ import { safeStorage } from './safeStorage';
 import { get } from 'svelte/store';
 import { embedMode } from './playMode.js';
 import { loadObjectMenu } from './objectMenuLazy.js';
+import { loadGltfWriter } from './gltfWriter.js';
 
 /** the dock editors, in the order they are fetched (the mesh toolbox has its own idle load in Menu.svelte) */
 export const PREFETCH_KEYS = Object.freeze(['animation', 'timeline', 'uv', 'shader', 'hud']);
 /** 102-boot-diet-4: the lazy modules fetched BEFORE the dock editors -- the object menu (its chunk carries the vector
  * rows, vector/vectorBoot.js): a right-click is the likeliest first use of all */
 export const PREFETCH_FIRST = Object.freeze({ objectMenu: loadObjectMenu });
+
+/**
+ * diet-2110-2: the glTF writer, which every autosave, share and export of a scene with objects needs. A tab opened
+ * before a deploy, or one that goes offline, may make its first change when the file can no longer be fetched, so the
+ * editor takes it while it can. Before the panels and on every link: the first change needs it on a slow one too.
+ * A failure is silent; the save, share or export that needs it asks again and says so.
+ */
+async function fetchGltfWriter() {
+	const writer = await quietly(loadGltfWriter);
+	(writer ? prefetchState.done : prefetchState.failed).push('gltfWriter'); // it answers null for a lost file, it never throws
+}
 
 /**
  * May this link take a background download? No on Save-Data or a 2G-class link; yes when the browser does not say.
@@ -62,7 +74,7 @@ function settled() {
 	});
 }
 
-/** Fetch the object menu, then the five bodies' modules, one after another, once the editor has settled. Never throws. */
+/** Fetch the glTF writer, the object menu, then the five bodies' modules, one after another, once the editor has settled. Never throws. */
 export async function prefetchDockPanels() {
 	if (safeStorage.getItem('debugPanelPrefetch') === 'off') {
 		prefetchState.skipped = 'off';
@@ -74,6 +86,7 @@ export async function prefetchDockPanels() {
 	}
 	await settled();
 	mark('start');
+	await fetchGltfWriter();
 	/** @type {[string, () => Promise<any>][]} */
 	const jobs = [...Object.entries(PREFETCH_FIRST), ...PREFETCH_KEYS.map((key) => /** @type {[string, () => Promise<any>]} */ ([key, LOADERS[key]]))];
 	for (const [key, load] of jobs) {

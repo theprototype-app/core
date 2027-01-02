@@ -1,10 +1,12 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { T, useTask, useThrelte } from '@threlte/core';
 	import { OrbitControls } from '@threlte/extras';
 	import * as THREE from 'three';
-	import { objectsGroup, TControls } from '../stores/sceneStore';
+	import { objectsGroup, TControls, isLocked } from '../stores/sceneStore';
 	import { cameraPreview, writeBackPose, previewOrbit, seatOrbitBehind, previewPoseOverride, applyMarkerLens } from '$lib/cameraPreview';
 	import { cameraSpec, aspectRatio, syncCameraToObject } from '$lib/cameraObjects';
+	import { screenShape, viewFov } from '$lib/screenShape';
 	import { safeStorage } from '$lib/safeStorage';
 	import { filmCameraMount } from '$lib/film/filmState';
 
@@ -39,6 +41,7 @@
 		(window as any).__cameraPreviewDebug = () => ({
 			preview: $cameraPreview,
 			hasObject: !!object,
+			fov: cameraRef?.fov ?? null,
 			hasSpec: !!spec,
 			cameraMounted: !!cameraRef,
 			controlsMounted: !!controlsRef,
@@ -62,6 +65,12 @@
 		camera.updateProjectionMatrix();
 	});
 
+	// starting a preview always puts its camera on screen: entering Play takes the view for the player's own
+	// camera, and asking for a preview that is already mounted would otherwise mount, and change, nothing
+	$effect(() => {
+		if ($cameraPreview && cameraRef) untrack(() => (activeCamera as any).current !== cameraRef && (activeCamera as any).set(cameraRef));
+	});
+
 	// pose sync, both directions
 	const pos = new THREE.Vector3();
 	const quat = new THREE.Quaternion();
@@ -69,8 +78,10 @@
 	useTask(() => {
 		if (!cameraRef || !object) return;
 		// 72 LK4: a clip can drive the lens, and it writes the marker's settings in place (no store fires)
-		const fov = object.userData?.camera?.fov;
-		if (cameraRef.isPerspectiveCamera && typeof fov === 'number' && cameraRef.fov !== fov) {
+		// 2.11: a phone held upright in Play may get its own angle (this player only)
+		const lens = object.userData?.camera;
+		const fov = lens ? viewFov(lens, screenShape().shape, $isLocked === true) : NaN;
+		if (cameraRef.isPerspectiveCamera && Number.isFinite(fov) && cameraRef.fov !== fov) {
 			cameraRef.fov = fov;
 			cameraRef.updateProjectionMatrix();
 		}
@@ -86,7 +97,7 @@
 		cameraRef.position.copy(pos);
 		cameraRef.quaternion.copy(quat);
 		// 68: a marker's fov / dutch roll (prop tracks, Film takes) reach the lens here
-		applyMarkerLens(cameraRef, object);
+		applyMarkerLens(cameraRef, object, Number.isFinite(fov) ? fov : undefined);
 	});
 
 	// a previewed camera must not also be gizmo-attached (dragging the marker while

@@ -277,7 +277,7 @@
 						class="tab-note tp-dtab ts-tab relative"
 						role="tab"
 						aria-selected={key === group.active}
-						title="Click to switch — drag out to detach — right-click (long-press) to dock, float, group or close"
+						title="Click to switch, drag out to detach, right-click (long-press) to dock, float, group or close"
 						use:tabTouch={touchTab(group.id, key)}
 						onpointerdown={(/** @type {PointerEvent} */ e) => {
 							e.stopPropagation();

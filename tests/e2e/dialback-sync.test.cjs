@@ -1,7 +1,7 @@
 // scatter-sync — AN EDIT MADE WHILE AN APPROVED JOINER'S CONN IS STILL OPENING REACHES THEM.
 //
 // Approving dials the joiner back, and `broadcast` used to skip that conn until it opened —
-// so an object created in the window never reached the joiner as a `create`. It only arrived
+// so an object created in the window never reached the joiner as its own message. It only arrived
 // if the joiner's full-state request was answered later (the slow GLTF path: 24.6 s with the
 // CPU throttled to GitHub-runner speed), which is what turned the four two-peer scatter suites
 // red on GitHub ("FAIL B has the terrain"). Now the host holds room broadcasts for the opening
@@ -9,7 +9,7 @@
 //
 // DETERMINISTIC on any box: the approval and the create run in ONE evaluate on the host, so
 // the dial-back cannot have opened in between (asserted as a premise). Counterfactual: on the
-// base the joiner never receives the `create` (red), with the fix it does, before the
+// base the joiner never receives the new object's own message (red), with the fix it does, before the
 // full-state reply (green). Both sides end with exactly one terrain.
 const h = require('./helpers.cjs');
 
@@ -28,7 +28,7 @@ const TAP = () => {
 			conn.emit = (ev, ...args) => {
 				if (ev === 'data') {
 					const d = args[0];
-					for (const m of d?.type === 'batch' ? d.items : [d]) log.push({ t: Date.now(), type: m?.type, uuid: m?.uuid });
+					for (const m of d?.type === 'batch' ? d.items : [d]) log.push({ t: Date.now(), type: m?.type, uuid: m?.uuid ?? m?.element?.object?.uuid, made: m?.made === true });
 				}
 				return emit(ev, ...args);
 			};
@@ -74,13 +74,13 @@ h.run(async () => {
 
 	await h.eventually(async () => (await objectUuids(B.page)).includes(made.uuid), (v) => v, 'B has the terrain', 90000);
 	const rx = await B.page.evaluate(() => window.__rxTap);
-	const create = rx.find((m) => m.type === 'create' && m.uuid === made.uuid);
+	const create = rx.find((m) => m.type === 'object' && m.made && m.uuid === made.uuid);
 	const loading = rx.find((m) => m.type === 'loading');
 	h.check(!!create, 'B received the create itself — not only the full-state copy (red before the dial-back queue)');
 	h.check(!!create && (!loading || create.t <= loading.t), 'and before the full-state reply began');
 
 	// the full-state reply carries the same terrain: add-only by uuid, so B still holds ONE
-	await h.eventually(() => B.page.evaluate(() => window.__rxTap.some((m) => m.type === 'object')), (v) => v, 'the full-state reply arrived too', 90000);
+	await h.eventually(() => B.page.evaluate(() => window.__rxTap.some((m) => m.type === 'object' && !m.made)), (v) => v, 'the full-state reply arrived too', 90000);
 	await B.page.waitForTimeout(1500);
 	const a = await objectUuids(A.page);
 	const b = await objectUuids(B.page);

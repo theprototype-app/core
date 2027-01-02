@@ -4,9 +4,8 @@
 	// day: restore, rename (double-click the name), edit the note, pin, delete, and COMPARE — tick
 	// two rows (or one, against the scene as it is now) and the pictures sit side by side with a
 	// swipe divider and what changed between them. Rows come from the light index
-	// (`checkpoints`), so opening this never parses a scene. Also mounts the save dialog and
-	// installs the automatic-checkpoint follower (startCheckpoints, once).
-	import { onMount } from 'svelte';
+	// (`checkpoints`), so opening this never parses a scene. boot-diet-196: lazy, mounted by Menu.svelte on the first
+	// open; the save dialog and the automatic-checkpoint follower (startCheckpoints) are mounted there, at boot.
 	// 38 R7: the shared ModalDialog (WindowChrome size="modal"), kit Button / Toggle / Checkbox /
 	// EmptyState, tokens only. "Automatic" is a Toggle (SPEC §2); ids and cp-* hooks kept.
 	import ModalDialog from '../../ui/ModalDialog.svelte';
@@ -19,7 +18,6 @@
 		checkpoints,
 		checkpointBusy,
 		checkpointCapMb,
-		startCheckpoints,
 		restoreCheckpoint,
 		renameCheckpoint,
 		setCheckpointNote,
@@ -29,11 +27,7 @@
 		formatBytes
 	} from '$lib/checkpoints';
 	import { currentLevel } from '$lib/levels';
-	import { viewportThumbnail } from '$lib/sessions';
 	import { showConfirm } from '$lib/confirmDialog';
-	import CheckpointSaveDialog from './CheckpointSaveDialog.svelte';
-
-	onMount(() => startCheckpoints());
 
 	// like Sessions: side panels hide while the timeline is open, come back after
 	let wasOpen = false;
@@ -91,11 +85,23 @@
 		return a.createdAt <= b.createdAt ? { older: a, newer: b } : { older: b, newer: a };
 	});
 
+	/** the file first, the picture after: a picture that fails is no lost code file (the page reloaded itself) */
+	async function pictureOfNow() {
+		try {
+			const { viewThumb } = await import('$lib/render/cover.js');
+			const url = await viewThumb(256);
+			if (comparing) nowThumb = url;
+		} catch (error) {
+			console.warn('the picture of now:', error);
+		}
+	}
+
 	function toggleCompare() {
 		comparing = !comparing;
 		picked = [];
 		split = 50;
-		if (comparing) nowThumb = viewportThumbnail(256);
+		nowThumb = null;
+		if (comparing) void pictureOfNow();
 	}
 
 	function togglePick(id: string) {
@@ -161,8 +167,6 @@
 	}
 	const signed = (n: number) => (n > 0 ? '+' + n : String(n));
 </script>
-
-<CheckpointSaveDialog />
 
 <ModalDialog
 	title="Checkpoints"
@@ -369,7 +373,7 @@
 	</div>
 	{#snippet footer()}
 		<span class="cp-muted mr-auto text-xs">
-			When storage is full the oldest unpinned checkpoints go first — automatic ones before named ones.
+			When storage is full the oldest unpinned checkpoints go first, automatic ones before named ones.
 		</span>
 		<Button variant="outline" onclick={() => checkpointsOpen.set(false)}>
 			Close

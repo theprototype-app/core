@@ -22,15 +22,19 @@ import {
 import { registerAnnotationsPersistence, markAnnotationsDirty } from './autosave';
 import { flyTo } from './objectActions';
 import { safeStorage } from './safeStorage';
-import { normalizeReplies, mergeReplies } from './noteReplies';
+import { normalizeReplies, mergeReplies, normalizeResolved, noteFilterOf, notePointInRange } from './noteReplies';
 import { isSafeCssValue } from './loadGuardCore.js';
+import { retryUntilOpen } from './netBackoff.js';
 import { applyInfoPointFields } from './infoPoints.js'; // 102b-play: info points for visitors (a leaf)
+import { normalizeNoteMarks } from './noteMarks.js'; // ai-marks: a note's drawing (a leaf)
+import { sendToPeer } from './wire/send.js';
+import { sessionNow } from './sessionClock.js';
 
 // Synced note pins on objects. Offsets are object-local so pins follow their
 // object; one note per pin. Replication mirrors the flow-graph pattern:
 // live CRUD messages + a full-state reply on the connection handshake.
 
-/** @type {import('svelte/store').Writable<{id: string, objectUuid: string, objectName: string, offset: number[], text: string, author: string, authorKey: string, ts: number, name: string, color: string, label: string, shape: string, camera: {position: number[], target: number[]} | null, follow: boolean, replies?: any[]}[]>} */
+/** @type {import('svelte/store').Writable<{id: string, objectUuid: string, objectName: string, offset: number[], text: string, author: string, authorKey: string, ts: number, name: string, color: string, label: string, shape: string, camera: {position: number[], target: number[]} | null, follow: boolean, replies?: any[], resolved?: {by: string, ts: number}, changedAt?: number}[]>} */
 export const annotations = writable([]);
 /** popover state: { id, mode:'view'|'edit' } for an existing note, { draft: {...} } for a new one, or null */
 /** @type {import('svelte/store').Writable<any>} */
@@ -57,6 +61,14 @@ export const showNotePins = writable(
 );
 if (typeof localStorage !== 'undefined')
 	showNotePins.subscribe((value) => safeStorage.setItem('showNotePins', String(value)));
+
+/** review-mode (a): LOCAL pref — which notes the Notes drawer lists and the scene pins: all | open | resolved (the
+ * editor only: the play app's visitor filter, notePinFilter, ignores it). Not replicated. */
+export const noteStatusFilter = writable(
+	noteFilterOf(typeof localStorage === 'undefined' ? 'all' : safeStorage.getItem('noteStatusFilter'))
+);
+if (typeof localStorage !== 'undefined')
+	noteStatusFilter.subscribe((value) => safeStorage.setItem('noteStatusFilter', value));
 
 /** H9: pin shapes (replicated per note; 'round' = the historical pin) */
 export const NOTE_SHAPES = ['round', 'star', 'square'];
@@ -119,9 +131,20 @@ export function normalizeAnnotation(a) {
 	};
 	// 37 R16: threaded replies — present only when there are some, so a note nobody answered
 	// is byte-identical to before (and an older peer just carries the field along)
+	// when the note itself last changed (session time); absent on a note from before notes had one
+	if (!Number.isFinite(out.changedAt)) delete out.changedAt;
 	const replies = normalizeReplies(a?.replies);
 	if (replies.length) out.replies = replies;
 	else delete out.replies;
+	// review-mode (a): Resolved = {by, ts}, present only when resolved (an old save / old peer's copy loads as Open)
+	// ai-marks: a drawing among the objects (arrows, rings, paths), present only when there is one; a wrong mark from a
+	// save or a peer is dropped, never drawn (noteMarks.normalizeNoteMarks)
+	const marks = normalizeNoteMarks(a?.marks);
+	if (marks.length) out.marks = marks;
+	else delete out.marks;
+	const resolved = normalizeResolved(a?.resolved);
+	if (resolved) out.resolved = resolved;
+	else delete out.resolved;
 	// 102b-play: an INFO POINT — shown to visitors in the play app, with one picture. Both
 	// present only when set, so every other note is byte-identical to before
 	return applyInfoPointFields(out, a);
@@ -134,6 +157,7 @@ export const notePinFilter = writable(null);
 
 // 37 R16: the reply rules are a zero-import leaf (vitest: tests/unit/noteReplies.test.js)
 export { MAX_REPLIES, normalizeReplies, mergeReplies } from './noteReplies';
+export { checkNoteMarks, mapMarkPoints, NOTE_MARKS_MAX } from './noteMarks';
 
 // --- H9 color math (sRGB bytes, never through THREE.Color: round-tripping a hex
 // through the LINEAR working space re-darkens it — the documented trap) --------
@@ -272,8 +296,17 @@ export function displayName(a) {
 	return 'Note ' + (n > 0 ? n : '');
 }
 
+/**
+ * review-mode (c): a note at a POINT in the scene, on no object, hangs on the scene's objects group under this fixed
+ * id (the group's own uuid differs per page and per boot). Its offset is then a scene position.
+ */
+export const SCENE_NOTE_ANCHOR = 'scene';
+
+export { NOTE_RANGE_M, notePointInRange } from './noteReplies';
+
 /** @param {string} uuid */
 function objectOf(uuid) {
+	if (uuid === SCENE_NOTE_ANCHOR) return get(objectsGroup) ?? null;
 	// system/environment objects live at the scene root (annotatable per 87)
 	return (
 		get(objectsGroup)?.getObjectByProperty('uuid', uuid) ??
@@ -311,10 +344,38 @@ export async function loadNoteHistory() {
 	return noteHistory;
 }
 
+/** notes removed here or by a peer: id -> when (session time), so an older copy does not bring one back @type {Map<string, number>} */
+const removedNotes = new Map();
+const REMOVED_KEPT = 500;
+/** @param {string} id @param {number} at */
+function noteRemoved(id, at) {
+	removedNotes.delete(id);
+	removedNotes.set(id, at);
+	if (removedNotes.size > REMOVED_KEPT) removedNotes.delete(/** @type {string} */ (removedNotes.keys().next().value));
+}
+/** The scene is wiped (a Clear, or another scene is opened): no notes, and its removals say nothing about the next ones. */
+export function clearNotes() {
+	removedNotes.clear();
+	annotations.set([]);
+}
+
+/** what a person wrote in a note, without its thread (replies have stamps of their own) and its stamp; key order free
+ * @param {any} note */
+function noteBody(note) {
+	const { replies: _r, changedAt: _c, ...body } = note;
+	return JSON.stringify(Object.keys(body).sort().map((k) => [k, body[k]]));
+}
+
 /** Create/update locally and replicate @param {any} annotation */
 export function setAnnotation(annotation) {
 	const normalized = normalizeAnnotation(annotation);
-	noteHistory?.recordNoteChange(get(annotations).find((a) => a.id === normalized.id) ?? null, normalized);
+	const before = get(annotations).find((a) => a.id === normalized.id) ?? null;
+	// a reply alone is no change of the note's words: it must not outrank somebody who rewrote them meanwhile
+	normalized.changedAt = before && noteBody(before) === noteBody(normalized)
+		? before.changedAt ?? 0
+		: Math.max(sessionNow(), (before?.changedAt ?? 0) + 1, (removedNotes.get(normalized.id) ?? 0) + 1);
+	removedNotes.delete(normalized.id);
+	noteHistory?.recordNoteChange(before, normalized);
 	annotations.update((list) => {
 		const index = list.findIndex((a) => a.id === normalized.id);
 		if (index >= 0) {
@@ -338,35 +399,57 @@ export function broadcastAllAnnotations() {
 
 /** @param {string} id */
 export function deleteAnnotation(id) {
-	noteHistory?.recordNoteChange(get(annotations).find((a) => a.id === id) ?? null, null);
+	const before = get(annotations).find((a) => a.id === id) ?? null;
+	const at = Math.max(sessionNow(), (before?.changedAt ?? 0) + 1);
+	noteRemoved(id, at);
+	noteHistory?.recordNoteChange(before, null);
 	annotations.update((list) => list.filter((a) => a.id !== id));
-	broadcast({ type: 'annotation', op: 'delete', annotation: { id } });
+	broadcast({ type: 'annotation', op: 'delete', annotation: { id }, at });
 	activeAnnotation.update((active) => (active?.id === id ? null : active));
 	if (get(followingNote)?.id === id) stopNoteFollow(); // H11: nothing left to ride
 	visitedNote.update((v) => (v === id ? '' : v));
 }
 
-/** Remote CRUD @param {any} data */
+/**
+ * Remote CRUD: the newest change of a note wins on every page, whatever order they arrive in. A change with no stamp
+ * comes from an older build and applies as it always did.
+ * @param {any} data @returns {boolean} false = refused, because the note was removed here later than that
+ */
 export function applyAnnotation(data) {
 	if (data.op === 'delete') {
+		const id = data.annotation.id;
+		const at = Number.isFinite(data.at) ? data.at : sessionNow();
+		if ((get(annotations).find((a) => a.id === id)?.changedAt ?? 0) > at) return true; // rewritten after it was removed there
+		noteRemoved(id, Math.max(at, removedNotes.get(id) ?? 0));
 		annotations.update((list) => list.filter((a) => a.id !== data.annotation.id));
 		activeAnnotation.update((active) => (active?.id === data.annotation.id ? null : active));
 		if (get(followingNote)?.id === data.annotation.id) stopNoteFollow();
 	} else {
 		const normalized = normalizeAnnotation(data.annotation);
+		// a scene-anchored note's offset is a scene position: one beyond the range is refused on receive
+		if (normalized.objectUuid === SCENE_NOTE_ANCHOR && !notePointInRange(normalized.offset)) return true;
+		const at = normalized.changedAt;
+		if (at !== undefined && (removedNotes.get(normalized.id) ?? -1) >= at) return false;
+		removedNotes.delete(normalized.id);
 		annotations.update((list) => {
 			const index = list.findIndex((a) => a.id === normalized.id);
 			if (index >= 0) {
 				const next = [...list];
 				// 37 R16: the note's own fields are latest-wins (the whole document), but the
 				// REPLIES merge per reply — two people answering at once must both survive
-				const replies = mergeReplies(list[index].replies, normalized.replies);
-				next[index] = replies.length ? { ...normalized, replies } : normalized;
+				const mine = list[index];
+				const replies = mergeReplies(mine.replies, normalized.replies);
+				const mineAt = mine.changedAt ?? 0;
+				// at the same moment: the same one of the two on every page
+				const keep = at !== undefined && (mineAt > at || (mineAt === at && noteBody(mine) > noteBody(normalized)));
+				const note = keep ? mine : normalized;
+				next[index] = replies.length ? { ...note, replies } : note;
 				return next;
 			}
 			return [...list, normalized];
 		});
 	}
+	return true;
 }
 
 /**
@@ -384,6 +467,19 @@ export function addReply(noteId, text) {
 	return reply.id;
 }
 
+/**
+ * review-mode (a): resolve or reopen a note's thread. Anyone who may answer it may (as a reply); it rides the note's
+ * ordinary `annotation` set and is ONE undo step. @param {string} noteId @param {boolean} resolved
+ * @param {string=} by the name on "Resolved by" (default: this person) @returns {boolean} whether anything changed
+ */
+export function setNoteResolved(noteId, resolved, by) {
+	const note = get(annotations).find((a) => a.id === noteId);
+	if (!note || !!note.resolved === !!resolved) return false;
+	const { resolved: _old, ...rest } = note;
+	setAnnotation(resolved ? { ...rest, resolved: { by: by || myAuthorName(), ts: Date.now() } } : rest);
+	return true;
+}
+
 /** 37 R16: take a reply back (a tombstone; undo restores it) @param {string} noteId @param {string} replyId */
 export function deleteReply(noteId, replyId) {
 	const note = get(annotations).find((a) => a.id === noteId);
@@ -398,10 +494,16 @@ export function visibleReplies(note) {
 	return (note?.replies ?? []).filter((/** @type {any} */ r) => !r.deleted);
 }
 
-/** Apply the full set from a peer (merge by id) @param {any[]} list */
-export function applyAnnotationsSnapshot(list) {
+/** Apply the full set from a peer (merge by id). A note in it that was removed here meanwhile is said to be removed to
+ * the peer that still holds it. @param {any[]} list @param {any} [conn] the link it came over */
+export function applyAnnotationsSnapshot(list, conn) {
 	if (!Array.isArray(list)) return;
-	list.forEach((annotation) => applyAnnotation({ op: 'set', annotation }));
+	list.forEach((annotation) => {
+		// a note from before notes had a stamp is older than any change made here
+		const note = annotation && typeof annotation === 'object' && !Number.isFinite(annotation.changedAt) ? { ...annotation, changedAt: 0 } : annotation;
+		if (applyAnnotation({ op: 'set', annotation: note }) === false && conn?.open)
+			sendToPeer(conn, { type: 'annotation', op: 'delete', annotation: { id: note.id }, at: removedNotes.get(note.id) });
+	});
 }
 
 /** Full-state reply on handshake, retrying until our connection back is open @param {string} peerId */
@@ -413,10 +515,10 @@ export function sendAnnotations(peerId, attempt = 0) {
 	if (list.length === 0) return;
 	const conn = peer.connections[peerId];
 	if (!conn || !conn.open) {
-		if (attempt < 20) setTimeout(() => sendAnnotations(peerId, attempt + 1), 500);
+		retryUntilOpen(attempt, 20, 500, (n) => sendAnnotations(peerId, n));
 		return;
 	}
-	conn.send({ type: 'annotations', annotations: list });
+	sendToPeer(conn, { type: 'annotations', annotations: list });
 }
 
 /**
@@ -445,11 +547,12 @@ export function addAnnotation(uuid, worldPoint = null) {
 	// H12: a SCENE-ROOT anchor (env rig, module content) is rebuilt with a fresh
 	// uuid every boot — remember its fixed name so the note can re-key instead of
 	// being pruned as an orphan.
-	const inObjects = !!get(objectsGroup)?.getObjectByProperty('uuid', object.uuid);
+	const onScene = targetUuid === SCENE_NOTE_ANCHOR; // review-mode (c): "Add note here" on empty space
+	const inObjects = onScene || !!get(objectsGroup)?.getObjectByProperty('uuid', object.uuid);
 	activeAnnotation.set({
 		draft: normalizeAnnotation({
 			id: crypto.randomUUID(),
-			objectUuid: object.uuid,
+			objectUuid: onScene ? SCENE_NOTE_ANCHOR : object.uuid,
 			objectName: inObjects ? '' : object.name || '',
 			offset,
 			text: '',
@@ -583,7 +686,7 @@ export function startNoteFollow(id) {
 	followingNote.set({ id });
 	showInfoToast(
 		FOLLOW_TOAST,
-		'Following note #' + noteNumber(id) + ' — the camera rides it as it moves (Esc to stop)',
+		'Following note #' + noteNumber(id) + ': the camera rides it as it moves (Esc to stop)',
 		[{ label: 'Stop following', action: () => stopNoteFollow() }],
 		() => stopNoteFollow()
 	);
@@ -711,8 +814,10 @@ objectsGroup.subscribe(() => {
 // persist with the autosave snapshot
 registerAnnotationsPersistence(
 	() => get(annotations),
-	(list) => {
-		annotations.set((Array.isArray(list) ? list : []).map(normalizeAnnotation));
+	(/** @type {any[]} */ list, /** @type {{merge?: boolean} | undefined} */ opts) => {
+		// restored into a room that is linked: what it wrote since the draft stays
+		if (opts?.merge) applyAnnotationsSnapshot(list);
+		else annotations.set((Array.isArray(list) ? list : []).map(normalizeAnnotation));
 		// H12: a restored scene-root anchor has a NEW uuid — re-key before the sweep
 		// gets a chance to call the note an orphan
 		healAnnotationAnchors();

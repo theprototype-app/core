@@ -1,6 +1,12 @@
+import { sceneRefsStrict } from './sceneRefTrust';
+import { fileSharedFor } from './sessionVolumeCore.js';
 import { get, writable } from 'svelte/store';
 import { peers, showToast, userdata } from '../stores/appStore';
 import { sharerStamp } from './sharerStamp.js';
+import { neverShared, peerPlacementAllowed, inProjectFolder } from './sessionProjectCore.js';
+import { openedRecord, activeProjectId } from './sessionProjectState';
+import { shareScope } from './shareScope';
+import { sessionHost } from './connectionState';
 import {
 	explorerFolders,
 	explorerItems,
@@ -10,9 +16,11 @@ import {
 	addItemFromBytes,
 	replaceItemBytes,
 	hashBytes,
-	patchRecord
+	patchRecord,
+	maxItemBytes
 } from './explorer';
 import { projectManifest, isSyntheticId, itemRowLive } from './projectManifest';
+import { sceneFilesRoomOnly, sceneFilesScope } from './sceneFilesScope';
 import { idbGet, idbPut } from './idb';
 import {
 	beginTransfer,
@@ -22,6 +30,7 @@ import {
 	failTransfer,
 	transfers
 } from './transferLedger';
+import { sendToPeer } from './wire/send.js';
 
 // Shared assets (97): the Explorer library is local, but any file a node USES
 // is shared — bytes travel keyed by content hash, PUSHED once on assign and
@@ -37,6 +46,12 @@ import {
  * user-visible thing chunking unlocked.
  */
 export const MAX_SHARED_BYTES = 25 * 1024 * 1024;
+/** 77 K1: the per-kind cap (a video clip may be up to explorer's MAX_VIDEO_BYTES); an older
+ * receiver keeps refusing anything over 25 MB, which is right — it cannot play the clip
+ * @param {string|null|undefined} kind */
+export function maxSharedBytes(kind) {
+	return Math.max(MAX_SHARED_BYTES, maxItemBytes(kind));
+}
 
 // R22 round 9: `sharedFolderId` is GONE, along with the last thing in the app that could
 // create a `Shared` folder. Round 2 narrowed it to "only when the asset has nowhere else
@@ -99,12 +114,14 @@ function destinationFor(hash) {
  * them, whatever owner the row claims). `from` is absent when the caller is this device reading its own file
  * (a project or session import), and then nothing is stamped.
  * @param {string} hash @param {string} name @param {ArrayBuffer} buffer @param {string} [from]
+ * @param {string} [kind] 77: the sender's kind when its name cannot say it (a recorded .webm video)
  */
-async function landBytes(hash, name, buffer, from) {
+async function landBytes(hash, name, buffer, from, kind) {
 	const sender = from ? String(from) : '';
 	const senderName = sender ? ((/** @type {any[]} */ (get(userdata)) ?? []).find((e) => e?.[0] === sender)?.[1] ?? '') : '';
 	// the participant the bytes came from, never the owner a row claims (anyone can write that)
 	const stamp = () => (sender ? sharerStamp(sender, senderName) : null);
+	const kindOpt = kind ? { kind } : {};
 	/** @type {any} */
 	const doc = get(projectManifest);
 	const tombs = doc?.removed?.items ?? {};
@@ -113,21 +130,24 @@ async function landBytes(hash, name, buffer, from) {
 	);
 	if (!rows.length) {
 		const sharedBy = stamp();
-		await addItemFromBytes(buffer, name, destinationFor(hash), sharedBy ? { sharedBy } : {});
+		await addItemFromBytes(buffer, name, destinationFor(hash), sharedBy ? { sharedBy, ...kindOpt } : kindOpt);
 		return;
 	}
 	for (const row of rows) {
-		const folder =
+		const placed =
 			row.folderId && get(explorerFolders).some((f) => f.id === row.folderId) ? row.folderId : null;
+		// sharing placement checks: bytes from a row never land inside a project
+		const folder = peerPlacementAllowed(get(explorerFolders), null, placed) ? placed : null;
 		const sharedBy = stamp();
 		if (isSyntheticId(row.id)) {
 			// a pre-24 row: by hash, through the dedupe — the sweep marks whatever record holds it
-			await addItemFromBytes(buffer, row.name ?? name, folder, sharedBy ? { sharedBy } : {});
+			await addItemFromBytes(buffer, row.name ?? name, folder, sharedBy ? { sharedBy, ...kindOpt } : kindOpt);
 			continue;
 		}
 		const held = itemById(row.id);
 		if (held) {
-			if (held.hash !== hash) {
+			// sharing placement checks: a row naming a file nobody shared never rewrites its bytes
+			if (held.hash !== hash && (!neverShared(held) || openedRecord(held.id))) {
 				await replaceItemBytes(row.id, buffer);
 				// the record now holds bytes that came over the wire, whoever minted it
 				if (sharedBy && JSON.stringify(/** @type {any} */ (held).sharedBy ?? null) !== JSON.stringify(sharedBy)) patchRecord(row.id, { sharedBy });
@@ -135,6 +155,7 @@ async function landBytes(hash, name, buffer, from) {
 			continue;
 		}
 		await addItemFromBytes(buffer, row.name ?? name, folder, {
+			...kindOpt,
 			id: row.id,
 			share: 'peer',
 			owner: row.owner,
@@ -162,9 +183,14 @@ async function landBytes(hash, name, buffer, from) {
  */
 async function markSharedForScene(hash) {
 	try {
-		const item = itemByHash(hash);
+		// project scope: the pushed file is the PROJECT's record (pushScopeAllows); a same-bytes record elsewhere in
+		// the Library (often the one the project copy came from) is not, and never gets a row because of the push
+		const item = projectScoped() ? projectRecordFor(hash) : itemByHash(hash);
 		// only a record with NO decision on it: absent = local and never asked about
 		if (!item || item.share) return;
+		// "Files added to a scene: Only people in that scene": no library row, so nobody elsewhere learns the file
+		// (its hash) from the index; the push itself still reaches the scene's people
+		if (sceneFilesRoomOnly()) return;
 		// ...and only a VISIBLE one. `itemByHash` searches the hidden shelf too, where a
 		// record is either an old scene version or a file somebody deleted for everyone —
 		// and `shareItem` clears the deleted-log entry, so marking one of those would
@@ -172,7 +198,8 @@ async function markSharedForScene(hash) {
 		if (!get(explorerItems).some((i) => i.id === item.id)) return;
 		/** @type {any} */
 		const mod = await import('./sharedLibrary');
-		mod.shareItem?.(item.id);
+		// remembered as shared FOR THE SCENE (not by hand): a later "Only people in that scene" takes its row back
+		mod.shareItem?.(item.id, { forScene: true });
 	} catch {}
 }
 
@@ -187,21 +214,110 @@ async function markSharedForScene(hash) {
  * @param {string} hash
  */
 export async function sendAsset(hash) {
-	const item = itemByHash(hash);
+	// project scope: the project's own record travels (its name too), never a same-bytes Library record
+	const item = projectScoped() ? projectRecordFor(hash) : itemByHash(hash);
 	/** @type {any} */
 	const peer = get(peers);
 	if (!item || !peer) return;
+	// project scope: a push is a send like an answered ask, and goes only where an ask would be answered
+	if (!pushScopeAllows(item.hash)) return;
+	// "My files in a scene: Only ones I added or shared": a push is scene content like an answered ask, so a
+	// file nobody here shared or vouches for is not pushed (and gets no row) on a reference alone
+	if (sceneRefsStrict() && !(await strictPushAllows(item))) return;
 	// give it a row BEFORE the bytes travel, so the receiver can file it (see above)
 	await markSharedForScene(hash);
 	const blob = await itemBlob(item.id);
 	if (!blob) return;
-	if (blob.size > MAX_SHARED_BYTES) {
-		showToast(item.name + ' is over the ' + Math.round(MAX_SHARED_BYTES / 1048576) + ' MB sharing limit — peers will not receive it');
+	if (blob.size > maxSharedBytes(item.kind)) {
+		showToast(item.name + ' is over the ' + Math.round(maxSharedBytes(item.kind) / 1048576) + ' MB sharing limit. Peers will not receive it');
 		return;
 	}
 	const conns = Object.entries(peer.connections ?? {});
-	for (const [peerId, conn] of conns)
-		if (/** @type {any} */ (conn)?.open) await sendSliced(conn, item, blob, peerId);
+	for (const [peerId, conn] of conns) {
+		// a pushed file is scene content: it goes only to a peer that can see our scene, asked again
+		// before every slice and whenever the rooms or our privacy change (`recheckSends`)
+		const allow = () => pushAllowed(peerId) && pushScopeAllows(item.hash, peerId);
+		if (!(/** @type {any} */ (conn)?.open) || !allow() || runningSends.has(peerId + ' ' + item.hash)) continue;
+		await sendSliced(conn, item, blob, peerId, allow);
+	}
+}
+
+/**
+ * "This project" while we host: the project's records are the only files that travel, pushed or asked for.
+ * A scene can name any hash (a guest may set a sound or the music), so a push is checked like an ask: the hash
+ * must be a project record's, and for one peer the ask's own answer (`setPushScope`: sessionVolumes'
+ * assetAnswerable, which knows the guests and their scenes) must be yes. Other scopes: the room check alone.
+ * @param {string} hash @param {string} [peerId]
+ */
+function pushScopeAllows(hash, peerId) {
+	if (!projectScoped()) return true;
+	if (!projectRecordFor(hash)) return false;
+	return !peerId || pushScopeFor(peerId, hash);
+}
+
+/** The strict setting's answer for a push: a record already shared goes; any other is sessionVolumes' call
+ * (vouched, or the person said so; else the person is asked). No answer = no push. @param {any} item */
+async function strictPushAllows(item) {
+	// the same test an ask gets: a visible record that is shared
+	if (fileSharedFor(get(explorerItems), item.hash, false)) return true;
+	try {
+		return (await import('./sessionVolumes')).scenePushTrusted(item.hash) === true;
+	} catch {
+		return false;
+	}
+}
+
+/** "This project" while we host (or nobody hosts us) */
+function projectScoped() {
+	return get(shareScope) === 'thisProject' && !get(sessionHost);
+}
+
+/** The working project's visible record holding these bytes, or null @param {string} hash */
+function projectRecordFor(hash) {
+	const id = activeProjectId();
+	if (!id) return null;
+	const folders = get(explorerFolders);
+	return get(explorerItems).find((i) => i.hash === hash && inProjectFolder(folders, id, i.folderId)) ?? null;
+}
+
+/** the per-peer half of the project-scope push check (registered by sessionVolumes) @type {(peerId: string, hash: string) => boolean} */
+let pushScopeFor = () => false;
+
+/** @param {(peerId: string, hash: string) => boolean} gate */
+export function setPushScope(gate) {
+	pushScopeFor = gate;
+}
+
+/** May a pushed scene file go to this peer (it stands in our scene, we are not private): registered by
+ * peerHandler, which holds the rooms (a static import of them here closes an import cycle).
+ * @type {(peerId: string) => boolean} */
+let pushAllowed = () => true;
+
+/**
+ * Register the room check pushes ask, and the stores whose change re-asks it for the pushes running now
+ * (a peer leaving our scene stops its push at once; going private reaches them through sessionVolumes'
+ * watch and the sends' own checks).
+ * @param {(peerId: string) => boolean} gate @param {any[]} [stores]
+ */
+export function setPushGate(gate, stores = []) {
+	pushAllowed = gate;
+	for (const store of stores) store.subscribe(() => recheckSends());
+	watchSceneFilesScope();
+}
+
+let sceneFilesWatched = false;
+/** "Files added to a scene: Only people in that scene" on (set now, or followed from the host): the rows our
+ * scene pushes added are taken back. The sends answering asks for those files are re-asked by `recheckSends`
+ * (the store is one of the push gate's) and stop for a peer in another scene. */
+function watchSceneFilesScope() {
+	if (sceneFilesWatched) return;
+	sceneFilesWatched = true;
+	sceneFilesScope.subscribe(({ scope }) => {
+		if (scope !== 'scene') return;
+		import('./sharedLibrary')
+			.then((/** @type {any} */ mod) => mod.unshareSceneShares?.())
+			.catch(() => {});
+	});
 }
 
 /** @type {Set<string>} hashes already asked for (one ask per session) */
@@ -245,7 +361,8 @@ export async function applyAssetFile(data, from) {
 	const pull = volumePulls.get(data.hash);
 	if (pull && from && from !== pull.peer) return; // this pull is from one peer
 	pendingRequests.delete(data.hash);
-	if (itemByHash(data.hash)) return;
+	// already here; the sender is behind, not wrong (a volume pull asked for these bytes itself: it gets them)
+	if (itemByHash(data.hash) && !pull) return;
 	// binarypack may deliver a typed-array VIEW into a larger buffer — slice
 	// the exact bytes or the content hash comes out wrong
 	const raw = data.buffer;
@@ -267,7 +384,12 @@ export async function applyAssetFile(data, from) {
 		});
 	activateTransfer(tx, buffer.byteLength);
 	// 56 C13: a session-volume pull hands the bytes to its opener and never lands them here
-	if (!deliverToVolume(data.hash, buffer)) await landBytes(data.hash, data.name ?? 'shared-asset', buffer, from);
+	try {
+		if (!deliverToVolume(data.hash, buffer)) await landBytes(data.hash, data.name ?? 'shared-asset', buffer, from, data.kind === 'video' ? 'video' : undefined);
+	} catch (error) {
+		console.log('A received file could not be stored: ' + error);
+		return failPull(data.hash, tx, NOT_STORED);
+	}
 	finishTransfer(tx);
 	settlePull(data.hash);
 }
@@ -285,10 +407,17 @@ export async function answerAssetRequest(peerId, data, opts = {}) {
 	const conn = peer?.connections?.[peerId];
 	if (!conn?.open) return;
 	const wanted = String(data?.hash ?? '');
+	// a send of this file the sharing (or the receiver) just stopped is still winding down: wait for it to
+	// end, then this new request is answered under the current settings
+	await windDown(peerId + ' ' + wanted);
 	// one send per file per peer: a repeat of a request already being served adds nothing
 	if (runningSends.has(peerId + ' ' + wanted) || sendQueue.some((j) => j.peerId === peerId && j.item?.hash === wanted)) return;
 	if (sendQueue.filter((j) => j.peerId === peerId).length >= QUEUED_PER_PEER) {
-		conn.send({ type: 'assetmissing', hash: wanted });
+		// a big shared folder asks for everything at once. "Missing" is final for the asker, so what does not fit
+		// waits as its hash alone (no file is read for it) and is answered as places come free
+		if (waitingAsks.some((w) => w.peerId === peerId && w.hash === wanted)) return;
+		if (waitingAsks.filter((w) => w.peerId === peerId).length >= WAITING_PER_PEER) sendToPeer(conn, { type: 'assetmissing', hash: wanted });
+		else waitingAsks.push({ peerId, hash: wanted, allow: opts.allow });
 		return;
 	}
 	const item = itemByHash(data?.hash);
@@ -297,8 +426,8 @@ export async function answerAssetRequest(peerId, data, opts = {}) {
 	// hold, so the asker had to discover it with a timer — and could not tell "nobody
 	// has this" from "the one peer who has it is slow". One tiny message removes the
 	// guess entirely.
-	if (!blob || blob.size > MAX_SHARED_BYTES) {
-		conn.send({ type: 'assetmissing', hash: String(data?.hash ?? '') });
+	if (!blob || blob.size > maxSharedBytes(item?.kind)) {
+		sendToPeer(conn, { type: 'assetmissing', hash: String(data?.hash ?? '') });
 		return;
 	}
 	// asked again while the read above ran
@@ -381,18 +510,39 @@ export function requestAssetThumb(hash) {
 	peer.send({ type: 'getasset', hash: h, thumb: true });
 }
 
+/** Which peers may have a file's picture: the rule its BYTES follow (sessionVolumes' answer to an ask), handed in
+ * by peerHandler, which loads that module (a static import here closes an import cycle). Until it is registered,
+ * no picture is pushed: a peer can still ask for one, and the ask is answered by the same rule.
+ * @type {() => Promise<(peerId: string, hash: string) => boolean>} */
+let thumbRule = () => Promise.resolve(() => false);
+
+/** @param {() => Promise<(peerId: string, hash: string) => boolean>} load */
+export function setThumbRule(load) {
+	thumbRule = load;
+}
+
 /**
- * Push the picture of an item we hold to every peer. Called when a file is SHARED, so a
- * peer's card has something to show before anybody asks — the push half of golden rule
- * 9, one payload size down.
+ * Push the picture of an item we hold to the peers that could ask for its bytes. Called when a file is SHARED,
+ * so a peer's card has something to show before anybody asks: the push half of golden rule 9, one payload size
+ * down. Per CONNECTION, like `sendAsset`: the picture follows "Guests see" and the room setting as the bytes do.
  * @param {string} hash
  */
 export function sendAssetThumb(hash) {
-	const item = itemByHash(hash);
-	/** @type {any} */
-	const peer = get(peers);
-	if (!item?.thumbnail || !peer) return;
-	peer.send({ type: 'assetthumb', hash: item.hash, thumb: item.thumbnail });
+	if (!itemByHash(hash)?.thumbnail || !get(peers)) return;
+	void thumbRule()
+		.then((may) => {
+			const item = itemByHash(hash);
+			/** @type {any} */
+			const peer = get(peers);
+			if (!item?.thumbnail || !peer) return;
+			for (const [peerId, conn] of Object.entries(peer.connections ?? {})) {
+				if (!(/** @type {any} */ (conn)?.open) || !may(peerId, item.hash)) continue;
+				try {
+					sendToPeer(conn, { type: 'assetthumb', hash: item.hash, thumb: item.thumbnail });
+				} catch {}
+			}
+		})
+		.catch(() => {});
 }
 
 /** Receive one. @param {any} data */
@@ -425,7 +575,7 @@ export function answerAssetThumbRequest(peerId, data) {
 	const peer = get(peers);
 	const conn = peer?.connections?.[peerId];
 	if (!conn?.open) return;
-	conn.send({ type: 'assetthumb', hash: item.hash, thumb: item.thumbnail });
+	sendToPeer(conn, { type: 'assetthumb', hash: item.hash, thumb: item.thumbnail });
 }
 
 /** Drop the cached picture for a hash we now hold the FILE for — the real item's own
@@ -536,7 +686,7 @@ function askToStop(peerId, hash) {
 	const conn = /** @type {any} */ (get(peers))?.connections?.[peerId];
 	if (!conn?.open) return;
 	try {
-		conn.send({ type: 'volcancel', hash });
+		sendToPeer(conn, { type: 'volcancel', hash });
 	} catch {}
 }
 /** keep the DataChannel buffer under this before queueing another slice */
@@ -558,7 +708,7 @@ const BUFFER_HIGH = 4 * 1024 * 1024;
  */
 const SEND_CONCURRENCY = 3;
 
-/** hash -> reassembly state @type {Map<string, {name: string, size: number, chunks: number,
+/** hash -> reassembly state @type {Map<string, {name: string, kind?: string, size: number, chunks: number,
  *  parts: (Uint8Array|null)[], have: number, bytes: number, tx: string, at: number, from?: string}>} */
 const incoming = new Map();
 
@@ -573,6 +723,10 @@ const pullsInFlight = new Map();
 let sendQueue = [];
 /** requests one peer may have waiting, and sends it may have running, so one peer cannot take every slot */
 const QUEUED_PER_PEER = 16;
+/** asks past that wait here, oldest first @type {{peerId: string, hash: string, allow?: () => boolean}[]} */
+let waitingAsks = [];
+/** ...at most this many per person; past it the answer is "missing" */
+const WAITING_PER_PEER = 1000;
 const RUNNING_PER_PEER = 2;
 /** '<peerId> <hash>' of the running sends @type {Set<string>} */
 const runningSends = new Set();
@@ -581,11 +735,14 @@ let sending = 0;
 
 /** Wait for the send buffer to drain enough. Resolves immediately when the channel does
  * not expose one (a stubbed conn in a test, a future transport).
- * @param {any} conn */
-async function pace(conn) {
+ * @param {any} conn @param {(waits: number) => boolean} [stopped] */
+async function pace(conn, stopped = () => false) {
 	const ch = conn?.dataChannel;
 	if (!ch || typeof ch.bufferedAmount !== 'number') return;
 	for (let i = 0; ch.bufferedAmount > BUFFER_HIGH; i++) {
+		// a send stopped while it waits on a full buffer ends now, not after the wait (`stopped` also asks
+		// the sharing again every few waits, for a change no store watch saw)
+		if (stopped(i)) return;
 		if (i >= 2400) throw new Error('the receiver stopped reading');
 		await new Promise((r) => setTimeout(r, 25));
 	}
@@ -602,30 +759,55 @@ async function sendSliced(conn, item, blob, peerId, allow) {
 	const size = blob.size;
 	const stopKey = peerId + ' ' + item.hash;
 	stoppedSends.delete(stopKey);
+	revokedSends.delete(stopKey);
 	runningSends.add(stopKey);
 	const tx = beginTransfer({ hash: item.hash, name: item.name, dir: 'out', size, peer: peerId });
+	runningChecks.set(stopKey, { conn, hash: item.hash, allow, tx });
+	/** @type {() => void} */
+	let ended = () => {};
+	runningEnds.set(stopKey, new Promise((r) => (ended = () => r(undefined))));
+	/** while the buffer is full: stopped from outside, or (every ~250 ms) no longer allowed
+	 * @param {number} i */
+	const gone = (i) => {
+		if (stoppedSends.has(stopKey) || revokedSends.has(stopKey)) return true;
+		if (i % 10 !== 9 || !allow || allow()) return false;
+		revokedSends.add(stopKey);
+		tellStopped(conn, item.hash);
+		return true;
+	};
+	/** ends the send when the receiver cancelled it or the sharing no longer lets it go on */
+	const check = () => {
+		if (!conn.open) throw new Error('connection closed');
+		if (revokedSends.has(stopKey)) throw new Error(NO_LONGER_SHARED);
+		if (stoppedSends.has(stopKey)) throw new Error('cancelled by the receiver');
+		if (allow && !allow()) {
+			tellStopped(conn, item.hash);
+			throw new Error(NO_LONGER_SHARED);
+		}
+	};
 	try {
 		if (size <= SINGLE_SHOT_BYTES) {
 			activateTransfer(tx, size);
-			conn.send({ type: 'assetfile', hash: item.hash, name: item.name, buffer: await blob.arrayBuffer() });
+			const buffer = await blob.arrayBuffer();
+			check();
+			sendToPeer(conn, { type: 'assetfile', hash: item.hash, name: item.name, buffer, ...(item.kind === 'video' ? { kind: 'video' } : {}) });
 			finishTransfer(tx);
 			return;
 		}
 		const chunks = Math.ceil(size / CHUNK_BYTES);
-		conn.send({ type: 'assetstart', hash: item.hash, name: item.name, size, chunks });
+		// 77: `kind` rides along (additive) so a video keeps its kind — a recorded .webm would
+		// otherwise land as audio by its extension — and may use the video size cap
+		sendToPeer(conn, { type: 'assetstart', hash: item.hash, name: item.name, size, chunks, ...(item.kind === 'video' ? { kind: 'video' } : {}) });
 		activateTransfer(tx, size);
 		let sent = 0;
 		for (let seq = 0; seq < chunks; seq++) {
-			if (!conn.open) throw new Error('connection closed');
-			if (stoppedSends.has(stopKey)) throw new Error('cancelled by the receiver');
-			if (allow && !allow()) {
-				conn.send({ type: 'assetmissing', hash: item.hash });
-				throw new Error('no longer shared');
-			}
-			await pace(conn);
+			check();
+			await pace(conn, gone);
+			check();
 			const slice = blob.slice(seq * CHUNK_BYTES, Math.min(size, (seq + 1) * CHUNK_BYTES));
 			const bytes = await slice.arrayBuffer();
-			conn.send({ type: 'assetchunk', hash: item.hash, seq, buffer: bytes });
+			check();
+			sendToPeer(conn, { type: 'assetchunk', hash: item.hash, seq, buffer: bytes });
 			sent += slice.size;
 			progressTransfer(tx, sent, size);
 		}
@@ -634,8 +816,71 @@ async function sendSliced(conn, item, blob, peerId, allow) {
 		failTransfer(tx, /** @type {any} */ (e)?.message ?? 'send failed');
 	} finally {
 		stoppedSends.delete(stopKey);
+		revokedSends.delete(stopKey);
 		runningSends.delete(stopKey);
+		runningChecks.delete(stopKey);
+		runningEnds.delete(stopKey);
+		ended();
 	}
+}
+
+/** '<peerId> <hash>' -> settles when that running send has ended @type {Map<string, Promise<unknown>>} */
+const runningEnds = new Map();
+
+/** A running send that was stopped (by the sharing or the receiver) but has not ended yet: wait for it.
+ * @param {string} key */
+async function windDown(key) {
+	if (!runningSends.has(key) || !(stoppedSends.has(key) || revokedSends.has(key))) return;
+	await runningEnds.get(key);
+}
+
+const NO_LONGER_SHARED = 'stopped: no longer shared';
+/** '<peerId> <hash>' -> what a running send asks again when the sharing changes
+ * @type {Map<string, {conn: any, hash: string, allow?: () => boolean, tx: string}>} */
+const runningChecks = new Map();
+/** '<peerId> <hash>' running sends the sharing no longer allows (the receiver was already told) */
+const revokedSends = new Set();
+
+/** Tell the receiver its file stops here: `assetmissing` with `stopped`, so it drops what came so far.
+ * @param {any} conn @param {string} hash */
+function tellStopped(conn, hash) {
+	try {
+		sendToPeer(conn, { type: 'assetmissing', hash, stopped: true });
+	} catch {}
+}
+
+/**
+ * The sharing changed (the host narrowed its share scope, a file stopped being shared, a guest lost
+ * access): every queued or running send is asked its `allow` again NOW. One that may no longer go is
+ * dropped from the queue or ended before its next slice, and its receiver is told at once.
+ * @returns {number} how many sends were stopped
+ */
+export function recheckSends() {
+	let n = 0;
+	sendQueue = sendQueue.filter((j) => {
+		if (!j.allow || j.allow()) return true;
+		tellStopped(j.conn, j.item?.hash);
+		n++;
+		return false;
+	});
+	waitingAsks = waitingAsks.filter((w) => {
+		if (!w.allow || w.allow()) return true;
+		/** @type {any} */
+		const conn = get(peers)?.connections?.[w.peerId];
+		if (conn?.open) tellStopped(conn, w.hash);
+		n++;
+		return false;
+	});
+	for (const [key, r] of runningChecks) {
+		if (!r.allow || revokedSends.has(key) || r.allow()) continue;
+		revokedSends.add(key);
+		stoppedSends.add(key);
+		tellStopped(r.conn, r.hash);
+		// the row says so now; the send itself ends at its next step, which no further slice passes
+		failTransfer(r.tx, NO_LONGER_SHARED);
+		n++;
+	}
+	return n;
 }
 
 /** 56 C13: '<peerId> <hash>' sends the receiver cancelled — checked between chunks @type {Set<string>} */
@@ -651,9 +896,11 @@ export function stopSendingTo(peerId, hash) {
 	const h = String(hash ?? '');
 	const before = sendQueue.length;
 	sendQueue = sendQueue.filter((j) => !(j.peerId === peerId && j.item?.hash === h));
+	const asks = waitingAsks.length;
+	waitingAsks = waitingAsks.filter((w) => !(w.peerId === peerId && w.hash === h));
 	const running = get(transfers).some((t) => t.dir === 'out' && t.hash === h && t.peer === peerId && (t.state === 'active' || t.state === 'queued'));
 	if (running) stoppedSends.add(peerId + ' ' + h);
-	return running || sendQueue.length !== before;
+	return running || sendQueue.length !== before || waitingAsks.length !== asks;
 }
 
 /** Receive an announcement: open the reassembly buffer and the ledger row. @param {any} data @param {string} [from] */
@@ -671,7 +918,9 @@ export function applyAssetStart(data, from) {
 	const pull = volumePulls.get(hash);
 	if (pull && from && from !== pull.peer) return; // this pull is from one peer
 	if (itemByHash(hash) && !pull) return; // already here; the sender is behind, not wrong
-	if (size > MAX_SHARED_BYTES) return;
+	// 77: a video may be bigger than the shared-file cap (its own cap, maxItemBytes)
+	const kind = data?.kind === 'video' ? 'video' : undefined;
+	if (size > maxSharedBytes(kind)) return;
 	if (pull && size > pull.max) return refuseVolumePull(hash);
 	if (!incoming.has(hash) && incoming.size >= MAX_INCOMING) return;
 	const name = String(data?.name ?? 'shared-asset');
@@ -688,6 +937,7 @@ export function applyAssetStart(data, from) {
 	const tx = pullsInFlight.get(hash)?.tx ?? beginTransfer({ hash, name, dir: 'in', size });
 	incoming.set(hash, {
 		name,
+		kind,
 		size,
 		chunks,
 		parts: new Array(chunks).fill(null),
@@ -716,8 +966,7 @@ export async function applyAssetChunk(data) {
 	// a transfer never carries more than it announced
 	if (view.byteLength > 4 * CHUNK_BYTES || state.bytes + view.byteLength > state.size) {
 		incoming.delete(hash);
-		failTransfer(state.tx, 'more bytes than announced');
-		settlePull(hash);
+		failPull(hash, state.tx, 'more bytes than announced');
 		return;
 	}
 	state.parts[seq] = view;
@@ -731,7 +980,7 @@ export async function applyAssetChunk(data) {
 	const whole = new Uint8Array(state.bytes);
 	let at = 0;
 	for (const part of state.parts) {
-		if (!part) return failTransfer(state.tx, 'a slice was missing');
+		if (!part) return failPull(hash, state.tx, 'a slice was missing');
 		whole.set(part, at);
 		at += part.byteLength;
 	}
@@ -742,7 +991,7 @@ export async function applyAssetChunk(data) {
 	// 54i: cancelled while the last slice was being checked — the row already says so
 	if (pullCancelled(hash)) return;
 	if (digest !== hash) {
-		failTransfer(state.tx, 'content hash did not match');
+		failPull(hash, state.tx, 'content hash did not match');
 		return;
 	}
 	pendingRequests.delete(hash);
@@ -753,8 +1002,23 @@ export async function applyAssetChunk(data) {
 		next.delete(hash);
 		return next;
 	});
-	if (!deliverToVolume(hash, whole.buffer)) await landBytes(hash, state.name, whole.buffer, state.from);
+	try {
+		if (!deliverToVolume(hash, whole.buffer)) await landBytes(hash, state.name, whole.buffer, state.from, state.kind);
+	} catch (error) {
+		console.log('A received file could not be stored: ' + error);
+		return failPull(hash, state.tx, NOT_STORED);
+	}
 	finishTransfer(state.tx);
+	settlePull(hash);
+}
+
+/** what the transfer row says when this device could not keep the file */
+const NOT_STORED = 'could not be saved on this device';
+/** A download ended without its file: the row says why, whoever waits for it is told, and it can be asked for again.
+ * @param {string} hash @param {string} tx @param {string} why */
+function failPull(hash, tx, why) {
+	failTransfer(tx, why);
+	pendingRequests.delete(hash);
 	settlePull(hash);
 }
 
@@ -783,6 +1047,16 @@ export function sweepStalledTransfers() {
 	}
 	for (const [hash, at] of [...deadHashes]) if (now - at > DEAD_MS) deadHashes.delete(hash);
 	for (const [hash, at] of [...cancelledPulls]) if (now - at > DEAD_MS) cancelledPulls.delete(hash);
+}
+
+/** what a receiver reads when the sender's sharing changed mid-send (a volume pull's sender is its host) */
+export const STOPPED_BY_HOST = 'Stopped by the host';
+const STOPPED_BY_SENDER = 'Stopped by the sender';
+/** volume pulls the host stopped, until the caller asks @type {Set<string>} */
+const stoppedByHost = new Set();
+/** Did the host stop this volume pull (its sharing changed)? Asked once. @param {string} hash */
+export function takeStoppedByHost(hash) {
+	return stoppedByHost.delete(String(hash ?? ''));
 }
 
 /** One pull resolved (or died). @param {string} hash */
@@ -831,7 +1105,7 @@ function askFor(hash) {
 		size: Number(row?.size) || 0
 	});
 	pullsInFlight.set(hash, { tx, waiting: new Set(open.map(([id]) => id)) });
-	for (const [, conn] of open) /** @type {any} */ (conn).send({ type: 'getasset', hash });
+	for (const [, conn] of open) sendToPeer(conn, { type: 'getasset', hash });
 	return true;
 }
 
@@ -843,9 +1117,37 @@ function askFor(hash) {
  */
 export function applyAssetMissing(peerId, data) {
 	const hash = String(data?.hash ?? '').trim();
+	const from = String(peerId);
+	// a "no" from the peer whose slices are arriving ends that transfer: what came so far is dropped,
+	// never kept to be finished by later slices. Only that peer's own transfer: a third peer cannot end it.
+	const part = hash ? incoming.get(hash) : null;
+	const fromSender = !!part && part.from === from;
+	if (fromSender) incoming.delete(hash);
 	const state = hash ? pullsInFlight.get(hash) : null;
-	if (!state) return;
-	state.waiting.delete(String(peerId));
+	if (!state) {
+		if (fromSender && part) failTransfer(part.tx, data?.stopped === true ? STOPPED_BY_SENDER : 'the sender stopped');
+		return;
+	}
+	// the sender's sharing changed while it sent or queued our file (the host narrowed what it shares):
+	// a deliberate stop, so the file is not marked gone and a later ask may get it
+	if (data?.stopped === true && (fromSender || state.waiting.has(from))) {
+		state.waiting.delete(from);
+		if (state.waiting.size && !fromSender) return; // somebody else may still answer
+		const byHost = volumePulls.get(hash)?.peer === from;
+		failTransfer(state.tx, byHost ? STOPPED_BY_HOST : STOPPED_BY_SENDER);
+		if (byHost) stoppedByHost.add(hash);
+		pendingRequests.delete(hash);
+		settlePull(hash);
+		return;
+	}
+	state.waiting.delete(from);
+	if (fromSender) {
+		// mid-transfer, as a stall would have ended it (the file is not marked gone)
+		failTransfer(state.tx, 'the sender stopped');
+		pendingRequests.delete(hash);
+		settlePull(hash);
+		return;
+	}
 	if (state.waiting.size) return; // somebody may still answer
 	failTransfer(state.tx, 'no peer has this file');
 	pendingRequests.delete(hash);
@@ -899,16 +1201,39 @@ function pumpSendQueue() {
 		if (at < 0) return;
 		const job = sendQueue.splice(at, 1)[0];
 		if (job.allow && !job.allow()) {
-			try {
-				job.conn.send({ type: 'assetmissing', hash: job.item.hash });
-			} catch {}
+			tellStopped(job.conn, job.item?.hash);
 			continue;
 		}
 		sending++;
 		void sendSliced(job.conn, job.item, job.blob, job.peerId, job.allow).finally(() => {
 			sending--;
 			pumpSendQueue();
+			admitWaitingAsks();
 		});
+	}
+}
+
+/** Answer the asks that waited for a place, as far as there are places now (answerAssetRequest judges each afresh). */
+function admitWaitingAsks() {
+	if (!waitingAsks.length) return;
+	/** @type {any} */
+	const open = get(peers)?.connections ?? {};
+	/** @type {Map<string, number>} */
+	const free = new Map();
+	/** @type {typeof waitingAsks} */
+	const now = [];
+	waitingAsks = waitingAsks.filter((w) => {
+		if (!open[w.peerId]?.open) return false; // gone: a new link asks again
+		if (!free.has(w.peerId)) free.set(w.peerId, QUEUED_PER_PEER - sendQueue.filter((j) => j.peerId === w.peerId).length);
+		const left = /** @type {number} */ (free.get(w.peerId));
+		if (left <= 0) return true;
+		free.set(w.peerId, left - 1);
+		now.push(w);
+		return false;
+	});
+	for (const w of now) {
+		if (w.allow && !w.allow()) tellStopped(open[w.peerId], w.hash);
+		else void answerAssetRequest(w.peerId, { hash: w.hash }, { allow: w.allow });
 	}
 }
 
@@ -1054,14 +1379,15 @@ function deliverToVolume(hash, buffer) {
 
 /**
  * Pull one file's bytes from ONE peer for a session volume. Resolves the bytes, or null (refused,
- * gone, stalled, cancelled). Held bytes are answered from this machine with no transfer at all.
- * @param {string} peerId @param {string} hash @param {{name?: string, size?: number}} [meta]
+ * gone, stalled, cancelled). Held bytes are answered from this machine with no transfer at all, unless
+ * `meta.direct` (a pull nobody clicked for: it must look the same to the peer whatever this Library holds).
+ * @param {string} peerId @param {string} hash @param {{name?: string, size?: number, direct?: boolean}} [meta]
  * @returns {Promise<ArrayBuffer | null>}
  */
 export async function pullVolumeBytes(peerId, hash, meta = {}) {
 	const h = String(hash ?? '').trim();
 	if (!h) return null;
-	const held = itemByHash(h);
+	const held = meta.direct ? null : itemByHash(h);
 	if (held) {
 		const blob = await itemBlob(held.id);
 		if (blob) return blob.arrayBuffer();
@@ -1079,7 +1405,7 @@ export async function pullVolumeBytes(peerId, hash, meta = {}) {
 		volumeSinks.set(h, resolve);
 		volumePulls.set(h, { peer: String(peerId), max: Math.min(MAX_SHARED_BYTES, Number(meta.size) || MAX_SHARED_BYTES) });
 		try {
-			conn.send({ type: 'volget', hash: h });
+			sendToPeer(conn, { type: 'volget', hash: h });
 		} catch {
 			failTransfer(tx, 'send failed');
 			settlePull(h);

@@ -109,7 +109,7 @@ registerChromeButton({
 		{
 			label: get(panelsOpen) ? 'Hide the sidebars' : 'Show the sidebars',
 			icon: 'columns-3',
-			tooltip: 'Show or hide both sidebars — their tabs stay open',
+			tooltip: 'Show or hide both sidebars. Their tabs stay open',
 			action: () => togglePanels()
 		}
 	]

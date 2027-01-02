@@ -1,10 +1,10 @@
 import { writable, derived, get } from 'svelte/store';
 import { safeStorage } from '../lib/safeStorage';
 import { notifyOn } from '../lib/notifyPrefs';
-import { mentionsIn, mergeChat } from '../lib/chatTokens'; // 37 R15 (a zero-import leaf)
+import { mentionsIn, mergeChat, cleanAgentMark } from '../lib/chatTokens'; // 37 R15 (a zero-import leaf)
 import { migrateChatKeys } from '../lib/chat/chatKeys.js'; // uir-chat (a zero-import leaf)
 import { queuePlayNotice, dropPlayNotice, apiSource, apiSourceLine } from '../lib/play/playNotices.js'; // mac-play-notices (a svelte/store leaf)
-import { apiOfferKind } from '../lib/agent/offerKinds.js'; // a zero-import leaf
+import { apiOfferKind, answerableOfferKind } from '../lib/agent/offerKinds.js'; // a zero-import leaf
 import { keyText } from '../lib/keyLabel.js'; // mac-shortcut-labels (a zero-import leaf): "Ctrl+Z" reads "Cmd+Z" on a Mac
 
 /** @type {import('svelte/store').Writable<any>} */
@@ -20,6 +20,12 @@ export const settingsSearchSeed = writable('');
  *  $lib/settings/openSettingsAt.js. @type {import('svelte/store').Writable<string | null>} */
 export const settingsAnchor = writable(/** @type {string | null} */ (null));
 /** 38 R8 (NOTES-38 #14): the Ctrl+K command palette (CommandPalette.svelte) */
+// keyboard-nav: the object the palette's highlighted row points at; the 3D view outlines it, nothing is selected
+/** @type {import('svelte/store').Writable<string | null>} */
+export const paletteGlow = writable(null);
+/** ai-marks: the objects a guide mark's glow outlines (guideMarks.js sets it, its life clears it); this tab only */
+/** @type {import('svelte/store').Writable<string[]>} */
+export const aiGlow = writable([]);
 export const commandPaletteOpen = writable(false);
 // unified inspector (phase 64): one drawer serves the selection (mesh/light/
 // group) and the scene. `inspectorKind` picks the content, `inspectorClose`
@@ -136,7 +142,7 @@ export const objectListClose = writable(true);
 // Assistant. `chatHidden` is the WINDOW's open state ('' open, 'hidden' closed) — the dock, the
 // sidebars and the layouts open and close the window with it; `chatTab` is the tab it shows.
 export const chatHidden = writable('hidden');
-/** @typedef {'session' | 'assistant'} ChatTab */
+/** @typedef {'session' | 'assistant' | 'activity'} ChatTab */
 // old saved state that named the assistant's own window ('aiAssistant') is read as this window
 // (chatKeys.js), BEFORE any window module reads its stored place
 const chatKeyMigration = migrateChatKeys(
@@ -164,6 +170,12 @@ export const aiAssistantHidden = {
 	set: setAiAssistantHidden,
 	update: (fn) => setAiAssistantHidden(fn(get(aiAssistantView)))
 };
+// 67: how many agent panels this screen shows (agentPanels.js keeps it); App.svelte mounts the lazy
+// panel layer while it is above 0, so a session without agent panels loads none of it.
+export const agentPanelsLive = writable(0);
+/** 67 P6: tools each agent declared (agentId lowercase -> [{id, name, panel}]) — here, not in the lazy agentPanels.js,
+ * because the Users menu lists them without loading the panel code @type {import('svelte/store').Writable<Record<string, {id: string, name: string, panel: boolean}[]>>} */
+export const agentTools = writable({});
 // Quick prompt pill — toggled by the backquote shortcut; session-only (not persisted).
 export const aiPromptBarOpen = writable(false);
 // Mesh-generation modal (roadmap #11): { position: number[]|null } when open, else null.
@@ -423,6 +435,45 @@ export const templatesModalOpen = writable(false);
  * shell's Main menu lands on Games. @type {import('svelte/store').Writable<string | null>} */
 export const templatesModalTab = writable(null);
 
+/** 116: what the community library browser (Templates > Community) shows next: `{kind?, item?}`. Read once by the
+ * Templates modal, then cleared. @type {import('svelte/store').Writable<{kind?: string, item?: string} | null>} */
+export const libraryBrowse = writable(null);
+/** Open the library browser on a kind ('node' | 'system' | 'scene') or on one listing (an item id). The node
+ * palette's Community group, a `#kit=` link and "View listing" call this. It only SHOWS: opening a listing never
+ * adds anything, Add is the person's press there. @param {{kind?: string, item?: string}} [target] */
+export function openLibraryBrowser(target = {}) {
+	libraryBrowse.set({ kind: typeof target.kind === 'string' ? target.kind : undefined, item: typeof target.item === 'string' ? target.item : undefined });
+	// the modal picks the Community tab itself when it reads the target (templatesModalTab would reset the listing)
+	templatesModalOpen.set(true);
+}
+/** 116: a `#kit=<itemId>@<version>` link. It only OPENS the listing (never the install card: Add is the person's
+ * press there); the hash is dropped from the URL first, so it is never read as an invite id. Returns whether the hash
+ * was a kit link. @param {string} hash */
+export function openKitLink(hash) {
+	const h = String(hash ?? '');
+	if (!/^#kit=/i.test(h)) return false;
+	try {
+		history.replaceState(history.state, '', location.pathname + location.search);
+	} catch {
+		location.hash = '';
+	}
+	const m = /^#kit=([A-Za-z0-9_-]{1,64})(?:@(?:0|[1-9]\d{0,5})\.(?:0|[1-9]\d{0,5})\.(?:0|[1-9]\d{0,5}))?$/.exec(h);
+	if (m) openLibraryBrowser({ item: m[1] });
+	return true;
+}
+/** 116: the community install card's chunk is wanted (an AI proposal, a kit arriving from a peer): Menu.svelte loads
+ * the editor's modal chunk, which holds the card and the install path. @type {import('svelte/store').Writable<boolean>} */
+export const kitInstallWanted = writable(false);
+/** 116: community kits a peer just added, waiting for this device's own toast: `{peer, from}` rows, the tag as it
+ * arrived (display only; the card chunk verifies it against the library before naming anything). Capped at 8.
+ * @type {import('svelte/store').Writable<{peer: string, from: any}[]>} */
+export const communityArrivals = writable(/** @type {{peer: string, from: any}[]} */ ([]));
+/** @param {string} peer @param {any} from */
+export function noteCommunityArrival(peer, from) {
+	communityArrivals.update((rows) => (rows.length >= 8 ? rows : [...rows, { peer: String(peer ?? ''), from }]));
+	kitInstallWanted.set(true);
+}
+
 /**
  * 15-B6: is ANY app modal open? App modals are non-modal native `<dialog>`s
  * (they must stay non-modal so body-portalled dropdowns/toasts keep working),
@@ -650,6 +701,13 @@ export const notificationCenterOpen = writable(false);
 /** 41b H15: the connected-peers panel (top bar, beside the bell) — a store, not component state, so the
  * phone shell can frame it as a drawer the way it frames the notification centre */
 export const peersPanelOpen = writable(false);
+/**
+ * 1.92.1 (owner, C): what the peer list should pick out when it opens: one peer's row (`id`, an agent icon on the
+ * Connect bar) or the Agents section (`section: 'agents'`, the bar's +N). `at` makes a second press of the same
+ * icon a new request. The list clears it once shown.
+ * @type {import('svelte/store').Writable<null | { id?: string, section?: 'agents', at: number }>}
+ */
+export const peerListFocus = writable(null);
 /** E2: the scene-notes drawer (lists every annotation) open state */
 export const notesDrawerOpen = writable(false);
 
@@ -827,15 +885,31 @@ function capPerSource(list, source) {
 }
 
 let _notifId = 0;
+/** The history keeps 50 lines. A question still waiting for its answer is not pushed out by newer lines (its buttons
+ * live here, and whoever asked waits for them), up to 50 of those.
+ * @param {any[]} list @param {Record<string, any>} open @returns {any[]} */
+export function keepNotices(list, open) {
+  let over = list.length - 50;
+  // the newest is always kept: its buttons come right after
+  return list.filter((n, i) => !list[i + 1] || open[n.id] || over-- <= 0).slice(-100);
+}
 /**
  * Append a notification to the history + bump the unread badge.
  * @param {string} text @param {string} [kind]
  * @param {string} [source] mac-play-notices-3: a module's / plugin's / scene script's line ("Module · Pong")
+ * @param {string} [sub] a muted second line under the text (a decision card's peer code)
  */
-export function pushNotification(text, kind = 'info', source) {
+export function pushNotification(text, kind = 'info', source, sub) {
   if (!text) return;
-  const entry = { id: `n${Date.now()}_${++_notifId}`, text, ts: Date.now(), kind, ...(source ? { source } : {}) };
-  notifications.update((list) => [...list, entry].slice(-50));
+  // `sub`: a muted second line under the text (a decision card's peer code)
+  const entry = { id: `n${Date.now()}_${++_notifId}`, text, ts: Date.now(), kind, ...(source ? { source } : {}), ...(sub ? { sub } : {}) };
+  const open = get(notificationActions);
+  notifications.update((list) => {
+    const kept = keepNotices([...list, entry], open);
+    // a question that is gone from the history has no buttons left either: whoever asked sees it as dismissed
+    for (const n of list) if (open[n.id] && !kept.includes(n)) notificationActions.update(({ [n.id]: _gone, ...rest }) => rest);
+    return kept;
+  });
   notificationsUnread.update((c) => c + 1);
   return entry.id;
 }
@@ -858,7 +932,7 @@ const withOffer = (row, opts) => {
  * notice missed while the toast was up can still be acted on from the bell. Pressing a
  * button in either place answers both (the history entry loses its buttons).
  * @param {string} message @param {{label: string, action: () => void}[]} actions
- * @param {{play?: boolean | string, offer?: string}=} [opts] mac-play-notices: `play` = also a Play notice (see showToast);
+ * @param {{play?: boolean | string, offer?: string, sub?: string, holds?: string}=} [opts] mac-play-notices: `play` = also a Play notice (see showToast);
  *   `offer` = the explicit kind an agent page may answer (see withOffer)
  * @returns {string} the history entry id
  */
@@ -875,11 +949,14 @@ export function showLastingToast(message, actions, opts) {
   const wrapped = actions.map((a) => ({ ...a, action: () => { answer(); a.action(); } }));
   /** @type {any} */
   const source = /** @type {any} */ (opts)?.[API_SOURCE];
-  const row = withOffer(source ? { text: message, actions: wrapped, source } : { text: message, actions: wrapped }, opts);
+  const base = source ? { text: message, actions: wrapped, source } : { text: message, actions: wrapped };
+  const row = withOffer(opts?.sub ? { ...base, sub: String(opts.sub) } : base, opts);
+  // agent-status-rows: `holds` = who waits on this card (the Activity tab's "waiting for you" row)
+  if (opts?.holds) /** @type {any} */ (row).holds = String(opts.holds);
   toastStore.update((toast) => capPerSource([...toast, row], source));
   // mac-play-notices: a line a player must see is also queued for Play (the toast lives in #editor-chrome)
   if (opts?.play) queuePlayNotice({ key: 'lasting:' + message, text: message, actions: wrapped, row, ...playFrom(opts) });
-  id = pushNotification(message, 'action', source && apiSourceLine(source)) || '';
+  id = pushNotification(message, 'action', source && apiSourceLine(source), opts?.sub && String(opts.sub)) || '';
   if (id) notificationActions.update((m) => ({ ...m, [id]: wrapped }));
   return id;
 }
@@ -895,13 +972,13 @@ export function showLastingToast(message, actions, opts) {
  * (lib/play/playNotices), since every toast lives in #editor-chrome, which Play hides. The toast and the
  * history are unchanged. Editor hints, offers and update notes never pass it.
  * `opts.offer` = the explicit kind an agent page may answer (lib/agent/offerKinds.js); absent = a question for a person.
- * @param {{keep?: boolean, play?: boolean | string, offer?: string}=} opts
+ * @param {{keep?: boolean, play?: boolean | string, offer?: string, sub?: string, holds?: string}=} opts
+ * @returns {string | undefined} with `keep`: the history entry that holds the buttons (1.92.1: the confirm gate watches it)
  */
 export function showToast(message, actions, opts) {
   message = keyText(message);
   if (actions?.length && opts?.keep) {
-    showLastingToast(message, actions, opts);
-    return;
+    return showLastingToast(message, actions, opts);
   }
   // mac-play-notices-3: a module's / plugin's / scene script's toast is a row that carries its source (apiToast)
   /** @type {any} */
@@ -1047,8 +1124,9 @@ export function dismissToastById(id) {
 // toast closes itself after 15 s (Toasts.svelte autoDismiss), which left the waiting side with nobody able to answer
 // (#768-3, the session proposal). An ask is one STICKY card per ask id (a second ask under the same id replaces it in
 // place) whose buttons also stay on its notification-history entry; only the answer (a press in either place) or the
-// asking side's withdrawal (withdrawAskToast) takes it away. The row carries `ask: true`: it is never an agent offer
-// (agents do not answer it; tpAgent passes it on as a notice). tests/unit/decisionToasts.test.js keeps every ask on it.
+// asking side's withdrawal (withdrawAskToast) takes it away. The row carries `ask: true`: it is a person's, never an
+// agent offer (tpAgent passes it on as a notice), unless the call names an explicit kind (`offer`) that offerKinds.js
+// lists and tests/unit/decisionToasts.test.js allows (claude:9, #776 follow-up). That test keeps every ask on it.
 /** @type {Map<string, string>} ask id -> its notification-history entry id */
 const askEntries = new Map();
 /** @param {string} id */
@@ -1063,11 +1141,17 @@ function dropAskButtons(id) {
     return next;
   });
 }
+/** 114 (114-allow-all): the "allow everything" question's card, or null (allowAll.presentAllowAll writes it; AllowAllCard
+ * renders it; not a toast, so "Toasts in drawer only" cannot hide it) @type {import('svelte/store').Writable<{id: string, prompt: string, choices: {label: string, press: () => void}[]} | null>} */
+export const allowAllCard = writable(null);
+
 /**
  * @param {string} id the ask's own id (one card per ask)
  * @param {string} text @param {{label: string, action: () => void}[]} actions
  * @param {(() => void)=} onDismiss the card's close (also runs on a press); the history buttons stay after a bare close
- * @param {{play?: boolean | string}=} opts mac-play-notices: `play` = mirrored into Play while the card is up (never an offer: an ask is a person's)
+ * @param {{play?: boolean | string, sub?: string, holds?: string, offer?: string}=} opts mac-play-notices: `play` = mirrored into Play while the card is up;
+ *   `sub` = a muted second line under the text (the asking peer's code); `holds` = who waits on the answer (Activity tab);
+ *   `offer` = the explicit kind an agent page may answer (offerKinds.js); without it the ask is a person's
  */
 export function showAskToast(id, text, actions, onDismiss, opts) {
   dropAskButtons(id);
@@ -1079,9 +1163,9 @@ export function showAskToast(id, text, actions, onDismiss, opts) {
       a.action();
     }
   }));
-  // ONE write, with the `ask` mark already on the row: tpAgent's toast subscriber turns an action card into an agent
-  // offer on the first write it sees, and an ask is the person's to answer, never an agent's (claude:9)
-  const row = { id, text, actions: wrapped, kind: 'info', sticky: true, ask: true, onDismiss, noClose: false };
+  // ONE write, with the `ask` mark (and an explicit `offer` kind, if any) already on the row: tpAgent's toast subscriber
+  // reads an action card on the first write it sees, and an unmarked ask is the person's, never an agent's (claude:9)
+  const row = withOffer({ id, text, actions: wrapped, kind: 'info', sticky: true, ask: true, onDismiss, noClose: false, ...(opts?.sub ? { sub: String(opts.sub) } : {}), ...(opts?.holds ? { holds: String(opts.holds) } : {}) }, opts);
   if (opts?.play) queuePlayNotice({ key: id, text, actions: wrapped, sticky: true, noClose: false, onDismiss, row, icon: playIcon(opts) });
   toastStore.update((list) => {
     const at = list.findIndex((e) => e && e.id === id);
@@ -1090,7 +1174,7 @@ export function showAskToast(id, text, actions, onDismiss, opts) {
     next[at] = row;
     return next;
   });
-  const entry = pushNotification(text, 'action');
+  const entry = pushNotification(text, 'action', undefined, opts?.sub && String(opts.sub));
   if (entry) {
     askEntries.set(id, entry);
     notificationActions.update((m) => ({ ...m, [entry]: wrapped }));
@@ -1103,14 +1187,11 @@ export function withdrawAskToast(id, notice) {
   dismissToastById(id);
   if (notice) showToast(notice);
 }
-/** May an agent page answer this toast row as an offer (tpAgent's pending_offers / accept_offer)? A sticky ask never:
- * it is the person's (claude:9). @param {any} entry a toastStore row */
+/** May an agent page answer this toast row as an offer (tpAgent's pending_offers / accept_offer)? A sticky ask only
+ * when it names an explicit kind from offerKinds.js; an unmarked ask is the person's (claude:9). @param {any} entry a toastStore row */
 export function agentMayAnswer(entry) {
-  return !(entry && typeof entry === 'object' && entry.ask === true);
-}
-/** is the ask `id` still on screen @param {string} id */
-export function askToastOpen(id) {
-  return get(toastStore).some((entry) => entry && typeof entry === 'object' && entry.id === id);
+  if (!(entry && typeof entry === 'object' && entry.ask === true)) return true;
+  return answerableOfferKind(entry) !== null;
 }
 
 /** 26-B: the uuids of an inbound object batch still outstanding. Typed, because it is
@@ -1133,7 +1214,7 @@ export const messages = writable([]);
 // merge without duplicates; a local line (a system note, an older peer's message) mints one.
 let chatSeq = 0;
 
-/** @param {{message: string, type: string, sender: any, id?: string, at?: number}} newMessage @param {string} [type] unused @param {any} [sender] unused */
+/** @param {{message: string, type: string, sender: any, id?: string, at?: number, agent?: string}} newMessage @param {string} [type] unused @param {any} [sender] unused */
 export function addMessage(newMessage, type, sender) {
 	const ts = Date.now(); // local receive time — the bubble's clock
 	const id = typeof newMessage.id === 'string' && newMessage.id ? newMessage.id : 'local-' + ++chatSeq + '-' + ts;
@@ -1144,7 +1225,9 @@ export function addMessage(newMessage, type, sender) {
 		added = true;
 		// every chat view renders from here: a line is text, at most the history's 4000 characters
 		const text = String(newMessage.message ?? '').slice(0, 4000);
-		return [...currentMessages, { id, text, sender: newMessage.sender, type: newMessage.type, ts, at }];
+		// 113-consent row 5: a line an agent posted carries its name (the bubble says "<name> (agent)")
+		const agent = cleanAgentMark(newMessage.agent);
+		return [...currentMessages, { id, text, sender: newMessage.sender, type: newMessage.type, ts, at, ...(agent ? { agent } : {}) }];
 	});
 	if (added && newMessage.type === 'received') noteUnreadChat(String(newMessage.message ?? ''));
 }
@@ -1189,7 +1272,7 @@ export function chatHistory(cap = 200) {
 	return get(messages)
 		.filter((/** @type {any} */ m) => (m.type === 'sent' || m.type === 'received') && typeof m.text === 'string')
 		.slice(-cap)
-		.map((/** @type {any} */ m) => ({ id: String(m.id), text: m.text, sender: String(m.sender ?? ''), at: m.at ?? m.ts }));
+		.map((/** @type {any} */ m) => ({ id: String(m.id), text: m.text, sender: String(m.sender ?? ''), at: m.at ?? m.ts, ...(m.agent ? { agent: m.agent } : {}) }));
 }
 
 /** Merge a history (a peer's reply, a loaded session) into ours, by id. Nothing in it counts
@@ -1208,7 +1291,9 @@ export function mergeChatHistory(list) {
 			type: m.sender && m.sender === me ? 'sent' : 'received',
 			ts: Date.now(),
 			at: Number.isFinite(m.at) ? m.at : Date.now(),
-			past: true
+			past: true,
+			// 113-consent row 5: a late joiner sees an agent's line marked too
+			...(cleanAgentMark(m.agent) ? { agent: cleanAgentMark(m.agent) } : {})
 		}));
 	let added = 0;
 	messages.update((current) => {
@@ -1224,3 +1309,8 @@ export function mergeChatHistory(list) {
  * is an editor — that is the whole compatibility story, so nothing writes 'editor' defensively.
  * @type {import('svelte/store').Writable<Record<string, string>>} */
 export const peerPlayModes = writable({});
+
+/** 114 (114-settings-map, flag ai-prepare-card): the "prepared a change" card, or null (prepareCard.js writes it;
+ * PrepareCard renders it; not a toast, so "Toasts in drawer only" cannot hide it)
+ * @type {import('svelte/store').Writable<{id: string, text: string, apply: string, notNow: string, press: (apply: boolean) => void, armMs?: number} | null>} */
+export const preparedCard = writable(null);

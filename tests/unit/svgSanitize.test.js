@@ -17,6 +17,7 @@ import {
 	SVG_MAX_CSS
 } from '../../src/lib/svg/svgSanitize.js';
 import { checkSvgText } from '../../src/lib/vector/vectorSvgSafety.js';
+import { stopwatch } from './cpuTime.js';
 
 const HEAD = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"';
 const svg = (body, attrs = '') => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"${attrs}>${body}</svg>`;
@@ -576,11 +577,15 @@ describe('worst-case time (2 MB adversarial inputs)', () => {
 	let scale = 1;
 	/** `head` + `unit` repeated + `tail`, as close to SVG_MAX_BYTES * scale as whole units allow (all ASCII) */
 	const full = (head, unit, tail) => head + unit.repeat(Math.floor((SVG_MAX_BYTES * scale - head.length - tail.length) / unit.length)) + tail;
-	/** one timing of fn(input), in ms */
+	/** one timing of fn(input), in ms of THIS thread's CPU time (process.threadCpuUsage), not wall time: in a full
+	 * run other test files share the cores and a wall clock counts every slice this thread was descheduled, which
+	 * lands unevenly on the 1 MB and 2 MB runs; a quadratic path burns 4x the CPU either way, so the check keeps
+	 * its teeth. Falls back to the wall clock where threadCpuUsage is missing. */
+	const cpu = typeof process.threadCpuUsage === 'function' ? () => { const u = process.threadCpuUsage(); return (u.user + u.system) / 1000; } : () => performance.now();
 	const time = (fn, input) => {
-		const t0 = performance.now();
+		const t0 = cpu();
 		fn(input);
-		return performance.now() - t0;
+		return cpu() - t0;
 	};
 	/** linear, not host speed: 2 MB may take at most 3x what 1 MB takes (a quadratic path takes 4x), under a
 	 * loose 2 s ceiling; below FLOOR_MS (150 ms) at 2 MB the ratio is load noise and only the 2 s ceiling applies (claude:9: a quadratic path at 2 MB takes seconds). A GC pause or a
@@ -606,6 +611,19 @@ describe('worst-case time (2 MB adversarial inputs)', () => {
 		if (b >= FLOOR_MS) expect(b).toBeLessThanOrEqual(3 * a);
 		expect(b).toBeLessThan(CEIL_MS);
 	};
+
+	// the measure keeps its teeth: a synthetic quadratic function (work ~ length squared) must fail `linear`.
+	// `linear` lets one good attempt pass, and a shared CI core that changes speed between the two sizes reads the 4x
+	// as 2.6x now and then: measured again then. A measure that lost its teeth fails every time.
+	test('the linear check fails a quadratic function (the CPU-time measure still sees it)', { retry: 2, timeout: 60000 }, () => {
+		let sink = 0;
+		const quad = (input) => {
+			const n = input.length / 20000;
+			for (let i = 0; i < n * n * 12000; i++) sink += Math.sqrt(i);
+		};
+		expect(() => linear('synthetic quadratic', quad, 'x'.repeat(1_000_000), 'x'.repeat(2_000_000))).toThrow();
+		expect(sink).toBeGreaterThan(0);
+	});
 
 	const OPEN = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">';
 	const style = (unit) => full(`${OPEN}<style>`, unit, '</style></svg>');
@@ -755,9 +773,9 @@ describe('a hostile data-tp record (the 64-vector reader)', () => {
 		const big = head + node.repeat(Math.floor((400000 - head.length - tail.length) / node.length)) + tail;
 		expect(big.length).toBeLessThanOrEqual(400000);
 		expect(big.length).toBeGreaterThan(400000 - node.length);
-		const t0 = performance.now();
+		const took = stopwatch();
 		const { items, verdict } = await place([big, big]); // two: escaped, each is about 970 KB of output
-		const ms = performance.now() - t0;
+		const ms = took();
 		console.log(`TIMING data-tp: two 400 KB records through sanitise + gate + reader + caps: ${ms.toFixed(1)} ms`);
 		expect(ms).toBeLessThan(1000);
 		expect(items).toHaveLength(2);

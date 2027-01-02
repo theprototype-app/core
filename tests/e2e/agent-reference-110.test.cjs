@@ -12,26 +12,12 @@
 //   8  a No is kept: another reference the person refuses stays refused, with no second card
 // Run: e2e-slot --dev <tree> 8064 -- node tests/e2e/agent-reference-110.test.cjs
 const path = require('path');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 const R = require('./lib/reference110.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { startBridge, call, bounded } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 
-async function startBridge(args, onChanged) {
-	const { Client } = await sdk('client/index.js');
-	const { StdioClientTransport } = await sdk('client/stdio.js');
-	const { ToolListChangedNotificationSchema } = await sdk('types.js');
-	const transport = new StdioClientTransport({ command: process.execPath, args: [path.join(agentDir, 'src/cli.js'), 'mcp', ...args, '--verbose'], env: { ...process.env }, stderr: 'pipe' });
-	const client = new Client({ name: 'claude-code', version: 'e2e' });
-	client.setNotificationHandler(ToolListChangedNotificationSchema, () => onChanged && onChanged());
-	await client.connect(transport);
-	return { client, transport };
-}
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
 const texts = (r) => (r.content ?? []).filter((c) => c.type === 'text').map((c) => c.text);
 /** the first text block that is JSON @param {any} r */
 const json = (r) => {
@@ -64,7 +50,6 @@ setTimeout(() => {
 	console.error('SCRIPT FAILED: agent-reference-110 passed its ' + CAP_MS / 60000 + ' min cap');
 	process.exit(2);
 }, CAP_MS).unref();
-const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms).unref())]);
 
 h.run(async () => {
 	const browser = await h.launch();
@@ -124,7 +109,7 @@ h.run(async () => {
 		const side = facts.on?.size ?? 1024;
 
 		console.log('\n=== 4. the trace, in picture pixels ===');
-		const made = json(await req('create_vector', { kind: 'path', name: 'Arrow trace', on: facts.on, vertices: R.outline(side), holes: [R.holeRing(side)] }));
+		const made = json(await req('create_vector', { verbose: true, kind: 'path', name: 'Arrow trace', on: facts.on, vertices: R.outline(side), holes: [R.holeRing(side)] }));
 		h.check(made.ok === true && typeof made.uuid === 'string' && made.on?.reference === ref.id, '4. create_vector {on, vertices, holes}: made in one call (' + short({ ok: made.ok, on: made.on, error: made.error }) + ')');
 		h.check(made.changed?.objects?.[0]?.uuid === made.uuid && made.changed.counts?.created === 1 && made.changed.counts?.holes === 1 && made.changed.bounds?.before === null && !!made.changed.bounds?.after, '4. the answer carries `changed` (' + short(made.changed) + ')');
 		h.check(/screenshot \{reference: \{id: "/.test(String(made.check)) && String(made.check).includes(String(made.uuid)), '4. ... and the call that checks it');
@@ -179,7 +164,7 @@ h.run(async () => {
 		await h.eventually(async () => (await R.toasts(A.page)).some((t) => /reference image "second"/.test(t)), (x) => x, '8. the card names the second picture', 15000);
 		h.check(await R.press(A.page, 'No'), '8. the person presses No');
 		const no = await call(B.client, 'screenshot', { reference: ref2.id, confirmId: ask2.confirmId, wait: 30 });
-		h.check(!image(no) && no.isError === true && /did not allow it: they said no — no picture was sent/.test(String(json(no).error)), '8. No: no picture, and the answer says so (' + short(json(no)) + ')');
+		h.check(!image(no) && no.isError === true && /did not allow it: they said no: no picture was sent/.test(String(json(no).error)), '8. No: no picture, and the answer says so (' + short(json(no)) + ')');
 		const asked = (await R.askState(A.page))?.ownerAsked;
 		const again = await call(B.client, 'screenshot', { reference: ref2.id });
 		h.check(!image(again) && /said no/.test(String(json(again).error)) && (await R.askState(A.page))?.ownerAsked === asked, '8. asked again: refused at once, no second card (' + short(json(again)) + ')');

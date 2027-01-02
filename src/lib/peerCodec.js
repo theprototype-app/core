@@ -15,9 +15,16 @@
 //   * only the first data channel of a link is used; another one the far side announces is closed
 //   * whatever codec name a dial asks for, the link uses this codec
 // A frame that breaks a rule is dropped and reported through `setFrameRefusalHandler`; the link stays up.
+// A message of ours that cannot be encoded is reported the same way (`send-encode`) and skipped.
 //
-// A LEAF: imports only peerjs.
+//
+// SENDING writes the same bytes as PeerJS's packer, but walks an array or a map in a LOOP (`FlatPacker`). PeerJS's
+// packer makes one nested call per element, so a plain array of some tens of thousands of numbers (an object's
+// JSON geometry: its index, positions, UVs) overflowed the call stack and the message never left.
+//
+// A LEAF: imports only peerjs and the packer PeerJS itself imports (peerjs-js-binarypack).
 import * as peerjs from 'peerjs';
+import * as binarypack from 'peerjs-js-binarypack';
 
 // The browser build gets peerjs's ES module; the server-side prerender loads its CommonJS build, whose named
 // exports Node cannot see (they are getters on module.exports), so both shapes are read here. Plain member
@@ -26,6 +33,66 @@ import * as peerjs from 'peerjs';
 const BufferedConnection = peerjs.BufferedConnection ?? /** @type {any} */ (peerjs.default)?.BufferedConnection;
 /** @type {typeof import('peerjs').util} */
 const util = peerjs.util ?? /** @type {any} */ (peerjs.default)?.util;
+
+/** @type {any} PeerJS's packer class (the CommonJS build hides named exports from Node, as peerjs does) */
+const Packer = /** @type {any} */ (binarypack).Packer ?? /** @type {any} */ (binarypack).default?.Packer;
+
+/**
+ * PeerJS's packer with its two container walks as loops. Byte for byte the same output (every value still goes
+ * through the packer's own `pack`); the call stack grows with how deep a value NESTS, never with how long a list
+ * is. A Blob inside still makes the walk asynchronous, continued from the next element.
+ * @type {any}
+ */
+const FlatPacker = Packer
+	? class extends Packer {
+			/** @param {any[]} ary */
+			pack_array(ary) {
+				const self = /** @type {any} */ (this);
+				const length = ary.length;
+				if (length <= 0x0f) self.pack_uint8(0x90 + length);
+				else if (length <= 0xffff) {
+					self._bufferBuilder.append(0xdc);
+					self.pack_uint16(length);
+				} else if (length <= 0xffffffff) {
+					self._bufferBuilder.append(0xdd);
+					self.pack_uint32(length);
+				} else throw new Error('Invalid length');
+				return this.__arrayFrom(ary, 0, length);
+			}
+			/** @param {any[]} ary @param {number} from @param {number} length @returns {Promise<any> | undefined} */
+			__arrayFrom(ary, from, length) {
+				const self = /** @type {any} */ (this);
+				for (let i = from; i < length; i++) {
+					const res = self.pack(ary[i]);
+					if (res instanceof Promise) return res.then(() => this.__arrayFrom(ary, i + 1, length));
+				}
+			}
+			/** @param {Record<string, any>} obj */
+			pack_object(obj) {
+				const self = /** @type {any} */ (this);
+				const keys = Object.keys(obj);
+				const length = keys.length;
+				if (length <= 0x0f) self.pack_uint8(0x80 + length);
+				else if (length <= 0xffff) {
+					self._bufferBuilder.append(0xde);
+					self.pack_uint16(length);
+				} else if (length <= 0xffffffff) {
+					self._bufferBuilder.append(0xdf);
+					self.pack_uint32(length);
+				} else throw new Error('Invalid length');
+				return this.__objectFrom(obj, keys, 0);
+			}
+			/** @param {Record<string, any>} obj @param {string[]} keys @param {number} from @returns {Promise<any> | undefined} */
+			__objectFrom(obj, keys, from) {
+				const self = /** @type {any} */ (this);
+				for (let i = from; i < keys.length; i++) {
+					self.pack(keys[i]);
+					const res = self.pack(obj[keys[i]]);
+					if (res instanceof Promise) return res.then(() => this.__objectFrom(obj, keys, i + 1));
+				}
+			}
+		}
+	: null;
 
 /** the piece size PeerJS 1.5 sends with (its chunkedMTU) */
 export const PIECE_BYTES = 16300;
@@ -71,7 +138,11 @@ export function reportFrameRefusal(peerId, reason) {
 
 /** 61 G3: the bytes of one frame in PeerJS's binary format (what a link sends); may be a Promise for Blobs @param {any} data */
 export function packFrame(data) {
-	return util.pack(data);
+	if (!FlatPacker) return util.pack(data);
+	const packer = new FlatPacker();
+	const res = packer.pack(data);
+	if (res instanceof Promise) return res.then(() => packer.getBuffer());
+	return packer.getBuffer();
 }
 
 class FrameError extends Error {
@@ -461,8 +532,16 @@ export class SafeBinaryConnection extends BufferedConnection {
 
 	/** @param {any} data @param {boolean} chunked */
 	_send(data, chunked) {
-		const blob = util.pack(data);
-		if (blob instanceof Promise) return this._sendBlob(blob);
+		let blob;
+		try {
+			blob = packFrame(data);
+		} catch {
+			// a message that cannot be encoded is counted and skipped: a throw here would end the caller's loop (a join
+			// hand-off sends every object in turn), and every message after this one would be lost with it
+			this._refuse('send-encode');
+			return;
+		}
+		if (blob instanceof Promise) return this._sendBlob(blob).catch(() => this._refuse('send-encode'));
 		if (!chunked && blob.byteLength > PIECE_BYTES) {
 			this._sendPieces(blob);
 			return;

@@ -74,7 +74,7 @@
 			<p class="pfs-note">Pick a recording to see what it cost.</p>
 		{:else}
 			<div class="ui-section-label" id="profiler-details-head" data-kind={d.kind}>{head}</div>
-			<p class="pfs-note">{d.frames} frame{d.frames === 1 ? '' : 's'}{d.kind === 'recording' ? ' — drag on the graph to look at a range, click for one frame' : ''}</p>
+			<p class="pfs-note">{d.frames} frame{d.frames === 1 ? '' : 's'}{d.kind === 'recording' ? '. Drag on the graph to look at a range, click for one frame' : ''}</p>
 			<dl class="pfs-grid">
 				<dt>Frame time</dt>
 				<dd data-detail="ms" class:pfs-bad={over(d.ms.max, 13.9)}>{fmtMs(d.ms.p50)}<span class="pfs-sub"> p95 {fmtMs(d.ms.p95)} · max {fmtMs(d.ms.max)}</span></dd>
@@ -107,7 +107,7 @@
 			{#if !d.detailed}
 				<p class="pfs-note">A <b>Detailed</b> recording also says which objects, materials and modules the draw calls go to.</p>
 			{:else}
-				{#if d.nearest !== null}<p class="pfs-note">No capture inside the selection — the nearest is {fmtSec(Math.abs(d.nearest))} {d.nearest > 0 ? 'later' : 'earlier'}.</p>{/if}
+				{#if d.nearest !== null}<p class="pfs-note">No capture inside the selection. The nearest is {fmtSec(Math.abs(d.nearest))} {d.nearest > 0 ? 'later' : 'earlier'}.</p>{/if}
 				<dl class="pfs-grid">
 					<dt>Materials</dt>
 					<dd data-detail="materials">{d.materials ?? '–'}</dd>

@@ -12,7 +12,7 @@
 
 /** The contract version (`tpAgent.version`). */
 // 1.8.0 (mcp-diorama2): screenshot {postEffects} + its {postEffects, reason, detail, how} answer, status sceneBudget
-// {top, vsync}; new tools duplicate, import_shape, set_quality (all additive: optional fields, new tools)
+// {top, vsync}; new tools duplicate, the model import (2.0: assets import), set_quality (all additive: optional fields, new tools)
 // 1.9.0 (98-finish): set_look {action: 'preset'} (set_look_preset: product / cinematic / stylised); set_post kinds
 // lensflare, godrays, volumetricfog (additive: a new tool behind an existing family, new effect kinds)
 // 1.10.0 (2.0 N2): behind the codeView flag, list_scene {flow} answers carry `code` (the graph as read-only code) and
@@ -22,35 +22,44 @@
 // missing-handle, action-as-event, not-a-sensor, sensor-is-target, sensor-any, pickup-stays, toggle-per-person;
 // kit-pickups-collect param `hide` (additive: an optional argument, optional fields, new codes, no tool renamed)
 // 1.12.0 (104): files / show / scene, the person's own tools: only the connector tab and the in-app assistant list them,
-// headless agent pages do not (additive: three new tool names, nothing renamed); probe tool; where_are_users you.through;
+// headless agent pages do not (additive: three new tool names, nothing renamed); probe tool; status {users: true} you.through;
 // set_physics float / density / buoyancy / waterDrag + the water answer (waterline) (104-world, additive: one new tool name)
 // 1.13.0 (64-vector): a new tool create_vector (the connector's create_shape {action: 'vector'}: rect / ellipse / star /
 // polygon / path / svg); set_geometry params reach a vector shape's record (additive: a new tool behind an existing family)
-// 1.14.0 (107 connector round 3): new tools ui_state and scene_stats (the connector's run {action: 'ui' | 'stats'}); show
+// 1.14.0 (107 connector round 3): new tools ui_state and scene_stats (the connector's inspect {action: 'ui' | 'stats'}); show
 // actions panels / layout, panel states (focus, toggle, move, maximize / restore, collapse / expand) and reveal / select /
 // flow; show code highlights without focus; files rename / move every kind; set_uv shared + per-slot answers; edit_shader
 // confirmId / wait; error answers carry errors / skipped / note (additive: two new tool names, nothing renamed)
 // 1.15.0 (107 T0 tool diet, 1.86.0): what_can_you_do {tool, action} answers one tool's full description and fields (the
 // connector lists a short form of every tool); a family refusal names that call (additive: two optional arguments)
 // 1.16.0 (107b wave 1, 1.87.0): list_scene {describe} + update_objects {set} by Inspector path; tools rig and the
-// timeline family; create_objects {kind: 'camera'}; delete_objects of 'joint:<id>'; undo_last {preview, history, press,
+// timeline family; create_objects {kind: 'camera'}; delete_objects of 'joint:<id>'; history {action, preview, person,
 // to}; wait_for_edit {since} with by / what / changes; status {access, openQuestions} (additive: two new tools and new
 // optional arguments and answer fields, nothing renamed)
-// 1.17.0 (107b wave 2, 1.88.0): person tools flow_debug / select_hud (run {debug}, hud {select}) and play_mode /
-// press_game (run {play, press}), in the person's own tab only; update_flow_nodes disconnect / move / tidy / group /
+// 1.17.0 (107b wave 2, 1.88.0): person tools flow_debug / select_hud (inspect {debug}, hud {select}) and play_mode /
+// press_game (play {play, press}), in the person's own tab only; update_flow_nodes disconnect / move / tidy / group /
 // ungroup, list_scene {flow, positions}, edit_shader disconnect / move / tidy, get_material {positions}, edit_hud
 // duplicate / arrange, list_hud styles; set_material {from} and faces {slot} / direction words, set_uv {tileSize} and
 // tileMetres in material answers; show arrange / layout list + delete + fullscreen / popout / Inspector sections
 // (additive: four new tool names and new optional arguments and answer fields, nothing renamed)
-// 1.18.0 (107b-int-3, 1.89.0): 108 U1: person tools ui_tree / point_at (the connector's run {tree, point}), in the
+// 1.18.0 (107b-int-3, 1.89.0): 108 U1: person tools ui_tree / point_at (the connector's inspect {tree, point}), in the
 // person's own tab only; ui_tree asks the new first-use kind `read` (additive: two new tool names, nothing renamed)
 // 1.19.0: agents answer only the offers meant for them; other questions stay with a person. An offer row gains the
 // optional `answerable`, `kind` and `note`; a question for a person is listed with `actions: []` and `answerable: false`
 // and `accept` refuses it (additive: three optional answer fields, the four old ones keep their meaning)
-// 1.20.0 (96 union, 1.91.0): screenshot {bones, weights} + its rig answer; inspect_runtime {motion} (run {inspect,
+// 1.20.0 (96 union, 1.91.0): screenshot {bones, weights} + its rig answer; inspect_runtime {motion} (inspect {inspect,
 // motion}); tool create_bones (edit_shape {bones}); animate_parts keys an imported rig's bones by name and takes layer /
 // additive / weight (additive: one new tool name, new optional arguments and answer fields, nothing renamed)
-export const TP_AGENT_VERSION = '1.20.0';
+// 1.21.0 (67-panels, revived): agent panels on the agent page: panels {action: open | update | close | list} (2.0; four tools before), panel
+// events through wait_for_message (additive: four new agent-page tool names, nothing renamed; the connector lists none)
+// 1.22.0 (result-hints-profile): setListing({profile, tools}) — the agent package says which tools its profile lists;
+// hints inside tool answers then name only those (additive: one new method and the optional answer field notInProfile)
+// 1.23.0 (2.0 AGEN-03): tools({listing: true}) answers the list an agent is SENT: the app's short text and, for a
+// heavy tool, shorter field texts, no tool over 6,000 bytes; tools() stays every tool in full (additive: one optional
+// argument; an older page ignores it and answers the full list)
+// 1.24.0 (2.8.0): screenshot {look} (fixed cameras, a grey view, a blind compare), {strip} (one camera over time) and shading
+// "grey"; their facts are lastShot().look / .strip, and a strip sent as a list has all its pictures in lastShot().images (additive)
+export const TP_AGENT_VERSION = '1.24.0';
 
 /** Every method of the contract, in the order the docs list them. */
 export const TP_AGENT_METHODS = /** @type {const} */ ([
@@ -71,10 +80,33 @@ export const TP_AGENT_METHODS = /** @type {const} */ ([
 	'reply',
 	'ask',
 	'chatStatus',
-	'thread'
+	'thread',
+	// 1.21.0 (roadmap 67): agent panels — the tool is panels {action} in
+	// tools(); their events arrive through nextMessage (kind 'panel'). These two are the bridge's
+	'panelIdentity',
+	'declareTool',
+	// 1.22.0 (result-hints-profile)
+	'setListing'
 ]);
 
 /** Camera views `screenshot` renders from (A5). */
+/**
+ * 2.0 (AGEN-15): a screenshot call that asks for a path-traced photo or a film (the old take_photo): mode "photo", or
+ * video. It is answered by the photo executor (ai/runtimeTools.js photoTool), not by the frame renderer.
+ * @param {any} o the screenshot arguments
+ */
+export function isPhotoShot(o) {
+	return !!o && typeof o === 'object' && (o.mode === 'photo' || o.video !== undefined);
+}
+/**
+ * 2.0 (AGEN-15, claude:2's ruling 13 Dec): the screenshot calls a look-only connection may NOT make. Today's access,
+ * kept as it was for take_photo: every photo-mode call, also one that saves nothing. If the W3 security read makes a
+ * photo that writes nothing a read, this is the one line: isPhotoShot(o) && (o.save === true || o.video !== undefined).
+ * @param {any} o the screenshot arguments
+ */
+export function screenshotWrites(o) {
+	return isPhotoShot(o);
+}
 export const SCREENSHOT_VIEWS = /** @type {const} */ (['current', 'top', 'front', 'iso', 'focus', 'camera']);
 
 /** Largest side a screenshot may ask for (px); `size` is clamped to it. */
@@ -134,6 +166,8 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  * @property {boolean} [loading] 1.2: a scene is still arriving (right after a join, or a travel/follow): what
  *   list_scene shows is partial until it is false
  * @property {{arrived: number, total: number}} [objects] 1.2: while `loading`, how many of the scene's objects are here
+ * @property {string} [loadingLine] the loading line a person reads now, in the same words ("Loading objects 34 of 120")
+ * @property {string[]} [notLoaded] names of objects whose model never came (at most 10); they stand as placeholder boxes
  * @property {{host: string, since: number, until: number, expired: boolean}} [hostAway] 1.2: the host LEFT and no person
  *   is here: the agent is paused (edits refused, `withHost` false), knocks on the host's door until `until`, never
  *   hosts and never saves. When a person remains instead, it continues with the room's successor (`host` changes).
@@ -141,6 +175,11 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  * @property {{name: string, where: string, message: string}[]} [behaviourErrors] 1.2: the latest errors thrown by
  *   the scene's code behaviours (on whichever peer runs them); absent when none — fix with edit_behaviour
  * @property {{tier: string, profile: 'desktop'|'vr'|'phone', objects?: number, meshes?: number, triangles?: number, calls?: number, textures?: number, lights?: number, frameP95?: number, fps?: number, memory?: {jsHeapMB?: number, geometries?: number}, stalls?: {slowFrames?: number, of?: number, overMs?: number, longTasksPerMin?: number, longestTaskMs?: number}, over?: string[], top?: {byTriangles: {uuid: string, name: string, triangles: number, calls: number}[], byCalls: {uuid: string, name: string, triangles: number, calls: number}[]}, vsync?: {onVsync: boolean, hz: number, say: string}, callsBySource?: {objects: number, otherInView: number, shadows: number, post: number, otherViews: number}}} [sceneBudget]
+ * @property {{writing: 'assistant' | 'app' | null, waiting: ('assistant' | 'app')[], note?: string}} [writers] (two-writers) only while a tool call
+ *   runs or waits in a tab two writers share (the person's Assistant and a connected AI app): whose call runs, who
+ *   waits for it (`note`: "waiting for the other writer"). A waiting call runs by itself when the other one ends
+ * @property {boolean} [simulating] (fw-mcp-enhance M6) the physics simulation is running, here or on the peer that runs it
+ * @property {{kind: string, calls: number, lastCallAgo: number}[]} [agents] (M6) who called tools on this page (connector, assistant, agent) and how many seconds ago: an old last call = a stalled agent
  *   1.6.0 (mcp-shapes): how heavy the scene is — the Statistics overlay's numbers, the worst tier (green | amber | red |
  *   unknown) on the profile it is judged by, and `over` = each budget past green; a frame time ON the display refresh
  *   (vsync.onVsync) is never judged (mcp-diorama2 27), and `callsBySource` splits the draw calls by where they come from
@@ -195,7 +234,8 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  * @property {string} [weights] a bone's name: paint every mesh skinned to it by how much it follows it (blue 0 -> red 1),
  *   in this shot only (96 R4); lastShot().rig.weights names the meshes and how many vertices follow it. An unknown
  *   name refuses with the bones the shot holds
- * @property {'shaded'|'wireframe'} [shading] 110 picture fallbacks: 'wireframe' = the edges, not the surfaces
+ * @property {'shaded'|'wireframe'|'studio'|'grey'} [shading] 110 picture fallbacks: 'wireframe' = the edges, not the surfaces; 'studio' = neutral
+ *   light; 'grey' = studio light and one plain grey on everything, fur and hair left off
  * @property {'perspective'|'ortho'} [projection] 'ortho' = no perspective, as wide at the target as the lens was
  *   (lastShot().projection, .orthoHeight); not with view 'camera'
  * @property {number|boolean} [suggest] 110-tour: ranked viewpoints of `subject` (a uuid, or 'scene') as data, NO picture:
@@ -204,10 +244,15 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  * @property {boolean} [selection] outline what is selected: this tab's selection, what other people hold, an Edit Mesh
  *   pick (lastShot().selection lists it)
  * @property {boolean|string[]} [only] true = nothing but the subject (`uuid` / `uuids`) in the frame; an array = just those
- * @property {'undo'} [compare] 110: the last AI edit undo_last would take back, each changed object's box before (dashed
+ * @property {'undo'} [compare] 110: the last AI edit history {action: "undo"} would take back, each changed object's box before (dashed
  *   amber) and now (green); framed on them unless a subject is given (lastShot().compare)
  * @property {boolean} [words] 110: the frame as rows in lastShot().words (name, uuid, share %, where, distance); the
  *   caller sends no picture
+ * @property {boolean|{front?: string, views?: any[], grey?: boolean, blind?: boolean, hold?: {min: number[], max: number[]}, reveal?: string}} [look]
+ *   the standard sheet: the same cameras every time around the subject's front, in the scene's light and in grey, as one JPEG
+ *   (sheetCore.js planSheet has the limits); blind = 2-4 `uuids` as A, B … in a hidden order, reveal = the code that names them
+ * @property {boolean|{seconds?: number, frames?: number, list?: boolean, front?: string}} [strip] one camera over time: 2-12 pictures
+ *   over 0.1-10 s, on one JPEG, or each its own (list)
  */
 
 /**

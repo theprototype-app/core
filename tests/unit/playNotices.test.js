@@ -153,21 +153,25 @@ describe('the inventory: which toasts reach Play is a decision, written down her
 	// stopped the game, a question that blocks somebody's play. Anything else — editor hints, the perf offer,
 	// update notes — stays a toast. A new `play:` call site fails this until it is added here ON PURPOSE.
 	const EXPECTED = {
-		'src/components/hud/SaveSlotList.svelte': 2, // a game save / load failed
+		'src/components/hud/SaveSlotList.svelte': 3, // a game save / load failed; a slot's new name was not stored
+		'src/lib/chunkReload.js': 2, // play-reload-card: the stale-code "A new version is ready" card; offline-parts: a part (a title screen, a pause menu) waits for the network
 		'src/lib/commandsHandler.svelte.js': 1, // <peer> disconnected
 		'src/lib/flowRuntime.js': 1, // the flow runtime paused after repeated errors (sticky, Resume)
+		'src/lib/gameLevels/checkpoints.js': 1, // the browser had no room for a checkpoint (said once)
 		'src/lib/gameMenusRuntime.js': 1, // the level could not be restarted
 		'src/lib/gameShell.js': 1, // a headset save / load failed
 		'src/lib/levels.js': 1, // a level (travel) could not be read
 		'src/lib/lockControl.js': 1, // <peer> asks to control <object> (Approve / Deny)
-		'src/lib/moduleSDK.js': 1, // a module failed to load
+		'src/lib/moduleSDK.js': 2, // a module failed to load; a module made for 1.x is refused
 		'src/lib/peerApproval.js': 1, // you were removed
 		'src/lib/peerHandler.svelte.js': 5, // session id taken, connection error, host reloading / back / gone
 		'src/lib/physics.js': 2, // #722: the game's host left: you / <peer> now run it, or nobody here can
 		'src/lib/peerModeration.js': 1, // you were removed (and blocked)
 		'src/lib/sdk/storage.js': 1, // a module's saved value did not fit
-		'src/lib/sessions.js': 1, // #722: share-or-stash (a question that blocks play)
-		'src/lib/proposalAccept.js': 1 // <peer> wants to load a session (Accept / Decline): #768's sticky card, was sessions.js
+		'src/lib/sessionHandshake.js': 1, // #722 (FORM-08: was sessions.js): share-or-stash (a question that blocks play)
+		'src/lib/proposalAccept.js': 1, // <peer> wants to load a session (Accept / Decline): #768's sticky card, was sessions.js
+		'src/lib/titleActions.js': 1, // the title's New game / Load failed
+		'src/lib/userModules.js': 1 // an installed module was refused at start (not this build's official copy, or a built-in id): the game misses it
 		// a script error and an installed module's load failure carry the SCRIPT'S / MODULE'S words: they are API
 		// notices now (apiToast, below), not core lines
 	};

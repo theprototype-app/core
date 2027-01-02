@@ -31,8 +31,7 @@ h.run(async () => {
 	await A.ctx.addInitScript((t) => {
 		Date.now = () => t;
 	}, T0);
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, { timeout: 30000 });
+	await h.freshReload(A);
 	await A.page.evaluate(() => window.__tp.test.v1.waterPrefs?.waterQuality?.set?.('high'));
 	/** @type {string[]} */
 	const rows = [];

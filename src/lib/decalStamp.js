@@ -6,6 +6,7 @@ import { peers } from '../stores/appStore';
 import { normalizeDecal, isDecalObject, decalPoseMatrix, stampCap, stampLifetime } from './decalCore.js';
 import { loadDecalRuntime } from './decalTick.js';
 import { sessionNow } from './sessionClock.js';
+import { num } from './nodes/coerce.js';
 
 // 102 M3: the Stamp Decal action's sending half (flowRuntime reaches it by dynamic import). The
 // acting peer turns a point + normal into a box pose in the TARGET's frame, applies the mark and
@@ -14,6 +15,30 @@ import { sessionNow } from './sessionClock.js';
 
 const m4 = new THREE.Matrix4();
 const inv = new THREE.Matrix4();
+
+/** a finite [x, y, z] @param {any} v */
+const isPlace = (v) => Array.isArray(v) && v.length >= 3 && v.slice(0, 3).every((n) => Number.isFinite(Number(n)));
+const named = (/** @type {any} */ v) => (typeof v === 'string' && v && v !== '-None-' ? v : '');
+
+/**
+ * What a Stamp Decal node asks for: a wired point, else where the wired On Impact touched. null = nowhere to stamp.
+ * @param {string} id node + stamp @param {any} data its inputs @param {{point: number[], normal: number[], other: string} | undefined} contact
+ * @param {string | null} owner the object whose graph it is in
+ */
+export function stampRequestOf(id, data, contact, owner) {
+	const wired = isPlace(data.point);
+	const place = wired ? { point: data.point.slice(0, 3).map(num), normal: isPlace(data.normal) ? data.normal.slice(0, 3).map(num) : [0, 1, 0], other: '' } : contact;
+	if (!place) return null;
+	// the ground ('' other) has no surface object to carry a mark
+	const target = named(data.target) || place.other || (wired ? owner : '');
+	if (!target || target === 'player') return null;
+	return { id: id.slice(0, 64), target, point: place.point, normal: place.normal, source: named(data.source), size: num(data.size ?? 0.4), depth: num(data.depth ?? 0.3), life: num(data.lifetime ?? 10), cap: num(data.cap ?? 64) };
+}
+/** the node's action (flowRuntime updateDecalStampNodes) @param {string} id @param {any} data @param {any} contact @param {string | null} owner */
+export function stampDecalNode(id, data, contact, owner) {
+	const req = stampRequestOf(id, data, contact, owner);
+	return req ? stampDecalFromFlow(req) : null;
+}
 
 /**
  * @param {{ id: string, target: string, point: number[], normal: number[], source?: string, size?: number, depth?: number, life?: number, cap?: number }} req

@@ -4,20 +4,20 @@
 // by a ring is off by an area.
 const h = require('./helpers.cjs');
 
-const undoDepth = (page) => page.evaluate(() => new Promise((r) => window.__stores.history.undoStack.subscribe((s) => r(s.length))()));
+const undoDepth = (page) => page.evaluate(() => new Promise((r) => window.__tp.test.v1.history.undoStack.subscribe((s) => r(s.length))()));
 /** record + world pose of a shape, null when it is gone */
 const shape = (page, uuid) =>
 	page.evaluate(
 		(uuid) =>
 			new Promise((resolve) => {
-				window.__stores.objectsGroup.subscribe((g) => {
+				window.__tp.test.v1.objectsGroup.subscribe((g) => {
 					const o = g?.getObjectByProperty('uuid', uuid);
 					if (!o) return resolve(null);
 					o.updateMatrixWorld(true);
 					const p = o.userData.geometryParams?.params;
 					resolve({
 						params: p,
-						area: p ? window.__stores.vectorBoolean.recordArea(p) : 0,
+						area: p ? window.__tp.test.v1.vectorBoolean.recordArea(p) : 0,
 						world: o.matrixWorld.toArray(),
 						name: o.name
 					});
@@ -26,7 +26,7 @@ const shape = (page, uuid) =>
 		uuid
 	);
 const add = (page, params, position) =>
-	page.evaluate(([params, position]) => window.__stores.vectorActions.addVectorShape({ ...window.__stores.vectorRecord.vectorDefaults(params.kind), ...params }, { position, select: false })?.uuid, [params, position]);
+	page.evaluate(([params, position]) => window.__tp.test.v1.vectorActions.addVectorShape({ ...window.__tp.test.v1.vectorRecord.vectorDefaults(params.kind), ...params }, { position, select: false })?.uuid, [params, position]);
 const close = (a, b, tol) => Math.abs(a - b) <= tol;
 
 h.run(async () => {
@@ -47,7 +47,7 @@ h.run(async () => {
 		const right = await add(A.page, { kind: 'rect', width: 1, height: 1, fill: '#ff3366' }, [0.5, 1, -1]);
 		await h.eventually(() => shape(B.page, right), (s) => !!s, `${op}: both squares reach B`);
 		const depth = await undoDepth(A.page);
-		const result = await A.page.evaluate(([op, uuids]) => window.__stores.vectorOps.combineShapes(op, uuids), [op, [left, right]]);
+		const result = await A.page.evaluate(([op, uuids]) => window.__tp.test.v1.vectorOps.combineShapes(op, uuids), [op, [left, right]]);
 		h.check(result === left, `${op}: the first shape is the subject (it survives)`);
 		const after = await shape(A.page, left);
 		h.check(close(after?.area ?? 0, area, 0.01), `${op}: area ${area} (got ${after?.area?.toFixed(4)})`);
@@ -59,30 +59,30 @@ h.run(async () => {
 			([l, r]) => !!l && !r && close(l.area, area, 0.01) && l.world.every((v, i) => close(v, after.world[i], 1e-5)),
 			`${op}: B sees the result in the same place and the other shape gone`
 		);
-		await A.page.evaluate(() => window.__stores.history.undo());
+		await A.page.evaluate(() => window.__tp.test.v1.history.undo());
 		await h.eventually(
 			() => Promise.all([shape(B.page, left), shape(B.page, right)]),
 			([l, r]) => !!l && !!r && close(l.area, 1, 0.01) && close(r.area, 1, 0.01),
 			`${op}: one undo brings both squares back on B`
 		);
-		await A.page.evaluate((uuids) => window.__stores.objectActions.deleteObjectsByUuid(uuids), [left, right]);
+		await A.page.evaluate((uuids) => window.__tp.test.v1.objectActions.deleteObjectsByUuid(uuids), [left, right]);
 	}
 
 	// out of plane is refused
 	const flat = await add(A.page, { kind: 'rect' }, [3, 1, 0]);
 	const tilted = await A.page.evaluate(() => {
-		const { addVectorShape } = window.__stores.vectorActions;
+		const { addVectorShape } = window.__tp.test.v1.vectorActions;
 		const m = addVectorShape({ kind: 'ellipse' }, { position: [3.2, 1, 0], quaternion: [0, 0.3826834, 0, 0.9238795], select: false });
 		return m?.uuid;
 	});
-	const refused = await A.page.evaluate(([a, b]) => window.__stores.vectorOps.combineShapes('union', [a, b]), [flat, tilted]);
+	const refused = await A.page.evaluate(([a, b]) => window.__tp.test.v1.vectorOps.combineShapes('union', [a, b]), [flat, tilted]);
 	h.check(refused === null && !!(await shape(A.page, tilted)), 'a shape tilted out of the subject\'s plane is refused (nothing consumed)');
-	await A.page.evaluate((uuids) => window.__stores.objectActions.deleteObjectsByUuid(uuids), [flat, tilted]);
+	await A.page.evaluate((uuids) => window.__tp.test.v1.objectActions.deleteObjectsByUuid(uuids), [flat, tilted]);
 
 	// ---- outline stroke ------------------------------------------------------
 	const stroked = await add(A.page, { kind: 'rect', width: 1, height: 1, strokeWidth: 0.1, stroke: '#112233', join: 'miter' }, [-2, 1, -1]);
 	let depth = await undoDepth(A.page);
-	const outline = await A.page.evaluate((uuid) => window.__stores.vectorOps.outlineShape(uuid), stroked);
+	const outline = await A.page.evaluate((uuid) => window.__tp.test.v1.vectorOps.outlineShape(uuid), stroked);
 	const o = await shape(A.page, outline);
 	const src = await shape(A.page, stroked);
 	// a centred 0.1 stroke on a unit square: (1.1)^2 - (0.9)^2 = 0.4
@@ -94,10 +94,10 @@ h.run(async () => {
 	// ---- inset / outset ------------------------------------------------------
 	const square = await add(A.page, { kind: 'rect', width: 1, height: 1, join: 'miter' }, [-4, 1, -1]);
 	depth = await undoDepth(A.page);
-	await A.page.evaluate((uuid) => window.__stores.vectorOps.offsetVector(uuid, 0.05), square);
+	await A.page.evaluate((uuid) => window.__tp.test.v1.vectorOps.offsetVector(uuid, 0.05), square);
 	const out = await shape(A.page, square);
 	h.check(close(out?.area ?? 0, 1.21, 0.005), `outset 5 cm (miter): 1.1 x 1.1 (area ${out?.area?.toFixed(4)})`);
-	await A.page.evaluate((uuid) => window.__stores.vectorOps.offsetVector(uuid, -0.1), square);
+	await A.page.evaluate((uuid) => window.__tp.test.v1.vectorOps.offsetVector(uuid, -0.1), square);
 	const ins = await shape(A.page, square);
 	h.check(close(ins?.area ?? 0, 0.81, 0.005), `then inset 10 cm: 0.9 x 0.9 (area ${ins?.area?.toFixed(4)})`);
 	h.check((await undoDepth(A.page)) === depth + 2, 'each offset is one undo entry');
@@ -107,17 +107,17 @@ h.run(async () => {
 	const star = await add(A.page, { kind: 'star', radius: 0.6, points: 7, corner: 0.05, fill: '#ffaa00', strokeWidth: 0.02, dash: 0.05, gap: 0.03 }, [0, 2, -3]);
 	const ell = await add(A.page, { kind: 'ellipse', width: 1.4, height: 0.7, fillType: 'radial', fill: '#ffffff', fill2: '#0044ff' }, [1.2, 2.3, -3]);
 	const pen = await A.page.evaluate(() => {
-		const { addVectorShape } = window.__stores.vectorActions;
-		const { vectorDefaults } = window.__stores.vectorRecord;
+		const { addVectorShape } = window.__tp.test.v1.vectorActions;
+		const { vectorDefaults } = window.__tp.test.v1.vectorRecord;
 		const paths = [{ closed: true, nodes: [{ x: -0.5, y: 0, ix: 0, iy: 0, ox: 0.2, oy: 0.4, smooth: false }, { x: 0.5, y: 0, ix: 0.1, iy: 0.3, ox: 0, oy: 0, smooth: false }, { x: 0, y: -0.6, ix: 0, iy: 0, ox: 0, oy: 0, smooth: false }] }];
 		return addVectorShape({ ...vectorDefaults('path'), paths, fillType: 'linear', gradAngle: 30, fill: '#00ff88', fill2: '#8800ff' }, { position: [-1.1, 1.8, -3], quaternion: [0, 0, 0.2588190, 0.9659258], select: false })?.uuid;
 	});
 	const originals = [star, ell, pen];
-	const svg = await A.page.evaluate((uuids) => window.__stores.vectorSvgActions.exportShapesSvg(uuids), originals);
+	const svg = await A.page.evaluate((uuids) => window.__tp.test.v1.vectorSvgActions.exportShapesSvg(uuids), originals);
 	h.check(typeof svg === 'string' && svg.includes('<svg') && (svg.match(/<path\b/g) ?? []).length === 3, 'export writes one <path> per shape');
 	h.check(/linearGradient/.test(svg) && /radialGradient/.test(svg) && /stroke-dasharray/.test(svg), 'the SVG carries both gradients and the dash');
 	depth = await undoDepth(A.page);
-	const imported = await A.page.evaluate((text) => window.__stores.vectorSvgActions.placeSvg(text, { frame: { origin: [0, 1, 3], quat: [0, 0, 0, 1] } }), svg);
+	const imported = await A.page.evaluate((text) => window.__tp.test.v1.vectorSvgActions.placeSvg(text, { frame: { origin: [0, 1, 3], quat: [0, 0, 0, 1] } }), svg);
 	h.check(imported.length === 3, 'importing our own SVG makes three shapes');
 	h.check((await undoDepth(A.page)) === depth + 1, 'the whole import is ONE undo entry');
 	const before = await Promise.all(originals.map((u) => shape(A.page, u)));
@@ -130,7 +130,7 @@ h.run(async () => {
 	const relative = (list) =>
 		A.page.evaluate((mats) => {
 			let Matrix4;
-			window.__stores.globalScene.subscribe((s) => (Matrix4 = s.matrix.constructor))();
+			window.__tp.test.v1.globalScene.subscribe((s) => (Matrix4 = s.matrix.constructor))();
 			const inv = new Matrix4().fromArray(mats[0]).invert();
 			return mats.slice(1).map((m) => new Matrix4().multiplyMatrices(inv, new Matrix4().fromArray(m)).toArray());
 		}, list.map((s) => s.world));
@@ -141,7 +141,7 @@ h.run(async () => {
 		'export -> import: the shapes sit in the same places relative to each other'
 	);
 	await h.eventually(() => Promise.all(imported.map((u) => shape(B.page, u))), (list) => list.every((s, i) => JSON.stringify(s?.params) === JSON.stringify(before[i]?.params)), 'B sees the imported shapes with the same records');
-	await A.page.evaluate(() => window.__stores.history.undo());
+	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
 	await h.eventually(() => Promise.all(imported.map((u) => shape(B.page, u))), (list) => list.every((s) => !s), 'one undo removes the whole import on B');
 
 	// ---- a foreign SVG through SVGLoader --------------------------------------
@@ -149,7 +149,7 @@ h.run(async () => {
 		'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100"><rect x="0" y="0" width="100" height="50" fill="#ff0000"/>' +
 		'<circle cx="200" cy="50" r="50" fill="#00ff00" stroke="#000000" stroke-width="4"/>' +
 		'<path d="M 250 0 L 300 0 L 300 100 Z" fill="none" stroke="#0000ff" stroke-width="2" stroke-linejoin="round"/></svg>';
-	const fromForeign = await A.page.evaluate((text) => window.__stores.vectorSvgActions.placeSvg(text, { frame: { origin: [0, 1, 5], quat: [0, 0, 0, 1] } }), foreign);
+	const fromForeign = await A.page.evaluate((text) => window.__tp.test.v1.vectorSvgActions.placeSvg(text, { frame: { origin: [0, 1, 5], quat: [0, 0, 0, 1] } }), foreign);
 	h.check(fromForeign.length === 3, 'a foreign SVG imports three shapes (rect, circle, path)');
 	const fs = await Promise.all(fromForeign.map((u) => shape(A.page, u)));
 	const red = fs.find((s) => s?.params.fill === '#ff0000');

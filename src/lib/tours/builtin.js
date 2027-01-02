@@ -15,14 +15,14 @@
 
 import { get } from 'svelte/store';
 import { tours, activeTour } from './index.js';
-import { safeStorage } from '../safeStorage';
+import { allowedUnderTest } from '../debugFlags';
 import { isVRMode, vrMenuOpen, editorMode } from '../../stores/sceneStore';
 import { bindingOf, bindingLabel, vrBindings } from '../vr/bindings.js';
 import { showToast } from '../../stores/appStore.js';
 import { coarsePointer } from '../inputDevice';
 import { installFirstWin } from '../onboarding/firstWin.js'; // 76 FW1
 import { arTableActive } from '../arTableState.js';
-import { vrUiStandsDown } from '../vrUiGate.js';
+import { vrUiStandsDown } from '../vr/vrUiGate.js';
 
 export const VR_TOUR = 'vr-welcome';
 export const EDITOR_TOUR = 'editor';
@@ -35,8 +35,7 @@ export function editorTourId() {
 
 /** may a tour start by itself on this page? (see the header: not under test unless asked) */
 export function autoStartAllowed() {
-	if (!safeStorage.getItem('debugStores')) return true;
-	return safeStorage.getItem('toursUnderTest') === 'true';
+	return allowedUnderTest('toursUnderTest');
 }
 
 // 36-vr plan 55: the buttons are REMAPPABLE, so every step names and lights the control its action is
@@ -83,7 +82,7 @@ export const VR_STEPS = [
 	{
 		id: 'welcome',
 		title: 'Welcome to ThePrototype VR mode',
-		body: 'A one-minute tour of your controllers. Do what each step asks to move on — or press Next. Skip any time; you can replay it from Settings.',
+		body: 'A one-minute tour of your controllers. Do what each step asks to move on, or press Next. Skip any time; you can replay it from Settings.',
 		controls: { hand: 'both', parts: [] }
 	},
 	{
@@ -96,7 +95,7 @@ export const VR_STEPS = [
 		id: 'move',
 		title: 'Move and turn',
 		body: () =>
-			`The ${said('move')} moves you. The ${said('turn')} turns — flick it sideways — and pushed forward it aims a teleport: let go to jump there. You can also squeeze the ${said('worldPan')} in empty air and pull to drag the world.`,
+			`The ${said('move')} moves you. The ${said('turn')} turns (flick it sideways) and pushed forward it aims a teleport: let go to jump there. You can also squeeze the ${said('worldPan')} in empty air and pull to drag the world.`,
 		hint: 'Push a thumbstick',
 		advanceOn: 'vr-move',
 		controls: () => controlsOf('move', 'turn')
@@ -135,7 +134,7 @@ export const VR_STEPS = [
 		id: 'play',
 		title: 'Play a game',
 		body: () =>
-			`Open a game (Templates on the desktop, or a shared link), then ${instruction('mode')} to switch between Edit and Interact — Interact is where you play. In a game, ${short('pause')} opens its pause menu.`,
+			`Open a game (Templates on the desktop, or a shared link), then ${instruction('mode')} to switch between Edit and Interact: Interact is where you play. In a game, ${short('pause')} opens its pause menu.`,
 		hint: () => `${hintFor('mode')} to switch to Interact`,
 		advanceOn: 'vr-interact',
 		controls: () => controlsOf('mode')
@@ -143,7 +142,7 @@ export const VR_STEPS = [
 	{
 		id: 'exit',
 		title: 'Leaving VR',
-		body: 'Press the Meta button on your right controller and choose Exit — or open the menu: Settings ▸ Exit VR. Replay this tour any time from the menu: Settings ▸ Welcome tour.',
+		body: 'Press the Meta button on your right controller and choose Exit, or open the menu: Settings ▸ Exit VR. Replay this tour any time from the menu: Settings ▸ Welcome tour.',
 		hint: 'Exit VR',
 		advanceOn: 'vr-exit',
 		controls: { hand: 'right', parts: ['meta'] }
@@ -173,13 +172,13 @@ export const EDITOR_STEPS = [
 	{
 		id: 'play',
 		title: 'Play it',
-		body: 'Play runs your scene as a game. Its arrow switches Edit / Interact / Play — and with a headset connected, Play enters VR.',
+		body: 'Play runs your scene as a game. Its arrow switches Edit / Interact / Play, and with a headset connected, Play enters VR.',
 		target: 'play'
 	},
 	{
 		id: 'connect',
 		title: 'Build together',
-		body: 'Share your ID (click to copy) and anyone who connects edits the same scene with you — peer to peer, no account.',
+		body: 'Share your ID (click to copy) and anyone who connects edits the same scene with you: peer to peer, no account.',
 		target: 'connect'
 	},
 	{
@@ -195,7 +194,7 @@ export const TOUCH_STEPS = [
 	{
 		id: 'add',
 		title: 'Welcome! Start by adding something',
-		body: 'Tap + for shapes, lights and models — or long-press the viewport.',
+		body: 'Tap + for shapes, lights and models, or long-press the viewport.',
 		target: 'add'
 	},
 	{
@@ -219,13 +218,13 @@ export const TOUCH_STEPS = [
 	{
 		id: 'connect',
 		title: 'Build together',
-		body: 'Share your ID and anyone who connects edits the same scene with you — peer to peer, no account.',
+		body: 'Share your ID and anyone who connects edits the same scene with you: peer to peer, no account.',
 		target: 'connect'
 	},
 	{
 		id: 'menu',
 		title: 'Everything else',
-		body: 'The logo menu has Templates, Save and Load, Modules and Settings — and this tour, under "Tours".',
+		body: 'The logo menu has Templates, Save and Load, Modules and Settings, and this tour, under "Tours".',
 		target: 'logo'
 	}
 ];
@@ -334,5 +333,5 @@ export function startEditorTour() {
 export function resetAllTours() {
 	tours.close();
 	tours.reset();
-	showToast('Tours reset — each one shows again the first time it applies.');
+	showToast('Tours reset. Each one shows again the first time it applies.');
 }

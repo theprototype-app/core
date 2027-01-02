@@ -1,10 +1,10 @@
 // 96 R1 + R2 (lane mac-96-bones-core) — BONES FOR A MESH YOU BUILT, through the Claude connector (fake relay, two
 // apps connected so every call carries its own owner / caller, the 1.88.1 identity model).
-//   1. THE FOX is built from vertices: seven create_mesh calls + group_objects (7 shapes);
+//   1. THE FOX is built from vertices: seven create_mesh calls + set_pivot {group: true} on the ground (7 shapes);
 //   2. edit_shape {action: 'bones'} is listed and answers what_can_you_do; create_bones gives it 21 bones (hips,
 //      spine, chest, neck, head, four legs of three, a tail of four): same uuid, seven skinned parts, the saved
 //      `builtBones` row; refusals (a second skeleton, a bad parent) change nothing;
-//   3. ONE UNDO STEP, each app's own: the other app's undo_last leaves the bones, the caller's takes all 21 back in
+//   3. ONE UNDO STEP, each app's own: the other app's history leaves the bones, the caller's takes all 21 back in
 //      one step; the person's Redo brings them again;
 //   4. (R2) one Script node walks the fox along a Follow Path with api.bone / api.bones / api.ik / api.ground /
 //      api.motion; the feet are graded by the suite: slide per metre walked;
@@ -240,7 +240,8 @@ h.run(async () => {
 		made.push(r?.created?.[0]?.uuid);
 	}
 	h.check(made.length === 7 && made.every(Boolean), '1. seven parts made from vertices (create_mesh)');
-	const grouped = await ex('group_objects', { name: 'Fox', memberUuids: made });
+	// the walk stands its feet by the group's own height, so the pivot is on the ground (group_objects puts it in the middle since 2.8.0)
+	const grouped = await ex('set_pivot', { group: true, objects: made, at: [0, 0, 0], name: 'Fox' });
 	fox = grouped?.groupUuid ?? '';
 	h.check(!!fox, '1. grouped as Fox: ' + short(grouped, 160));
 	await page.waitForTimeout(600);
@@ -309,11 +310,11 @@ h.run(async () => {
 	// ---- 3. one undo step, each app's own -------------------------------------------------------------------
 	if (ONLY.includes('3')) {
 		console.log('\n=== 3. one undo step, the caller\'s own ===');
-		const other = await ex('undo_last', {}, 'g_1');
+		const other = await ex('history', { action: 'undo' }, 'g_1');
 		await page.waitForTimeout(500);
-		h.check((await rigFacts(page, fox))?.bones === 21, '3. Claude\'s undo_last does not take ChatGPT\'s bones: ' + short(other, 160));
-		const own = await ex('undo_last', {}, 'g_2');
-		await h.eventually(() => rigFacts(page, fox).then((f) => f?.bones), (n) => n === 0, '3. ChatGPT\'s undo_last takes the bones back', 8000);
+		h.check((await rigFacts(page, fox))?.bones === 21, '3. Claude\'s history does not take ChatGPT\'s bones: ' + short(other, 160));
+		const own = await ex('history', { action: 'undo' }, 'g_2');
+		await h.eventually(() => rigFacts(page, fox).then((f) => f?.bones), (n) => n === 0, '3. ChatGPT\'s history takes the bones back', 8000);
 		const back = await rigFacts(page, fox);
 		h.check(Array.isArray(own?.undone) && own.undone.length === 1 && back?.children === 7 && !back.animated && back.row === null, '3. in ONE step: 7 plain parts again, no row: ' + short(own, 160) + ' ' + short(back, 200));
 		await page.evaluate(() => window.__tp.test.v1.history.redo());
@@ -373,10 +374,7 @@ h.run(async () => {
 		console.log('\n=== 4. one Script node walks it: api.bone / bones / ik / ground / motion ===');
 		const flow = await ex('create_flow_nodes', {
 			graph: fox,
-			nodes: [
-				{ ref: 'path', type: 'followpath', data: { points: walkLoop(), speed: WALK_SPEED, closed: true, smooth: true, align: true, pitch: false, bank: 0 } },
-				{ ref: 'walk', type: 'script', data: { label: 'Fox walk', inputs: [], code: WALK } }
-			]
+			text: `path = followpath {points: ${JSON.stringify(walkLoop())}, speed: ${JSON.stringify(WALK_SPEED)}, closed: true, smooth: true, align: true, pitch: false, bank: 0}\nwalk = script {label: "Fox walk", inputs: [], code: ${JSON.stringify(WALK)}}`
 		});
 		walkId = flow?.created?.find?.((c) => c.ref === 'walk')?.id ?? '';
 		h.check(!flow?.error && !flow?.partial && !!walkId, '4. Follow Path + the walk Script are created: ' + short(flow, 200));
@@ -421,14 +419,14 @@ h.run(async () => {
 		const deleted = await restFacts(page, fox);
 		h.check(deleted?.turn === 0, '5. deleted: all 21 bones are back at rest (largest turn ' + deleted?.turn + ' degrees)');
 		// a script that throws lets go too, and says why
-		const bad = await ex('create_flow_nodes', { graph: fox, nodes: [{ ref: 'bad', type: 'script', data: { label: 'Bad', inputs: [], code: "api.bone('tail1').rotateY(1); api.bone('nope').rotateY(1);" } }] });
+		const bad = await ex('create_flow_nodes', { graph: fox, text: 'bad = script {label: "Bad", inputs: [], code: "api.bone(\'tail1\').rotateY(1); api.bone(\'nope\').rotateY(1);"}' });
 		const badId = bad?.created?.find?.((c) => c.ref === 'bad')?.id ?? '';
 		await h.eventually(() => scriptErrorsOf(page).then((e) => Object.keys(e ?? {}).length), (n) => n > 0, '5. a script that throws shows its error', 8000);
 		const thrown = await restFacts(page, fox);
 		h.check(thrown?.turn === 0 && thrown.posed === 0, '5. and keeps none of its pose: ' + short(thrown));
 		await ex('update_flow_nodes', { graph: fox, remove: [badId] });
 		// the walk comes back for 6 and 7 (ONE undo step each way would do too; a fresh node is the plain way)
-		const again = await ex('create_flow_nodes', { graph: fox, nodes: [{ ref: 'walk', type: 'script', data: { label: 'Fox walk', inputs: [], code: WALK } }] });
+		const again = await ex('create_flow_nodes', { graph: fox, text: `walk = script {label: "Fox walk", inputs: [], code: ${JSON.stringify(WALK)}}` });
 		walkId = again?.created?.find?.((c) => c.ref === 'walk')?.id ?? '';
 		await h.eventually(() => restFacts(page, fox).then((f) => f?.turn), (t) => t > 5, '5. the walk Script is back', 8000);
 	}

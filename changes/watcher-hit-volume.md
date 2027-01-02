@@ -1,0 +1,1 @@
+- **Fixed:** somebody who only watches hears a hit about as loud as the person who is stepping the physics.

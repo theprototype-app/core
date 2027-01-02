@@ -1,7 +1,7 @@
 // 100 C2-2 / C2-4 — PARTICLES, BURSTS, BUBBLES AND VERTEX DEFORMERS IN THE CINEMATIC VIEW, end to end.
 //
 // One scene with each piece: a point-mode emitter (fire), a trails emitter, a confetti burst (the effectburst path),
-// a bubble emitter (userData.bubbles), and three deformed meshes (windsway, bodywave, jiggle flow nodes). Time is held
+// a bubble emitter (userData.bubbles), and four deformed meshes (two windsway, bodywave, jiggle flow nodes). Time is held
 // (flows paused, the water clock frozen, the burst frame task parked) so the standard view and the Cinematic view are
 // photographed at the SAME moment from the same camera. For each piece the suite measures what it adds to the image
 // (the pixels that change when that piece alone is hidden) in both views, and asks the two footprints to agree.
@@ -58,7 +58,9 @@ h.run(async () => {
 			bubbles: mk('/create Box 1 1 1', [0.4, 0.15, 0]),
 			plant: mk('/create Box 1 1 1', [2, 0.9, 0]),
 			fish: mk('/create Box 1 1 1', [3.6, 1.2, 0]),
-			jelly: mk('/create Sphere 0.5', [5, 0.6, 0])
+			jelly: mk('/create Sphere 0.5', [5, 0.6, 0]),
+			// a second Wind Sway with other settings: each deformed object must keep its own in the view
+			banner: mk('/create Box 1 1 1', [3, 2.9, 0])
 		};
 		let g;
 		s.objectsGroup.subscribe((x) => (g = x))();
@@ -69,6 +71,7 @@ h.run(async () => {
 		o('bubbles').scale.set(0.6, 0.3, 0.6);
 		o('plant').scale.set(0.2, 1.8, 0.2);
 		o('fish').scale.set(0.3, 0.3, 1.6);
+		o('banner').scale.set(0.5, 1, 0.1);
 		for (const k of Object.keys(out)) o(k).updateMatrix();
 		const fire = s.particlePresets.particlePreset('fire');
 		o('fire').userData.particles = { ...fire, count: 200 };
@@ -82,6 +85,9 @@ h.run(async () => {
 		node('selFish', 'objectselector', { selected: out.fish });
 		node('jg', 'jiggle', { amplitude: 0.4, frequency: 3, wind: 1, maxOffset: 0.35 });
 		node('selJelly', 'objectselector', { selected: out.jelly });
+		node('ws2', 'windsway', { mode: 'plant', anchor: 'top', strength: 0.5, frequency: 0.4, gust: 0 });
+		node('selBanner', 'objectselector', { selected: out.banner });
+		edge('ws2', 'selBanner');
 		edge('ws', 'selPlant');
 		edge('bw', 'selFish');
 		edge('jg', 'selJelly');
@@ -114,11 +120,11 @@ h.run(async () => {
 					if (/^particles-/.test(o.name)) particles++;
 					if (o.name === 'water-bubbles' && o.visible) bubbles++;
 				});
-				const deformed = ['plant', 'fish', 'jelly'].filter((k) => typeof g.getObjectByProperty('uuid', ids[k])?.material?.customProgramCacheKey === 'function' && /\|/.test(g.getObjectByProperty('uuid', ids[k]).material.customProgramCacheKey()));
+				const deformed = ['plant', 'fish', 'jelly', 'banner'].filter((k) => typeof g.getObjectByProperty('uuid', ids[k])?.material?.customProgramCacheKey === 'function' && /\|/.test(g.getObjectByProperty('uuid', ids[k]).material.customProgramCacheKey()));
 				return { particles, bubbles, deformed: deformed.length };
 			}, ids).then((r) => (started = r)),
-		(r) => r.particles >= 2 && r.bubbles >= 1 && r.deformed === 3,
-		'the emitters, the bubbles and three deformers are running',
+		(r) => r.particles >= 2 && r.bubbles >= 1 && r.deformed === 4,
+		'the emitters, the bubbles and four deformers are running',
 		30000
 	);
 	h.check(true, `   running: ${JSON.stringify(started)}`);
@@ -172,7 +178,7 @@ h.run(async () => {
 		);
 
 	/** in-page: hide / show one piece. Hidden the way each runtime leaves alone while time is held. */
-	const PIECES = ['fire', 'trails', 'burst', 'bubbles', 'plant', 'fish', 'jelly'];
+	const PIECES = ['fire', 'trails', 'burst', 'bubbles', 'plant', 'fish', 'jelly', 'banner'];
 	const show = (piece, on) =>
 		page.evaluate(
 			({ piece, on, ids }) => {
@@ -254,11 +260,28 @@ h.run(async () => {
 							}
 					}
 				}
-				for (let j = 0; j < W * H; j++) {
-					if (window.__fxNoiseGl?.[j] || other[j]) g[j] = 0;
-					if (window.__fxNoise?.[j] || other[j]) v[j] = 0;
+				// the test floor's BACK EDGE is a one-pixel line across the picture, and the half-pixel shift the Cinematic view
+				// uses to smooth edges can redraw all of it between two shots: about 350 px then joins whichever piece was being
+				// measured and drags its centre. Leave out that line and one row each side, in both views, and nothing else.
+				let cam;
+				window.__tp.test.v1.globalCamera.subscribe((c) => (cam = c))();
+				cam.updateMatrixWorld();
+				// the floor is a 14 x 0.1 x 6 box with its top face at y = 0
+				const [a, b] = [-7, 7].map((ex) => {
+					const n = cam.position.clone().set(ex, 0, -3).project(cam);
+					return [((n.x + 1) / 2) * W, ((1 - n.y) / 2) * H];
+				});
+				const edge = new Uint8Array(W * H);
+				for (let x = Math.max(0, Math.floor(a[0])); x < Math.min(W, Math.ceil(b[0])); x++) {
+					const row = Math.floor(a[1] + ((b[1] - a[1]) * (x + 0.5 - a[0])) / (b[0] - a[0]));
+					for (let y = row - 1; y <= row + 1; y++)
+						if (y >= 0 && y < H) edge[y * W + x] = 1;
 				}
-				// debug picture: gl footprint red, view footprint green, the noise floor and the other pieces blue
+				for (let j = 0; j < W * H; j++) {
+					if (window.__fxNoiseGl?.[j] || other[j] || edge[j]) g[j] = 0;
+					if (window.__fxNoise?.[j] || other[j] || edge[j]) v[j] = 0;
+				}
+				// debug picture: gl footprint red, view footprint green, the noise floor, the other pieces and the floor edge blue
 				const mc = document.createElement('canvas');
 				mc.width = W;
 				mc.height = H;
@@ -267,7 +290,7 @@ h.run(async () => {
 				for (let j = 0; j < W * H; j++) {
 					img.data[j * 4] = g[j] * 255;
 					img.data[j * 4 + 1] = v[j] * 255;
-					img.data[j * 4 + 2] = window.__fxNoise?.[j] || other[j] ? 160 : 0;
+					img.data[j * 4 + 2] = window.__fxNoise?.[j] || other[j] || edge[j] ? 160 : 0;
 					img.data[j * 4 + 3] = 255;
 				}
 				x.putImageData(img, 0, 0);
@@ -289,7 +312,7 @@ h.run(async () => {
 					if (v[i]) { va++; vx += i % W; vy += (i / W) | 0; if (gg[i]) vIn++; }
 				}
 				const c = (sx, sy, n) => (n ? [Math.round(sx / n), Math.round(sy / n)] : null);
-				return { maskUrl, glLift, viewLift, gl: ga, view: va, glCovered: ga ? +(gIn / ga).toFixed(2) : 0, viewCovered: va ? +(vIn / va).toFixed(2) : 0, glCentre: c(gx, gy, ga), viewCentre: c(vx, vy, va) };
+				return { maskUrl, edgeRows: [Math.floor(a[1]), Math.floor(b[1])], glLift, viewLift, gl: ga, view: va, glCovered: ga ? +(gIn / ga).toFixed(2) : 0, viewCovered: va ? +(vIn / va).toFixed(2) : 0, glCentre: c(gx, gy, ga), viewCentre: c(vx, vy, va) };
 			},
 			{ piece, W, H, PIECES }
 		);
@@ -312,7 +335,7 @@ h.run(async () => {
 	await waitMode(page, 'on', 'the view came on');
 	const d0 = await debug(page);
 	h.check(d0.errors.length === 0, `3. the view is on, no errors (${JSON.stringify(d0.errors).slice(0, 400)})`);
-	h.check(!!d0.fx && d0.fx.particles === 2 && d0.fx.bursts >= 1 && d0.fx.bubbles === 1 && d0.fx.deform === 3 && !d0.fx.errors.length, `   drawn through TSL: ${JSON.stringify(d0.fx)}`);
+	h.check(!!d0.fx && d0.fx.particles === 2 && d0.fx.bursts >= 1 && d0.fx.bubbles === 1 && d0.fx.deform === 4 && !d0.fx.errors.length, `   drawn through TSL: ${JSON.stringify(d0.fx)}`);
 	const chip = (await state(page)).notShown;
 	h.check(!/Particles|Jiggle and sway/.test(chip), `   none of them is in the "Not shown" chip ("${chip}")`);
 	sheet.view = await grab('view:all', true);
@@ -358,6 +381,8 @@ h.run(async () => {
 		const r = await compare(p);
 		fs.writeFileSync(path.join(OUT, `mask-${p}.png`), Buffer.from(r.maskUrl.split(',')[1], 'base64'));
 		delete r.maskUrl;
+		if (p === PIECES[0]) h.check(true, `   left out of both footprints: the test floor's back edge, row ${r.edgeRows.join(' to ')} of ${H}, and one row each side`);
+		delete r.edgeRows;
 		rows[p] = r;
 		const ratio = r.gl ? r.view / r.gl : 0;
 		const near = r.glCentre && r.viewCentre ? Math.hypot(r.glCentre[0] - r.viewCentre[0], r.glCentre[1] - r.viewCentre[1]) : 999;
@@ -431,6 +456,136 @@ h.run(async () => {
 	});
 	h.check(late.bursts >= 1, `   a burst fired with the view on gets its twin at once (${JSON.stringify(late)})`);
 
+	// ---- 6b. a plain river's moving surface: added with the view on, it runs there; a river of speed 0 is the control ---
+	const riverAt = (speed) =>
+		page.evaluate(async (speed) => {
+			const s = window.__tp.test.v1;
+			let g;
+			s.objectsGroup.subscribe((x) => (g = x))();
+			if (!window.__river) {
+				// the other pieces go far below the picture: their particles move too
+				window.__below = g.children.slice();
+				for (const o of window.__below) o.position.y -= 80;
+				const r = s.addObjects.spawnAtPoint('/create FlowPath', [-3, 0.6, 0]);
+				r.position.set(-3, 0.6, 0);
+				window.__river = r.uuid;
+				s.selectedObjects?.set?.([]);
+				s.selectedObject?.set?.(null);
+				await new Promise((r) => setTimeout(r, 2500));
+			}
+			s.sim.setFlowPathFor(window.__river, { points: [[0, 0, 0], [6, 0, 0]], width: 3, speed });
+			await new Promise((r) => setTimeout(r, 600));
+		}, speed);
+	/** @param {string} name the share of the river's own part of the picture that changes in 0.7 s (bursts fall elsewhere) */
+	const change = async (name) => {
+		await grab(name + ':0', true);
+		await page.waitForTimeout(700);
+		await grab(name + ':1', true);
+		return page.evaluate(({ name, W, H }) => {
+			const a = window.__fxShots[name + ':0'], b = window.__fxShots[name + ':1'];
+			let cam;
+			window.__tp.test.v1.globalCamera.subscribe((x) => (cam = x))();
+			const px = [[-2, -0.8], [2, -0.8], [-2, 0.8], [2, 0.8]].map(([x, z]) => new cam.position.constructor(x, 0.6, z).project(cam)).map((v) => [((v.x + 1) / 2) * W, ((1 - v.y) / 2) * H]);
+			const xs = px.map((v) => v[0]).sort((p, q) => p - q), ys = px.map((v) => v[1]).sort((p, q) => p - q);
+			let n = 0, all = 0;
+			for (let y = Math.ceil(ys[1]); y < ys[2]; y++) for (let x = Math.ceil(xs[1]); x < xs[2]; x++, all++) {
+				const i = (y * W + x) * 4;
+				if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 36) n++;
+			}
+			return all > 400 ? n / all : -1;
+		}, { name, W, H });
+	};
+	await riverAt(0);
+	const still = await change('river-still');
+	await riverAt(3);
+	const runs = await change('river-runs');
+	const river = { fx: (await debug(page)).fx, notShown: (await state(page)).notShown };
+	h.check(river.fx.flow === 1 && !river.notShown, `6b. the view draws a plain river's moving surface itself (${JSON.stringify(river)})`);
+	h.check(still >= 0 && runs > 0.05 && runs > still * 5, `   the river runs in the view (${(runs * 100).toFixed(2)} % of its pixels changed in 0.7 s, ${(still * 100).toFixed(2)} % at speed 0)`);
+
+	// ---- 6c. the same surface far away: hidden by ground 3 m over it, whole and calm on ground of its very own shape ---
+	/** @param {number} up how far the opaque sheet lies over the river @returns what the foam adds to the picture, and how much of that comes and goes while its clock is held */
+	const farFoam = (up) =>
+		page.evaluate(async ({ up, W, H }) => {
+			const s = window.__tp.test.v1, F = (window.__far ??= { strength: 1 }), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+			if (!F.river) {
+				let g, cam, ctl;
+				s.objectsGroup.subscribe((x) => (g = x))();
+				s.globalCamera.subscribe((x) => (cam = x))();
+				s.orbitControls?.subscribe?.((x) => (ctl = x))();
+				F.river = g.getObjectByProperty('uuid', window.__river);
+				F.cam = cam;
+				F.was = [cam.position.clone(), ctl?.target?.clone()];
+				F.back = () => (cam.position.copy(F.was[0]), ctl?.target?.copy(F.was[1]), ctl?.update?.());
+				s.sim.setFlowPathFor(window.__river, { points: [[0, 0, 0], [0, 0, -20]], width: 6, speed: 3 });
+				F.river.position.set(0, 300, -200);
+				F.river.scale.setScalar(10);
+				F.river.updateMatrixWorld(true);
+				cam.position.set(0, 360, 50);
+				ctl?.target?.set(0, 300, -300);
+				ctl?.update?.();
+				cam.lookAt(0, 300, -300);
+				cam.updateMatrixWorld();
+				const sheet = (F.sheet = F.river.clone(false));
+				sheet.userData = {};
+				sheet.material = F.river.material.clone();
+				Object.assign(sheet.material, { visible: true, transparent: false, opacity: 1, depthWrite: true });
+				sheet.material.color.set('#103050');
+				F.river.material.visible = false;
+				g.parent.add(sheet);
+				await wait(600);
+				g.parent.traverse((o) => {
+					if (o.name !== 'Flow surface (visual)') return;
+					const u = o.material.uniforms, full = u.uOpacity.value;
+					Object.defineProperty(u.uTime, 'value', { get: () => 5, set() {} });
+					Object.defineProperty(u.uOpacity, 'value', { get: () => full * F.strength, set() {} });
+				});
+			}
+			// over the river it reaches past it on every side: seen from above, the river would stick out under its near edge
+			F.sheet.position.set(0, 300 + up, up ? -150 : -200);
+			F.sheet.scale.setScalar(up ? 15 : 10);
+			F.sheet.updateMatrixWorld(true);
+			const view = await s.cinematicState.cinematicView(), c = new OffscreenCanvas(W, H), x = c.getContext('2d', { willReadFrequently: true });
+			const grab = async () => {
+				x.drawImage(await createImageBitmap(await (await fetch(await view.grabCinematic())).blob()), 0, 0, W, H);
+				return x.getImageData(0, 0, W, H).data;
+			};
+			F.strength = 0;
+			await wait(2500);
+			const off = await grab();
+			F.strength = 1;
+			await wait(1000);
+			const lo = new Float32Array(W * H).fill(1e9), hi = new Float32Array(W * H);
+			for (let k = 0; k < 10; k++) {
+				const d = await grab();
+				for (let i = 0; i < W * H; i++) {
+					const q = Math.abs(d[i * 4] - off[i * 4]) + Math.abs(d[i * 4 + 1] - off[i * 4 + 1]) + Math.abs(d[i * 4 + 2] - off[i * 4 + 2]);
+					if (q < lo[i]) lo[i] = q;
+					if (q > hi[i]) hi[i] = q;
+				}
+			}
+			let seen = 0, blinks = 0;
+			for (let i = 0; i < W * H; i++) {
+				if (hi[i] > 60) seen++;
+				if (hi[i] > 60 && lo[i] < 15) blinks++;
+			}
+			return { seen, blinks };
+		}, { up, W, H });
+	const onIt = await farFoam(0), under = await farFoam(3);
+	h.check(onIt.seen > 300 && onIt.blinks < onIt.seen * 0.02, `6c. far away the foam lies whole and calm on its river (${JSON.stringify(onIt)})`);
+	h.check(under.seen < onIt.seen * 0.02, `   and does not show through ground 3 m over it (${JSON.stringify(under)})`);
+	await page.evaluate(() => {
+		window.__far.sheet.removeFromParent();
+		window.__far.back();
+	});
+	await page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		let g;
+		s.objectsGroup.subscribe((x) => (g = x))();
+		g.getObjectByProperty('uuid', window.__river)?.removeFromParent();
+		for (const o of window.__below) o.position.y += 80;
+	});
+
 	// ---- 7. out of the view: every source as it was ------------------------------------------------------------------
 	await page.click('#cinematic-toggle');
 	await waitMode(page, 'off', 'the view went off');
@@ -444,7 +599,7 @@ h.run(async () => {
 			if (o.name === 'cinematic-fx') twins++;
 			if ((/^particles-|^effects-burst-/.test(o.name) || o.name === 'water-bubbles') && o.material && o.material.visible === false) hiddenSources++;
 		});
-		for (const k of ['plant', 'fish', 'jelly']) if ('positionNode' in (g.getObjectByProperty('uuid', ids[k])?.material ?? {})) nodes++;
+		for (const k of ['plant', 'fish', 'jelly', 'banner']) if ('positionNode' in (g.getObjectByProperty('uuid', ids[k])?.material ?? {})) nodes++;
 		return { twins, hiddenSources, nodes };
 	}, ids);
 	h.check(back.twins === 0 && back.hiddenSources === 0 && back.nodes === 0, `7. off again: no twins, every source material visible, no position nodes left (${JSON.stringify(back)})`);

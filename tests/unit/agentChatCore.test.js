@@ -252,3 +252,43 @@ describe('runningRequest with two requests in flight', () => {
 		expect(runningRequest(s.chats.c1)?.id).toBe('r2');
 	});
 });
+
+// agent-status-rows
+describe('agent-status-rows: waitingOnOwner / toolsUnavailable', () => {
+	it('lists an open card an agent holds, and a stopped agent, never a plain toast', async () => {
+		const { waitingOnOwner } = await import('../../src/lib/agentChatCore.js');
+		const toasts = [
+			'a plain line',
+			{ id: 'c1', text: 'Roofer wants to  change the sky', holds: 'Roofer', actions: [{ label: 'Allow' }] },
+			{ id: 'c2', text: 'no holder', actions: [{ label: 'OK' }] },
+			{ id: 'c3', text: 'no buttons', holds: 'X', actions: [] }
+		];
+		const rows = [{ id: 'a1', name: 'Painter', state: 'Stopped by you' }, { id: 'a2', name: 'Other', state: 'Working' }];
+		const w = waitingOnOwner(toasts, rows);
+		expect(w.map((r) => r.key)).toEqual(['card:c1', 'stop:a1']);
+		expect(w[0]).toMatchObject({ who: 'Roofer', what: 'Roofer wants to change the sky', jump: 'c1' });
+		expect(w[1].jump).toBe('agent:a1');
+		expect(waitingOnOwner([], [])).toEqual([]);
+	});
+	it('toolsUnavailable: only a reported empty list', async () => {
+		const { toolsUnavailable } = await import('../../src/lib/agentChatCore.js');
+		expect(toolsUnavailable({ tools: [] })).toBe('tools unavailable');
+		expect(toolsUnavailable({ tools: null })).toBe('');
+		expect(toolsUnavailable({ tools: ['a'] })).toBe('');
+		expect(toolsUnavailable(undefined)).toBe('');
+	});
+});
+
+describe('a terminal line is an agent\'s', () => {
+	it('from anyone else the marker is left out; an agent\'s and a backlog are untouched', async () => {
+		const { ownTerminalOnly, kindOf } = await import('../../src/lib/agentChatCore.js');
+		const line = { id: 't1', chatId: 'c1', from: 'p1', role: 'user', via: 'cli', text: 'hi' };
+		expect(ownTerminalOnly(line, true)).toBe(line);
+		const plain = ownTerminalOnly(line, false);
+		expect(plain).toEqual({ id: 't1', chatId: 'c1', from: 'p1', text: 'hi' });
+		expect(kindOf(plain)).toBe('reply');
+		const backlog = { backlog: [line], via: 'cli' };
+		expect(ownTerminalOnly(backlog, false)).toBe(backlog);
+		expect(ownTerminalOnly(null, false)).toBe(null);
+	});
+});

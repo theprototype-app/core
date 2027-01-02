@@ -130,7 +130,12 @@ import { ownerStamp } from './cloudHooks';
 import { transfers, removeTransfer } from './transferLedger';
 // R22 round 33: automatic downloads WAIT while the joiner is being asked what to do with
 // its own scene. A store-only leaf, so this edge closes nothing.
-import { pendingConnectDecision } from './connectionState';
+import { pendingConnectDecision, sessionHost } from './connectionState';
+import { shareScope } from './shareScope';
+import { activeSessionProject, activeProjectId, openedRecord } from './sessionProjectState';
+import { inProjectFolder, projectRoot, peerPlacementAllowed, neverShared } from './sessionProjectCore.js';
+import { sceneFilesRoomOnly } from './sceneFilesScope';
+import { sweepListing, bulkListings, recordShared } from './sessionVolumeCore.js';
 import { safeStorage } from './safeStorage';
 import { broughtVerdict } from './broughtFilesCore.js';
 
@@ -208,7 +213,7 @@ export function rowsNeedingBytes(manifest) {
 		// once and the row a debounce later, and in that gap the row named bytes we no longer
 		// held — so we pulled our own old version back from a peer, and it landed as a stray
 		// copy at the library root (no row names it by then)
-		(/** @type {any} */ r) => r?.hash && !held.has(r.hash) && heldRecordFor(r)?.share !== 'mine'
+		(/** @type {any} */ r) => r?.hash && !held.has(r.hash) && heldRecordFor(r)?.share !== 'mine' && !(neverShared(heldRecordFor(r)) && !openedRecord(heldRecordFor(r).id))
 	);
 }
 
@@ -253,6 +258,11 @@ export function pullSharedItem(hash) {
  * file).
  * @returns {{folders: any[], items: any[], removed: any, deleted: any[]}}
  */
+/** Session projects P1: the project the index is narrowed to ("This project" while we host), or ''. */
+function projectOnlyId() {
+	return get(shareScope) === 'thisProject' && !get(sessionHost) ? activeProjectId() || '-' : '';
+}
+
 function projection() {
 	const doc = get(projectManifest);
 	const owner = meAsOwner();
@@ -291,8 +301,14 @@ function projection() {
 	// should be shared individually").
 	const allFolders = get(explorerFolders);
 	const byId = new Map(allFolders.map((f) => [f.id, f]));
-	const mineFolders = allFolders.filter((f) => f.share === 'mine');
-	const mineItems = get(explorerItems).filter((i) => i.share === 'mine');
+	// SESSION PROJECTS P1, "This project": only rows inside the session project publish. A hand share
+	// elsewhere drops out of the document (absence is a removal, below) and comes back when the scope widens;
+	// no ancestor above the project's root folder is named. With no project working, nothing publishes.
+	const pid = projectOnlyId();
+	const pRoot = pid ? projectRoot(allFolders, pid) : null;
+	const inP = (/** @type {string | null | undefined} */ fid) => !pid || (!!pRoot && inProjectFolder(allFolders, pid, fid));
+	const mineFolders = allFolders.filter((f) => f.share === 'mine' && inP(f.id));
+	const mineItems = get(explorerItems).filter((i) => i.share === 'mine' && inP(i.folderId));
 
 	/** every folder id we must publish: the ones we shared, plus the ancestor chain of
 	 * each of those AND of every shared item, so no `folderId` can dangle. */
@@ -313,6 +329,7 @@ function projection() {
 			// folder it does not have (step 2, "placement we cannot honour").
 			if (byId.get(at)?.share === 'no') break;
 			needed.add(at);
+			if (pRoot && at === pRoot.id) break; // the project's root is the top of what travels
 			at = byId.get(at)?.parentId ?? null;
 		}
 	};
@@ -704,12 +721,13 @@ function untomb(keys) {
 /**
  * Share one library item. Idempotent, and it clears any earlier VETO — pressing Share
  * on a file you once unshared is a decision, not a no-op.
- * @param {string} id @returns {boolean}
+ * @param {string} id @param {{forScene?: boolean}} [opts] @returns {boolean}
  */
-export function shareItem(id) {
+export function shareItem(id, opts = {}) {
 	const item = get(explorerItems).find((i) => i.id === id);
 	if (!item) return false;
-	patchRecord(id, { share: 'mine', owner: meAsOwner(), wasShared: undefined });
+	// `sceneShare`: listed because a scene pushed it, not by a person's Share (that one clears it)
+	patchRecord(id, { share: 'mine', owner: meAsOwner(), wasShared: undefined, sceneShare: opts.forScene ? true : undefined });
 	// 24-C2: the row is keyed by this record's id; the bare hash is lifted too, because a
 	// tombstone written by an older peer (or before the upgrade) is keyed that way
 	untomb({ items: [item.id, item.hash] });
@@ -722,6 +740,26 @@ export function shareItem(id) {
 	sendAssetThumb(item.hash);
 	publishMine();
 	return true;
+}
+
+/**
+ * "Files added to a scene: Only people in that scene" came on: take back the rows our scene pushes added
+ * (records marked `sceneShare`), so the index stops naming those files to people in other scenes. Not the
+ * `no` veto: the record goes back to "never decided", and a later push under Whole session lists it again.
+ * Files shared by hand stay. @returns {number} how many rows were taken back
+ */
+export function unshareSceneShares() {
+	const ids = get(explorerItems)
+		.filter((i) => i.share === 'mine' && /** @type {any} */ (i).sceneShare)
+		.map((i) => i.id);
+	for (const id of ids) {
+		const item = get(explorerItems).find((i) => i.id === id);
+		if (!item) continue;
+		patchRecord(id, { share: undefined, owner: undefined, wasShared: undefined, sceneShare: undefined });
+		tomb({ items: itemTombKeys(item) });
+	}
+	if (ids.length) publishMine(true);
+	return ids.length;
 }
 
 /**
@@ -822,9 +860,11 @@ export function unshareFolder(id) {
  */
 export function shareAllLocal() {
 	const owner = meAsOwner();
-	const fresh = get(explorerItems).filter((i) => !i.share);
-	for (const item of fresh) {
-		patchRecord(item.id, { share: 'mine', owner, wasShared: undefined });
+	// received files follow "Files added to a scene" (bulkListings): skipped under the scene-only value
+	const listed = bulkListings(get(explorerItems).filter((i) => !i.share), sceneFilesRoomOnly());
+	const fresh = listed.map((l) => l.item);
+	for (const { item, sceneShare } of listed) {
+		patchRecord(item.id, { share: 'mine', owner, wasShared: undefined, sceneShare: sceneShare || undefined });
 		sendAssetThumb(item.hash);
 	}
 	// folders come too, or the files land at the peers' root and the tree is lost
@@ -877,14 +917,14 @@ export async function stashIntoSessions() {
 	const { clearLibrary } = await import('./explorer');
 	const saved = await saveSessionWithLibrary('Before adopting ' + (get(projectManifest).name || 'the session'));
 	if (!saved) {
-		showToast('Could not save a session — nothing was cleared');
+		showToast('Could not save a session. Nothing was cleared');
 		return null;
 	}
 	await clearLibrary();
 	// the index is UNTOUCHED by the wipe: it is the project's document, not our library,
 	// so every shared row is now a row whose bytes we lack — which is the pull list
 	const pulling = pullAllShared();
-	showToast('Saved "' + saved.name + '" — fetching ' + pulling + ' file' + (pulling === 1 ? '' : 's') + ' from peers');
+	showToast('Saved "' + saved.name + '". Fetching ' + pulling + ' file' + (pulling === 1 ? '' : 's') + ' from peers');
 	return { saved: saved.name, cleared: mine, pulling };
 }
 
@@ -1002,8 +1042,8 @@ export function resolveShareAsk(choice, remember = false) {
 		shareNewFiles.set(choice === 'share' ? 'always' : 'never');
 		showToast(
 			choice === 'share'
-				? 'New files will now be shared automatically — change this in File settings'
-				: 'New files will now be kept local — change this in File settings'
+				? 'New files will now be shared automatically. Change this in File settings'
+				: 'New files will now be kept local. Change this in File settings'
 		);
 	}
 	if (choice === 'stash') {
@@ -1011,7 +1051,14 @@ export function resolveShareAsk(choice, remember = false) {
 		return ask.items.length;
 	}
 	if (choice !== 'share') return 0;
-	return shareItems(ask.items.map((i) => i.id));
+	// the setting may have changed while the strip stood: received files follow the scene setting
+	// (left out under "Only people in that scene", listed as scene shares under Whole session)
+	const byId = new Map(get(explorerItems).map((i) => [i.id, i]));
+	const listed = bulkListings(ask.items.map((r) => byId.get(r.id)).filter(Boolean), sceneFilesRoomOnly());
+	let n = 0;
+	for (const { item, sceneShare } of listed) if (shareItem(item.id, { forScene: sceneShare })) n++;
+	if (n) publishMine(true);
+	return n;
 }
 
 /**
@@ -1183,7 +1230,10 @@ function binOneItem(item, log, tombs, at, by, keepRow) {
 	// kept `share: 'peer'`, which meant the projection went on carrying the row forward
 	// verbatim (see the foreign-row rule) and the restore rule in `applySharedIndex` —
 	// hidden AND `share: 'no'` AND applied — could never match on the deleter's own machine.
-	if (shared) patchRecord(item.id, { share: 'no', owner: undefined, wasShared: undefined });
+	// the mark remembers OUR share ('mine'), so a restore elsewhere gives the file back as ours, not as a row's card
+	if (shared) patchRecord(item.id, { share: 'no', owner: undefined, wasShared: undefined, deletedForAll: item.share === 'mine' ? 'mine' : true });
+	// a local bin is no deletion for everyone: an older mark (from before the file was taken back) goes
+	else if (item.deletedForAll) patchRecord(item.id, { deletedForAll: undefined });
 	// off the visible shelf, bytes intact — unless the bin is switched off, in which case
 	// the user has already said they do not want a second chance at this
 	if (get(recycleBinEnabled)) setItemHidden(item.id, true);
@@ -1806,9 +1856,9 @@ function restoreOneItem(row, log, tombs, consumed, into) {
 	// A `localOnly` ROW RESTORES LOCAL. Marking it `mine` was the reported "restoring a
 	// local deletion shares it": restore puts a file back as it was, and a file nobody
 	// ever shared was not shared.
-	if (row?.localOnly) patchRecord(item.id, { share: undefined, owner: undefined, wasShared: undefined });
+	if (row?.localOnly) patchRecord(item.id, { share: undefined, owner: undefined, wasShared: undefined, deletedForAll: undefined });
 	else {
-		patchRecord(item.id, { share: 'mine', owner: meAsOwner(), wasShared: undefined });
+		patchRecord(item.id, { share: 'mine', owner: meAsOwner(), wasShared: undefined, deletedForAll: undefined });
 		// lift the tombstone, or the row we are about to publish is filtered straight out —
 		// 24-C2: under the record's id, and under the bare hash an older removal used
 		delete tombs.items[item.id];
@@ -2028,9 +2078,13 @@ export function applySharedIndex(doc) {
 	const itemRows = (doc?.items ?? []).filter((/** @type {any} */ r) => itemRowLive(r, tombAll.items));
 	// OUR OWN row being tombstoned means somebody else unshared our file. Honour it: drop
 	// the mark so we stop republishing, and keep the file (nothing here ever deletes bytes).
+	/** our shares this pass takes back (a deletion below remembers they were ours) @type {Set<string>} */
+	const unsharedOurs = new Set();
 	for (const item of get(explorerItems))
-		if (item.share === 'mine' && itemTombstoneAt({ id: item.id, hash: item.hash }, tombAll.items) !== null)
+		if (item.share === 'mine' && itemTombstoneAt({ id: item.id, hash: item.hash }, tombAll.items) !== null) {
+			unsharedOurs.add(item.id);
 			patchRecord(item.id, { share: 'no', owner: undefined, wasShared: true });
+		}
 	for (const folder of get(explorerFolders))
 		if (folder.share === 'mine' && Number.isFinite(Number(tombAll.folders?.[folder.id])))
 			patchRecord(folder.id, { share: undefined, owner: undefined, wasShared: true }, 'folder');
@@ -2049,22 +2103,25 @@ export function applySharedIndex(doc) {
 				continue;
 			}
 			const held = get(explorerFolders).find((f) => f.id === row.id);
+			const folders = get(explorerFolders);
 			if (held) {
-				// ours stays ours; a peer's row may have been renamed or re-parented
-				if (held.share !== 'mine')
+				// ours stays ours; a peer's row may have been renamed or re-parented. Sharing placement checks:
+				// a folder nobody shared stays as it is (name, place, mark), and no row moves a folder into a
+				// project it is not already inside
+				if (held.share !== 'mine' && (!neverShared(held) || openedRecord(held.id)))
 					patchRecord(
 						row.id,
 						{
 							share: 'peer',
 							owner: row.owner,
 							name: row.name,
-							parentId: row.parentId ?? null,
+							parentId: peerPlacementAllowed(folders, held.id, row.parentId) ? (row.parentId ?? null) : (held.parentId ?? null),
 							wasShared: undefined
 						},
 						'folder'
 					);
 			} else {
-				createFolder(row.name, row.parentId ?? null, {
+				createFolder(row.name, peerPlacementAllowed(folders, null, row.parentId) ? (row.parentId ?? null) : null, {
 					id: row.id,
 					share: 'peer',
 					owner: row.owner
@@ -2102,6 +2159,10 @@ export function applySharedIndex(doc) {
 	// carries a scene's old versions (21-G7), and one of those must never be surfaced just
 	// because a peer happened to share the same bytes. Hidden AND `share: 'no'` AND a
 	// deletion we applied is the state only a delete-for-everyone can produce.
+	/** the records this pass puts back from a deletion (they are the row's again, below) @type {Set<string>} */
+	const restored = new Set();
+	/** of those, the ones that were OUR share before the deletion: they come back ours @type {Set<string>} */
+	const restoredMine = new Set();
 	for (const row of itemRows) {
 		// 24-C2: the deletion this restores was logged under the RECORD id (or, before rows
 		// had ids, under the hash) — both are checked, because the record may predate C2
@@ -2109,7 +2170,13 @@ export function applySharedIndex(doc) {
 		const held = heldRecordFor(row);
 		if (!held || held.share !== 'no') continue;
 		if (get(explorerItems).some((i) => i.id === held.id)) continue; // already visible
+		// sharing placement checks: only a record a deletion for everyone took is put back (ours of a shared file,
+		// or a peer's row we applied); a file kept from sharing ("Do not share") and binned here is not a row's
+		// to surface, mark or move, whatever deletion was seen for its bytes
+		if (!held.deletedForAll) continue;
+		if (held.deletedForAll === 'mine') restoredMine.add(held.id);
 		setItemHidden(held.id, false);
+		restored.add(held.id);
 		forgetApplied(rowKeyOf(row));
 		forgetApplied(row.hash);
 		// step 2 does the rest: the `peer` mark and the placement the row asks for
@@ -2128,14 +2195,21 @@ export function applySharedIndex(doc) {
 			continue;
 		}
 		if (item.share === 'mine') continue; // we are its writer
+		// sharing placement checks: a file nobody shared is not a row's to mark, move, rename or rewrite, whether
+		// the row names its record id or only its bytes (a hash can be read off a scene). A deletion the row puts
+		// back is the row's
+		if (neverShared(item) && !restored.has(item.id) && !openedRecord(item.id)) continue;
 		/** @type {any} */
-		const patch = { share: 'peer', owner: row.owner, wasShared: undefined };
+		const patch = { share: 'peer', owner: row.owner, wasShared: undefined, deletedForAll: undefined };
+		// our own shared file, deleted for everyone and restored by someone else: it is ours again, shared by us
+		if (restoredMine.has(item.id)) Object.assign(patch, { share: 'mine', owner: meAsOwner() });
 		// place it where the row says, but only into a folder that exists HERE — a row
 		// pointing at a folder nobody shared is placement we cannot honour
 		const dest = row.folderId
 			? (get(explorerFolders).find((f) => f.id === row.folderId)?.id ?? null)
 			: null;
-		if ((item.folderId ?? null) !== dest) patch.folderId = dest;
+		// ...and never into a project the file is not already inside
+		if ((item.folderId ?? null) !== dest && peerPlacementAllowed(get(explorerFolders), item.folderId, dest)) patch.folderId = dest;
 		// 70 W1: and NAMED as the row says — the folder rows above always followed a peer's
 		// rename, the item rows never did, so a file renamed by its writer kept its old name on
 		// every other machine. A real-id row only: a legacy row is keyed by HASH and may land on
@@ -2165,9 +2239,12 @@ export function applySharedIndex(doc) {
 		// row names whatever visible record holds its bytes
 		const key = logKeyOf(row);
 		if (appliedDeletes.has(key)) continue;
+		// sharing placement checks: a deletion takes only a file that was shared; one nobody shared stays put
+		// whatever the row names (its id, or bytes it holds)
+		const removable = (/** @type {any} */ i) => !neverShared(i) || openedRecord(i.id);
 		const held = row.id
-			? get(explorerItems).find((i) => i.id === row.id)
-			: get(explorerItems).find((i) => i.hash === row.hash);
+			? get(explorerItems).find((i) => i.id === row.id && removable(i))
+			: get(explorerItems).find((i) => i.hash === row.hash && removable(i));
 		if (!held) {
 			// nothing here to hide, but the event is still seen — otherwise it fires later,
 			// against a copy the user has since put back
@@ -2178,7 +2255,9 @@ export function applySharedIndex(doc) {
 		// patching a record `setItemHidden` has already moved does nothing at all — which
 		// left every applied deletion sitting on the hidden shelf still marked `peer`, and
 		// the restore rule above (hidden AND `share: 'no'` AND applied) unable to fire
-		patchRecord(held.id, { share: 'no', owner: undefined, wasShared: undefined });
+		// ours before the deletion: still `mine`, or taken off our share by this same pass (our row's tombstone)
+		const ours = held.share === 'mine' || unsharedOurs.has(held.id);
+		patchRecord(held.id, { share: 'no', owner: undefined, wasShared: undefined, deletedForAll: ours ? 'mine' : true });
 		if (get(recycleBinEnabled)) setItemHidden(held.id, true);
 		else void import('./explorer').then((m) => m.deleteItem(held.id));
 		noteApplied(key);
@@ -2200,7 +2279,7 @@ export function applySharedIndex(doc) {
 		if (!isFolderRow(row) || appliedDeletes.has(row.hash)) continue;
 		const fid = folderRowId(row);
 		const held = fid ? get(explorerFolders).find((f) => f.id === fid) : null;
-		if (fid && held) {
+		if (fid && held && (!neverShared(held) || openedRecord(held.id))) {
 			const subtree = folderSubtree(fid);
 			const left = get(explorerItems).some((i) => subtree.includes(i.folderId ?? ''));
 			if (!left) removeFolderRecords(subtree);
@@ -2381,21 +2460,30 @@ async function materialiseRow(row) {
 	const doc = get(projectManifest);
 	const live = (doc.items ?? []).find((/** @type {any} */ r) => r.id === row.id);
 	if (!live || !itemRowLive(live, doc.removed?.items)) return;
-	const folder =
+	const placed =
 		live.folderId && get(explorerFolders).some((f) => f.id === live.folderId) ? live.folderId : null;
+	// sharing placement checks: a new record from a row never lands inside a project
+	const folder = peerPlacementAllowed(get(explorerFolders), null, placed) ? placed : null;
 	const held = heldRecordFor(live);
 	if (held) {
+		if (neverShared(held) && !openedRecord(held.id)) return; // a file nobody shared keeps its own bytes
 		// the edited-copy case: same record, new bytes — from a sibling that holds them
 		if (held.hash === live.hash) return;
-		const src = itemsByHash(live.hash).find((i) => i.id !== held.id);
-		if (!src) return; // nothing here holds the new bytes — the pull brings them
+		// only from a record whose bytes count as shared here (recordShared): a row is its writer's word, and
+		// copying a file we never shared into a record that answers asks would hand those bytes out
+		const src = itemsByHash(live.hash).find((i) => i.id !== held.id && recordShared(i));
+		if (!src) return; // none here as shared: the pull brings them, or (held privately) the record waits
 		const blob = await itemBlob(src.id);
 		if (!blob) return;
 		await replaceItemBytes(held.id, await blob.arrayBuffer(), { type: blob.type || undefined });
 		return;
 	}
 	const claimed = claimedRecordIds(doc);
-	const unclaimed = itemsByHash(live.hash).filter((i) => i.share !== 'mine' && !claimed.has(i.id));
+	// sharing placement checks: a record nobody shared is never bound to a row (that would rename, mark and later
+	// rewrite or delete it): the row gets its own record, copied from the bytes held here, so nothing moves
+	const unclaimed = itemsByHash(live.hash).filter(
+		(i) => i.share !== 'mine' && !claimed.has(i.id) && (!neverShared(i) || openedRecord(i.id))
+	);
 	// a VISIBLE candidate first: the hidden shelf carries a scene's old versions, and one of
 	// those must not be surfaced (it is not — a bound hidden record stays hidden) nor
 	// preferred over the card the user can see
@@ -2407,7 +2495,8 @@ async function materialiseRow(row) {
 				share: 'peer',
 				owner: live.owner,
 				wasShared: undefined,
-				folderId: folder
+				// sharing placement checks: a bound record already inside a project may stay there; none moves in
+				folderId: peerPlacementAllowed(get(explorerFolders), candidate.folderId, placed) ? placed : (candidate.folderId ?? null)
 			});
 		return;
 	}
@@ -2418,7 +2507,10 @@ async function materialiseRow(row) {
 		name: live.name,
 		folderId: folder,
 		share: 'peer',
-		owner: live.owner
+		owner: live.owner,
+		// sharing placement checks: bytes copied from a file nobody here shared do not become shared by the copy:
+		// the card shows the row, but the copy never answers an ask for those bytes (fileSharedFor) until they change
+		...(neverShared(source) && !openedRecord(source.id) ? { heldBytes: source.hash } : {})
 	});
 }
 
@@ -2502,11 +2594,16 @@ function sweepInheritance() {
 	// C2 renamed it: `always` is this branch, `never` is silence, and `ask` is the strip
 	// armed by `detectNewShares` below.
 	const everything = get(shareNewFiles) === 'always';
+	const roomOnly = sceneFilesRoomOnly();
 	if (everything) for (const f of get(explorerFolders)) if (!f.share) patchRecord(f.id, { share: 'mine', owner }, 'folder');
 	for (const item of get(explorerItems)) {
 		if (!everything && !shared.has(item.folderId ?? '')) continue;
 		if (item.share) continue; // 'mine' already, 'peer' theirs, 'no' vetoed
-		patchRecord(item.id, { share: 'mine', owner, wasShared: undefined });
+		// "Files added to a scene: Only people in that scene": bytes that came from someone else (a scene
+		// push) are not ours to list session-wide; under Whole session they are listed as a scene share
+		const listing = sweepListing(/** @type {any} */ (item), roomOnly);
+		if (!listing) continue;
+		patchRecord(item.id, { share: 'mine', owner, wasShared: undefined, sceneShare: listing.sceneShare || undefined });
 	}
 	// THE REPORTED BUG, and it read as two separate ones — "cannot drag files into
 	// folders" and "a shared folder's contents do not appear". Both were the same fault:
@@ -2550,6 +2647,7 @@ let askedHashes = new Set();
 function askCandidates(all) {
 	const rows = new Set((get(projectManifest).items ?? []).map((r) => r.hash));
 	const pend = get(pendingPulls);
+	const roomOnly = sceneFilesRoomOnly();
 	const sharedFolders = new Set(
 		get(explorerFolders)
 			.filter((f) => f.share === 'mine')
@@ -2566,6 +2664,10 @@ function askCandidates(all) {
 		if (pend.has(i.hash)) return false; // ...or one still on its way here
 		if (sharedFolders.has(i.folderId ?? '')) return false; // inheritance owns these
 		if (askedHashes.has(i.hash)) return false;
+		// Bytes another participant pushed or we copied from someone (`sharedBy`) are not a file the
+		// person added: under "Files added to a scene: Only people in that scene" a Share here would list
+		// them session-wide, so the strip does not ask about them (the person can still Share by hand)
+		if (roomOnly && /** @type {any} */ (i).sharedBy) return false;
 		return true;
 	});
 }
@@ -2694,8 +2796,8 @@ export function noticeUnshared(n) {
 	if (n > 0)
 		showToast(
 			n === 1
-				? 'A shared file is no longer shared — your copy is still here'
-				: n + ' shared files are no longer shared — your copies are still here'
+				? 'A shared file is no longer shared. Your copy is still here'
+				: n + ' shared files are no longer shared. Your copies are still here'
 		);
 }
 
@@ -2770,5 +2872,7 @@ export function startSharedLibrary() {
 		scheduleSweep();
 	});
 	explorerFolders.subscribe(() => scheduleSweep());
+	// session projects P1: a scope or project change narrows or widens what the index carries
+	for (const s of [shareScope, activeSessionProject]) /** @type {any} */ (s).subscribe(() => started && publishMine());
 	registerSharedIndexListener((doc) => applySharedIndex(doc));
 }

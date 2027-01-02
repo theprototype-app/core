@@ -1,4 +1,4 @@
-// Roadmap 108 A2 (108-people) — the people fields of where_are_users, from plain facts.
+// Roadmap 108 A2 (108-people) — the people fields of status {users: true}, from plain facts.
 import { describe, it, expect } from 'vitest';
 import { kindOf, roleWord, deviceWord, holdersByPeer, holdingFields, sceneFields, personFields, DATA_NOTE, HOLDING_MAX, TEXT_MAX } from '../../src/lib/connector/peopleCore.js';
 

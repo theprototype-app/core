@@ -20,6 +20,8 @@
 //   node scripts/ci/battery-desk.cjs run --half A [--of 2] [--out dir] [--name u1A] [--root tree] [--no-retry]
 //   node scripts/ci/battery-desk.cjs run --only a,b,MOD:untangle ...
 //   node scripts/ci/battery-desk.cjs queue --workers 4 --port 5600 --out dir --name u1 [--resume] [--slot prefix] [--local-workers M]
+//   node scripts/ci/battery-desk.cjs queue ... --split pc,mac [--mac-workers N] [--no-split-sync] [--dry-run --list-pins]   # SPLIT, below
+//   node scripts/ci/battery-desk.cjs hosts <out>/<name>.json [--host mac]  # a split run's reds + flakes with the host that ran each
 //   node scripts/ci/battery-desk.cjs run|queue ... --dry-run | --no-host-skip   # the host skip list (below)
 //   node scripts/ci/battery-desk.cjs queue ... --no-built; APP_URL=<built> ... run --built-only   # the built-app pass (below)
 //   (a suite that exits clean having passed nothing and printed a SKIP line is `skip`, never green: see skipOf)
@@ -47,14 +49,15 @@
 // --local-slot (default below). Such a worker gives its slot back when its suites are done.
 // On pc and remote slots a queue run renders on the machine's GPU (E2E_GPU_ALL, default on here), except desk.software.
 //
-// HOST SKIP (107b-mac-desk). tests/e2e/battery-host-skip.json lists, per host platform (process.platform: `darwin`),
+// HOST SKIP (107b-mac-desk). tests/e2e/battery-host-skip.json lists, per host platform (process.platform: `darwin`;
+// `wsl` = a Linux under Windows, whose browsers all render through Direct3D: hostPlatform()),
 // the suites that are red on that kind of host for a reason that is the host's (WebGPU on Metal, a dev-server desk
 // with no built app), each with its one-line why. `run` and `queue` on such a host do not run them, and say so: the
 // line `host-skip (darwin): N suites: …` in the summary and in `diff`, and state `host-skip` in <name>.json. A name
 // the list holds that the battery does not fails the run (no stale entries). --no-host-skip runs everything;
 // --dry-run prints what would run and the host-skip line, and runs nothing. A platform with no key (linux: every
-// Deck and PC desk) picks exactly what it picked before. A skipped suite is still owed a green on a Deck or PC
-// cover run of the same union: a host skip is never a release gate change by itself.
+// Deck desk) picks exactly what it picked before. A skipped suite is still owed a green on a cover run of the same
+// union on a host that does not skip it (a Deck for the wsl list): a host skip is never a release gate change by itself.
 // BATTERY_HOST_PLATFORM=darwin reads another platform's list (a dry run on a Deck, the unit tests).
 // HOST ONLY (mac-safari): the file's `hostOnly` list is the other direction, suites that run ONLY on the platforms
 // they name ({ suite, platforms, why }: safari-smoke and safari-links need Safari, so darwin). On any other host
@@ -77,20 +80,21 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
+const { remoteOnlyHost, onGpuSlot, remoteOnlyPrefix, REFUSED } = require('./battery-host.cjs');
 const { load, assign, counts, ciEnvError } = require('./battery.cjs');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const STATE = process.env.BATTERY_STATE || path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'), 'theprototype', 'battery');
 
 /**
- * @typedef {Omit<import('./battery.cjs').Battery, 'desk'> & { modules?: Record<string, number>, desk?: { 'prod-host'?: string[], 'peer-self'?: string[], gpu?: string[], software?: string[], local?: string[], built?: string[], 'built-serve'?: string[], 'built-also'?: string[], production?: string[], compat?: Record<string, Record<string, string|boolean>>, evidence?: Record<string, Record<string, string>> },
+ * @typedef {Omit<import('./battery.cjs').Battery, 'desk'> & { modules?: Record<string, number>, desk?: { 'prod-host'?: string[], 'peer-self'?: string[], gpu?: string[], software?: string[], local?: string[], built?: string[], 'built-serve'?: string[], 'built-also'?: string[], 'no-browser'?: string[], production?: string[], 'compat-previous'?: string, compat?: Record<string, Record<string, string|boolean>>, evidence?: Record<string, Record<string, string>> },
  *   exclude?: Record<string, string[]> }} DeskBattery
  * @typedef {{ rc: number|null, secs: number, pass: number, fail: number, last: string, fps: string[], skip?: string, skipSaid?: string, tiers?: string[], notRun?: { what: string, tier: string }[], notRunRed?: { what: string, tier: string }[] }} Attempt
- * @typedef {{ name: string, status: 'pass'|'flaky'|'red'|'gone'|'host-skip'|'skip', first: Attempt, retry?: Attempt, fps: string[], builtSkip?: string }} DeskResult
+ * @typedef {{ name: string, status: 'pass'|'flaky'|'red'|'gone'|'host-skip'|'skip', first: Attempt, retry?: Attempt, fps: string[], builtSkip?: string, host?: string, retryHost?: string }} DeskResult
  * @typedef {{ suite: string, why: string, only?: string[] }} HostSkip
- * @typedef {{ name: string, root: string, commit: string, sha?: string|null, dirty?: boolean, tree?: string, desk?: string, slot: string, started: string, secs: number, results: DeskResult[], hostSkip?: { platform: string, suites: HostSkip[] }, builtLeft?: string[], compatLeft?: string[], sectionsNotRun?: number, pass?: string }} DeskRun
+ * @typedef {{ name: string, root: string, commit: string, sha?: string|null, dirty?: boolean, tree?: string, desk?: string, slot: string, started: string, secs: number, results: DeskResult[], hostSkip?: { platform: string, suites: HostSkip[] }, builtLeft?: string[], compatLeft?: string[], sectionsNotRun?: number, pass?: string, split?: { hosts: Record<string, number>, pinned: Record<string, string[]> } }} DeskRun
  * `commit` is for reading (git describe, or BATTERY_COMMIT); `sha` + `dirty` + `tree` are what runs are merged by (runKey)
- * @typedef {{ tag: string, commit: string, sha?: string|null, dirty?: boolean, tree?: string|null, desks?: string[], made: string, runs: string[], suites: Record<string, { status: string, fps: string[] }> }} Baseline
+ * @typedef {{ tag: string, commit: string, sha?: string|null, dirty?: boolean, tree?: string|null, desks?: string[], made: string, runs: string[], suites: Record<string, { status: string, fps: string[], notRun?: number }> }} Baseline
  */
 
 // ---------------------------------------------------------------- fingerprints
@@ -224,9 +228,16 @@ function deskEntries(b) {
 	return /** @type {[string, number][]} */ ([...Object.entries(b.suites), ...Object.entries(b.modules || {}).map(([m, s]) => [`MOD:${m}`, s])]);
 }
 
-/** the platform whose host-skip list applies: this machine's, unless BATTERY_HOST_PLATFORM names another */
-function hostPlatform() {
-	return process.env.BATTERY_HOST_PLATFORM || process.platform;
+/**
+ * The platform whose host-skip list applies: this machine's, unless BATTERY_HOST_PLATFORM names another. A Linux
+ * that runs under Windows (WSL: the kernel release says microsoft) is its own platform, `wsl`: such a desk has no
+ * GPU slot of its own, every browser it books renders through Direct3D on the Windows side, so the suites that need
+ * the machine's own GPU path (desk.local) or frames recorded on Linux/Vulkan are red there for the host's reason.
+ * @param {NodeJS.ProcessEnv} [env] @param {string} [platform] @param {string} [release]
+ */
+function hostPlatform(env = process.env, platform = process.platform, release = os.release()) {
+	if (env.BATTERY_HOST_PLATFORM) return env.BATTERY_HOST_PLATFORM;
+	return platform === 'linux' && /microsoft/i.test(release) ? 'wsl' : platform;
 }
 
 /**
@@ -264,7 +275,7 @@ function loadHostSkip(argv) {
 
 /** the one line a run, its summary and `diff` print for its host skips @param {string} platform @param {string[]} names */
 function hostSkipLine(platform, names) {
-	return `host-skip (${platform}): ${names.length} suites${names.length ? `: ${names.join(' ')} -- not run on this host; each is owed a green on a Deck or PC cover run of the same union` : ''}`;
+	return `host-skip (${platform}): ${names.length} suites${names.length ? `: ${names.join(' ')} -- not run on this host; each is owed a green on a cover run of the same union on a host that runs it` : ''}`;
 }
 
 /** the line for the hostOnly suites a run left out on this host, printed beside the host-skip line @param {string} platform @param {string[]} names */
@@ -385,7 +396,9 @@ function compatTags(b, names, previous) {
  */
 async function serveCompat(b, names, root) {
 	process.env.BATTERY_TIER = 'compat';
-	const previous = process.env.BATTERY_PREVIOUS_RELEASE || previousRelease(root);
+	// 2.0: a 1.x tab cannot link to a 2.0 tab (protocol 2), so `previous` is the 2.0 line's branch (desk.compat-previous)
+	// until v2.0.0 is tagged; BATTERY_PREVIOUS_RELEASE still wins
+	const previous = process.env.BATTERY_PREVIOUS_RELEASE || b.desk?.['compat-previous'] || previousRelease(root);
 	const dirRoot = process.env.COMPAT_BUILDS_DIR || path.join(process.env.MAC_DESK_CACHE || path.join(require('os').homedir(), '.cache', 'theprototype', 'mac-desk'), 'release');
 	const dirOf = (/** @type {string} */ tag) => path.join(dirRoot, tag, 'build');
 	const tags = compatTags(b, names, previous);
@@ -433,7 +446,8 @@ function previousRelease(root) {
  * The tiers one attempt runs in (mac-skip-is-red-sweep-2, claude:9 ruling 1 Dec): E2E_TIER for h.sectionNotRun, which
  * prints `SECTION NOT RUN` for a section of ANOTHER tier and goes red (rc 2) for a section of this one. BATTERY_TIER is
  * the pass (`built` under --built-only, `compat` under --compat, `production` for the post-deploy checks); `gpu` is a
- * desk.gpu suite on a GPU slot; `deck-local` is a desk.local suite on a Deck's own slot. Pure.
+ * desk.gpu suite on a GPU slot; `deck-local` is a desk.local suite on a Linux desk's own slot
+ * (a home under /home, never a GitHub job; a Mac has none). Pure.
  * @param {DeskBattery} b @param {string} name @param {NodeJS.ProcessEnv} env @param {string} [home]
  * @returns {string[]}
  */
@@ -442,7 +456,7 @@ function runTiersOf(b, name, env, home = require('os').homedir()) {
 	// S5 (claude:9 on #814): no pass tier = the dev-server pass, the tier of a section only a dev server can make
 	if (!out.length) out.push('dev');
 	if (b.desk?.gpu?.includes(name) && env.PW_GPU_ALL !== '0') out.push('gpu');
-	if (b.desk?.local?.includes(name) && !env.E2E_PC && !env.E2E_REMOTE && /^\/home\/deck\b/.test(home)) out.push('deck-local');
+	if (b.desk?.local?.includes(name) && !env.E2E_PC && !env.E2E_REMOTE && !onGpuSlot(env) && !env.GITHUB_ACTIONS && /^\/home\//.test(home)) out.push('deck-local');
 	return [...new Set(out)];
 }
 
@@ -471,7 +485,7 @@ function attempt(b, name, root, logFile) {
 	// the compat pass: the old builds it serves (COMPAT_SERVED, set by run --compat) on the env names desk.compat gives
 	if (compatServed) Object.assign(env, compatEnv(evidenceFlags ? { ...b, desk: { ...b.desk, compat: evidencePlan(b).spec } } : b, name, compatServed.urls, compatServed.dirOf, compatServed.previous));
 	if (evidenceFlags?.[name]) Object.assign(env, evidenceFlags[name]);
-	// MOD:x U2 reads fakeXR.cjs from core: the tree under test is core (it was a /home/deck path, #771 table row 17)
+	// MOD:x U2 reads fakeXR.cjs from core: the tree under test is core (it was a fixed path, #771 table row 17)
 	if (name.startsWith('MOD:')) env.CORE_DIR ||= root;
 	// desk.built-serve: the suite serves build/ itself on APP_URL's port, so it gets a port of its own
 	if (b.desk?.['built-serve']?.includes(name) && process.env.BATTERY_SERVE_PORT) env.APP_URL = servePortUrl(env.APP_URL || 'https://localhost/', process.env.BATTERY_SERVE_PORT);
@@ -792,6 +806,10 @@ async function run(argv) {
 	const tier = opt(argv, '--tier');
 	const { names, sel, skipped, platform, leftBuilt, leftCompat } = pickSuites(b, argv, h ? (subset) => half(b, h, of, subset) : null);
 	if (argv.includes('--dry-run')) return dryRun('run', names, skipped, platform, leftBuilt);
+	if (remoteOnlyHost() && !onGpuSlot() && names.some((n) => !b.desk?.['no-browser']?.includes(n))) {
+		console.log(REFUSED);
+		process.exit(97);
+	}
 	// the pass is the run's tier (h.sectionNotRun): a section of THIS tier that cannot run is red here, rc 2
 	if (argv.includes('--built-only')) process.env.BATTERY_TIER = 'built';
 	if (argv.includes('--production')) process.env.BATTERY_TIER = 'production';
@@ -908,7 +926,18 @@ async function run(argv) {
  * @param {boolean} [retry] a red gets its second attempt
  * @param {Set<string>} [here] suites only this machine's own workers may run (desk.local)
  */
-function makeQueue(names, done = new Map(), retry = true, here = new Set()) {
+/**
+ * @param {string[]} names @param {Map<string, DeskResult>} [done] @param {boolean} [retry] @param {Set<string>} [here]
+ * @param {{ of: (worker: string) => string, pinned: Set<string>, pinHost?: string }} [split] the split run (--split): which host each
+ *   worker is on, and the suites only `pinHost` (default 'pc') may run. Without it nothing below changes.
+ */
+function makeQueue(names, done = new Map(), retry = true, here = new Set(), split) {
+	const pinHost = split?.pinHost || 'pc';
+	const hostOf = (/** @type {string} */ w) => (split ? split.of(w) : '');
+	/** @param {string} n @param {string} w the worker may run it: a pinned suite only on the pinned host */
+	const allowed = (n, w) => !split || !split.pinned.has(n) || hostOf(w) === pinHost;
+	/** @type {Map<string, string>} the host a red's first attempt ran on: its retry runs there too, while that host has a worker */
+	const firstHost = new Map();
 	const todo = names.filter((n) => !done.has(n));
 	const results = new Map(done);
 	/** @type {Map<string, { name: string, kind: 'first'|'retry', since: number }>} */
@@ -938,19 +967,25 @@ function makeQueue(names, done = new Map(), retry = true, here = new Set()) {
 		claim(worker, now = 0, own = false) {
 			alive.add(worker);
 			if (own) ownWorkers.add(worker);
-			const mine = (/** @type {string} */ n) => here.has(n) === own;
+			const mine = (/** @type {string} */ n) => here.has(n) === own && allowed(n, worker);
 			// a worker asking again has nothing running: what it held is not coming back
 			if (busy.has(worker)) this.gone(worker);
 			alive.add(worker);
-			const at = todo.findIndex(mine);
+			// split: the pinned host takes its pinned suites first (nobody else can), then helps with the rest
+			const pinnedFirst = split && hostOf(worker) === pinHost ? todo.findIndex((n) => mine(n) && split.pinned.has(n)) : -1;
+			const at = pinnedFirst >= 0 ? pinnedFirst : todo.findIndex(mine);
 			if (at >= 0) return take(todo.splice(at, 1)[0], worker, 'first', now);
 			// retries only once no first attempt is left to run, and on another worker than the first attempt's
-			// while there is one: a red from one server or one slot should meet a different one
-			const others = [...alive].some((w) => w !== worker && ownWorkers.has(w) === own);
-			const i = again.findIndex((n) => mine(n) && (!others || firstOn.get(n) !== worker));
+			// while there is one: a red from one server or one slot should meet a different one.
+			// split: on the SAME host as the first attempt while that host has a worker, so a red's flaky/red verdict
+			// (and its A/B later) belongs to one machine
+			const hostAlive = (/** @type {string} */ h) => [...alive].some((w) => hostOf(w) === h && ownWorkers.has(w) === own);
+			const sameHost = (/** @type {string} */ n) => !split || !firstHost.has(n) || firstHost.get(n) === hostOf(worker) || !hostAlive(/** @type {string} */ (firstHost.get(n)));
+			const others = [...alive].some((w) => w !== worker && ownWorkers.has(w) === own && (!split || hostOf(w) === hostOf(worker)));
+			const i = again.findIndex((n) => mine(n) && sameHost(n) && (!others || firstOn.get(n) !== worker));
 			if (i >= 0) return take(again.splice(i, 1)[0], worker, 'retry', now);
 			// nothing left that this worker may run: it gives its slot back, whatever the other kind still has to do
-			return !todo.some(mine) && !again.some(mine) && ![...busy.values()].some((v) => mine(v.name)) ? { done: true } : { wait: true };
+			return !todo.some(mine) && !again.some((n) => mine(n) && sameHost(n)) && ![...busy.values()].some((v) => mine(v.name)) ? { done: true } : { wait: true };
 		},
 		/** @param {string} worker @param {string} name @param {'first'|'retry'} kind @param {Attempt} a */
 		report(worker, name, kind, a) {
@@ -959,16 +994,18 @@ function makeQueue(names, done = new Map(), retry = true, here = new Set()) {
 			if (kind === 'first') {
 				if (had) return null; // a late answer for a suite already run elsewhere
 				/** @type {DeskResult} */
-				const r = { name, status: statusOf(a), first: a, fps: a.fps };
+				const r = { name, status: statusOf(a), first: a, fps: a.fps, ...(split ? { host: hostOf(worker) } : {}) };
 				results.set(name, r);
 				if (r.status === 'red' && retry) {
 					firstOn.set(name, worker);
+					if (split) firstHost.set(name, hostOf(worker));
 					again.push(name);
 				}
 				return r;
 			}
 			if (!had || had.retry) return null;
 			had.retry = a;
+			if (split) had.retryHost = hostOf(worker);
 			if (attemptOk(a)) {
 				had.status = a.skip ? 'skip' : 'flaky';
 				had.fps = [];
@@ -1067,9 +1104,11 @@ function walkHash(root, keep) {
 	return hash.digest('hex').slice(0, 16);
 }
 
-/** A worker's own copy of the tree: hard links (no disk, under a minute), minus outputs and vite's cache. @param {string} from @param {string} to */
+/** A worker's own copy of the tree: hard links (no disk, under a minute), minus outputs and vite's cache.
+ * tests/fixtures is COPIED: suites write committed files there (sprite2d-flat) and a hard link would change it for every worker. @param {string} from @param {string} to */
 function linkTree(from, to) {
 	fs.rmSync(to, { recursive: true, force: true });
+	const written = path.join(from, 'tests', 'fixtures') + path.sep;
 	/** @param {string} a @param {string} b @param {boolean} top */
 	const walk = (a, b, top) => {
 		fs.mkdirSync(b, { recursive: true });
@@ -1079,7 +1118,7 @@ function linkTree(from, to) {
 			const y = path.join(b, e.name);
 			if (e.isDirectory()) walk(x, y, false);
 			else if (e.isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(x), y);
-			else if (e.isFile()) fs.linkSync(x, y);
+			else if (e.isFile()) x.startsWith(written) ? fs.copyFileSync(x, y) : fs.linkSync(x, y);
 		}
 	};
 	walk(from, to, true);
@@ -1130,19 +1169,169 @@ const RESPAWNS = 3;
 const RESPAWN_S = Number(process.env.BATTERY_QUEUE_RESPAWN_S || 30);
 const LEASE_MS = 1700 * 1000; // past the longest suite limit: a worker this quiet is not coming back
 
+/**
+ * Which slot each worker of a queue run books. Pure. On a remote-only host (battery-host.cjs) every browser worker
+ * queues for a GPU slot and a worker on this host's own slot exists only for desk.local suites with no browser.
+ * @param {DeskBattery} b @param {string[]} names @param {string[]} argv @param {NodeJS.ProcessEnv} [env] @param {string} [release]
+ */
+function slotPlan(b, names, argv, env = process.env, release) {
+	const remoteOnly = remoteOnlyHost(env, release);
+	const asked = opt(argv, '--slot') ?? env.BATTERY_SLOT_CMD ?? DEFAULT_SLOT;
+	const slotCmd = remoteOnly ? remoteOnlyPrefix(asked) : asked;
+	const noBrowser = b.desk?.['no-browser'] ?? [];
+	const ownSuites = new Set(names.filter((n) => b.desk?.local?.includes(n) && (!remoteOnly || noBrowser.includes(n))));
+	const wanted = Number(opt(argv, '--local-workers') ?? (ownSuites.size ? 1 : 0));
+	const ownWorkers = !slotCmd.trim() || (remoteOnly && !ownSuites.size) ? 0 : wanted;
+	const ownSlot = opt(argv, '--local-slot') ?? env.BATTERY_LOCAL_SLOT_CMD ?? DEFAULT_LOCAL_SLOT;
+	return { remoteOnly, slotCmd, ownSuites, ownWorkers, ownSlot, dropped: ownWorkers ? 0 : remoteOnly ? wanted : 0 };
+}
+
+/** one line per worker: what it books @param {ReturnType<typeof slotPlan>} p @param {number} nWorkers @param {number} firstPort */
+function slotLines(p, nWorkers, firstPort) {
+	const lines = [`slots: ${p.remoteOnly ? 'remote-only host: browser workers wait for a remote or pc slot, never a local one' : 'any slot'}`];
+	for (let i = 1; i <= nWorkers + p.ownWorkers; i++) {
+		const own = i > nWorkers;
+		const cmd = (own ? p.ownSlot : p.slotCmd).replace('{dir}', `<tree w${i}>`).replace('{port}', String(firstPort + i - 1));
+		const books = own ? (p.remoteOnly ? 'local (desk.no-browser suites)' : 'local (desk.local suites)') : p.remoteOnly ? 'remote or pc' : /(^|\s)--(local|exclusive)(\s|$)/.test(cmd) ? 'local' : !cmd ? 'none' : 'any';
+		lines.push(`  w${i} books ${books}: ${cmd || '(no booking)'}`);
+	}
+	return lines;
+}
+
+// ---------------------------------------------------------------- the split run (--split pc,mac)
+//
+// SPLIT (battery-split, owner 2026-12-20). `queue --split pc,mac` runs ONE queue on this machine (the pc host: its
+// workers book the slots they always did) and adds --mac-workers N workers on a Mac. The Mac workers run in a Mac
+// tree of the same commit, mirrored there with scripts/ci/mac-desk/split-sync.sh before the first worker starts, with
+// the environment of this run (paths rewritten to the Mac's mirror of them) and mac-desk's env and preload over it.
+// Each reaches this queue through an ssh reverse tunnel, so nothing on the Mac listens on the network.
+// Every suite in splitPins() runs on the pc host only; the rest go to whichever worker asks first, and pc workers take
+// their pinned suites first. A red's retry runs on the host of its first attempt (while that host has a worker), and
+// each result row carries `host`, so a red's A/B runs on the machine that ran it (`battery-desk hosts <out>/<name>.json`).
+// One <name>.json/.txt/.done as always. Without --split nothing here runs and the queue is what it was.
+// The Mac is named by local config, never by the repo: BATTERY_SPLIT_MAC_HOST (an ssh host alias, required),
+// BATTERY_SPLIT_MAC_DIR (the mirror, relative to the Mac's HOME; default .cache/theprototype-split),
+// BATTERY_SPLIT_MAC_WORKERS (default 6; --mac-workers wins), BATTERY_SPLIT_MAC_PORT (first dev-server port there, default 7600;
+// worker k's tunnel is that port + 50 + k).
+
+/** what pins a suite to the pc host, by name or by its file (pure apart from reading the suite files) */
+const SPLIT_WEBGPU = /navigator\.gpu|requestAdapter|webgpu/i;
+const SPLIT_PERF_NAME = /(^|[-_])(perf|budget|\d*fps|pace|frame-?time|draw-?calls)([-_]|$)/i;
+const SPLIT_PERF_SRC = /perf[-_ ]?budget|budgetMs|PERF_BUDGET|perfBudget/;
+
+/**
+ * The suites a split run keeps on the pc host (its GPU), each with why. CONSERVATIVE: a suite goes to the Mac only
+ * when nothing below holds for it.
+ *  - gpu: battery.json desk.gpu (needs a real GPU); local: desk.local (this machine's own GPU, a measured frame rate)
+ *  - webgpu: its file names WebGPU (Metal's WebGPU is not the pc host's D3D12 one)
+ *  - perf: a perf budget, a frame rate or a pace by name or in its file (timings on a Mac running burst lanes are not the release's)
+ *  - visual: not renderer-neutral (battery.json rendererNeutral, gpu-neutral-suites.cjs): it reads pixels, which differ by GPU
+ *  - host-skip:darwin: battery-host-skip.json says a Mac cannot run it
+ * @param {DeskBattery} b @param {string[]} names @param {string} root @param {Record<string, any>|null} [hostSkipList]
+ * @returns {Map<string, string[]>}
+ */
+function splitPins(b, names, root, hostSkipList = null) {
+	const darwin = new Set(hostSkips(b, hostSkipList, 'darwin').filter((e) => !e.only).map((e) => e.suite));
+	const neutral = /** @type {Record<string, boolean>} */ (/** @type {any} */ (b).rendererNeutral || {});
+	/** @type {Map<string, string[]>} */
+	const pins = new Map();
+	for (const n of names) {
+		const why = [];
+		if (b.desk?.gpu?.includes(n)) why.push('gpu');
+		if (b.desk?.local?.includes(n)) why.push('local');
+		let src = '';
+		if (!n.startsWith('MOD:')) {
+			try {
+				src = fs.readFileSync(path.join(root, 'tests', 'e2e', `${n}.test.cjs`), 'utf8');
+			} catch {}
+		}
+		if (SPLIT_WEBGPU.test(src)) why.push('webgpu');
+		if (SPLIT_PERF_NAME.test(n) || SPLIT_PERF_SRC.test(src)) why.push('perf');
+		if (!neutral[n]) why.push('visual');
+		if (darwin.has(n)) why.push('host-skip:darwin');
+		if (why.length) pins.set(n, why);
+	}
+	return pins;
+}
+
+/**
+ * The split settings, or null without --split. Throws on a split it cannot run (only `pc,mac` exists, the Mac host unset).
+ * @param {string[]} argv @param {NodeJS.ProcessEnv} [env]
+ */
+function splitPlan(argv, env = process.env) {
+	const asked = opt(argv, '--split') ?? env.BATTERY_SPLIT;
+	if (!asked) return null;
+	if (asked.split(',').map((s) => s.trim()).sort().join(',') !== 'mac,pc') throw new Error(`--split ${asked}: the one split is pc,mac`);
+	const host = env.BATTERY_SPLIT_MAC_HOST || '';
+	if (!host) throw new Error('--split pc,mac needs BATTERY_SPLIT_MAC_HOST (the ssh host alias of the Mac, from local config)');
+	const workers = Number(opt(argv, '--mac-workers') ?? env.BATTERY_SPLIT_MAC_WORKERS ?? 6);
+	if (!Number.isInteger(workers) || workers < 1) throw new Error(`--mac-workers ${workers}: a whole number from 1`);
+	const dir = env.BATTERY_SPLIT_MAC_DIR || '.cache/theprototype-split';
+	if (path.isAbsolute(dir) || dir.split('/').includes('..')) throw new Error('BATTERY_SPLIT_MAC_DIR is relative to the Mac\'s HOME, without ..');
+	return { host, workers, dir, port: Number(env.BATTERY_SPLIT_MAC_PORT || 7600), sync: !argv.includes('--no-split-sync') };
+}
+
+/** per-host counts of a split run's results @param {DeskResult[]} results */
+function splitCounts(results) {
+	/** @type {Record<string, { suites: number, red: number, flaky: number, secs: number }>} */
+	const by = {};
+	for (const r of results) {
+		if (!r.host) continue;
+		const h = (by[r.host] ||= { suites: 0, red: 0, flaky: 0, secs: 0 });
+		h.suites++;
+		if (r.status === 'red') h.red++;
+		if (r.status === 'flaky') h.flaky++;
+		h.secs += (r.first?.secs || 0) + (r.retry?.secs || 0);
+	}
+	return by;
+}
+
+/** `hosts <run.json>...`: every red and flaky row with the host that ran it, for the A/B on that machine @param {string[]} argv */
+function hostsCmd(argv) {
+	const want = opt(argv, '--host');
+	const files = argv.filter((a, i) => !a.startsWith('--') && argv[i - 1] !== '--host');
+	for (const f of files) {
+		/** @type {DeskRun} */
+		const run = JSON.parse(fs.readFileSync(f, 'utf8'));
+		for (const r of run.results) {
+			if (r.status !== 'red' && r.status !== 'flaky') continue;
+			const h = r.host || 'pc';
+			if (want && h !== want) continue;
+			console.log(`${r.name}\t${h}\t${r.status}${r.retryHost && r.retryHost !== h ? `\tretry on ${r.retryHost}` : ''}`);
+		}
+	}
+}
+
 /** @param {string[]} argv */
 async function queueCmd(argv) {
 	const b = /** @type {DeskBattery} */ (load(opt(argv, '--battery')));
 	const root = path.resolve(opt(argv, '--root') || ROOT);
 	const nWorkers = Number(opt(argv, '--workers') || 2);
 	const firstPort = Number(opt(argv, '--port') || 5600);
-	const slotCmd = opt(argv, '--slot') ?? process.env.BATTERY_SLOT_CMD ?? DEFAULT_SLOT;
 	const tier = opt(argv, '--tier');
 	if (argv.includes('--compat')) throw new Error('--compat is a run, not a queue: the old builds it serves answer on this machine only (run --compat)');
 	if (argv.includes('--built-only')) process.env.BATTERY_TIER = 'built';
 	if (argv.includes('--production')) throw new Error('--production is a run, not a queue: a handful of suites against the live site (run --production)');
 	const { names: picked, sel, skipped, platform, leftBuilt, leftCompat } = pickSuites(b, argv, null);
-	if (argv.includes('--dry-run')) return dryRun('queue', longestFirst(b, picked), skipped, platform, leftBuilt);
+	const plan = slotPlan(b, picked, argv);
+	const { remoteOnly, slotCmd, ownSuites, ownWorkers, ownSlot } = plan;
+	const split = splitPlan(argv);
+	const pins = split ? splitPins(b, picked, root, loadHostSkip(argv)) : new Map();
+	if (argv.includes('--dry-run')) {
+		for (const l of slotLines(plan, nWorkers, firstPort)) console.log(l);
+		if (split) {
+			const secs = Object.fromEntries(deskEntries(b));
+			const sum = (/** @type {string[]} */ l) => Math.round(l.reduce((t, n) => t + (secs[n] ?? 300), 0) / 60);
+			const free = picked.filter((n) => !pins.has(n));
+			console.log(`split pc,mac: ${split.workers} mac worker(s) on ${split.host}:${split.port}.. (tree ~/${split.dir}/<name>/tree); pc only: ${pins.size} suites (~${sum([...pins.keys()])} suite-min), either host: ${free.length} (~${sum(free)} suite-min)`);
+			/** @type {Record<string, number>} */
+			const by = {};
+			for (const w of pins.values()) for (const k of w) by[k] = (by[k] || 0) + 1;
+			console.log(`  pinned to pc by: ${Object.entries(by).map(([k, v]) => `${k} ${v}`).join(', ')}`);
+			if (argv.includes('--list-pins')) for (const [n, w] of pins) console.log(`  pc-only ${n}: ${w.join(',')}`);
+		}
+		return dryRun('queue', longestFirst(b, picked), skipped, platform, leftBuilt);
+	}
 	const name = opt(argv, '--name') || (tier ? `t${tier}` : 'queue');
 	const out = path.resolve(opt(argv, '--out') || process.env.BATTERY_OUT || path.join(root, 'test-results', 'battery'));
 	fs.mkdirSync(path.join(out, 'logs'), { recursive: true });
@@ -1179,10 +1368,22 @@ async function queueCmd(argv) {
 		green.set(n, { name: n, status: 'gone', first: { rc: null, secs: 0, pass: 0, fail: 0, last: 'no such suite in this tree', fps: [] }, fps: [] });
 		say(`${n} rc=gone :: no such suite in this tree`);
 	}
-	const ownSuites = new Set(picked.filter((n) => b.desk?.local?.includes(n)));
-	const ownWorkers = slotCmd.trim() ? Number(opt(argv, '--local-workers') ?? (ownSuites.size ? 1 : 0)) : 0;
-	const ownSlot = opt(argv, '--local-slot') ?? process.env.BATTERY_LOCAL_SLOT_CMD ?? DEFAULT_LOCAL_SLOT;
-	const q = makeQueue(longestFirst(b, picked), green, retry, ownWorkers ? ownSuites : new Set());
+	if (remoteOnly) say(`[battery] remote-only host: ${nWorkers} worker(s) wait for a remote or pc slot${plan.dropped ? `; ${plan.dropped} local worker(s) not started` : ''}`);
+	const macBase = split ? `${split.dir}/${name}` : '';
+	if (split && !/^[\w.-]+$/.test(name)) throw new Error(`--split: the run name '${name}' names a folder on the Mac: letters, digits, . _ - only`);
+	if (split) {
+		const pinFile = path.join(out, `${name}.split.json`);
+		fs.writeFileSync(pinFile, JSON.stringify({ host: 'mac', workers: split.workers, pcOnly: Object.fromEntries(pins) }, null, 1));
+		say(`[battery] split pc,mac: ${split.workers} mac worker(s); ${pins.size} of ${picked.length} suites pc only (${pinFile})`);
+		if (split.sync) {
+			say(`[battery] split: mirroring the tree and its inputs to the Mac (~/${macBase})`);
+			const r = require('child_process').spawnSync('bash', [path.join(ROOT, 'scripts', 'ci', 'mac-desk', 'split-sync.sh'), root, split.host, macBase, commit], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
+			fs.writeFileSync(path.join(out, `${name}.split-sync.log`), (r.stdout || '') + (r.stderr || ''));
+			if (r.status !== 0) throw new Error(`split-sync.sh rc=${r.status}: see ${path.join(out, `${name}.split-sync.log`)} (the pc-only queue runs without --split)`);
+		}
+	}
+	const macWorker = (/** @type {string} */ w) => /^m\d+$/.test(w);
+	const q = makeQueue(longestFirst(b, picked), green, retry, ownWorkers ? ownSuites : new Set(), split ? { of: (w) => (macWorker(w) ? 'mac' : 'pc'), pinned: new Set(pins.keys()) } : undefined);
 	const token = require('crypto').randomBytes(12).toString('hex');
 	/** @type {Record<string, string>} worker -> what its slot is */
 	const slots = {};
@@ -1235,9 +1436,10 @@ async function queueCmd(argv) {
 				if (r) {
 					fs.appendFileSync(journal, JSON.stringify({ t: new Date().toISOString(), tree, desk, commit, name: m.name, kind, worker: m.worker, slot: slots[m.worker], attempt: a }) + '\n');
 					(ranOn[m.name] ||= {})[kind] = slots[m.worker] || `worker-${m.worker}`;
-					if (kind === 'retry') say(`retry ${line(m.name, a)}${attemptOk(a) ? (a.skip ? ' -> SKIP' : ' -> FLAKY') : ''}`);
+					const on = split ? ` [${macWorker(m.worker) ? 'mac' : 'pc'}]` : '';
+					if (kind === 'retry') say(`retry ${line(m.name, a)}${attemptOk(a) ? (a.skip ? ' -> SKIP' : ' -> FLAKY') : ''}${on}`);
 					else {
-						say(line(m.name, a));
+						say(line(m.name, a) + on);
 						for (const f of a.fps) fs.appendFileSync(sumFile, `    ${f.split(' :: ')[1]}\n`);
 					}
 				}
@@ -1258,13 +1460,14 @@ async function queueCmd(argv) {
 	let respawning = 0;
 	/** @param {number} i @param {number} tries */
 	const start = (i, tries) => {
+		if (split && i > nWorkers + ownWorkers) return startMac(i - nWorkers - ownWorkers, i, tries);
 		const dir = workerTree(i);
 		const port = firstPort + i - 1;
 		const worker = `w${i}`;
 		const log = fs.openSync(path.join(out, `${name}.worker-${i}.log`), 'a');
 		const own = i > nWorkers;
 		const prefix = (own ? ownSlot : slotCmd).split(/\s+/).filter(Boolean).map((t) => t.replace('{dir}', dir).replace('{port}', String(port)));
-		const cmd = [...prefix, 'node', path.join(dir, 'scripts', 'ci', 'battery-desk.cjs'), 'queue-worker', '--queue', base, '--id', worker, '--root', dir, ...(own ? ['--own'] : [])];
+		const cmd = [...prefix, 'node', path.join(dir, 'scripts', 'ci', 'battery-desk.cjs'), 'queue-worker', '--queue', base, '--id', worker, '--root', dir, ...(own ? ['--own'] : []), ...(remoteOnly && !own ? ['--remote-only'] : [])];
 		/** @type {NodeJS.ProcessEnv} */
 		const env = { ...process.env, APP_URL: (process.env.APP_URL || '').replace(/:\d+\//, `:${port}/`), BATTERY_COMMIT: commit };
 		if (own) Object.assign(env, { E2E_PC: '', E2E_REMOTE: '' });
@@ -1300,6 +1503,42 @@ async function queueCmd(argv) {
 		kid.on('exit', gone);
 		kid.on('error', () => gone(127));
 	};
+	/** a Mac worker: ssh with a reverse tunnel to this queue, split-worker.sh there (its stdin is its lifeline) @param {number} k @param {number} i @param {number} tries */
+	const startMac = (k, i, tries) => {
+		if (!split) return;
+		const worker = `m${k}`;
+		const tport = split.port + 50 + k;
+		const log = fs.openSync(path.join(out, `${name}.worker-${worker}.log`), 'a');
+		const cmd = ['ssh', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=30', '-o', 'ServerAliveCountMax=6', '-R', `127.0.0.1:${tport}:127.0.0.1:${addr.port}`, split.host, 'bash', `${macBase}/tree/scripts/ci/mac-desk/split-worker.sh`, macBase, worker, String(split.port + k - 1), `http://127.0.0.1:${tport}/${token}`, String(split.workers), commit];
+		const kid = spawn(cmd[0], cmd.slice(1), { cwd: root, stdio: ['pipe', log, log], detached: true });
+		kids.set(i, kid);
+		const gone = (/** @type {number|null} */ code) => {
+			fs.closeSync(log);
+			kids.delete(i);
+			if (finishing) return;
+			const back = q.gone(worker);
+			if (back) say(`[battery] worker ${worker} gone (rc=${code}) while running ${back.name}: ${back.requeued ? 'back in the list' : 'lost twice, counted red'}`);
+			settle();
+			if (q.finished()) return;
+			if (code === 0) {
+				if (!kids.size && !respawning) stop?.();
+				return;
+			}
+			if (tries < RESPAWNS) {
+				say(`[battery] worker ${worker} (mac) ended rc=${code} with ${q.left()} suite(s) left: a new one in ${RESPAWN_S} s`);
+				respawning++;
+				setTimeout(() => {
+					respawning--;
+					if (!finishing) startMac(k, i, tries + 1);
+				}, RESPAWN_S * 1000);
+			} else {
+				say(`[battery] worker ${worker} (mac) ended rc=${code}, ${RESPAWNS} times over: the pc workers take its suites`);
+				if (!kids.size && !respawning) stop?.();
+			}
+		};
+		kid.on('exit', gone);
+		kid.on('error', () => gone(127));
+	};
 	const lease = setInterval(() => {
 		for (const [w, b2] of q.busy) {
 			if (Date.now() - (lastHeard.get(w) || b2.since) > LEASE_MS) {
@@ -1328,6 +1567,7 @@ async function queueCmd(argv) {
 			linkTree(root, workerTree(i));
 			start(i, 0);
 		}
+		if (split) for (let k = 1; k <= split.workers; k++) start(nWorkers + ownWorkers + k, 0);
 		await ended;
 	}
 	finishing = true;
@@ -1348,8 +1588,10 @@ async function queueCmd(argv) {
 	const all = [...ran, ...skipped.map((s) => hostSkipResult(s, platform))];
 	const slotList = [...new Set(Object.values(slots))].join(',') || '-';
 	/** @type {DeskRun} */
-	const rec = { name, root, commit, sha, dirty, tree, desk, slot: `queue:${slotList}`, started, secs: Math.round((Date.now() - t0) / 1000), results: all, ...(skipped.length ? { hostSkip: { platform, suites: skipped } } : {}), ...(leftBuilt.length ? { builtLeft: leftBuilt } : {}), ...(leftCompat.length ? { compatLeft: leftCompat } : {}), sectionsNotRun: notRunOf(all).length, pass: passOf(argv) };
+	const rec = { name, root, commit, sha, dirty, tree, desk, slot: `queue:${slotList}`, started, secs: Math.round((Date.now() - t0) / 1000), results: all, ...(skipped.length ? { hostSkip: { platform, suites: skipped } } : {}), ...(leftBuilt.length ? { builtLeft: leftBuilt } : {}), ...(leftCompat.length ? { compatLeft: leftCompat } : {}), sectionsNotRun: notRunOf(all).length, pass: passOf(argv), ...(split ? { split: { hosts: Object.fromEntries(Object.entries(splitCounts(ran)).map(([h, c]) => [h, c.suites])), pinned: { pc: [...pins.keys()] } } } : {}) };
 	if (!argv.includes('--keep-trees')) for (let i = 1; i <= nWorkers + ownWorkers; i++) fs.rmSync(workerTree(i), { recursive: true, force: true });
+	// the Mac workers' trees: their own exit trap does not run when the tunnel's ssh is stopped under them (measured on the first split run)
+	if (split && !argv.includes('--keep-trees')) require('child_process').spawnSync('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', split.host, `rm -rf ${macBase}/w-m*`], { stdio: 'ignore', timeout: 300000 });
 	if (!complete) fs.writeFileSync(path.join(out, `${name}.partial`), JSON.stringify(rec, null, 1));
 	else {
 		fs.rmSync(path.join(out, `${name}.partial`), { force: true });
@@ -1367,7 +1609,9 @@ async function queueCmd(argv) {
 	const sk = skips.length ? `, ${skips.length} skip (${skips.map((r) => r.name).join(' ')})` : '';
 	const snr = rec.sectionsNotRun ?? 0;
 	const gate = sectionsGate(gateRuns(out, rec));
-	const summary = `${head} ${name} @${commit} queue x${nWorkers} (${slotList}): ${all.length} suites, ${n('pass')} green, ${n('flaky')} flaky, ${reds.length} red${reds.length ? ` (${reds.join(' ')})` : ''}, ${n('gone')} gone${hs}${sk}${snr ? `, sections not run: ${snr}` : ''}, ${Math.round(rec.secs / 60)} min${vs} -> ${path.join(out, `${name}.${complete ? 'json' : 'partial'}`)} · ${gate.line}`;
+	const sc = split ? splitCounts(ran) : {};
+	const splitText = split ? ` · split: ${Object.entries(sc).map(([h, c]) => `${h} ${c.suites} (${c.red} red, ${c.flaky} flaky, ${Math.round(c.secs / 60)} suite-min)`).join(', ')}` : '';
+	const summary = `${head} ${name} @${commit} queue x${nWorkers}${split ? `+${split.workers} mac` : ''} (${slotList}): ${all.length} suites, ${n('pass')} green, ${n('flaky')} flaky, ${reds.length} red${reds.length ? ` (${reds.join(' ')})` : ''}, ${n('gone')} gone${hs}${sk}${snr ? `, sections not run: ${snr}` : ''}, ${Math.round(rec.secs / 60)} min${vs} -> ${path.join(out, `${name}.${complete ? 'json' : 'partial'}`)}${splitText} · ${gate.line}`;
 	for (const l of hostLines(platform, skipped)) say(l);
 	if (leftBuilt.length) say(builtLine(leftBuilt));
 	if (leftCompat.length) say(compatLine(leftCompat));
@@ -1390,6 +1634,11 @@ async function queueWorker(argv) {
 	// the machine as well: a whole-run slot on another host reads as `local` from inside (its own slot lock there)
 	const kind = process.env.E2E_SLOT_PC ? `pc:${process.env.E2E_SLOT_PC}` : process.env.E2E_SLOT_REMOTE ? 'remote' : process.env.E2E_SLOT ? 'local' : 'none';
 	const slot = `${kind}@${os.hostname()}`;
+	// the queue host's rule, asked again where the browser would start: a wrapper or an old e2e-slot may not keep it
+	if (argv.includes('--remote-only') && !onGpuSlot()) {
+		console.log(`${REFUSED} (worker ${worker} on ${slot})`);
+		process.exit(97);
+	}
 	const logs = path.join(root, 'test-results', 'queue-worker');
 	fs.mkdirSync(logs, { recursive: true });
 	for (const sig of /** @type {NodeJS.Signals[]} */ (['SIGTERM', 'SIGINT', 'SIGHUP'])) {
@@ -1508,7 +1757,9 @@ function baselineSave(tag, dirs) {
 			// a baseline remembers EVERY check it saw red, on either attempt: a flaky check on the tag is
 			// a known one on the union too
 			const fps = [...new Set([...s.first.fps, ...(s.retry?.fps || [])])].sort();
-			bl.suites[s.name] = { status: s.status, fps };
+			// 20-test-tidy (TEST-26): how many sections this suite left to another tier, so `diff` can compare the count
+			const notRun = ((s.retry ?? s.first)?.notRun ?? []).length;
+			bl.suites[s.name] = { status: s.status, fps, ...(notRun ? { notRun } : {}) };
 		}
 	}
 	const dir = path.join(STATE, 'baselines');
@@ -1572,6 +1823,35 @@ function classify(bl, runs) {
 	return out;
 }
 
+/**
+ * The HOLES of a set of runs against a baseline (20-test-tidy, TEST-26): a suite that stopped on FIXTURE MISSING ran
+ * no check, and a SECTION NOT RUN is a part of a suite this run did not make. `classify` files a fixture that is
+ * missing on both sides under "pre-existing", which reads as "the same checks are red"; no check ran at all. So the
+ * count is said on a line of its own, beside the baseline's, and it gates one way: MORE suites without their fixture
+ * than the baseline is red (rc 1). Sections are counted and compared, not gated here: sectionsGate already demands
+ * that each one ran in a tier, and a lane may add one. A baseline saved before 1.98 holds no section counts. Pure.
+ * @param {Baseline} bl @param {DeskRun[]} runs
+ * @returns {{ fixture: string[], baseFixture: string[], newFixture: string[], sections: number, baseSections: number|null, line: string, red: boolean }}
+ */
+function holesOf(bl, runs) {
+	// helpers.fixtureMissing prints `FIXTURE MISSING <what>` then `1 FAILURES (the suite ran no check: ...)` and exits 2;
+	// the fingerprint of such a run is its last line (fingerprints), so both wordings are read
+	const missing = (/** @type {string[]} */ fps) => fps.some((f) => /\bFIXTURE MISSING\b|the suite ran no check: nothing was proved/.test(f));
+	const fixture = [...new Set(runs.flatMap((r) => r.results.filter((s) => missing([...(s.first?.fps ?? []), ...(s.retry?.fps ?? [])]) && !attemptOk(s.retry ?? s.first)).map((s) => s.name)))].sort();
+	const baseFixture = Object.keys(bl.suites).filter((n) => missing(bl.suites[n].fps ?? [])).sort();
+	const newFixture = fixture.filter((n) => !baseFixture.includes(n));
+	const sections = notRunOf(runs.flatMap((r) => r.results)).length;
+	const recorded = Object.values(bl.suites).some((s) => typeof s.notRun === 'number');
+	const baseSections = recorded ? Object.values(bl.suites).reduce((n, s) => n + (s.notRun ?? 0), 0) : null;
+	const red = fixture.length > baseFixture.length;
+	const line =
+		`holes: ${fixture.length} suite(s) FIXTURE MISSING (baseline ${baseFixture.length})${fixture.length ? `: ${fixture.join(' ')}` : ''}` +
+		`${newFixture.length ? `; not missing on the baseline: ${newFixture.join(' ')}` : ''}` +
+		`; ${sections} section(s) not run (baseline ${baseSections === null ? 'not recorded' : baseSections})` +
+		`${red ? ' -- RED: more suites ran no check than on the baseline' : ''}`;
+	return { fixture, baseFixture, newFixture, sections, baseSections, line, red };
+}
+
 /** @param {string[]} argv */
 function diff(argv) {
 	const named = opt(argv, '--baseline');
@@ -1598,7 +1878,9 @@ function diff(argv) {
 		console.log(`  NEW ${f.name} — ${f.why}`);
 		for (const fp of f.fps) console.log(`      ${fp.split(' :: ')[1]}`);
 	}
-	process.exit(c.fresh.length ? 1 : 0);
+	const holes = holesOf(bl, runs);
+	if (holes.fixture.length || holes.baseFixture.length || holes.sections || holes.baseSections) console.log(`  ${holes.line}`);
+	process.exit(c.fresh.length || holes.red ? 1 : 0);
 }
 
 /** @param {string[]} argv */
@@ -2184,6 +2466,10 @@ if (require.main === module) {
 		else if (cmd === 'evidence') run(['--evidence', '--name', 'evidence', ...argv]).catch(refuse);
 		else if (cmd === 'queue') queueCmd(argv).catch(refuse);
 		else if (cmd === 'queue-worker') queueWorker(argv);
+		// split: the reds and flakes of a run with the host that ran each (an A/B runs there)
+		else if (cmd === 'hosts') hostsCmd(argv);
+		// split-worker.sh on the Mac: its worker tree, hard links of the mirrored tree as a pc worker's are
+		else if (cmd === 'link-tree' && argv[0] && argv[1]) linkTree(path.resolve(argv[0]), path.resolve(argv[1]));
 		else if (cmd === 'baseline' && argv[0] === 'save' && argv[1]) baselineSave(argv[1], argv.slice(2));
 		else if (cmd === 'diff') diff(argv);
 		else if (cmd === 'flakes') flakes(argv);
@@ -2223,4 +2509,4 @@ if (require.main === module) {
 	}
 }
 
-module.exports = { evidencePlan, compatEnv, compatTags, runTiersOf, notRunOf, sectionsRan, sectionsGate, passOf, compatLine, identityOf, ownChanges, runKey, oneTree, deskId, buildId, keyText, skipOf, statusOf, skipLine, builtSkipsRed, builtSkipLine, servePortUrl, builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, pickSuites, hostSkips, hostSkipLine, hostLines, hostOnlyLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };
+module.exports = { slotPlan, slotLines, splitPins, splitPlan, splitCounts, evidencePlan, compatEnv, compatTags, runTiersOf, notRunOf, sectionsRan, sectionsGate, passOf, compatLine, identityOf, ownChanges, runKey, oneTree, deskId, buildId, keyText, skipOf, statusOf, skipLine, builtSkipsRed, builtSkipLine, servePortUrl, builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, holesOf, coverage, e2eFiles, deskEntries, half, pickSuites, hostPlatform, hostSkips, hostSkipLine, hostLines, hostOnlyLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };

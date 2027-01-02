@@ -72,13 +72,54 @@ const V = {
 	dealt: 'twDealt' // the round the pieces were dealt for
 };
 
+// what the nodes in `provides` call: filled by register(), which runs right after core reads the list
+/** @type {Record<string, any>} */
+const live = {};
+
 export default {
 	id: 'towers',
 	name: 'Towers',
 	version: '2.0.0',
 	description:
-		'The Towers game: twelve levels of stacking with different shapes, limited reach, jumping, wind and a wobbling plate — stars and unlocks saved on this device.',
+		'The Towers game: twelve levels of stacking with different shapes, limited reach, jumping, wind and a wobbling plate. Stars and unlocks saved on this device.',
 
+	sdk: 2,
+	// the nodes this module adds; their run-time parts are set on `live` in register()
+	provides: {
+		nodes: [
+			{
+				type: 'towersinfo',
+				group: 'Towers',
+				label: 'Towers info',
+				def: {
+					outputs: { out: { id: 'out', type: 'any' } },
+					params: { read: 'title', level: 1 },
+					controls: [
+						{ key: 'read', kind: 'select', options: ['title', 'goalText', 'goal', 'height', 'progress', 'pieces', 'clock', 'hold', 'rule', 'result', 'resultStars', 'resultLine', 'resultBest', 'bestTower', 'levelName', 'levelStars', 'menuLine', 'menuHint', 'menuHintVr'] },
+						{ key: 'level', kind: 'range', min: 1, max: LEVELS.length, step: 1 }
+					],
+					// an EMPTY string would reach HUD Text as an empty format, which prints the value ("0"); a space draws nothing
+					eval: (/** @type {any} */ _inputs, /** @type {any} */ params) => {
+						const out = live.info?.(params);
+						return { out: out === '' ? ' ' : out };
+					}
+				}
+			},
+			{
+				type: 'towerswobble',
+				group: 'Towers',
+				label: 'Towers wobble',
+				def: {
+					params: { amplitude: 0.07, period: 3.4 },
+					controls: [
+						{ key: 'amplitude', kind: 'range', min: 0, max: 0.2, step: 0.01 },
+						{ key: 'period', kind: 'range', min: 1, max: 10, step: 0.1 }
+					],
+					run: (/** @type {any} */ _inputs, /** @type {any} */ params, /** @type {any} */ { object, base, time }) => live.towerswobble?.(object, base, params, time)
+				}
+			}
+		]
+	},
 	/** @param {any} api */
 	register(api) {
 		// ---- primed core internals (see the header) -----------------------------------------
@@ -456,7 +497,7 @@ export default {
 				const next = nextLevelId(level);
 				if (next && isUnlocked(prog(), next)) return startLevel(next);
 				if (!next) {
-					api.announce('That was the last level', { sub: 'Every level is yours — try for three stars', ms: 2400, color: '#ffd45e' });
+					api.announce('That was the last level', { sub: 'Every level is yours. Try for three stars', ms: 2400, color: '#ffd45e' });
 					return toMenu();
 				}
 				api.announce('Level ' + next + ' is locked', { sub: 'Win this level to open it', ms: 2200, color: '#ffb86b' });
@@ -575,6 +616,15 @@ export default {
 				const l = levelById(Number(data?.level) || 0);
 				return l ? l.id + ' · ' + l.name : '';
 			}
+			// the start menu's control lines are read on THIS device (display only): a touch screen is told its
+			// thumbs, never keys or a headset button; a desktop gets the keyboard line and the VR line
+			if (read === 'menuHint' || read === 'menuHintVr') {
+				const touchScreen = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+				if (read === 'menuHintVr') return touchScreen ? '' : 'VR: grip grabs a piece · left stick walks · A jumps · Y switches to Edit';
+				return touchScreen
+					? 'Touch: left thumb walks · drag on the right to look · Jump jumps · hold Grab to carry a piece'
+					: 'Desktop: hold click to grab · wheel pushes/pulls · WASD walk · Space jumps · P pause';
+			}
 			if (read === 'menuLine') return 'Stars earned: ' + totalStars(prog()) + ' / ' + LEVELS.length * 3;
 			if (!level) return read === 'progress' || read === 'height' || read === 'goal' ? 0 : '';
 			const goal = goalHeight(level);
@@ -605,14 +655,14 @@ export default {
 					return n > 0 ? 'Hold steady… ' + n : '';
 				}
 				case 'rule':
-					return level.rule ?? 'Reach is limited to your arm — carry pieces close. Jump: Space / A.';
+					return level.rule ?? 'Reach is limited to your arm. Carry pieces close. Jump: Space / A.';
 				case 'result':
 					return verdictTitle(statusName(v(V.status)));
 				case 'resultStars':
 					return v(V.status) === STATUS.won ? starsText(v(V.stars)) : '☆☆☆';
 				case 'resultLine': {
 					if (v(V.status) !== STATUS.won) {
-						const why = { time: 'The clock ran out.', fell: 'It came down — build wider at the bottom.', lost: 'Too many pieces fell outside the yard.', star: 'The star fell outside the yard.' }[statusName(v(V.status))] ?? '';
+						const why = { time: 'The clock ran out.', fell: 'It came down. Build wider at the bottom.', lost: 'Too many pieces fell outside the yard.', star: 'The star fell outside the yard.' }[statusName(v(V.status))] ?? '';
 						return why + '  Best tower ' + (v(V.peak) / 100).toFixed(1) + ' m.';
 					}
 					return 'Time ' + formatTime(v(V.time) / 10) + ' (par ' + formatTime(level.par.time) + ')   ·   ' + v(V.used) + ' pieces (par ' + level.par.pieces + ')';
@@ -632,17 +682,10 @@ export default {
 		};
 		// an EMPTY string would reach HUD Text as an empty format, which prints the value ("0");
 		// a space draws nothing and the VR overlay drops whitespace-only lines
-		api.registerValueNode(
-			'towersinfo',
-			(/** @type {any} */ data) => {
-				const out = info(data);
-				return out === '' ? ' ' : out;
-			},
-			{ vtype: 'any' }
-		);
+		live.info = info;
 
 		// ---- the wobble plate: a module effect, so the runtime makes it KINEMATIC -------------
-		api.registerEffect('towerswobble', (/** @type {any} */ object, /** @type {any} */ base, /** @type {any} */ data, /** @type {number} */ time) => {
+		live.towerswobble = (/** @type {any} */ object, /** @type {any} */ base, /** @type {any} */ data, /** @type {number} */ time) => {
 			const level = currentLevel();
 			const on = level?.zone === 'wobble' && game()?.state === 'playing';
 			const amp = on ? Number(data?.amplitude ?? 0.07) || 0 : 0;
@@ -651,31 +694,8 @@ export default {
 			const rot = base?.rot ?? [0, 0, 0];
 			object.rotation.x = rot[0] + amp * Math.sin((2 * Math.PI * time) / period);
 			object.rotation.z = rot[2] + amp * 0.7 * Math.sin((2 * Math.PI * time) / (period * 1.37) + 1.1);
-		});
+		};
 
-		api.registerNodeGroup({
-			group: 'Towers',
-			items: [
-				{
-					type: 'towersinfo',
-					label: 'Towers info',
-					defaults: { read: 'title', level: 1 },
-					params: [
-						{ key: 'read', kind: 'select', options: ['title', 'goalText', 'goal', 'height', 'progress', 'pieces', 'clock', 'hold', 'rule', 'result', 'resultStars', 'resultLine', 'resultBest', 'bestTower', 'levelName', 'levelStars', 'menuLine'] },
-						{ key: 'level', kind: 'range', min: 1, max: LEVELS.length, step: 1 }
-					]
-				},
-				{
-					type: 'towerswobble',
-					label: 'Towers wobble',
-					defaults: { amplitude: 0.07, period: 3.4 },
-					params: [
-						{ key: 'amplitude', kind: 'range', min: 0, max: 0.2, step: 0.01 },
-						{ key: 'period', kind: 'range', min: 1, max: 10, step: 0.1 }
-					]
-				}
-			]
-		});
 
 		// ---- the levels: kit.levels (the table, unlocks, stars, the K3 picker) -----------------
 		/** Towers' saved row: the most stars, the fastest time, the fewest pieces; a loss changes

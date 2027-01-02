@@ -2,7 +2,7 @@
 //
 // A stroke draws onto an offscreen canvas that becomes the material's live map,
 // streams throttled `uvpaint` segments so peers watch it happen, and COMMITS the
-// finished image through the existing replicated `objectParameters`/`map` path —
+// finished image through the existing replicated `objectparams`/`map` path —
 // so persistence and undo come free and there is no new history kind.
 const h = require('./helpers.cjs');
 

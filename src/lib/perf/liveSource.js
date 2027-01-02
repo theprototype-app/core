@@ -33,6 +33,7 @@ import { sameRoomOrUnknown } from '../peerScenes';
 import { registerPerfContext } from './perfMarks.js';
 import { setLiveTap, onPerfEvent, onPerfCapture, currentMeta, ringClock, ringNow, lightWindow, recordingInfo, perfState, startRecording, captureOnce } from './recorder.js';
 import { LIVE_BATCH_MS, LIVE_BACKFILL_MS, MAX_BATCH_FRAMES, MAX_BATCH_EVENTS, CPU_COLS, packFrames, trimCapture } from './liveWire.js';
+import { sendToPeer } from '../wire/send.js';
 
 /** frames held between two batches (a hidden tab's backlog past this is dropped and counted) */
 const CAP = 2048;
@@ -204,7 +205,7 @@ function sendTo(peerId, payload) {
 	if (!conn) return false;
 	if (!conn.open) return true; // opening, or a blip: keep the watcher, skip this batch
 	try {
-		conn.send(payload);
+		sendToPeer(conn, payload);
 		return true;
 	} catch {
 		return false;

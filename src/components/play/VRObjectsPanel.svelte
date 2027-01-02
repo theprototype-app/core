@@ -5,9 +5,9 @@
 	// @ts-ignore - the Text typing re-exports a const enum that clashes with verbatimModuleSyntax
 	import { Text } from '@threlte/extras'
 	import { vrObjectsPanelOpen, vrMenuHand, objectsGroup, lockedObjects, selectedObject } from '../../stores/sceneStore'
-	import { vrHovered, vrPanelGroup, vrPanelCursor, vrPanelCursorAction, vrPanelExpanded, flattenPanelRows, controllerIndexFor } from '$lib/vrControls'
-	import { applyWindowPose } from '$lib/vrWindowPoses'
-	import { menuPoseFromController } from '$lib/vrRadialMenu'
+	import { vrHovered, vrPanelGroup, vrPanelCursor, vrPanelCursorAction, vrPanelExpanded, flattenPanelRows, controllerIndexFor } from '$lib/vr/vrControls'
+	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
+	import { menuPoseFromController } from '$lib/vr/vrRadialMenu'
 	import { peerColor } from '$lib/lockControl'
 
 	// Native VR objects panel (101, quiz: no HTMLMesh): a floating plate above
@@ -109,7 +109,7 @@
 		<!-- backdrop -->
 		<T.Mesh position={[0, 0, -0.004]}>
 			<T.PlaneGeometry args={[WIDTH + 0.02, panelHeight + 0.045]} />
-			<T.MeshBasicMaterial color="#11151c" transparent opacity={0.88} side={THREE.DoubleSide} />
+			<T.MeshBasicMaterial color="#11151c" transparent forceSinglePass opacity={0.88} side={THREE.DoubleSide} />
 		</T.Mesh>
 		<Text
 			text={`Objects (${topLevel.length})${maxScroll ? ` · stick ↕ ${start + 1}-${Math.min(visibleRows.length, start + ROWS)}` : ''}`}
@@ -130,7 +130,7 @@
 							: $selectedObject?.uuid === row.uuid
 								? '#2f81f7'
 								: '#242a34'}
-					transparent
+					transparent forceSinglePass
 					opacity={0.95}
 					side={THREE.DoubleSide}
 				/>
@@ -175,7 +175,7 @@
 		{#if maxScroll > 0}
 			<T.Mesh position={[WIDTH / 2 + 0.006, 0, 0.001]}>
 				<T.PlaneGeometry args={[0.004, panelHeight]} />
-				<T.MeshBasicMaterial color="#2a2f38" transparent opacity={0.7} side={THREE.DoubleSide} />
+				<T.MeshBasicMaterial color="#2a2f38" transparent forceSinglePass opacity={0.7} side={THREE.DoubleSide} />
 			</T.Mesh>
 			<T.Mesh position={[WIDTH / 2 + 0.006, thumbY, 0.002]}>
 				<T.PlaneGeometry args={[0.004, thumbH]} />
@@ -187,7 +187,7 @@
 			<T.CircleGeometry args={[0.014, 24]} />
 			<T.MeshBasicMaterial
 				color={$vrHovered === 'panel:close' ? '#ff4000' : '#39404d'}
-				transparent
+				transparent forceSinglePass
 				opacity={0.95}
 				side={THREE.DoubleSide}
 			/>

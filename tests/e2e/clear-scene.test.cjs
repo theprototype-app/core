@@ -101,7 +101,7 @@ h.run(async () => {
 	await A.page.waitForTimeout(300);
 	// the toast card, not the a11y live region that mirrors its text (e3edaee5)
 	h.check(
-		await h.toastShown(A.page, /View-only — ask an editor to clear the scene/),
+		await h.toastShown(A.page, /View-only\. Ask an editor to clear the scene/),
 		'viewer gets the view-only toast'
 	);
 	h.check(

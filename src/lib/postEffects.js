@@ -3,7 +3,6 @@ import {
 	BloomEffect,
 	BrightnessContrastEffect,
 	ChromaticAberrationEffect,
-	DepthOfFieldEffect,
 	DotScreenEffect,
 	EffectPass,
 	HueSaturationEffect,
@@ -21,21 +20,28 @@ import {
 	VignetteEffect,
 	VignetteTechnique
 } from 'postprocessing';
-import { registerPostEffect, postEffectDef, planPostStack } from './scenePost';
+import { registerPostEffect, postEffectDef, planPostStack, postStackFor } from './scenePost';
 import { lutAffine } from './xrLookCore.js';
 // 98 P4: lens flare, god rays, volumetric fog (registered by side effect, own passes each)
 import { currentFinishTier } from './post/finishEffects.js';
 import { scaleProEffects } from './post/proPresetsCore.js';
 import { aoTierSettings } from './post/finishCore.js';
+import { floorColour } from './post/colourFloor.js';
+// 77 L1: the film look — the lens on the camera you look through, its focus pull, the matte,
+// and the look params a sequencer property track may pose (lookProps). boot-diet-195: its per-frame
+// code is the lazy filmLookFrame module; only the camera the chain looks through stays here.
+import { lookCameraUuid } from './filmLook';
+import { LENS_DEFAULTS } from './filmLookCore';
 // L5: a LUT is an Explorer ASSET, so it must ride the content-hash push/pull or a
 // peer (and every late joiner) grades with a missing texture — golden rule 9.
 import { itemByHash, itemBlob, explorerItems } from './explorer';
 import { requestAsset } from './assetShare';
 import { get, writable } from 'svelte/store';
-import { cameraPreview } from './cameraPreview';
-import { objectsGroup, isLocked } from '../stores/sceneStore';
+import { isLocked } from '../stores/sceneStore';
 import { TRAAPass } from './post/traaPass.js';
 import { traaActive } from './post/traaCore.js';
+import { fixHalfResTargets, spareHair } from './n8aoHalfRes.js';
+import { fine } from './render/view.js';
 
 // 102-boot-diet-2 (Row 2): N8AO (~75 KB gz, most of it an inlined noise texture) loads ON DEMAND -- it was on
 // the boot of both pages, and a phone (shaded by default), a player with AO off and every page before its post
@@ -44,6 +50,7 @@ import { traaActive } from './post/traaCore.js';
 // (the warm-up already keeps the first 10 frames without post), and the AO entry's `make` calls it too.
 /** @type {any} */
 let N8AOPostPass = null;
+
 /** @type {Promise<any> | null} */
 let n8aoLoading = null;
 /** true once the N8AO pass class is loaded */
@@ -65,6 +72,40 @@ export function loadN8ao() {
 		}
 	);
 	return n8aoLoading;
+}
+
+// boot-diet-195: the FILM LOOK's per-frame code (the DOF lens and focus pull, the letterbox matte, the posed
+// look params: filmLookFrame + filmLookCore + lookProps) is a lazy module, off the boot of both pages. It loads
+// when any look document holds a dof or letterbox entry (Outline asks), or when a compile meets one.
+// `filmLookState`: 0 not loaded, 1 loaded, -1 the load failed (the chain then builds without those entries).
+/** @type {any} */
+let film = null;
+/** @type {Promise<any>|null} */
+let filmLoading = null;
+export const filmLookState = writable(0);
+/** the post kinds that need the film-look module */
+export const FILM_LOOK_KINDS = ['dof', 'letterbox'];
+/** start (or join) the film-look load; a failure is logged and retried on the next ask */
+export function loadFilmLook() {
+	if (film) return Promise.resolve(film);
+	filmLoading ??= import('./post/filmLookFrame.js').then(
+		(m) => {
+			film = m;
+			filmLookState.set(1);
+			return m;
+		},
+		(error) => {
+			filmLoading = null;
+			filmLookState.set(-1);
+			console.warn('[post] could not load the film look', error);
+			throw error;
+		}
+	);
+	return filmLoading;
+}
+/** does any of these post entries need the film-look module? @param {any[]|null|undefined} entries */
+export function needsFilmLook(entries) {
+	return !!entries?.some((entry) => !!entry && FILM_LOOK_KINDS.includes(entry.kind));
 }
 
 // L1 — the built-in post effects and the COMPILER.
@@ -210,7 +251,7 @@ registerPostEffect('ao', {
 				{ value: 'high', label: 'High' }
 			] },
 		{ key: 'halfRes', label: 'Half resolution', type: 'select', default: 'auto',
-			hint: 'Renders AO at half size — much cheaper, slightly softer.',
+			hint: 'Renders AO at half size. Much cheaper, slightly softer.',
 			options: [
 				{ value: 'auto', label: 'Auto (follow device)' },
 				{ value: 'on', label: 'On' },
@@ -223,9 +264,9 @@ registerPostEffect('ao', {
 			void loadN8ao().catch(() => {});
 			return null;
 		}
-		const pass = new N8AOPostPass(ctx.scene, ctx.camera, ctx.width, ctx.height);
+		const pass = spareHair(fixHalfResTargets(new N8AOPostPass(ctx.scene, ctx.camera, ctx.width, ctx.height)), fine);
 		pass.configuration.aoRadius = num(params.aoRadius, 1.5);
-		pass.configuration.intensity = num(params.intensity, 2.5);
+		pass.configuration.intensity = pass.tpIntensity = num(params.intensity, 2.5);
 		pass.configuration.distanceFalloff = num(params.distanceFalloff, 1.0);
 		// B2/HiDPI: the pass must be sized to the PHYSICAL drawing buffer, which the
 		// ctx carries — the logical CSS size under-sizes the buffer and its output is
@@ -233,6 +274,13 @@ registerPostEffect('ao', {
 		pass.setSize(Math.round(ctx.width * ctx.dpr), Math.round(ctx.height * ctx.dpr));
 		applyAoQuality(pass, params, ctx.prefs ?? {});
 		return pass;
+	},
+	// it reads one depth a pixel: hairs and blades a pixel wide come out as dots. They have their own depth, so it steps back for them
+	tick: (pass) => {
+		const to = fine.samples ? 0.25 : 1;
+		pass.tpBack = Math.abs((pass.tpBack ?? to) - to) < 0.01 ? to : pass.tpBack + (to - pass.tpBack) * 0.12; // eased, no jump
+		const want = pass.tpIntensity * pass.tpBack;
+		if (pass.configuration.intensity !== want) pass.configuration.intensity = want;
 	},
 	// third-party passes keep their OWN camera reference, outside the sweep
 	// composer.setMainCamera does over `pass.mainCamera` (the 16-P5 lesson)
@@ -320,7 +368,7 @@ registerPostEffect('huesaturation', {
 		{ key: 'saturation', label: 'Saturation', min: -1, max: 1, step: 0.01, decimals: 2, default: 0 }
 	],
 	make: (params) =>
-		new HueSaturationEffect({ hue: num(params.hue, 0), saturation: num(params.saturation, 0) })
+		floorColour(new HueSaturationEffect({ hue: num(params.hue, 0), saturation: num(params.saturation, 0) }))
 });
 
 registerPostEffect('brightnesscontrast', {
@@ -331,10 +379,12 @@ registerPostEffect('brightnesscontrast', {
 		{ key: 'contrast', label: 'Contrast', min: -1, max: 1, step: 0.01, decimals: 2, default: 0 }
 	],
 	make: (params) =>
-		new BrightnessContrastEffect({
-			brightness: num(params.brightness, 0),
-			contrast: num(params.contrast, 0)
-		})
+		floorColour(
+			new BrightnessContrastEffect({
+				brightness: num(params.brightness, 0),
+				contrast: num(params.contrast, 0)
+			})
+		)
 });
 
 /**
@@ -358,7 +408,7 @@ registerPostEffect('lut', {
 		{ key: 'lut', label: 'LUT file', type: 'asset', default: '',
 			hint: 'A .cube LUT or a strip image from the Explorer. Shared with peers automatically.' },
 		{ key: 'tetrahedral', label: 'Smooth interpolation', type: 'bool', default: false,
-			hint: 'Tetrahedral sampling — slower, avoids banding on small LUTs.' }
+			hint: 'Tetrahedral sampling: slower, avoids banding on small LUTs.' }
 	],
 	make: (params) => {
 		// 16 is a neutral identity: it changes nothing until the real LUT lands
@@ -477,26 +527,13 @@ registerPostEffect('bloom', {
 		})
 });
 
-// 68 V8: DEPTH OF FIELD. With `source: camera` the focus distance and the f-number come from the
-// camera you are looking through (`userData.camera.focus` / `.aperture` — what Film's focus pull and
-// aperture record as prop tracks, so a take plays its pull back); a camera with neither falls back
-// to the manual values. Read per frame in `tick`, never through a rebuild.
-/** f-number + focus distance → the effect's bokeh scale and in-focus depth range */
-export function dofFromLens(/** @type {number} */ focus, /** @type {number} */ aperture) {
-	const n = Math.max(0.7, Math.min(64, aperture || 5.6));
-	const d = Math.max(0.05, focus || 10);
-	return { focusDistance: d, focusRange: Math.max(0.05, (d * n) / 16), bokehScale: Math.max(0, Math.min(10, (4 * 2.8) / n)) };
-}
-
-/** the lens of the camera being looked through, or null @returns {{focus: number, aperture: number} | null} */
-function activeLens() {
-	const uuid = get(cameraPreview)?.uuid;
-	if (!uuid) return null;
-	const spec = /** @type {any} */ (get(objectsGroup))?.getObjectByProperty?.('uuid', uuid)?.userData?.camera;
-	const focus = Number(spec?.focus);
-	const aperture = Number(spec?.aperture);
-	return Number.isFinite(focus) || Number.isFinite(aperture) ? { focus, aperture } : null;
-}
+// 68 V8 + 77 L1: DEPTH OF FIELD. With `source: camera` the focus distance and the f-number come
+// from the camera you are looking through (`userData.camera.focus` / `.aperture` — what Film's
+// focus pull and aperture record as prop tracks, so a take plays its pull back); a camera with
+// neither falls back to the manual values. 77 L1 adds the camera's FOCUS TARGET (an object, or
+// a tapped point on one — followed every frame, measured along the view axis) and its PULL
+// TIME (a change of focus eases in diopters instead of cutting). Read per frame in `tick`,
+// never through a rebuild. Off in VR by construction: the composer does not run in XR.
 
 registerPostEffect('dof', {
 	label: 'Depth of field',
@@ -504,31 +541,36 @@ registerPostEffect('dof', {
 	params: [
 		{ key: 'source', label: 'Focus from', type: 'select', default: 'camera',
 			options: [
-				{ value: 'camera', label: 'The camera (Film focus pull)' },
+				{ value: 'camera', label: 'The camera (focus target, Film focus pull)' },
 				{ value: 'manual', label: 'These values' }
 			],
-			hint: 'A camera filmed with focus or aperture carries its own; otherwise the values below.' },
-		{ key: 'focusDistance', label: 'Focus distance', min: 0.1, max: 200, step: 0.1, decimals: 1, default: 10 },
-		{ key: 'aperture', label: 'Aperture (f/)', min: 0.7, max: 32, step: 0.1, decimals: 1, default: 2.8,
+			hint: 'A camera with a focus target, distance or aperture carries its own; otherwise the values below.' },
+		{ key: 'focusDistance', label: 'Focus distance', min: 0.1, max: 200, step: 0.1, decimals: 1, default: LENS_DEFAULTS.focus },
+		{ key: 'aperture', label: 'Aperture (f/)', min: 0.7, max: 32, step: 0.1, decimals: 1, default: LENS_DEFAULTS.aperture,
 			hint: 'Lower = more blur and a thinner sharp zone.' }
 	],
-	make: (params, ctx) => {
-		const lens = dofFromLens(num(params.focusDistance, 10), num(params.aperture, 2.8));
-		const effect = new DepthOfFieldEffect(ctx.camera, { focusDistance: lens.focusDistance, focusRange: lens.focusRange, bokehScale: lens.bokehScale });
-		/** @type {any} */ (effect).__dofParams = params;
-		return effect;
-	},
-	tick: (effect) => {
-		const params = effect.__dofParams ?? {};
-		const live = params.source === 'manual' ? null : activeLens();
-		const lens = dofFromLens(
-			Number.isFinite(live?.focus) ? /** @type {number} */ (live?.focus) : num(params.focusDistance, 10),
-			Number.isFinite(live?.aperture) ? /** @type {number} */ (live?.aperture) : num(params.aperture, 2.8)
-		);
-		effect.cocMaterial.focusDistance = lens.focusDistance;
-		effect.cocMaterial.focusRange = lens.focusRange;
-		if (Math.abs(effect.bokehScale - lens.bokehScale) > 1e-4) effect.bokehScale = lens.bokehScale;
-	}
+	// boot-diet-195: the lens + focus pull run in the lazy film-look module (filmLookFrame); until it lands the
+	// entry builds nothing and Outline holds the chain (filmLookState), so no frame shows the look half-built
+	make: (params, ctx) => (film ? film.makeDof(params, ctx) : (void loadFilmLook().catch(() => {}), null)),
+	tick: (effect, delta) => film?.tickDof(effect, delta)
+});
+
+// 77 L1: the LETTERBOX MATTE, rendered INTO the frame (the 16-P5 framing guide is a DOM mask
+// over the canvas, so a capture or an export never carried it). In a camera's own look it is
+// per camera = per shot, and switching shots switches it. `aspect` and `opacity` are live
+// uniforms, so a property track can open the matte without a chain rebuild.
+// boot-diet-195: the matte's shader rides filmLookFrame (lazy)
+
+registerPostEffect('letterbox', {
+	label: 'Letterbox',
+	group: 'camera',
+	params: [
+		{ key: 'aspect', label: 'Aspect (:1)', min: 0.5, max: 4, step: 0.01, decimals: 2, default: 2.39,
+			hint: 'The picture inside the bars: 2.39 = scope, 1.85 = flat, 1.33 = 4:3 pillars.' },
+		{ key: 'opacity', label: 'Opacity', min: 0, max: 1, step: 0.01, decimals: 2, default: 1 }
+	],
+	make: (params) => (film ? film.makeLetterbox(params) : (void loadFilmLook().catch(() => {}), null)),
+	tick: (effect) => film?.tickLetterbox(effect)
 });
 
 registerPostEffect('vignette', {
@@ -717,3 +759,27 @@ registerPostEffect('antialias', {
 		pass.prepareFrame();
 	}
 });
+// ---- 77 L1: LIVE look params -------------------------------------------------
+// boot-diet-195: the setters, the authored-value resolver and the per-frame write live in filmLookFrame (lazy):
+// a posed param exists only once a camera's look holds an effect, and that look loads the module first.
+/** Per frame (Outline's render task): posed look params reach their uniforms. @param {any[]} instances */
+export function applyLiveLook(instances) {
+	film?.applyLiveLook(instances);
+}
+
+/** test/debug: the film look as BUILT — the DOF lens, the matte, posed params @param {any[]} instances */
+export function filmLookDebug(instances) {
+	const find = (/** @type {string} */ kind) => instances.find((instance) => instance.kind === kind)?.object ?? null;
+	const dof = find('dof');
+	const matte = find('letterbox');
+	const vignette = find('vignette');
+	return {
+		camera: lookCameraUuid(),
+		dof: dof
+			? { focusDistance: dof.cocMaterial.focusDistance, focusRange: dof.cocMaterial.focusRange, bokehScale: dof.bokehScale, focusNow: dof.__focusNow }
+			: null,
+		matte: matte ? { aspect: matte.uniforms.get('matte').value, framing: matte.uniforms.get('framing').value, opacity: matte.uniforms.get('matteOpacity').value } : null,
+		vignette: vignette ? { darkness: vignette.darkness, offset: vignette.offset } : null,
+		applied: instances.filter((instance) => instance.applied && Object.keys(instance.applied).length).map((instance) => ({ kind: instance.kind, applied: { ...instance.applied } }))
+	};
+}

@@ -48,8 +48,7 @@ h.run(async () => {
 	await A.ctx.addInitScript((t) => {
 		Date.now = () => t;
 	}, T0);
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK && !!window.__tp.test.v1.sessions, null, { timeout: 60000 });
+	await h.freshReload(A, { atLeast: 60000, ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK && !!window.__tp.test.v1.sessions });
 	/** @type {string[]} */
 	const rows = [];
 	let worst = 0;

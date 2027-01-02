@@ -1,6 +1,6 @@
-// Roadmap 66 S4b — the `import_file` agent tool: a file made OUTSIDE the app by a tool on the agent's own
+// Roadmap 66 S4b — the file importer behind assets {action: "import"}: a file made OUTSIDE the app by a tool on the agent's own
 // machine (a Pixling sprite sheet and its spec, an ImageMagick render, a .tpanim clip) lands in the
-// session. 56's `import_model` does this for GLB models; this is the same door for everything else the
+// session. importShape.js does this for models; this is the same door for everything else the
 // app can hold as a file. The rules (type by bytes, caps, metadata strip, roles) are importFileCore.js.
 //
 // WHERE IT LANDS
@@ -29,7 +29,8 @@ import { sniffFont } from '$lib/text3dCore.js';
 import { objectsGroup, pokeScene } from '../../stores/sceneStore.js';
 import { peers, userdata } from '../../stores/appStore.js';
 import { rolesInfo } from '$lib/cloudHooks';
-import { beginHistoryBatch, endHistoryBatch, historyBatchOpen, recordEntry, recordObjectPresence, registerHistoryKind } from '$lib/history';
+import { beginHistoryBatch, endHistoryBatch, historyBatchOpen, recordEntry, recordObjectPresence } from '$lib/history';
+import { registerHistoryKind } from '$lib/historyKinds';
 import { APP_VERSION } from '$lib/version.js';
 import { toBase64 } from '../chat/attachCore.js';
 import {
@@ -87,7 +88,7 @@ async function ensureFolder(path) {
 	const explorer = await import('$lib/explorer');
 	await explorer.loadExplorer();
 	/** @type {string | null} */
-	let parent = null;
+	let parent = explorer.sessionLandingFolder(); // session projects P1: inside the working project, else the root
 	/** @type {string[]} */
 	const made = [];
 	for (const name of path) {
@@ -109,7 +110,13 @@ async function ensureFolder(path) {
 async function addFile(bytes, name, folderId, opts = {}) {
 	const explorer = await import('$lib/explorer');
 	const hash = await explorer.hashBytes(bufferOf(bytes));
-	const had = explorer.itemByHash(hash);
+	// session projects P1: while a session works in a project, an import lands there and only a record inside it
+	// counts as "already there" (a Library record is never handed back for the project)
+	const land = explorer.sessionLandingFolder();
+	const inLand = land ? new Set(explorer.folderSubtree(land)) : null;
+	const had = inLand
+		? (get(explorer.explorerItems).find((i) => i.hash === hash && inLand.has(i.folderId ?? '')) ?? null)
+		: explorer.itemByHash(hash);
 	const item = had ?? (await explorer.addItemFromBytes(bufferOf(bytes), name, folderId, opts.kind ? { kind: opts.kind } : {}));
 	return { item, created: !had };
 }
@@ -136,17 +143,17 @@ async function shareAll(items) {
 	}
 }
 
-/** import_file's own addition to a `sharing` sentence that is not "shared" (the tool's dispatch adds it, so
- * add_image's answer stays plain): an agent page made by an older agent package has no sharing rule of its
- * own, so its files stay local until the package is updated.
+/** the import's own addition to a `sharing` sentence that is not "shared" (the tool's dispatch adds it, so
+ * add_image's answer stays plain): an agent page shares what the agent imports only when the person running the
+ * bridge started it with --share-imports (1.92.2); an older agent package has no sharing rule of its own.
  * @param {any} res an importFileTool answer @returns {any} */
 export function withAgentUpdateHint(res) {
 	if (!res || typeof res.sharing !== 'string' || res.sharing.startsWith('Shared')) return res;
-	return { ...res, sharing: res.sharing + " If this is an agent's own page, the agent package needs an update: a current one shares what the agent brings." };
+	return { ...res, sharing: res.sharing + " If this is an agent's own page, its files stay on that device unless the person running the agent bridge started it with --share-imports (an older agent package needs an update first)." };
 }
 
 /**
- * mcp-diorama2 (create_shape import): one file into the library the way import_file files it — the folder
+ * mcp-diorama2 (create_shape import): one file into the library the way the file importer files it — the folder
  * chain made, deduped by hash, shared as the person's rule says, and a `libraryfile` entry in the caller's history batch
  * so the same undo that removes the placed model bins a file this call created.
  * `sharing` says in one sentence whether peers see the file (the person's own rule decides, never this call).
@@ -241,8 +248,8 @@ async function placeCard(o) {
 	group.add(mesh);
 	recordObjectPresence('create', mesh);
 	/** @type {any} */
-	const link = get(peers);
-	link?.send?.({ type: 'object', element: mesh.toJSON() });
+	const peer = get(peers);
+	peer?.send?.({ type: 'object', element: mesh.toJSON() });
 	pokeScene();
 	const cards = await import('./imageCards.js');
 	await cards.startImageCards();
@@ -293,7 +300,7 @@ export async function importFileTool(args = {}) {
 		data = got.data;
 	}
 	if (!data) return { error: 'pass the file as `data` (base64), in `chunk`s, or (through the bridge) a local `path`' };
-	if (data.length > ((MAX_FILE_BYTES + 3) / 3) * 4 + 128) return { error: 'the file is over the largest import_file takes (' + MAX_FILE_BYTES / 1048576 + ' MB)' };
+	if (data.length > ((MAX_FILE_BYTES + 3) / 3) * 4 + 128) return { error: 'the file is over the largest import takes (' + MAX_FILE_BYTES / 1048576 + ' MB)' };
 	/** @type {Uint8Array} */
 	let raw;
 	try {
@@ -324,7 +331,7 @@ export async function importFileTool(args = {}) {
 	const name = fileName(args.name, type.ext);
 	const who = importer();
 	const provenance = {
-		tool: 'import_file',
+		tool: 'import_asset',
 		model: String(args.model ?? (who.name || 'agent')).slice(0, 120),
 		version: String(APP_VERSION),
 		licence: String(args.licence ?? '').slice(0, 120),
@@ -415,49 +422,3 @@ function cardSizeRound(mesh, key) {
 	return Number(mesh.geometry?.parameters?.[key] ?? 0).toFixed(3);
 }
 
-/** the OpenAI-format schema (agents only: tpAgent offers it; a small local model is not handed base64) */
-export const IMPORT_FILE_TOOL = {
-	type: 'function',
-	function: {
-		name: 'import_file',
-		description:
-			'Bring a file made on your machine into the session: PNG / WebP images (≤ 16 MB, metadata stripped), JSON (≤ 2 MB), a .tpanim clip, or a font (TTF / OTF / WOFF / WOFF2 — it becomes a Library font for 3D text). The type is read from the bytes. ' +
-			'It lands in the Explorer (folder "Generated" unless `folder`), shared as the person\'s setting allows. Pass the generator\'s input as `spec` and it is saved beside the file as <name>.<generator>.json ' +
-			'(e.g. knight.png + knight.pixling.json) so it can be regenerated. An image is also placed in the scene as a card (a plane; `place: false` to skip): `filter: "nearest"` keeps pixel art crisp ' +
-			'(default when a spec is given), `frame: {w, h, col, row}` shows one frame of a sprite sheet, `facing: "camera-y"` turns it to face each viewer. One undo step; editors and admins only. ' +
-			'Large files: send base64 parts with `chunk: {id, index, total}` (the bridge does this for you with `path`).',
-		parameters: {
-			type: 'object',
-			properties: {
-				path: { type: 'string', description: 'a local file on the agent\'s machine (the bridge reads it)' },
-				data: { type: 'string', description: 'the file as base64 (or this chunk\'s part of it)' },
-				chunk: {
-					type: 'object',
-					description: 'a chunked upload: every part has the same id; the import runs when the last part arrives',
-					properties: { id: { type: 'string' }, index: { type: 'number' }, total: { type: 'number' } }
-				},
-				name: { type: 'string', description: 'the file name in the Explorer (its extension comes from the bytes)' },
-				folder: { type: 'string', description: 'Explorer folder, "A/B" for nested (default "Generated")' },
-				spec: { description: 'the generator input (JSON object or string), saved beside the file' },
-				spec_path: { type: 'string', description: 'the spec as a local .json file (the bridge reads it)' },
-				generator: { type: 'string', description: 'names the spec file, default "pixling"' },
-				place: { type: 'boolean', description: 'images: place a card in the scene (default true)' },
-				position: { type: 'array', items: { type: 'number' }, description: '[x,y,z] metres (default: standing on the ground at the origin)' },
-				rotation: { type: 'array', items: { type: 'number' }, description: '[x,y,z] degrees' },
-				height: { type: 'number', description: 'card height in metres (default 1; width follows the aspect)' },
-				width: { type: 'number', description: 'card width in metres (instead of height)' },
-				frame: {
-					type: 'object',
-					description: 'show one frame of a sheet: w/h in pixels, col/row from 0 (row 0 = top)',
-					properties: { w: { type: 'number' }, h: { type: 'number' }, col: { type: 'number' }, row: { type: 'number' } }
-				},
-				filter: { type: 'string', enum: ['auto', 'nearest', 'linear'], description: 'texture filtering (auto = nearest for pixel art)' },
-				facing: { type: 'string', enum: ['none', 'camera', 'camera-y'], description: 'billboard: face each viewer (camera-y = turn about Y only)' },
-				lit: { type: 'boolean', description: 'shade the card with the scene lights (default unlit, like a sprite)' },
-				source: { type: 'string', description: 'where it came from, e.g. "pixling 0.3.1 build specs/knight.json"' },
-				licence: { type: 'string', description: 'its licence, e.g. CC0, "own work"' },
-				prompt: { type: 'string', description: 'the request it was made for' }
-			}
-		}
-	}
-};

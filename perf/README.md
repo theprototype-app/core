@@ -65,7 +65,9 @@ A game or level over budget **today** ships with an entry in `allow`:
 ## When the scenes move
 
 `scenes.ref` / `modules.ref` name what is measured. A release that ships new game scenes bumps
-`scenes.ref` (e.g. `preview-1-20`) in the same PR, re-runs the check, and adjusts the allow-list.
+`scenes.ref` in the same PR, re-runs the check, and adjusts the allow-list. Both refs are full commit
+SHAs (take one that scenes / modules `main` contains, so it stays fetchable): a branch name is refused,
+because a deleted branch turns the gate and scene-lint red on every PR.
 A new General-tab level is measured once it has viewpoints in `scripts/level-views.cjs`.
 
 ## Boot size (94 SP3)
@@ -77,6 +79,7 @@ play entry (`/play`, `build/play.html`, what every shared play link opens) and f
 | key | what it is |
 |---|---|
 | `maxJsGzBytes` | initial JS, gzip -9: the page's own `modulepreload`s plus their static-import closure (Vite manifest) |
+| `maxStartLazyGzBytes` | JS, gzip -9, that boot code fetches by `import()` before the first frame, on top of `maxJsGzBytes`: the page is opened in a browser and its requests are counted, median of 3 runs. `boot-size.cjs` cannot see these files |
 | `maxFirstFrameMs` | first WebGL frame on the `throttle` profile, median of 3 runs (0 = reported, not gated) |
 | `throttle` | the profile: 1.6 Mbps down, 150 ms RTT, 4x CPU slowdown (Lighthouse's mobile line), gzip on |
 | `history` | one row per line change: date, lane, measured, new line, why |
@@ -88,7 +91,7 @@ node scripts/boot-size.cjs --check         # exit 1 when a page is over its line
 node scripts/boot-size.cjs --json a.json  # then, on another build: --diff a.json (growth per chunk)
 TP_SOURCEMAP=1 npm run build && node scripts/boot-size.cjs --sources play --top 40
                                            # which SOURCE files the play boot is made of
-node scripts/boot-frame.cjs [--check]      # first frame, throttled (CI: same job, after the bytes)
+node scripts/boot-frame.cjs [--check]      # first frame, throttled, and what the page really downloaded before it (CI: same job)
 ```
 
 **A red is a decision, not a number to bump.** New code on a boot path is paid by every player before

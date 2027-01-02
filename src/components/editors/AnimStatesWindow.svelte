@@ -84,17 +84,17 @@
 			<button
 				id="anim-states-preset"
 				class="tbx-primary"
-				title="Idle / walk / run blended by speed, jump and fall — from this character's clips, driven by how it moves"
+				title="Idle / walk / run blended by speed, jump and fall, from this character's clips, driven by how it moves"
 				onclick={preset}>{graph ? 'Replace with the Locomotion preset' : 'Locomotion preset'}</button
 			>
 			{#if graph}<button class="ui-button-quiet text-ink-warn" onclick={removeGraph} title="Remove the states graph (the clips stay)">Remove</button>{/if}
 		</div>
 		{#if !clips.length}
-			<p class="as-note">This model has no clips yet — the preset fills a humanoid's from the Motion pack; drag clips onto any other model first.</p>
+			<p class="as-note">This model has no clips yet. The preset fills a humanoid's from the Motion pack; drag clips onto any other model first.</p>
 		{/if}
 
 		{#if graph}
-			<div class="tbx-label">States {reading ? '— now: ' + stateName(reading.state) : ''}</div>
+			<div class="tbx-label">States {reading ? '(now: ' + stateName(reading.state) + ')' : ''}</div>
 			{#each graph.states as st, i (st.id)}
 				<div class="as-state" class:as-live={reading?.state === st.id} data-state={st.id}>
 					<input
@@ -167,7 +167,7 @@
 				<button class="ui-button-quiet" onclick={() => edit((g) => g.transitions.push({ from: g.states[0].id, to: g.states[1].id, fade: 0.2, when: [] }))}>+ Transition</button>
 			{/if}
 
-			<div class="tbx-label">Parameters {graph.driver === 'motion' ? '— speed, vy, grounded come from how it moves' : ''}</div>
+			<div class="tbx-label">Parameters {graph.driver === 'motion' ? '(speed, vy, grounded come from how it moves)' : ''}</div>
 			{#each graph.params as p, pi (p.name)}
 				<div class="as-line">
 					<span class="as-pname">{p.name}</span>

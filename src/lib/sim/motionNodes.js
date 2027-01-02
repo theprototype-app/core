@@ -1,6 +1,7 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
 import { normalizeFlowPath, arcLengths, pointAt, arcLengthOf } from './flowPathCore.js';
+import { riverLift } from './flowPathObject.js';
 
 // 36-fb F25 + F24: two EFFECT nodes for water machinery, a LEAF (three + flowPathCore) that
 // flowRuntime calls from applyAnimation — it imports nothing of the runtime (the history cycle).
@@ -43,6 +44,23 @@ export function rotorAngle(rpm, spinUp, time) {
 	const t = Math.max(0, time);
 	if (spinUp > 0 && t < spinUp) return (w * t * t) / (2 * spinUp);
 	return w * (t - Math.max(0, spinUp) / 2);
+}
+
+/**
+ * gaps-logic-nodes: a TURNTABLE is a rotor said the way a product shot is: seconds per full turn (not rpm),
+ * about the up axis unless told otherwise, with an ease-in. Its node data as the rotor data applyRotor reads.
+ * @param {any} data @returns {{axis: string, rpm: number, spinUp: number, torque: number, on: any}}
+ */
+export function turntableAsRotor(data) {
+	const seconds = Number.isFinite(+data?.seconds) && +data.seconds > 0 ? Math.max(0.1, +data.seconds) : 8;
+	const reverse = data?.reverse === true || data?.reverse === 1 || data?.reverse === 'true';
+	return {
+		axis: data?.axis === 'x' || data?.axis === 'z' ? data.axis : 'y',
+		rpm: (reverse ? -60 : 60) / seconds,
+		spinUp: Math.max(0, Number.isFinite(+data?.ease) ? +data.ease : 1),
+		torque: 50,
+		on: data?.on
+	};
 }
 
 /**
@@ -202,7 +220,9 @@ export function applyFlowFloat(object, base, data, time, ctx) {
 	s = ((s % total) + total) % total;
 	const here = pointAt(pts, cum, s);
 	const bob = (Number.isFinite(+data.bob) ? +data.bob : 0.03) * Math.sin(time * 2.1 + start.s0 * 3.7);
-	const w = vB.set(here.p[0], here.p[1] + start.dy + bob, here.p[2]);
+	// a river that was laid on the ground (flowGround.js) carries it there
+	const lift = riverLift.get(path);
+	const w = vB.set(here.p[0], here.p[1] + start.dy + bob + (lift ? Math.max(0, lift(s / total) - Math.max(0, start.dy)) : 0), here.p[2]);
 	object.position.copy(parent.worldToLocal(w));
 	if (data.align !== false && Math.hypot(here.t[0], here.t[2]) > 1e-3) {
 		qBase.setFromEuler(eul.set(base.rot[0], base.rot[1], base.rot[2]));

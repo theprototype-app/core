@@ -36,12 +36,12 @@ export const OVERRIDES = [
 	{
 		key: 'post',
 		label: 'Scene look (post-processing)',
-		hint: 'Grading, ambient occlusion and camera effects the scene author set up. Turning this off is local — it changes nothing for anyone else.'
+		hint: 'Grading, ambient occlusion and camera effects the scene author set up. Turning this off is local: it changes nothing for anyone else.'
 	},
 	{
 		key: 'shaders',
 		label: 'Scene shaders',
-		hint: 'Materials driven by the scene’s shader graphs — the scene default and any object with its own. Turning this off shows those objects their own material, on this screen only.'
+		hint: 'Materials driven by the scene’s shader graphs, the scene default and any object with its own. Turning this off shows those objects their own material, on this screen only.'
 	},
 	// 21-D5: the first REAL consumer of renderLayer(). A HUD is scene data and renders for
 	// everyone by default, exactly like the look above - this is only the right to switch it
@@ -49,7 +49,7 @@ export const OVERRIDES = [
 	{
 		key: 'hud',
 		label: 'Scene HUD',
-		hint: 'On-screen panels, scores and menus the scene author built. Turning this off is local — it changes nothing for anyone else.'
+		hint: 'On-screen panels, scores and menus the scene author built. Turning this off is local: it changes nothing for anyone else.'
 	}
 ];
 

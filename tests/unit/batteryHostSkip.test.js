@@ -1,6 +1,6 @@
 // 107b-mac-desk: the desk battery's host skip list (scripts/ci/battery-desk.cjs + tests/e2e/battery-host-skip.json).
 // A suite red on a kind of host for the host's reason is not run there, and every run, summary and diff says so.
-// Linux desks (the Deck, the PC) have no key: they pick exactly what they picked before.
+// A Linux desk (the Deck) has no key: it picks exactly what it picked before. A Linux under Windows (the PC) is `wsl`.
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
@@ -8,9 +8,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+// the fake trees below run suites with no browser: they pass on a remote-only host too (scripts/ci/battery-host.cjs)
+process.env.BATTERY_REMOTE_ONLY = '0';
+
 const require = createRequire(import.meta.url);
 const TOOL = path.resolve('scripts/ci/battery-desk.cjs');
-const { pickSuites, hostSkips, hostSkipLine, hostOnlyLine, hostLines, classify, deskEntries, half } = require(TOOL);
+const { pickSuites, hostPlatform, hostSkips, hostSkipLine, hostOnlyLine, hostLines, classify, deskEntries, half } = require(TOOL);
 
 /** a small desk set: three suites and a modules flight */
 const b = { suites: { a: 10, gpu: 30, built: 20, z: 5 }, modules: { untangle: 60 }, desk: {}, skip: {}, optional: {}, ci: {}, shards: 1 };
@@ -27,6 +30,18 @@ describe('host skip: which suites a host runs', () => {
 		expect(p.names).toEqual(['a', 'built', 'z']);
 		expect(p.skipped).toEqual(LIST.darwin);
 		expect(p.platform).toBe('darwin');
+	});
+	it('the platform: the machine\'s own, a Linux under Windows is wsl, BATTERY_HOST_PLATFORM names another', () => {
+		expect(hostPlatform({}, 'darwin', '25.1.0')).toBe('darwin');
+		expect(hostPlatform({}, 'linux', '6.11.11-valve27-1-neptune-611')).toBe('linux');
+		expect(hostPlatform({}, 'linux', '6.6.87.2-microsoft-standard-WSL2')).toBe('wsl');
+		expect(hostPlatform({ BATTERY_HOST_PLATFORM: 'darwin' }, 'linux', '6.6.87.2-microsoft-standard-WSL2')).toBe('darwin');
+		expect(hostPlatform({ BATTERY_HOST_PLATFORM: 'linux' }, 'linux', '6.6.87.2-microsoft-standard-WSL2')).toBe('linux');
+	});
+	it('the committed list: every entry of every platform names a suite the battery holds, with its why', () => {
+		const real = JSON.parse(fs.readFileSync(path.resolve('tests/e2e/battery.json'), 'utf8'));
+		const list = JSON.parse(fs.readFileSync(path.resolve('tests/e2e/battery-host-skip.json'), 'utf8'));
+		for (const platform of Object.keys(list).filter((k) => Array.isArray(list[k]) && k !== 'hostOnly')) expect(() => hostSkips(real, list, platform), platform).not.toThrow();
 	});
 	it('--no-host-skip runs everything', () => {
 		const p = pickSuites(b, ['--no-host-skip'], null, { list: LIST, platform: 'darwin' });
@@ -118,7 +133,7 @@ describe('host skip: real runs on fake suites', () => {
 		const root = path.join(d, 'tree');
 		fs.mkdirSync(path.join(root, 'tests/e2e'), { recursive: true });
 		fs.mkdirSync(path.join(root, 'scripts/ci'), { recursive: true });
-		for (const f of ['battery-desk.cjs', 'battery.cjs', 'quarantine.cjs']) fs.copyFileSync(path.resolve('scripts/ci', f), path.join(root, 'scripts/ci', f));
+		for (const f of ['battery-desk.cjs', 'battery.cjs', 'battery-host.cjs', 'quarantine.cjs']) fs.copyFileSync(path.resolve('scripts/ci', f), path.join(root, 'scripts/ci', f));
 		const marks = path.join(d, 'marks');
 		fs.mkdirSync(marks);
 		for (const n of ['a', 'gpu', 'built']) fs.writeFileSync(path.join(root, `tests/e2e/${n}.test.cjs`), `require('fs').appendFileSync(${JSON.stringify(path.join(marks, n))}, 'x\\n'); console.log('PASS ${n}');\n`);
@@ -226,13 +241,16 @@ describe('host skip: the committed list (tests/e2e/battery-host-skip.json)', () 
 	});
 	// mac-built-app: the proposal's 13 minus the five that need a built app or a release build (the built-app pass,
 	// scripts/ci/mac-desk/built.sh, runs them on the Mac now) and the two cinematic suites (mac-cinematic-metal)
-	it('darwin holds the 6 host-only suites, each once; the five fixed and the five built-app suites are not on it', () => {
+	// the split trial's Mac-host reds (green on the PC GPU desk, red on a Mac): a split run pins them to the pc host
+	const MAC_HOST = ['burger-windows', 'connect-more-hide', 'invite-link-live', 'keyboard-walk', 'lock-settings-d', 'mesh-commit-crossed', 'modal-reopen', 'node-library', 'panel-shortcuts', 'play-interact', 'play-link-spawn', 'play-stats', 'vr-passthrough', 'vr-settings-36'];
+	it('darwin holds the 6 host-only suites and the 14 split-trial Mac reds, each once; the five fixed and the five built-app suites are not on it', () => {
 		const names = list.darwin.map((/** @type {{suite: string}} */ e) => e.suite);
-		expect(names.length).toBe(6);
-		expect(new Set(names).size).toBe(6);
+		expect(names.length).toBe(20);
+		expect(new Set(names).size).toBe(20);
 		expect([...names].sort()).toEqual(
-			['perf-governor', 'water-migration', 'MOD:dungeon-realms', 'MOD:football', 'MOD:fx-car-blocks', 'MOD:untangle'].sort()
+			['perf-governor', 'water-migration', 'MOD:dungeon-realms', 'MOD:football', 'MOD:fx-car-blocks', 'MOD:untangle', ...MAC_HOST].sort()
 		);
+		for (const e of list.darwin) expect(e.why.length).toBeGreaterThan(40);
 		for (const built of ['behaviours-on-demand', 'export-zip', 'timeline-export', 'late-joiner-compat', 'sprite2d-compat']) expect(names).not.toContain(built);
 		for (const fixed of ['explorer-multiselect', 'place-drag-extras', 'sidebar-tabs', 'cinematic-fx', 'cinematic-water']) expect(names).not.toContain(fixed);
 	});
@@ -241,8 +259,8 @@ describe('host skip: the committed list (tests/e2e/battery-host-skip.json)', () 
 	const SAFARI = ['safari-links', 'safari-smoke'];
 	// no flag = --no-built (ruling A) and leaves the compat-only suites to run --compat (ruling B)
 	const BUILT = [...(battery.desk?.built ?? []), ...(battery.desk?.['built-serve'] ?? []), ...Object.entries(battery.desk?.compat ?? {}).filter(([, v]) => !(/** @type {any} */ (v)).also).map(([n]) => n)];
-	it('has no linux key: the Deck and the PC pick what they picked before, less the darwin-only Safari suites and desk.built (no flag = --no-built)', () => {
-		expect(platforms).toEqual(['darwin']);
+	it('has no linux key: the Deck picks what it picked before, less the darwin-only Safari suites and desk.built (no flag = --no-built)', () => {
+		expect(platforms).toEqual(['darwin', 'wsl']);
 		const before = deskEntries(battery).map((/** @type {[string, number]} */ [n]) => n).filter((/** @type {string} */ n) => !SAFARI.includes(n) && !BUILT.includes(n));
 		const p = pickSuites(battery, [], null, { list, platform: 'linux' });
 		expect(p.names).toEqual(before);
@@ -250,7 +268,16 @@ describe('host skip: the committed list (tests/e2e/battery-host-skip.json)', () 
 		for (const h of ['A', 'B']) expect(pickSuites(battery, [], (/** @type {string[]|undefined} */ s) => half(battery, h, 2, s), { list, platform: 'linux' }).names).toEqual(half(battery, h, 2).filter((/** @type {string} */ n) => !SAFARI.includes(n) && !BUILT.includes(n)));
 		// and the default read (no injected list) finds the same file
 		expect(pickSuites(battery, [], null, { platform: 'linux' }).names).toEqual(before);
-		expect(pickSuites(battery, [], null, { platform: 'darwin' }).skipped.length).toBe(6);
+		expect(pickSuites(battery, [], null, { platform: 'darwin' }).skipped.length).toBe(20);
+	});
+	// 2.0 gate repair: the PC desk (a Linux under Windows) has no GPU slot of its own; these were red in every battery there
+	it('wsl: the Direct3D-only desk leaves out the Cinematic view suites (hair, the wait for a haircut, film quality and the two light switch suites among them), the Vulkan frame diff and three own-GPU suites, nothing else', () => {
+		const p = pickSuites(battery, [], null, { list, platform: 'wsl' });
+		const names = p.skipped.filter((/** @type {{only?: string[]}} */ e) => !e.only).map((/** @type {{suite: string}} */ e) => e.suite);
+		expect(names.sort()).toEqual(['cinematic-light-106', 'cinematic-view', 'cinematic-water', 'fb-water-phone', 'film-quality', 'hair-cinematic', 'haircut-wait', 'light-switch-cinematic', 'light-switch-peer', 'quality-phone', 'throw-peer', 'water-migration']);
+		for (const e of list.wsl) expect(e.why.length).toBeGreaterThan(40);
+		const linux = pickSuites(battery, [], null, { list, platform: 'linux' }).names;
+		expect(linux.filter((/** @type {string} */ n) => !p.names.includes(n)).sort()).toEqual(names);
 	});
 	it('hostOnly holds the two Safari suites, darwin only, each with its why', () => {
 		expect(list.hostOnly.map((/** @type {{suite: string}} */ e) => e.suite).sort()).toEqual(SAFARI);

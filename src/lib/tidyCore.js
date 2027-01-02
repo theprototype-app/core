@@ -88,3 +88,24 @@ export function randomisePlan(poses, opts) {
 		};
 	});
 }
+
+/** Spread / pull-in bounds: the factor each distance from the common centre is multiplied by. */
+export const SPREAD_MIN = 0.1;
+export const SPREAD_MAX = 10;
+
+/**
+ * Spread out (exploded view) or pull in: every part moves along the line from the parts' common centre
+ * (the mean of their centres) to its own centre, so its distance from that centre is multiplied by
+ * `factor` (2 = twice as far, 0.5 = half way in, 1 = unchanged). The common centre stays put, so a
+ * spread by f and a pull in by 1/f bring the parts back. Returns one world move per part.
+ * @param {number[][]} centres world [x,y,z] per part @param {number} factor
+ * @returns {number[][]} the move to add to each part's world position
+ */
+export function spreadPlan(centres, factor) {
+	const n = centres.length;
+	if (!n) return [];
+	const f = typeof factor === 'number' && Number.isFinite(factor) ? Math.min(SPREAD_MAX, Math.max(SPREAD_MIN, factor)) : 1;
+	const mid = [0, 1, 2].map((i) => centres.reduce((s, c) => s + c[i], 0) / n);
+	const r6 = (/** @type {number} */ v) => Math.round(v * 1e6) / 1e6;
+	return centres.map((c) => c.map((v, i) => r6((v - mid[i]) * (f - 1))));
+}

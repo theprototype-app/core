@@ -13,8 +13,12 @@
 // no FAIL line, no summary line) or timed out is never covered by a check entry: nothing says the
 // quarantined row is what stopped it.
 //
-// Dates warn, they never fail (the allow-list rule: a date must not turn an unrelated PR red). An entry
-// whose review date passed, or whose suite ran fully green, is printed as a warning to act on.
+// A review date warns first and fails later. An entry whose review date passed, or whose suite ran fully
+// green, is printed as a warning to act on. An entry more than REVIEW_GRACE_DAYS past its review date is
+// OVERDUE: `check` exits 1 and the unit build fails (tests/unit/quarantine.test.js), because a list where
+// every date has passed is a list nobody reads (2.0 gate repair: all 39 entries were past review, 30 of
+// them for suites that had long been green). Act on the warning inside the grace: fix the check, delete
+// it, or re-read the red and re-date the entry with what you found.
 //
 //   node scripts/ci/quarantine.cjs check                       # validate the file
 //   node scripts/ci/quarantine.cjs triage <summary.txt> [<logdir>]  # split a battery.sh summary's reds
@@ -28,6 +32,7 @@ const QUARANTINE = path.join(ROOT, 'tests', 'e2e', 'quarantine.json');
 const REQUIRED = ['suite', 'reason', 'owner', 'since', 'review'];
 const KEYS = [...REQUIRED, 'check'];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const REVIEW_GRACE_DAYS = 14;
 
 /**
  * @typedef {{ suite: string, check?: string, reason: string, owner: string, since: string, review: string }} Entry
@@ -95,6 +100,18 @@ function classify(q, suite, log, opts = {}) {
 }
 
 /**
+ * Entries more than `grace` days past their review date: these fail `check` and the unit build.
+ * @param {Quarantine} q @param {string} [today] YYYY-MM-DD @param {number} [grace] days
+ * @returns {string[]}
+ */
+function overdue(q, today = new Date().toISOString().slice(0, 10), grace = REVIEW_GRACE_DAYS) {
+	const limit = new Date(Date.parse(today + 'T00:00:00Z') - grace * 86400000).toISOString().slice(0, 10);
+	return (q.quarantine ?? [])
+		.filter((e) => DATE.test(e.review ?? '') && e.review < limit)
+		.map((e) => `quarantine ${e.suite}${e.check ? ' "' + e.check + '"' : ''}: review date ${e.review} passed more than ${grace} days ago (owner ${e.owner}): fix it, delete the check, or re-read the red and re-date the entry`);
+}
+
+/**
  * What to act on: past review dates, entries that saw their suite (or their check) green, and entries
  * for suites the battery no longer has. @param {Quarantine} q
  * @param {{name: string, status: string, log?: string}[]} results @param {string[]} [known] suite names
@@ -148,9 +165,12 @@ if (require.main === module) {
 	const errors = validate(q);
 	if (cmd === 'check' || !cmd) {
 		for (const e of errors) console.error('quarantine.json: ' + e);
+		const late = overdue(q);
+		for (const e of late) console.error('overdue: ' + e);
 		for (const w of warnings(q)) console.log('warning: ' + w);
-		console.log(errors.length ? `${errors.length} errors` : `quarantine.json: ${q.quarantine.length} entries OK`);
-		process.exit(errors.length ? 1 : 0);
+		const bad = errors.length + late.length;
+		console.log(bad ? `${errors.length} errors, ${late.length} overdue` : `quarantine.json: ${q.quarantine.length} entries OK`);
+		process.exit(bad ? 1 : 0);
 	} else if (cmd === 'list') {
 		for (const e of [...q.quarantine].sort((a, b) => (a.review < b.review ? -1 : 1))) console.log(`${e.review}  ${e.suite}${e.check ? ' :: ' + e.check : ' (whole suite)'}  — ${e.owner}`);
 	} else if (cmd === 'triage' && argv[0]) {
@@ -170,4 +190,4 @@ if (require.main === module) {
 	}
 }
 
-module.exports = { QUARANTINE, load, validate, failedChecks, finished, classify, warnings, triage };
+module.exports = { QUARANTINE, REVIEW_GRACE_DAYS, load, validate, failedChecks, finished, classify, warnings, overdue, triage };

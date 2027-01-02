@@ -93,6 +93,22 @@ h.run(async () => {
 		loop();
 	});
 
+	// ---- 0. the AI does not start the module on a call alone --------------------------------------------
+	const early = (await exec('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Early guard', position: [9, 0.5, -9] }] }))?.created?.[0]?.uuid;
+	h.check(!!early, '0.1 premise: an object to make an enemy');
+	const asked = await exec('set_npc', { object: early, path: 'none' });
+	h.check(
+		!!asked && !asked.updated && (asked.needsConfirm === true || asked.refused === true),
+		'0.2 set_npc with no Navigation module asks the person (or refuses) and changes nothing (' + JSON.stringify(asked)?.slice(0, 200) + ')'
+	);
+	h.check(!(await dbg(page)), '0.3 ...and the module did not start');
+	if (asked?.needsConfirm) {
+		await page.evaluate(() => window.__tp.test.v1.personAsk.answerNewestAsk('No'));
+		const no = await exec('set_npc', { object: early, path: 'none', confirmId: asked.confirmId });
+		h.check(!no?.updated && !(await dbg(page)), '0.4 the person says No: nothing loads (' + JSON.stringify(no)?.slice(0, 160) + ')');
+	}
+	await exec('delete_objects', { uuids: [early] });
+
 	// ---- 1. install + boot gate ----------------------------------------------------------------------
 	const installed = await h.installModule(A, 'navigation');
 	h.check(installed, '1.1 navigation.zip installs (Modules > User > install from zip)');

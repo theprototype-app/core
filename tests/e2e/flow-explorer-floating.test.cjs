@@ -43,8 +43,7 @@ h.run(async () => {
 		localStorage.setItem('flowDocked', 'false');
 		localStorage.setItem('explorerDocked', 'false');
 	});
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock, { timeout: 30000 });
+	await h.freshReload(A, { ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock });
 	await A.page.evaluate(() => {
 		window.__tp.test.v1.flowGraphClose.set(false);
 		window.__tp.test.v1.explorerClose.set(false);

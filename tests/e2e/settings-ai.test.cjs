@@ -67,7 +67,7 @@ h.run(async () => {
 		return { chat: of('chat'), mesh: of('mesh'), agents: of('agents'), desktop: of('desktop') };
 	});
 	h.check(where.chat === 'in-app' && where.mesh === 'in-app' && where.agents === 'in-scene' && where.desktop === 'other', `rows sit in their card (${JSON.stringify(where)})`);
-	h.check((await P.locator('#connected-apps-settings').count()) === 0 && (await P.locator('#settings-account').count()) === 0, 'no provider (OSS): no Connected apps and no Account page');
+	h.check((await P.locator('#connected-apps-settings').count()) === 0 && (await P.locator('#settings-account #row-account-connected-apps').count()) === 0, 'no provider (OSS): no Connected apps, and no Connected apps link on Account');
 	const docs = await P.locator('#ai-card-in-scene .ai-card-link').getAttribute('href');
 	h.check(docs === 'https://docs.theprototype.app/ai/use-any-ai/', `card 2 links the "Use any AI" page (${docs})`);
 	await P.locator('#ai-jump-in-scene').click();
@@ -161,7 +161,7 @@ h.run(async () => {
 	const input = P.locator('#command-palette-input');
 	// the palette's code loads on its first open (boot-diet-190): wait for it, isVisible() does not wait
 	if (await input.waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false)) {
-		await input.fill('AI apps that work in your scene');
+		await input.fill('>AI apps that work in your scene');
 		await P.waitForTimeout(300);
 		await P.locator('#command-palette-list .cp-item[data-command="setting:AI:AI apps that work in your scene"]').first().click();
 		await P.waitForSelector('#ai-card-in-scene', { timeout: 15000 });
@@ -215,7 +215,7 @@ h.run(async () => {
 	h.check(/ChatGPT \(connector\)/.test(whoN), `ChatGPT's line is "ChatGPT (connector)" (${whoN})`);
 	// 104-int: the person's own tools (104 files / show / scene) name the app too ("ChatGPT opened Explorer · Back")
 	await S('S.showGrants.setAlways("panel", true, "ChatGPT"); S.explorerClose?.set?.(true);');
-	gpt.call('n2', 'show', { action: 'panel', name: 'Explorer' }, 'edit', 'g_2');
+	gpt.call('n2', 'show', { action: 'panel', panel: { name: 'Explorer' } }, 'edit', 'g_2');
 	const r2 = await gpt.answer('n2');
 	h.check(r2?.type === 'result' && r2.result?.panel === 'Explorer', `show from ChatGPT answered (${JSON.stringify(r2?.result ?? r2).slice(0, 120)})`);
 	const toastLines = () => S('let t = []; S.toastStore.subscribe((v) => (t = v))(); return t.map((e) => (typeof e === "string" ? e : e.text)).join(" | ");');

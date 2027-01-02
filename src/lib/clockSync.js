@@ -10,6 +10,7 @@ import {
 	peerClocks,
 	MIN_SAMPLES
 } from './sessionClock';
+import { sendToPeer } from './wire/send.js';
 
 /**
  * 25-E — THE WIRE HALF OF THE SESSION CLOCK (the round trip moved here from musicClock,
@@ -45,6 +46,14 @@ function connFor(peerId) {
 	return conn && conn.open ? conn : null;
 }
 
+/** the pings still unanswered, by peer @type {Record<string, number[]>} */
+const pingsSent = Object.create(null);
+
+/** a peer that left is pinged no more: what it had not answered goes with it @param {string} peerId */
+export function forgetClockPings(peerId) {
+	delete pingsSent[peerId];
+}
+
 /** One ping. Returns false when there is no open conn to send it on. @param {string} peerId */
 export function sendClockPing(peerId) {
 	const conn = connFor(peerId);
@@ -52,7 +61,12 @@ export function sendClockPing(peerId) {
 	/** @type {any} */
 	const peer = get(peers);
 	setClockSelf(peer?.peer?.id ?? null);
-	conn.send({ type: 'clockping', sender: peer.peer.id, t0: Date.now() });
+	const t0 = Date.now();
+	// a pong counts only as the answer to a ping we sent (the last few to that peer)
+	const sent = (pingsSent[peerId] ??= []);
+	sent.push(t0);
+	if (sent.length > 8) sent.shift();
+	sendToPeer(conn, { type: 'clockping', t0 });
 	return true;
 }
 
@@ -71,9 +85,8 @@ export function answerClockPing(data, arrivedOn) {
 	const peer = get(peers);
 	const conn = connFor(data.sender) ?? (arrivedOn && arrivedOn.open ? arrivedOn : null);
 	if (!conn) return;
-	conn.send({
+	sendToPeer(conn, {
 		type: 'clockpong',
-		sender: peer?.peer?.id ?? '',
 		t0: data.t0,
 		t1,
 		t2: Date.now(),
@@ -88,6 +101,9 @@ export function applyClockPong(data) {
 	if (!data || typeof data.t0 !== 'number' || typeof data.t1 !== 'number' || typeof data.t2 !== 'number') return;
 	if (!data.sender) return;
 	const sender = String(data.sender);
+	const at = pingsSent[sender]?.indexOf(data.t0) ?? -1;
+	if (at < 0) return; // nobody asked: an unasked pong moves no clock
+	pingsSent[sender].splice(at, 1);
 	const rtt = t3 - data.t0 - (data.t2 - data.t1);
 	const offset = (data.t1 - data.t0 + (data.t2 - t3)) / 2;
 	// the remote clock first, so the sample that follows decides with both halves known

@@ -169,11 +169,25 @@ h.run(async () => {
 		return seen[0] ?? null;`, A.id);
 	h.check(!!pong && typeof pong.so === 'number' && pong.ref === A.id, `a pong carries the responder's session offset and whose clock it is (so ${pong?.so}, ref ${pong?.ref})`);
 	const old = await inPage(A, `
-		const before = s.connectionState.sessionClockDebug().samples[arg]?.offsets.length ?? 0;
+		const count = () => s.connectionState.sessionClockDebug().samples[arg]?.offsets.length ?? 0;
 		const now = Date.now();
-		s.musicClock.applyClockPong({ type: 'clockpong', sender: arg, t0: now - 10, t1: now - 5, t2: now - 5 });
-		return { before, after: s.connectionState.sessionClockDebug().samples[arg]?.offsets.length ?? 0 };`, C.id);
-	h.check(old.after === Math.min(old.before + 1, 12), `an OLDER peer's pong (no so/ref) still folds into the estimate (${old.before} -> ${old.after})`);
+		// nobody asked: it moves nothing
+		const idle = count();
+		s.musicClock.applyClockPong({ type: 'clockpong', sender: arg, t0: now - 12345, t1: now - 5, t2: now - 5 });
+		const unasked = count() - idle;
+		// the answer to a ping this tab sent (its t0 read off the wire)
+		let pc; s.peers.subscribe((v) => (pc = v))();
+		const conn = pc.connections[arg];
+		const orig = conn.send.bind(conn);
+		let t0 = null;
+		conn.send = (m) => { if (m?.type === 'clockping') t0 = m.t0; return orig(m); };
+		s.musicClock.sendClockPing(arg);
+		conn.send = orig;
+		const before = count();
+		s.musicClock.applyClockPong({ type: 'clockpong', sender: arg, t0, t1: t0 + 5, t2: t0 + 5 });
+		return { before, after: count(), unasked, t0 };`, C.id);
+	h.check(old.unasked === 0, `a pong nobody asked for is not folded in (${old.unasked})`);
+	h.check(old.t0 !== null && old.after === Math.min(old.before + 1, 12), `an OLDER peer's pong (no so/ref) still folds into the estimate (${old.before} -> ${old.after})`);
 
 	// ---- 7. leaving -------------------------------------------------------------------------
 	console.log('\n=== 7. leaving ===');

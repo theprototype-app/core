@@ -647,7 +647,9 @@ h.run(async () => {
 			c.position.set(0, 1, 0);
 			c.userData.physics = { mode: 'dynamic', mass: 1 };
 			s.objectsGroup.update((v) => v);
-			s.scenePhysics.setScenePhysics({ play: { interaction: 'grab', simOnPlay: true, spawn: { position: [0, 0, 0], yaw: 0 } }, ground: { enabled: true, height: 0 } });
+			// walker-feet-above-ground (1.96): a new scene walks with the default walker; this section's premise is the
+			// eye-height pin (the crate sits 1 m over the spawn), so it says so
+			s.scenePhysics.setScenePhysics({ play: { interaction: 'grab', simOnPlay: true, walker: false, spawn: { position: [0, 0, 0], yaw: 0 } }, ground: { enabled: true, height: 0 } });
 			(await s.touchActions).declareTouchActions('e2e-stop-carry', ['grab'], { preset: 'explore' });
 			s.commandsHandler.sceneCommand('/create box');
 			const pl = group.children[group.children.length - 1];

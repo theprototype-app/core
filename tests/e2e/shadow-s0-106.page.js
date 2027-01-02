@@ -1,12 +1,12 @@
-// @ts-nocheck — a page-side script evaluated as text in the app tab (window.__stores is untyped)
+// @ts-nocheck — a page-side script evaluated as text in the app tab (window.__tp?.test.v1 is untyped)
 // 106 S0 — the PAGE half of the shadow measurement (one source for every device: a Playwright page on the Deck
 // or the PC evaluates it, the HONOR's raw CDP tab evaluates the same text). Defines window.__s0 = { load,
-// inventory, measure }. Needs localStorage.debugStores = 'true' (window.__stores).
+// inventory, measure }. Needs localStorage.debugStores = 'true' (window.__tp?.test.v1).
 // Frame cost two ways: `raf` = intervals between drawn frames (the app's whole frame, post included; capped by
 // vsync where the browser keeps it), `forced` = N back-to-back renderer.render(scene, camera) each closed by a
 // 1-pixel readPixels, so the GPU work of the scene + its shadow passes is timed without vsync (post excluded).
 (() => {
-	const S = () => window.__stores;
+	const S = () => window.__tp?.test.v1;
 	const read = (store) => {
 		let v;
 		store.subscribe((x) => (v = x))();

@@ -68,7 +68,7 @@ export function sidebarTabItems(key, side, title) {
 		{
 			label: 'Undock into a floating window',
 			icon: 'app-window',
-			tooltip: float ? `Take ${title} out of the sidebar` : `${title} lives in a sidebar — it has no floating window`,
+			tooltip: float ? `Take ${title} out of the sidebar` : `${title} lives in a sidebar. It has no floating window`,
 			disabled: !float,
 			action: () => floatSidebarTab(key)
 		},
@@ -101,7 +101,7 @@ export function sidebarTabItems(key, side, title) {
 		{
 			label: 'Hide this sidebar',
 			icon: side === 'left' ? 'panel-left-close' : 'panel-right-close',
-			tooltip: `Hide the ${side} sidebar — its tabs stay open, and its shortcut (Settings ▸ Shortcuts) brings it back`,
+			tooltip: `Hide the ${side} sidebar. Its tabs stay open, and its shortcut (Settings ▸ Shortcuts) brings it back`,
 			action: () => toggleSidebar(side, false)
 		}
 	];

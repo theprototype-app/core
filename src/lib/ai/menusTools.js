@@ -13,6 +13,7 @@ import { get } from 'svelte/store';
 import { scenePhysicsState_ } from '$lib/scenePhysics';
 import { setGameMenus } from '$lib/gameMenusPlan.js';
 import { menusRules, menusNewer, TITLE_BACKGROUNDS } from '$lib/gameMenusCore.js';
+import { aiTool } from '../agent/catalog/index.js';
 
 export const MENUS_TOOL_NAMES = ['set_title_screen', 'set_pause_menu', 'set_save_slots'];
 
@@ -87,46 +88,9 @@ export async function menusTool(name, args) {
 }
 
 export const MENUS_AI_TOOLS = [
-	{
-		type: 'function',
-		function: {
-			name: 'set_title_screen',
-			description:
-				'The game\'s title screen (a start screen with Continue / Play / Load game / Settings): title, subtitle, background ' +
-				TITLE_BACKGROUNDS.join(' | ') +
-				' (scene = the game\'s own scene dimmed behind it), color (for color), image (a library image hash, for image), editor (false = not shown when you press Play in the editor; play links and exports always open on it); clear: true = no title screen. Fields you leave out stay. No field reads it.',
-			parameters: {
-				type: 'object',
-				properties: {
-					title: { type: 'string' },
-					subtitle: { type: 'string' },
-					background: { type: 'string', enum: TITLE_BACKGROUNDS },
-					color: { type: 'string', description: 'a hex colour, #102030' },
-					image: { type: 'string', description: 'a library image hash' },
-					editor: { type: 'boolean' },
-					clear: { type: 'boolean' }
-				}
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'set_pause_menu',
-			description:
-				'The pause menu every game has (Esc / Start / the Menu button): pauses = false keeps the game running while the menu is open (it only ever pauses when nobody else is playing); autoAdmit = true lets people who ask to join in while the host plays (AI agents and blocked people still ask). No field reads it.',
-			parameters: { type: 'object', properties: { pauses: { type: 'boolean' }, autoAdmit: { type: 'boolean' } } }
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'set_save_slots',
-			description:
-				'Three named save slots for the game (time, level, a picture): on = true adds Save game / Load game to the menu and Continue to the title screen; a Checkpoint then saves into the slot in use. Saved on the player\'s device. No field reads it.',
-			parameters: { type: 'object', properties: { on: { type: 'boolean' } } }
-		}
-	}
+	aiTool('set_title_screen'),
+	aiTool('set_pause_menu'),
+	aiTool('set_save_slots')
 ];
 
 export const MENUS_PROMPT =

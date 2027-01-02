@@ -53,10 +53,10 @@ h.run(async () => {
 	h.check(!!aId && !!bId && !!cId && new Set([aId, bId, cId]).size === 3, `three peers in A's session (${aId}, ${bId}, ${cId})`);
 
 	// C leaves its id in every place one can live: an object it made and selected, a move, a chat line
-	await A.page.evaluate(() => window.__stores.commandsHandler.sceneCommand('/create Box 1 1 1'));
+	await A.page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/create Box 1 1 1'));
 	await C.page.waitForTimeout(2500);
 	await C.page.evaluate(() => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		s.commandsHandler.sceneCommand('/create Sphere 0.5');
 		let g; s.objectsGroup.subscribe((v) => (g = v))();
 		const mesh = g.children.filter((c) => c.isMesh).pop();
@@ -78,7 +78,7 @@ h.run(async () => {
 	const ask = async (tool, args, scope) => {
 		const id = 'r' + k++;
 		relay.call(id, tool, args, scope);
-		if (tool === 'wait_for_edit') setTimeout(() => C.page.evaluate(() => window.__stores.commandsHandler.sceneCommand('/create Box 0.3 0.3 0.3')).catch(() => {}), 200);
+		if (tool === 'wait_for_edit') setTimeout(() => C.page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/create Box 0.3 0.3 0.3')).catch(() => {}), 200);
 		return relay.answer(id, waitFor(tool));
 	};
 	// the wait is per call and the failure names the tool and its wait (claude:9): search_assets reads the packs CDN and
@@ -138,7 +138,7 @@ h.run(async () => {
 		console.log(`   REPORT error ${tool} with edit access [${e?.error?.code ?? e?.type}]: ${idPaths(e, others).length} id hit(s) (error frames are scrubbed for every scope since 107-int)`);
 	}
 	if (!RECORD) h.check(errPremise >= 3, `error-path premise: ${errPremise} read tool(s) really fail with another person's id in their own message`);
-	// the scan can see an id when one is there (status / where_are_users / list_scene name the others with edit access)
+	// the scan can see an id when one is there (status / list_scene name the others with edit access)
 	h.check(editSaw >= 2, `positive control: with edit access the same scan finds the others' ids in ${editSaw} replies`);
 	h.check(scanned.length === CALLS.length, `${CALLS.length} read-scope calls scanned`);
 	await h.finish(browser);

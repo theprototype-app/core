@@ -40,7 +40,7 @@ const UNFOLD = { viewport: { width: 770, height: 850 }, hasTouch: true, isMobile
 const FOLD = { viewport: { width: 390, height: 896 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2.9 };
 const BASE_STORAGE = { explorerDocked: 'false', statsDocked: 'false', chatDocked: 'false', aiAssistantDocked: 'false', 'sidebar:inspectorSide': 'right' };
 
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 const read = (page, path) =>
 	S(page, (path) => {
 		const [mod, name] = path.split('.');

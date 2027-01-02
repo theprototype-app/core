@@ -613,3 +613,238 @@ export function hashBytes(bytes) {
 	return h.toString(16).padStart(8, '0');
 }
 
+
+// ---- paint by rule (card ai-paint-rule) ---------------------------------------------------------------------------
+// A rule paints the whole object at once instead of a brush path: EDGES (near the convex sharp edges, where rust and
+// worn paint go), CAVITY (near the concave sharp edges, where dirt gathers) and TOP (the faces that look up, where
+// snow and dust settle), CONTACT (near the other objects it touches, where grime and wear collect). The mask is a pure function of a point and its normal, so the map path (every texel) and
+// the vertex path (every vertex) share it, and the result commits through the stroke's own path: one undo step.
+
+/** The rules a person or the AI can paint by. */
+export const PAINT_RULES = Object.freeze(['edges', 'cavity', 'top', 'contact']);
+/** The defaults: width in metres (edges, cavity), angle in degrees (how sharp an edge is, or how far from straight
+ * up a face may turn for top). */
+export const RULE_DEFAULTS = Object.freeze({ width: 0.05, angle: 30 });
+/** Patches of uneven paint: this many across the object when `patch` is not given. */
+export const RULE_PATCHES = 8;
+/** More triangles than this is refused: the edge search and the raster would stall the page. */
+export const RULE_MAX_TRIS = 200000;
+
+/**
+ * The sharp edges of a triangle soup (9 numbers a triangle, as meshModel keeps it). Corners are welded by position
+ * (a flat-shaded or UV-split mesh repeats them), an edge shared by exactly two faces is sharp when the faces turn by
+ * more than `angleDeg`, CONVEX when the second face bends away from the first's normal, CONCAVE when it bends
+ * toward it. Open borders and non-manifold edges are left out (a floor's rim is not an edge to rust).
+ * @param {ArrayLike<number>} positions @param {number} angleDeg
+ * @returns {{convex: number[], concave: number[]}} segments, 6 numbers each
+ */
+export function sharpEdges(positions, angleDeg) {
+	const n = Math.floor(positions.length / 9);
+	let lo = Infinity, hi = -Infinity;
+	for (let i = 0; i < n * 9; i++) {
+		const v = positions[i];
+		if (v < lo) lo = v;
+		if (v > hi) hi = v;
+	}
+	const q = Math.max((hi - lo) * 1e-5, 1e-9);
+	/** @type {Map<string, number>} */
+	const ids = new Map();
+	const vid = (/** @type {number} */ o) => {
+		const key = Math.round(positions[o] / q) + ',' + Math.round(positions[o + 1] / q) + ',' + Math.round(positions[o + 2] / q);
+		let id = ids.get(key);
+		if (id === undefined) ids.set(key, (id = ids.size));
+		return id;
+	};
+	/** @type {number[][]} */
+	const normals = [];
+	/** @type {Map<string, number[]>} edge key -> [tri, cornerA, cornerB, ...] */
+	const edges = new Map();
+	for (let t = 0; t < n; t++) {
+		const o = t * 9;
+		const ax = positions[o], ay = positions[o + 1], az = positions[o + 2];
+		const ux = positions[o + 3] - ax, uy = positions[o + 4] - ay, uz = positions[o + 5] - az;
+		const vx = positions[o + 6] - ax, vy = positions[o + 7] - ay, vz = positions[o + 8] - az;
+		let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+		const len = Math.hypot(nx, ny, nz);
+		if (len > 0) {
+			nx /= len;
+			ny /= len;
+			nz /= len;
+		}
+		normals.push([nx, ny, nz]);
+		const v = [vid(o), vid(o + 3), vid(o + 6)];
+		for (let k = 0; k < 3; k++) {
+			const a = v[k], b = v[(k + 1) % 3];
+			if (a === b) continue;
+			const key = a < b ? a + ':' + b : b + ':' + a;
+			const list = edges.get(key);
+			const entry = [t, o + k * 3, o + ((k + 1) % 3) * 3];
+			if (list) list.push(...entry);
+			else edges.set(key, entry);
+		}
+	}
+	const cosA = Math.cos((Math.max(0, Math.min(179, angleDeg)) * Math.PI) / 180);
+	/** @type {number[]} */
+	const convex = [];
+	/** @type {number[]} */
+	const concave = [];
+	for (const list of edges.values()) {
+		if (list.length !== 6) continue;
+		const n1 = normals[list[0]], n2 = normals[list[3]];
+		if (n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2] > cosA) continue;
+		const a = list[1], b = list[2];
+		const mx = (positions[a] + positions[b]) / 2, my = (positions[a + 1] + positions[b + 1]) / 2, mz = (positions[a + 2] + positions[b + 2]) / 2;
+		const o2 = list[3] * 9;
+		const cx = (positions[o2] + positions[o2 + 3] + positions[o2 + 6]) / 3 - mx;
+		const cy = (positions[o2 + 1] + positions[o2 + 4] + positions[o2 + 7]) / 3 - my;
+		const cz = (positions[o2 + 2] + positions[o2 + 5] + positions[o2 + 8]) / 3 - mz;
+		const side = n1[0] * cx + n1[1] * cy + n1[2] * cz;
+		const seg = [positions[a], positions[a + 1], positions[a + 2], positions[b], positions[b + 1], positions[b + 2]];
+		(side < 0 ? convex : concave).push(...seg);
+	}
+	return { convex, concave };
+}
+
+/** More sharp edges than this is refused, and so is a rule that would test more segment distances than
+ * RULE_MAX_WORK (a page must not freeze on a small, detailed object or a wide rule). */
+export const RULE_MAX_EDGES = 50000;
+export const RULE_MAX_WORK = 2e8;
+
+/** A uniform grid over segments (6 numbers each) for "the nearest one within r". A segment goes into the cells it
+ * passes through (walked in steps under a cell), never its whole bounding box. @param {ArrayLike<number>} segs
+ * @param {number} cell */
+export function segmentGrid(segs, cell) {
+	const s = cell > 1e-9 ? cell : 1;
+	/** @type {Map<string, number[]>} */
+	const cells = new Map();
+	for (let i = 0; i + 5 < segs.length; i += 6) {
+		const len = Math.hypot(segs[i + 3] - segs[i], segs[i + 4] - segs[i + 1], segs[i + 5] - segs[i + 2]);
+		const steps = Math.min(Math.ceil((len / s) * 2), 4096);
+		let last = '';
+		for (let k = 0; k <= steps; k++) {
+			const t = steps ? k / steps : 0;
+			const key =
+				Math.floor((segs[i] + (segs[i + 3] - segs[i]) * t) / s) + ',' +
+				Math.floor((segs[i + 1] + (segs[i + 4] - segs[i + 1]) * t) / s) + ',' +
+				Math.floor((segs[i + 2] + (segs[i + 5] - segs[i + 2]) * t) / s);
+			if (key === last) continue;
+			last = key;
+			const list = cells.get(key);
+			if (!list) cells.set(key, [i]);
+			else if (list[list.length - 1] !== i) list.push(i);
+		}
+	}
+	return { cell: s, cells, segs, work: 0 };
+}
+
+/** Distance from p to segment i. @param {ArrayLike<number>} S @param {number} i @param {number[]} p */
+function segDist(S, i, p) {
+	const ax = S[i], ay = S[i + 1], az = S[i + 2];
+	const dx = S[i + 3] - ax, dy = S[i + 4] - ay, dz = S[i + 5] - az;
+	const L = dx * dx + dy * dy + dz * dz;
+	let t = L > 0 ? ((p[0] - ax) * dx + (p[1] - ay) * dy + (p[2] - az) * dz) / L : 0;
+	t = t < 0 ? 0 : t > 1 ? 1 : t;
+	return Math.hypot(p[0] - (ax + dx * t), p[1] - (ay + dy * t), p[2] - (az + dz * t));
+}
+
+/** The nearest segment's distance from p, or Infinity when none is within r. @param {any} grid @param {number[]} p
+ * @param {number} r */
+export function nearestSegment(grid, p, r) {
+	if (grid.near) return grid.near(p, r); // contact: the distance to the other objects (meshBake.js contactGrid)
+	const s = grid.cell;
+	let best = Infinity;
+	const check = (/** @type {number[] | undefined} */ list) => {
+		if (!list) return;
+		grid.work += list.length;
+		for (const i of list) {
+			const d = segDist(grid.segs, i, p);
+			if (d < best) best = d;
+		}
+	};
+	const ax = Math.floor((p[0] - r) / s), bx = Math.floor((p[0] + r) / s);
+	const ay = Math.floor((p[1] - r) / s), by = Math.floor((p[1] + r) / s);
+	const az = Math.floor((p[2] - r) / s), bz = Math.floor((p[2] + r) / s);
+	for (let x = ax; x <= bx; x++) for (let y = ay; y <= by; y++) for (let z = az; z <= bz; z++) check(grid.cells.get(x + ',' + y + ',' + z));
+	return best <= r ? best : Infinity;
+}
+
+/**
+ * Check and fill a rule request (from the AI or the panel). Returns the rule with defaults or {error}.
+ * @param {any} raw {rule, width?, angle?, hardness?, uneven?, patch?}
+ */
+export function normalizeRule(raw) {
+	const rule = String(raw?.rule ?? '');
+	if (!PAINT_RULES.includes(rule)) return { error: 'rule: one of ' + PAINT_RULES.join(', ') };
+	const width = raw?.width === undefined ? RULE_DEFAULTS.width : Number(raw.width);
+	if (!(width > 0) || width > 10) return { error: 'width: metres, above 0 and at most 10' };
+	const angle = raw?.angle === undefined ? RULE_DEFAULTS.angle : Number(raw.angle);
+	if (!(angle >= 1) || angle > 89) return { error: 'angle: degrees, 1 to 89' };
+	const hardness = raw?.hardness === undefined ? 0.3 : Number(raw.hardness);
+	if (!(hardness >= 0) || hardness > 1) return { error: 'hardness: 0 to 1' };
+	const uneven = raw?.uneven === undefined ? 0 : Number(raw.uneven);
+	if (!(uneven >= 0) || uneven > 1) return { error: 'uneven: 0 (even) to 1 (broken into patches)' };
+	const patch = raw?.patch === undefined ? 0 : Number(raw.patch);
+	if (!(patch >= 0) || patch > 10) return { error: 'patch: metres, the size of the uneven patches, at most 10' };
+	return { rule, width, angle, hardness, uneven, patch };
+}
+
+/** a repeatable 0..1 number for a lattice point @param {number} x @param {number} y @param {number} z */
+function latticeHash(x, y, z) {
+	let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(z | 0, 1440662683);
+	h = Math.imul(h ^ (h >>> 13), 1274126177);
+	return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+
+/** smooth 3D value noise, 0..1 @param {number} x @param {number} y @param {number} z */
+export function noise3(x, y, z) {
+	const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+	const fx = x - xi, fy = y - yi, fz = z - zi;
+	const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy), sz = fz * fz * (3 - 2 * fz);
+	let out = 0;
+	for (let k = 0; k < 8; k++) {
+		const a = k & 1, b = (k >> 1) & 1, c = k >> 2;
+		out += latticeHash(xi + a, yi + b, zi + c) * (a ? sx : 1 - sx) * (b ? sy : 1 - sy) * (c ? sz : 1 - sz);
+	}
+	return out;
+}
+
+/**
+ * How much of the paint stays at a point when it is uneven: 1 everywhere at `uneven` 0, patches with bare gaps at 1.
+ * Three octaves of noise in the object's own space, so it does not depend on UVs and is the same on every run.
+ * @param {number[]} p @param {number} uneven @param {number} patch the size of a patch, in the object's units
+ */
+export function unevenAt(p, uneven, patch) {
+	if (!(uneven > 0) || !(patch > 0)) return 1;
+	const x = p[0] / patch, y = p[1] / patch, z = p[2] / patch;
+	const n = (noise3(x, y, z) * 4 + noise3(x * 2.03 + 19, y * 2.03 + 7, z * 2.03 + 3) * 2 + noise3(x * 4.1 + 5, y * 4.1 + 31, z * 4.1 + 11)) / 7;
+	const t = Math.max(0, Math.min(1, (n - 0.38) / 0.22));
+	return 1 - uneven * (1 - t * t * (3 - 2 * t));
+}
+
+/**
+ * How much the rule paints at a point: 0..1. `p` is in the object's own space, `w` the width in the same units,
+ * `upY` the world-up part of the point's normal (top only), `grid` the edges or cavity segment grid.
+ * @param {{rule: string, angle: number, hardness: number, uneven?: number}} rule @param {number[]} p @param {number} upY
+ * @param {any} grid @param {number} w @param {number} [patch] patch size of uneven paint, in the object's units
+ */
+export function ruleAlpha(rule, p, upY, grid, w, patch = 0) {
+	const a = evenAlpha(rule, p, upY, grid, w);
+	return a > 0 && rule.uneven ? a * unevenAt(p, rule.uneven, patch) : a;
+}
+
+/** ruleAlpha before unevenness @param {{rule: string, angle: number, hardness: number}} rule @param {number[]} p
+ * @param {number} upY @param {any} grid @param {number} w */
+function evenAlpha(rule, p, upY, grid, w) {
+	if (rule.rule === 'top') {
+		// full at `angle` from straight up and closer, fading to nothing 15 degrees further
+		const full = Math.cos((rule.angle * Math.PI) / 180);
+		const none = Math.cos((Math.min(rule.angle + 15, 90) * Math.PI) / 180);
+		if (upY >= full) return 1;
+		if (upY <= none) return 0;
+		const s = (upY - none) / (full - none);
+		return s * s * (3 - 2 * s);
+	}
+	if (!grid) return 0;
+	const d = nearestSegment(grid, p, w);
+	return d === Infinity ? 0 : falloff(d / w, rule.hardness);
+}

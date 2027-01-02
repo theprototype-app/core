@@ -125,6 +125,8 @@
 	.sg[data-bare] .sg-handle {
 		height: 12px;
 	}
+	/* the bar stays 24 px on touch too: it spans the sheet's full width (WCAG 2.5.8 is met), and a 44 px bar
+	   ate the next tap in a phone sheet (piano roll grid, the More button after a menu sheet closed) */
 	.sg-grabber {
 		width: 40px;
 		height: 5px;

@@ -30,12 +30,20 @@
 // cube budget and the stats count per FRAME (a frame = one task: the first shadow pass queues a microtask that closes it, which works in
 // XR too, where window rAF does not run). Nothing here is saved, sent or shown except through the stats.
 //
+// THE CINEMATIC VIEW (shadow-needsupdate). Its WebGPU renderer draws the same lights with three's shadow nodes, and
+// there is no shadow pass to wrap there: ShadowNode.updateBefore draws a map on `shadow.needsUpdate ||
+// shadow.autoUpdate`. So while the view holds this wrapper (holdShadowUpdates) it brackets each of its frames with
+// renderHeldShadows: the same check, the same per-light flags, and a light counts as drawn when three took its
+// needsUpdate. The lights never leave `autoUpdate = false`.
+//
 // LOCAL. A fact about this device's renderer.
 import { Frustum, Matrix4 } from 'three';
 
 /** cube lights refreshed per frame (Infinity = all) */
 let cubeBudget = Infinity;
 let enabled = true;
+/** another renderer (the Cinematic view's WebGPU one) draws these lights: see holdShadowUpdates */
+let held = false;
 /** bumped by markShadowsDirty: every light whose `epoch` is older redraws */
 let epoch = 1;
 /** why the last whole-world mark happened (debug / suites) */
@@ -133,7 +141,10 @@ function mixMaterial(h, m) {
 	return h;
 }
 
-const CASTER_SIG = 22;
+const CASTER_SIG = 23;
+/** the shadow of hair and fur that move is drawn in one frame of so many; the last shape always gets its own */
+const SHAPE_EVERY = 3;
+let shapeAt = -SHAPE_EVERY;
 /** 10 microns / 1e-5 of a unit axis: far under a shadow texel at any map size this app draws */
 const MATRIX_EPS = 1e-5;
 
@@ -210,6 +221,15 @@ function casterSignature(o, rec) {
 	if (o.isInstancedMesh && instancesChanged(o, rec)) changed = true;
 	if (put(sig, 20, o.layers.mask)) changed = true;
 	if (put(sig, 21, mh)) changed = true;
+	// hair and fur bend in their shader: they say themselves when their shape is another one (hair/hairStrands.js, fur/furRuntime.js)
+	const shape = o.shadowShape ?? 0;
+	// all coats together, or many heads in the wind would take turns and draw it in every frame
+	if (!(sig[22] >= 0)) sig[22] = shape; // new here: drawn anyway
+	else if (sig[22] !== shape && (frameNo === shapeAt || frameNo - shapeAt >= SHAPE_EVERY)) {
+		sig[22] = shape;
+		shapeAt = frameNo;
+		changed = true;
+	}
 	return changed;
 }
 
@@ -353,7 +373,7 @@ function lightSignature(light, sig, camera) {
 /** @typedef {{sig: Float64Array, sphere: number[], seen: number, animated: boolean, inst: Float32Array | null, instVersion: number, pose?: Float64Array}} CasterRec */
 /** @typedef {{sig: Float64Array, dirty: boolean, epoch: number, seen: number, drawnAt: number, drawn: number, ours: boolean}} LightRec */
 
-/** @type {WeakMap<any, {live: Map<any, CasterRec>}>} */
+/** @type {WeakMap<any, {live: Map<any, CasterRec>, lights: any[]}>} `lights`: the shadowed lights of the last check (held only) */
 const sceneState = new WeakMap();
 /** @type {WeakMap<any, LightRec>} */
 const lightState = new WeakMap();
@@ -385,15 +405,20 @@ function pushSphere(out, s) {
 function checkCasters(scene, camera) {
 	let st = sceneState.get(scene);
 	if (!st) {
-		st = { live: new Map() };
+		st = { live: new Map(), lights: [] };
 		sceneState.set(scene, st);
 	}
 	const live = st.live;
+	// held: no shadow pass hands us three's light list, so the walk collects it (visible, castShadow, on the camera's
+	// layers: what three's projectObject puts in its shadow list)
+	const lightsOut = held ? st.lights : null;
+	if (lightsOut) lightsOut.length = 0;
 	changes.list.length = 0;
 	if (why.on) why.casters.length = 0;
 	const mask = camera?.layers;
 	const visit = (/** @type {any} */ o) => {
 		if (o.visible === false) return;
+		if (lightsOut && o.isLight && o.castShadow && o.shadow && (!mask || o.layers.test(mask))) lightsOut.push(o);
 		if ((o.isMesh || o.isLine || o.isPoints) && o.castShadow && (!mask || o.layers.test(mask))) {
 			let rec = live.get(o);
 			const fresh = !rec;
@@ -470,7 +495,8 @@ const _cubes = [];
 
 /**
  * Decide which lights draw now and set three's per-light flags.
- * @param {any[]} lights @param {any} scene @param {any} camera @param {boolean} force every light draws (budget kept)
+ * @param {any[] | null} lights null (held): the shadowed lights the caster walk finds
+ * @param {any} scene @param {any} camera @param {boolean} force every light draws (budget kept)
  * @returns {any[]} the lights asked to draw
  */
 function schedule(lights, scene, camera, force) {
@@ -490,6 +516,7 @@ function schedule(lights, scene, camera, force) {
 		stats.checks++;
 		stats.checkMs += performance.now() - t0;
 	}
+	lights ??= sceneState.get(scene)?.lights ?? [];
 	/** @type {any[]} */
 	const draw = [];
 	_cubes.length = 0;
@@ -585,6 +612,7 @@ export function installShadowUpdates(renderer) {
 		// (a change is still a change at the next check); a user's switch (lightParams) asks with needsUpdate.
 		const on = sm.enabled !== false;
 		// three would draw nothing, or it is a pass that asked for no shadow update: as before
+		if (enabled && held) return passHeld(inner, this, lights, scene, camera);
 		if (!enabled || !on || !lights?.length || (sm.autoUpdate === false && sm.needsUpdate === false) || sm.type === 3 /* VSMShadowMap: receivers draw too */) {
 			if (!enabled || sm.type === 3) handBack(lights);
 			return inner.call(this, lights, scene, camera);
@@ -599,24 +627,79 @@ export function installShadowUpdates(renderer) {
 		forceNext = false;
 		const draw = schedule(lights, scene, camera, force);
 		const out = inner.call(this, lights, scene, camera);
-		for (const light of draw) {
-			const rec = lightRec(light);
-			if (light.shadow.needsUpdate) continue; // three did not get to it (no map possible)
-			rec.dirty = false;
-			// three writes the shadow camera while it draws (a point light's far = its distance, a spot's fov from its
-			// angle): keep what it drew with, or the next frame would read that as a change
-			lightSignature(light, rec.sig, camera);
-			rec.drawnAt = frameNo;
-			rec.drawn++;
-			stats.drawn++;
-			stats.drawnThisFrame++;
-			const faces = light.isPointLight ? 6 : light.shadow.getViewportCount ? light.shadow.getViewportCount() : 1;
-			stats.faces += faces;
-			stats.facesThisFrame += faces;
-		}
+		settle(draw, camera);
 		return out;
 	};
 	return true;
+}
+
+/** after three drew: the lights it got to are clean @param {any[]} draw @param {any} camera */
+function settle(draw, camera) {
+	for (const light of draw) {
+		const rec = lightRec(light);
+		if (light.shadow.needsUpdate) continue; // three did not get to it (no map possible, or its node is not built yet)
+		rec.dirty = false;
+		// three writes the shadow camera while it draws (a point light's far = its distance, a spot's fov from its
+		// angle): keep what it drew with, or the next frame would read that as a change
+		lightSignature(light, rec.sig, camera);
+		rec.drawnAt = frameNo;
+		rec.drawn++;
+		stats.drawn++;
+		stats.drawnThisFrame++;
+		const faces = light.isPointLight ? 6 : light.shadow.getViewportCount ? light.shadow.getViewportCount() : 1;
+		stats.faces += faces;
+		stats.facesThisFrame += faces;
+	}
+}
+
+/**
+ * A WebGL shadow pass while another renderer holds the lights (a rare thing: the main context is released for the
+ * view): it draws every map, as three does, and leaves the per-light flags as the holder set them.
+ * @param {Function} inner @param {any} self @param {any[]} lights @param {any} scene @param {any} camera
+ */
+function passHeld(inner, self, lights, scene, camera) {
+	/** @type {any[]} */
+	const ours = [];
+	for (const light of lights ?? []) {
+		const sh = light.shadow;
+		if (!sh || !lightState.get(light)?.ours) continue;
+		ours.push(light, sh.needsUpdate);
+		sh.autoUpdate = true;
+	}
+	try {
+		return inner.call(self, lights, scene, camera);
+	} finally {
+		for (let i = 0; i < ours.length; i += 2) {
+			ours[i].shadow.autoUpdate = false;
+			ours[i].shadow.needsUpdate = ours[i + 1];
+		}
+	}
+}
+
+/**
+ * shadow-needsupdate: ONE FRAME OF THE RENDERER THAT HOLDS THE LIGHTS (the Cinematic view's WebGPU renderer). Runs
+ * the redraw-on-change check for `scene`, sets `shadow.needsUpdate` on the lights whose map must be drawn, calls
+ * `render` (three's shadow nodes draw exactly those) and counts the ones three got to. Not held: just `render()`.
+ * Switched off (setShadowUpdatesEnabled(false), the A/B): every light is on three's every-frame redraw.
+ * @template T @param {any} scene @param {any} camera @param {() => T} render @returns {T}
+ */
+export function renderHeldShadows(scene, camera, render) {
+	if (!held || !scene) return render();
+	if (!enabled) {
+		handBack();
+		return render();
+	}
+	// the check reads world matrices, and it runs BEFORE three's render() brings them up to date (the WebGL wrapper
+	// runs inside it): without this an object moved since the last frame would keep its old shadow for one frame
+	if (scene.matrixWorldAutoUpdate !== false) scene.updateMatrixWorld();
+	if (camera && camera.parent === null && camera.matrixWorldAutoUpdate !== false) camera.updateMatrixWorld();
+	openFrame();
+	const draw = schedule(null, scene, camera, false);
+	try {
+		return render();
+	} finally {
+		settle(draw, camera);
+	}
 }
 
 /** give lights back to three's every-frame default @param {any[]} [lights] */
@@ -662,9 +745,31 @@ export function setShadowUpdatesEnabled(on) {
 	else markShadowsDirty('enabled');
 }
 
+/**
+ * r187-leak-fix: THE LIGHTS ARE SHARED WITH THE CINEMATIC VIEW. Its WebGPU renderer draws the same lights with
+ * three's own shadow nodes (ShadowNode.updateBefore: a map is drawn only on `shadow.needsUpdate || shadow.autoUpdate`),
+ * and this wrapper, which only wraps the WebGL shadow pass, had left every light `autoUpdate = false`: the view
+ * never redrew a shadow map. On three r186 the map was never drawn at all (an empty depth map: every receiver in
+ * shadow, the sun lit nothing); on r187 it is drawn once when the node is set up and then kept (the sun shone
+ * into a sealed room built afterwards).
+ * shadow-needsupdate: while held, the holder drives the same redraw-on-change through renderHeldShadows (the
+ * lights stay `autoUpdate = false`); taking the hold and releasing it each redraw every map once.
+ * @param {boolean} on
+ */
+export function holdShadowUpdates(on) {
+	if (held === !!on) return;
+	held = !!on;
+	markShadowsDirty(held ? 'held' : 'hold released');
+}
+
+/** For the suites: is the wrapper held (holdShadowUpdates)? */
+export function shadowUpdatesHeld() {
+	return held;
+}
+
 /** The counters (Statistics reads drawnLastFrame; the suites read the totals). */
 export function shadowUpdateStats() {
-	return { ...stats, cubeBudget: cubeBudget === Infinity ? null : cubeBudget, enabled, epoch, lastReason, frame: frameNo };
+	return { ...stats, cubeBudget: cubeBudget === Infinity ? null : cubeBudget, enabled, holding: held, epoch, lastReason, frame: frameNo };
 }
 
 /** Diagnostics (the suites, perf-shadows.cjs): collect why lights redrew. @param {boolean} on */

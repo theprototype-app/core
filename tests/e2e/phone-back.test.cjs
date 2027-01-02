@@ -15,7 +15,7 @@ const SIZES = [
 ];
 const ctxFor = (s) => ({ hasTouch: true, isMobile: true, deviceScaleFactor: 2.6, viewport: s.viewport });
 
-const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep: nap } = require('./helpers.cjs');
 const stack = (page) => page.evaluate(() => window.__tp.test.v1.backStack.backStackState());
 const set = (page, name, v) => page.evaluate(([n, v]) => window.__tp.test.v1[n].set(v), [name, v]);
 const visible = (page, sel) => page.locator(sel).first().isVisible().catch(() => false);

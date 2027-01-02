@@ -130,7 +130,7 @@ export function startMenusRuntime() {
 			if (!menusNewer(m) || warnedFor === String(m?.v)) return;
 			warnedFor = String(m?.v);
 			queueMicrotask(() =>
-				showToast('This game’s title screen and menus were made with a newer version of theprototype.app — some of them may not show here. Reload to update.')
+				showToast('This game’s title screen and menus were made with a newer version of theprototype.app. Some of them may not show here. Reload to update.')
 			);
 		})
 	);
@@ -191,7 +191,7 @@ export function startMenusRuntime() {
 			if (get(menuPause) && othersPlaying() > 0) {
 				void dropMenuPause().then(() => {
 					pauseRefused.set(true);
-					showToast('Another player is in the game — it keeps running while your menu is open.');
+					showToast('Another player is in the game. It keeps running while your menu is open.');
 				});
 			}
 		})

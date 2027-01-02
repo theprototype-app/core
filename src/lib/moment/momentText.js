@@ -7,7 +7,7 @@ export function momentBlockerText(reason) {
 		case 'player':
 			return 'This game does not record moments.';
 		case 'setting':
-			return 'Recording the last 10 s is off (Settings ▸ Privacy).';
+			return 'Recording the last 10 s is off (Settings ▸ Privacy): the record button starts and stops a clip.';
 		case 'browser':
 			return 'This browser cannot copy the game view.';
 		case 'memory':

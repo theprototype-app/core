@@ -1,7 +1,7 @@
 // 107b P1 — PLAY AND TEST INPUT through a real connector tab (the fake relay), with a second person (B) in the session.
 //   1. the tab answers play_mode + press_game; a press outside Play is refused (the HUD is inert in the editor)
 //   2. play start asks first (kind play, its own question); This time: A is in Play FLAT (no XR), B is not: B only
-//      hears A's presence; Settings > Privacy lists it
+//      hears A's presence; This time is one call, so Settings > Privacy holds no row
 //   3. THE PROOF ROW: a HAND press of the Start button and a TOOL press of it fire the same nodes; the tool press asks
 //      first (kind press, its own question, the play grant does not cover it); B's trigger log has the press
 //   4. a shared slider set by press_game reaches B; a text field is refused; an element on another screen is refused
@@ -35,7 +35,7 @@ h.run(async () => {
 	const answerAsk = async (label) => {
 		const btn = page.locator('button', { hasText: new RegExp('^\\s*' + label + '\\s*$') }).last();
 		// the ask card's own button (its click handler; the render-paused card covers pointer clicks), else the answer hook
-		if (await btn.isVisible().catch(() => false) && (await btn.dispatchEvent('click', {}, { timeout: 3000 }).then(() => true, () => false))) return 'clicked';
+		if ((await btn.isVisible().catch(() => false)) && (await h.pressArmed(btn, { timeout: 5000 }))) return 'clicked';
 		return (await page.evaluate((l) => window.__tp.test.v1.personAsk.answerNewestAsk(l), label)) ? 'hook' : 'none';
 	};
 	const locked = (P) => P.page.evaluate(() => { let v; window.__tp.test.v1.isLocked.subscribe((x) => (v = x))(); return v; });
@@ -66,7 +66,7 @@ h.run(async () => {
 			active: 'menu'
 		});
 	});
-	const flow = await call('create_flow_nodes', { graph: 'scene', nodes: [{ ref: 'b', type: 'hudbutton', data: { element: 'start' } }, { ref: 'c', type: 'counter' }], edges: [{ from: 'b', to: 'c' }] });
+	const flow = await call('create_flow_nodes', { graph: 'scene', text: 'b = hudbutton {element: "start"}\nc = counter\nb -> c' });
 	const ids = flow?.result?.created?.map((n) => n.id) ?? [];
 	h.check(ids.length === 2, `a HUD Button node on Start feeds a Counter (${short(flow)})`);
 	const pressNode = ids[0];
@@ -77,7 +77,7 @@ h.run(async () => {
 	// ---- 1 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 1. a press needs Play ===');
 	const early = await call('press_game', { hud: 'start' });
-	h.check(early?.error?.code === 'refused' && /not in Play/.test(err(early)) && /run \{action: "play"/.test(err(early)), `outside Play a press is refused and names run {play} (${short(early)})`);
+	h.check(early?.error?.code === 'refused' && /not in Play/.test(err(early)) && /play \{action: "play"/.test(err(early)), `outside Play a press is refused and names play {play} (${short(early)})`);
 
 	// ---- 2 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 2. play start: its own question; only this tab ===');
@@ -94,7 +94,7 @@ h.run(async () => {
 	await h.eventually(() => B.page.evaluate((id) => window.__tp.test.v1.gamePresence.playModeOf(id), aId), (m) => m === 'playing', 'B hears that A plays (presence)', 10000);
 	h.check((await locked(B)) !== true, 'B is NOT in Play: entering Play changed only A\'s tab');
 	const grants = await page.evaluate(() => window.__tp.test.v1.showGrants.showGrants());
-	h.check(grants.some((g) => g.kind === 'play' && g.answer === 'this time' && /start and stop Play/.test(g.what)), `Settings > Privacy lists it (${short(grants)})`);
+	h.check(!grants.some((g) => g.kind === 'play'), `This time is that one call: Settings > Privacy holds no row for it (${short(grants)})`);
 
 	// ---- 3 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 3. the proof row: a hand press and a tool press fire the same nodes ===');
@@ -120,8 +120,13 @@ h.run(async () => {
 	const aTool = (await triggers(A))[pressNode]?.lastT;
 	h.check(typeof aTool === 'number' && aTool > (t1[pressNode]?.lastT ?? 0), 'the tool press stamped the node on A');
 	await h.eventually(() => triggers(B), (t) => t[pressNode]?.lastT === aTool, 'B has the tool press too (the same stamp): a real game event for everyone', 10000);
-	const r3b = await call('press_game', { hud: 'start' });
-	h.check(!r3b?.result?.needsConfirm && (r3b?.result?.fired ?? []).length === tool.length, `the next press does not ask (${short(r3b?.result?.say)})`);
+	// 2.0: This time is the one call that asked; the next press asks again, and Always lets the rows below run
+	const q3b = await call('press_game', { hud: 'start' });
+	h.check(q3b?.result?.needsConfirm === true && !q3b.result.fired, `This time was one press: the next press asks again (${short(q3b)})`);
+	h.check((await triggers(A))[pressNode]?.lastT === aTool, 'nothing is pressed while it asks');
+	await answerAsk('Always');
+	const r3b = await call('press_game', { hud: 'start', confirmId: q3b?.result?.confirmId, wait: 10 });
+	h.check((r3b?.result?.fired ?? []).length === tool.length, `Always: the press runs (${short(r3b?.result?.say)})`);
 
 	// ---- 4 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 4. a shared slider; what a player cannot press ===');
@@ -140,8 +145,14 @@ h.run(async () => {
 	h.check((await locked(A)) !== true, 'A is back in the editor');
 	h.check(JSON.stringify(await view()) === JSON.stringify(viewBefore), 'the editor view is exactly where it was before Play');
 	await h.eventually(() => B.page.evaluate((id) => window.__tp.test.v1.gamePresence.playModeOf(id), aId), (m) => m === 'editor', 'B hears A left Play', 10000);
-	const here = await call('play_mode', { do: 'start', here: true });
-	h.check(here?.result?.playing === true && here.result.here === true, `Play here starts under the same grant (${short(here)})`);
+	const hereAsk = await call('play_mode', { do: 'start', here: true });
+	h.check(hereAsk?.result?.needsConfirm === true && (await locked(A)) !== true, `This time was one start: the next start asks again (${short(hereAsk)})`);
+	await answerAsk('Always');
+	// kept at the press: the grant is in the Privacy list before the app has read the answer
+	const atPress = await page.evaluate(() => window.__tp.test.v1.showGrants.showGrants().filter((g) => g.answer === 'always').map((g) => g.kind));
+	h.check(atPress.includes('play') && (await locked(A)) !== true, `Always is stored at the press, before the app reads it (${atPress.join()})`);
+	const here = await call('play_mode', { do: 'start', here: true, confirmId: hereAsk?.result?.confirmId, wait: 10 });
+	h.check(here?.result?.playing === true && here.result.here === true, `Always: Play here starts (${short(here)})`);
 	const stop2 = await call('play_mode', { do: 'stop' });
 	h.check(stop2?.result?.viewBack === true && JSON.stringify(await view()) === JSON.stringify(viewBefore), `after Play here the view is back too (${short(stop2)})`);
 	// play-start-choice: the AI may pass where THIS run starts (FREE, per run); it never writes the person's preference
@@ -159,6 +170,9 @@ h.run(async () => {
 	const again = await call('play_mode', { do: 'start' });
 	h.check(again?.result?.needsConfirm === true, 'after Revoke it asks again');
 	await answerAsk('No');
+	// kept at the press: before the app has read that No, its next call is refused and no new question opens
+	const unread = await call('play_mode', { do: 'start', here: true });
+	h.check(unread?.error?.code === 'refused' && /said no/.test(err(unread)) && unread?.result?.needsConfirm !== true && (await locked(A)) !== true, `a No the app has not read yet already refuses (${short(unread)})`);
 	const no = await call('play_mode', { do: 'start', confirmId: again?.result?.confirmId, wait: 10 });
 	h.check(no?.result?.cancelled === true && (await locked(A)) !== true, `No: nothing starts (${short(no)})`);
 	await page.evaluate(() => { const s = window.__tp.test.v1; s.showGrants.sessionAnswers.clear(); s.isVRMode.set(true); });

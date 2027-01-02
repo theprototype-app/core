@@ -161,7 +161,7 @@ h.run(async () => {
 				name: 'Sticks probe',
 				version: '1.0.0',
 				description: 'claims the sticks',
-				register(api) {
+				sdk: 2, register(api) {
 					window.__sticks.api = api;
 				}
 			}

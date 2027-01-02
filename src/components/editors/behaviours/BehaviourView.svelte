@@ -239,7 +239,7 @@
 				<div class="flex w-[44%] min-w-[280px] flex-col border-l border-border">
 					{#if readOnly}
 						<div id="behaviour-readonly" class="flex items-center gap-2 bg-surface-1 px-2 py-1 text-xs text-text-2">
-							<span class="flex-1">Module source ({graphNode.data.src?.module}/{graphNode.data.src?.file}) — read-only</span>
+							<span class="flex-1">Module source ({graphNode.data.src?.module}/{graphNode.data.src?.file}), read-only</span>
 							<button id="behaviour-make-editable" class="rounded-sm bg-accent-fill px-2 py-0.5 text-on-accent hover:brightness-110" disabled={forking} onclick={makeEditable}>Make editable copy</button>
 						</div>
 					{/if}

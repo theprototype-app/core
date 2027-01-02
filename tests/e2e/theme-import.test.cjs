@@ -56,8 +56,7 @@ h.run(async () => {
 	);
 
 	// --- survives reload ---
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => !!window.__tp?.test.v1 && !!window.__tp.test.v1.themes, { timeout: 30000 });
+	await h.freshReload(A, { ready: () => !!window.__tp?.test.v1 && !!window.__tp.test.v1.themes });
 	await A.page.waitForTimeout(600);
 	const afterReload = await A.page.evaluate(() => {
 		let active;

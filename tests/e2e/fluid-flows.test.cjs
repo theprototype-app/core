@@ -127,7 +127,7 @@ h.run(async () => {
 		o.name = 'Leaf';
 		return true;
 	});
-	const made = await A.page.evaluate((u) => window.__tp.test.v1.aiTools.executeAiTool('create_flow_nodes', { graph: u, nodes: [{ type: 'flowfloat', data: { speed: 1, bob: 0 } }] }), leaf);
+	const made = await A.page.evaluate((u) => window.__tp.test.v1.aiTools.executeAiTool('create_flow_nodes', { graph: u, text: 'n1 = flowfloat {speed: 1, bob: 0}' }), leaf);
 	h.check(!made?.error, `a Float Along Flow node on the leaf (${JSON.stringify(made).slice(0, 120)})`);
 	await A.page.waitForTimeout(800);
 	const xs = async () => [await on(A.page, leaf, (o) => o.position.x), await on(B.page, leaf, (o) => o.position.x)];
@@ -156,7 +156,7 @@ h.run(async () => {
 		return true;
 	});
 	const motor = await A.page.evaluate(
-		(u) => window.__tp.test.v1.aiTools.executeAiTool('create_flow_nodes', { graph: u, nodes: [{ type: 'rotor', data: { axis: 'z', rpm: 20, spinUp: 0 } }] }),
+		(u) => window.__tp.test.v1.aiTools.executeAiTool('create_flow_nodes', { graph: u, text: 'n1 = rotor {axis: "z", rpm: 20, spinUp: 0}' }),
 		paddle
 	);
 	h.check(!motor?.error, `a Rotate / Motor node on the paddle (${JSON.stringify(motor).slice(0, 120)})`);
@@ -221,6 +221,38 @@ h.run(async () => {
 		return { full, low };
 	});
 	h.check(governed.full === 2000 && governed.low < governed.full * 0.6, `the quality governor lowers the fluid budget as frames drop (${governed.full} → ${governed.low} at level 6)`);
+
+	// ---------- a river lies on the ground: its own part of the scene, far from the rest ----------
+	const land = await make(A.page, '/create Box 1 1 1', [60, 0, 0]);
+	const brook = await make(A.page, '/create FlowPath', [60, 0, 0]);
+	const brookTop = () =>
+		A.page.evaluate((u) => {
+			let g;
+			window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+			const o = g.getObjectByProperty('uuid', u), p = o.geometry.getAttribute('position');
+			let most = -Infinity;
+			for (let i = 0; i < p.count; i++) most = Math.max(most, o.position.y + p.getY(i));
+			return { most, points: o.userData.flowPath.points };
+		}, brook);
+	const line = [[-8, 0, 0], [8, 0, 0]];
+	await A.page.evaluate(([l, b, points]) => {
+		const s = window.__tp.test.v1;
+		let g;
+		s.objectsGroup.subscribe((x) => (g = x))();
+		for (const [u, y] of [[l, -0.5], [b, 0.1]]) g.getObjectByProperty('uuid', u).position.set(60, y, 0);
+		g.getObjectByProperty('uuid', l).scale.set(30, 1, 30);
+		s.sim.setFlowPathFor(b, { points, width: 2 });
+	}, [land, brook, line]);
+	await h.eventually(() => A.page.evaluate(() => window.__tp.test.v1.sim.flowGroundDebug()), (d) => !!d && d.searches > 0 && !d.busy, 'the river looked at the ground', 20000);
+	await A.page.waitForTimeout(2500);
+	h.check(Math.abs((await brookTop()).most - 0.1) < 1e-3, `a river above the ground stays on its line (${JSON.stringify(await brookTop())})`);
+	await A.page.evaluate((l) => {
+		let g;
+		window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
+		g.getObjectByProperty('uuid', l).position.y = -0.1; // its top is at 0.4 now
+	}, land);
+	await h.eventually(brookTop, (r) => r.most > 0.4 && r.most < 0.6, 'the ground came up over it: the river lies on the ground', 20000);
+	h.check(JSON.stringify((await brookTop()).points) === JSON.stringify(line), 'the line that was drawn is kept as it was');
 
 	// ---------- the Flow path Inspector in dark + light ----------
 	await A.page.evaluate((u) => window.__tp.test.v1.objectActions.applySelectionSet([u], true), river);

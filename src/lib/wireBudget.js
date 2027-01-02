@@ -14,6 +14,8 @@
 //
 // A LEAF (no imports): pure factory + arithmetic, unit-tested without a peer.
 
+import { wireSet } from './wire/registry.js';
+
 /**
  * The limits, set from the peaks measured on the receiving page (101-proto STATUS, per peer per 1 s
  * window): the heaviest legit load reached 534 msgs/s (500 synchronous creates + a 60 Hz grab) and
@@ -33,7 +35,7 @@ export const LIMITS = {
 
 /** Messages that are not dropped for rate: a goodbye and a refusal are how a link ends cleanly. The first
  * EXEMPT_PER_WINDOW of them per peer per second pass whatever the budget says; past that they count like any other. */
-const EXEMPT = new Set(['disconnected', 'refuse']);
+const EXEMPT = wireSet('budgetExempt');
 const EXEMPT_PER_WINDOW = 4;
 /** a batch envelope is charged one message per this many items, rounded up (plus one for the envelope) */
 const BATCH_ITEMS_PER_MSG = 4;

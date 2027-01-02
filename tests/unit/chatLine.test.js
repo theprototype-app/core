@@ -6,14 +6,14 @@ import { validateWireMessage, CHAT_TEXT_MAX } from '../../src/lib/wireValidate.j
 import { asSendersOwn } from '../../src/lib/rosterTrust.js';
 import { addMessage, messages } from '../../src/stores/appStore.js';
 
-const line = (message, extra = {}) => ({ type: 'sent', message, sender: 'p1', id: 'p1-a-b', at: 1, ...extra });
+const line = (message, extra = {}) => ({ type: 'chat', message, sender: 'p1', id: 'p1-a-b', at: 1, ...extra });
 
 describe('chat line on the wire', () => {
 	it('takes text up to the cap', () => {
 		expect(CHAT_TEXT_MAX).toBe(4000);
 		expect(validateWireMessage(line('hello'))).toBe(true);
 		expect(validateWireMessage(line('x'.repeat(CHAT_TEXT_MAX)))).toBe(true);
-		expect(validateWireMessage({ type: 'sent', message: 'from an older peer' })).toBe(true);
+		expect(validateWireMessage({ type: 'chat', message: 'no id, no stamp' })).toBe(true);
 	});
 	it('drops a longer line and anything that is not text', () => {
 		expect(validateWireMessage(line('x'.repeat(CHAT_TEXT_MAX + 1)))).toBe(false);

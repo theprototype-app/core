@@ -51,7 +51,12 @@ h.run(async () => {
 	await A.page.mouse.down();
 	await A.page.mouse.move(box.x + 108, box.y + box.height / 2, { steps: 10 });
 	await A.page.mouse.up();
-	const afterDrag = await selectedX(A.page);
+	// the scrub lands a frame or two after the mouse-up on a slow remote page: poll instead of reading at once
+	let afterDrag = await selectedX(A.page);
+	for (let i = 0; i < 15 && Math.abs(afterDrag - 2) >= 0.2; i++) {
+		await A.page.waitForTimeout(300);
+		afterDrag = await selectedX(A.page);
+	}
 	h.check(Math.abs(afterDrag - 2) < 0.2, `drag scrubbed position.x to ~2 (got ${afterDrag})`);
 	const moves = await A.page.evaluate(() => window.__sent.filter((m) => m.type === 'move').length);
 	h.check(moves >= 5, `move replicated live during the drag (${moves} messages)`);

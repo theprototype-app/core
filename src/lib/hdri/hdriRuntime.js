@@ -8,7 +8,7 @@
 //
 // TIERS (LOCAL, never sent): 'full' = the source at <= 1024 px wide -> a 256 px PMREM;
 // 'low' (Quest / a headset browser / in XR / the governor past "post off" / the user's pin)
-// = box-filtered to 512 px -> a 128 px PMREM. Both draw the sky FROM the prefiltered PMREM
+// = box-filtered to 512 px -> a 256 px PMREM too (r187's smallest face). Both draw the sky FROM the prefiltered PMREM
 // (blur 0 samples its sharpest level, the same angular resolution as the equirect), so the
 // source texture is disposed right after the prefilter and only one texture stays resident.
 //
@@ -28,12 +28,16 @@ import { hdriOf, resolveHdriTier, resolveSkyQuality, skyFileTier, skyTierWidth, 
 import { bundledHdri, skyTiers, skyTierFile } from './catalog.js';
 import { parseUltraHdr } from './ultraHdrCore.js';
 import { gameSettingValues } from '../gameSettings';
+import { mainContextBack, contextJob, mainContext } from '../render/view.js';
 import { skyEnv, envToneMapping, hdriStatus } from './skyEnv.js';
 import { fetchSky, SkyUnavailable } from './skyFetch.js';
 import { qualityOverrides } from '../qualityGovernor';
 import { isVRMode } from '../../stores/sceneStore';
 import { hdriQuality } from './hdriPrefs.js';
 import { environment, presetPayload } from '../environment';
+import { retryBusyRead } from './busyRead.js';
+import { loadSettled } from '../sceneLoader';
+import { showToast } from '../../stores/appStore';
 import { createRenderTarget } from '../render/renderTargets.js'; // 101 F3: the one factory
 import { compileAsync } from '../render/compile.js'; // 101 F3: the one compileAsync
 
@@ -74,6 +78,12 @@ function remember(map, key, value, drop) {
 		map.delete(oldest[0]);
 		drop?.(oldest[1]);
 	}
+}
+
+/** The Cinematic view lets the WebGL context go and later draws only the sky on screen again: every other one kept is empty,
+ * and picked again it lit the scene with nothing. (Not disposed: its memory went with the context.) @param {Map<string, any>} map @param {any} shown */
+function forgetOthers(map, shown) {
+	for (const [key, entry] of map) if ('texture' in entry && entry.texture !== shown) map.delete(key);
 }
 
 /** @param {any} renderer */
@@ -161,6 +171,7 @@ async function recoverUltraHdr(renderer, buffer, maxWidth) {
 			colorSpaceConversion: 'none'
 		});
 	const [sdrImage, gainImage] = await Promise.all([bitmap(parsed.primary), bitmap(parsed.gain)]);
+	await mainContextBack();
 	const texture = (/** @type {any} */ image, /** @type {string} */ colorSpace) => {
 		const t = new THREE.Texture(image);
 		t.flipY = false;
@@ -274,10 +285,11 @@ function ensureSkyCube(renderer, src, file) {
 	const held = skyCubes.get(key);
 	if (held) return held;
 	const row = bundledHdri(src);
-	const pending = (async () => {
+	const pending = contextJob((async () => {
 		const buffer = await fetchSky(skyTierFile(/** @type {any} */ (row), file));
 		const equirect = await recoverUltraHdr(renderer, buffer, skyTierWidth(file));
 		await nextTask(); // G11: the cube's six faces in a task of their own, not on the end of the recovery's
+		await mainContextBack();
 		try {
 			const width = equirect.width;
 			const target = new THREE.WebGLCubeRenderTarget(width / 4, {
@@ -288,12 +300,15 @@ function ensureSkyCube(renderer, src, file) {
 				generateMipmaps: false
 			});
 			target.fromEquirectangularTexture(renderer, equirect.texture);
+			// a cube target's texture has no way back to it (three sets that for 2D targets only), and the
+			// Cinematic hand-over refills the target through it
+			target.texture.renderTarget = target;
 			target.texture.name = 'hdri:' + src + '|sky-' + file;
 			return { target, texture: target.texture, width };
 		} finally {
 			equirect.dispose();
 		}
-	})().then(
+	})()).then(
 		(entry) => {
 			if (wantSkyKey !== key) {
 				skyCubes.delete(key);
@@ -373,6 +388,34 @@ async function fetchSource(src) {
 	return got;
 }
 
+/**
+ * 81 X3: a plain 360 photo (png / webp) as the sky: 8-bit sRGB to linear floats. Rows run top-down, as
+ * the .hdr parse's do. A .jpg is never read here (it is the UltraHDR path).
+ * @param {ArrayBuffer} buffer
+ */
+async function ldrToFloat(buffer) {
+	const bitmap = await createImageBitmap(new Blob([buffer]));
+	const { width, height } = bitmap;
+	const canvas = new OffscreenCanvas(width, height);
+	const ctx = /** @type {OffscreenCanvasRenderingContext2D} */ (canvas.getContext('2d'));
+	ctx.drawImage(bitmap, 0, 0);
+	bitmap.close?.();
+	const px = ctx.getImageData(0, 0, width, height).data;
+	const lut = new Float32Array(256);
+	for (let i = 0; i < 256; i++) {
+		const c = i / 255;
+		lut[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+	}
+	const data = new Float32Array(px.length);
+	for (let i = 0; i < px.length; i += 4) {
+		data[i] = lut[px[i]];
+		data[i + 1] = lut[px[i + 1]];
+		data[i + 2] = lut[px[i + 2]];
+		data[i + 3] = 1;
+	}
+	return { data, width, height, flipY: true };
+}
+
 /** Parse .hdr / .exr bytes to RGBA floats @param {ArrayBuffer} buffer @param {string} name */
 async function parse(buffer, name) {
 	if (/\.exr$/i.test(name)) {
@@ -382,6 +425,7 @@ async function parse(buffer, name) {
 		if (t.format !== THREE.RGBAFormat) throw new Error('only RGBA .exr files are supported');
 		return { data: /** @type {Float32Array} */ (t.data), width: t.width, height: t.height, flipY: t.flipY ?? false };
 	}
+	if (/\.(png|webp)$/i.test(name)) return ldrToFloat(buffer);
 	const { HDRLoader } = await import('three/addons/loaders/HDRLoader.js');
 	const loader = new HDRLoader().setDataType(THREE.FloatType);
 	const t = /** @type {any} */ (loader.parse(buffer));
@@ -410,9 +454,10 @@ async function prefilter(renderer, src, tier) {
 		const width = recovered.width;
 		recovered.dispose();
 		const texture = target.texture;
+		texture.renderTarget = target; // the Cinematic hand-over's way back (a PMREM is a cube since r187)
 		texture.name = 'hdri:' + src + '|' + tier;
 		pmremTargets.set(texture, target);
-		return { texture, width, size: target.height / 4, ms: Math.round(performance.now() - t0) };
+		return { texture, width, size: target.height, ms: Math.round(performance.now() - t0) };
 	}
 	const img = await parse(source.buffer, source.name);
 	const small = downsampleRGBA(img.data, img.width, img.height, TIER_MAX_WIDTH[/** @type {'full'|'low'} */ (tier)]);
@@ -429,15 +474,17 @@ async function prefilter(renderer, src, tier) {
 	equirect.generateMipmaps = false;
 	equirect.flipY = img.flipY;
 	equirect.needsUpdate = true;
+	await mainContextBack();
 	const generator = new THREE.PMREMGenerator(renderer);
 	const target = generator.fromEquirectangular(equirect);
 	generator.dispose();
 	equirect.dispose();
 	const texture = target.texture;
+	texture.renderTarget = target;
 	texture.name = 'hdri:' + src + '|' + tier;
 	// the render target owns the GPU memory; keep it reachable for dispose
 	pmremTargets.set(texture, target);
-	return { texture, width: small.width, size: target.height / 4 /* cubeSize */, ms: Math.round(performance.now() - t0) };
+	return { texture, width: small.width, size: target.height /* the cube face */, ms: Math.round(performance.now() - t0) };
 }
 
 /** @param {any} entry */
@@ -453,8 +500,17 @@ function ensure(renderer, src, tier) {
 	const key = src + '|' + tier;
 	const held = prefiltered.get(key);
 	if (held) return held;
-	hdriStatus.update((s) => ({ ...s, state: 'loading', src, tier, error: '' }));
-	const pending = prefilter(renderer, src, tier).then(
+	hdriStatus.update((s) => ({ ...s, state: 'loading', src, tier, error: '', retrying: false }));
+	// a big scene being read keeps the storage busy past its 10 s limit: the sky asks again once the load is
+	// over, and the row says it is waiting (it used to give up, and the scene stayed black)
+	const pending = retryBusyRead(() => contextJob(prefilter(renderer, src, tier)), {
+		wanted: () => wantKey === key,
+		settled: loadSettled,
+		onRetry: () => {
+			if (!get(hdriStatus).retrying) showToast('The sky is still loading. It shows as soon as the scene has been read.');
+			hdriStatus.update((s) => ({ ...s, state: 'loading', src, tier, error: '', retrying: true }));
+		}
+	}).then(
 		(entry) => {
 			if (!entry) {
 				prefiltered.delete(key);
@@ -474,6 +530,7 @@ function ensure(renderer, src, tier) {
 				return;
 			}
 			console.warn('[hdri] could not load', src, err);
+			if (wantKey === key && err?.timedOut) showToast('The sky could not be read from storage. Pick it again under Sky image.');
 			if (wantKey === key) hdriStatus.update((s) => ({ ...s, state: 'error', src, tier, error: String(err?.message ?? err) }));
 		}
 	);
@@ -488,15 +545,18 @@ function anyReady(src) {
 	return null;
 }
 
+/** is this the texture, or the copy the Cinematic view draws in its place? @param {any} t @param {any} mine */
+const isMine = (t, mine) => mine && (t === mine || t?.standsFor === mine);
+
 /** Undo everything this layer put on the scene @param {any} scene */
 function clear(scene) {
-	if (scene && appliedSky && scene.background === appliedSky) scene.background = null;
+	if (scene && isMine(scene.background, appliedSky)) scene.background = null;
 	appliedSky = null;
 	wantSkyKey = '';
 	retainSkyCube('');
 	if (scene && applied) {
-		if (scene.environment === applied) scene.environment = null;
-		if (scene.background === applied) scene.background = null;
+		if (isMine(scene.environment, applied)) scene.environment = null;
+		if (isMine(scene.background, applied)) scene.background = null;
 		scene.environmentIntensity = 1;
 		scene.environmentRotation?.set(0, 0, 0);
 		scene.backgroundBlurriness = 0;
@@ -535,9 +595,9 @@ function applyLayer(scene, renderer, payload, opts) {
 	const ready = 'texture' in entry ? entry : anyReady(hdri.src);
 	if (!ready) {
 		// still loading: the payload's flat sky shows meanwhile (the environment's own path)
-		if (applied && scene.environment === applied) scene.environment = null;
-		if (applied && scene.background === applied) scene.background = null;
-		if (appliedSky && scene.background === appliedSky) scene.background = null;
+		if (isMine(scene.environment, applied)) scene.environment = null;
+		if (isMine(scene.background, applied)) scene.background = null;
+		if (isMine(scene.background, appliedSky)) scene.background = null;
 		applied = null;
 		appliedSky = null;
 		if (get(skyEnv)) skyEnv.set(null);
@@ -593,6 +653,7 @@ export function installHdriLayer(register, apply) {
 	register(applyLayer);
 	if (installed) return;
 	installed = true;
+	mainContext.lost = () => (forgetOthers(prefiltered, applied), forgetOthers(skyCubes, appliedSky));
 	// the tier follows XR entry/exit, the governor and the local pin — a re-apply picks the new
 	// key; the old texture stays on screen until the new one is prefiltered
 	let lastTier = '';

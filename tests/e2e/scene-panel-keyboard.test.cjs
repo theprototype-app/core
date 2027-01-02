@@ -5,6 +5,7 @@
 //      aria-expanded), every stop wears the focus ring (a typing field on its well), the stops go in VISUAL order,
 //      a pill row is ONE stop (roving tabindex), and every control in the panel is reached by Tab or by the
 //      arrows of its row
+//      With every section closed again, each one costs ONE stop: its header (no (i) link, no ⋯, no rows)
 //   3. one value of each control kind in Configure Scene: header (Enter / Space), pill row (arrows + Enter),
 //      range (arrow), number box (type + Enter; type + Escape = no commit), colour (hex field + Enter),
 //      segmented (arrows), switch (Space), menu select (Enter, arrow, Enter), native select (type-ahead),
@@ -86,9 +87,18 @@ const press = async (page, key, times = 1, ms = 90) => {
 		await page.waitForTimeout(ms);
 	}
 };
-/** Tab (or `key`) until `want(active)`; returns the presses it took, or -1 */
+/** how many Tab stops the panel holds right now (it grows when a closed section opens on the way) */
+const panelStops = (page) =>
+	page.evaluate((sel) => {
+		const panel = document.querySelector(sel);
+		if (!panel) return 0;
+		const all = /** @type {HTMLElement[]} */ ([...panel.querySelectorAll('a[href], button, input, select, textarea, [tabindex]')]);
+		return all.filter((e) => e.tabIndex >= 0 && !(/** @type {any} */ (e).disabled) && e.getClientRects().length > 0).length;
+	}, PANEL);
+/** Tab (or `key`) until `want(active)`; returns the presses it took, or -1. `max` 'panel' = as many presses as
+ * the panel has stops (counted again at each press) plus a few: a fixed number went stale when sections grew */
 const tabUntil = async (page, want, max = 60, key = 'Tab') => {
-	for (let i = 1; i <= max; i++) {
+	for (let i = 1; i <= (max === 'panel' ? (await panelStops(page)) + 10 : max); i++) {
 		await press(page, key, 1, 70);
 		const a = await active(page);
 		if (want(a)) return i;
@@ -179,6 +189,37 @@ async function judge(page, name, w) {
 	console.log(`  [${name}] control kinds Tab reached: ${[...kinds].sort().join(', ')}`);
 }
 
+/** every section closed: Tab from the filter field meets ONE stop a section. Leaves the outer sections open again.
+ * @param {any} page @param {string} name */
+async function closedSections(page, name) {
+	const heads = (/** @type {string} */ want) =>
+		page.evaluate(([sel, w]) => {
+			// the inner ones first: closing an outer section takes them out of the page
+			const list = /** @type {HTMLElement[]} */ ([...document.querySelectorAll(`${sel} button.sec-panel-head[aria-expanded="${w}"]`)]).reverse();
+			for (const b of list) b.click();
+			return list.length;
+		}, [PANEL, want]);
+	const helpOpen = await page.evaluate((sel) => [...document.querySelectorAll(`${sel} a[data-section-help]`)].map((e) => /** @type {HTMLElement} */ (e).tabIndex), PANEL);
+	h.check(helpOpen.length > 0 && helpOpen.every((t) => t === 0), `${name}: an open section's (i) link is a Tab stop (${helpOpen.filter((t) => t === 0).length} of ${helpOpen.length})`);
+	await heads('true');
+	await page.waitForTimeout(500);
+	const sections = await page.evaluate((sel) => document.querySelectorAll(`${sel} button.sec-panel-head[aria-expanded="false"]`).length, PANEL);
+	await toSearch(page);
+	const inSections = [];
+	let total = 0;
+	let a = await active(page);
+	for (let i = 0; i < 300 && a.in; i++) {
+		total++;
+		if (a.sec) inSections.push(`${a.sec}/${a.header ? 'header' : a.lbl.slice(0, 20)}`);
+		await press(page, 'Tab', 1, 45);
+		a = await active(page);
+	}
+	console.log(`  [${name}] all closed: ${sections} sections, ${total} stops`);
+	h.check(sections >= 10 && inSections.length === sections, `${name}: a closed section is ONE Tab stop (${inSections.length} stops for ${sections} sections${inSections.length > sections ? ': ' + inSections.filter((s) => !s.endsWith('/header')).slice(0, 6).join(', ') : ''})`);
+	await heads('false');
+	await page.waitForTimeout(1200);
+}
+
 /** the panel's first stop, its filter field (where a section of this suite starts its keyboard path) */
 const toSearch = (page) => page.evaluate((sel) => /** @type {HTMLElement | null} */ (document.querySelector(`${sel} #inspector-search`))?.focus(), PANEL);
 /** keyboard: Tab down from the panel's first stop to the first stop `want` matches */
@@ -257,6 +298,7 @@ h.run(async () => {
 	// ---- 2. the full walk
 	const wScene = await walk(page, 'Configure Scene');
 	await judge(page, 'Configure Scene', wScene);
+	await closedSections(page, 'Configure Scene');
 	h.check(wScene.opened >= 10, `the walk opened the closed sections by keys (${wScene.opened})`);
 
 	// ---- 3. one value of each kind
@@ -273,6 +315,11 @@ h.run(async () => {
 	const env0 = await store(page, 's => s.environment.environment');
 	await press(page, 'Tab');
 	a = await active(page);
+	// the header's (i) docs link (202 G3) is its own stop after the header: step past it
+	if (a.tag === 'a' && /help/i.test(a.lbl || '')) {
+		await press(page, 'Tab');
+		a = await active(page);
+	}
 	h.check(a.rowSize >= 4 && a.rowStops === 1 && a.tag === 'button', `Tab lands on the preset row as ONE stop (${a.lbl}, ${a.rowStops} of ${a.rowSize})`);
 	const firstPill = a.lbl;
 	await shoot(page, 'pill');
@@ -352,7 +399,7 @@ h.run(async () => {
 	a = await active(page);
 	h.check(a.id === 'physics-play-interaction' && a.lbl !== m0, `Enter, ArrowDown, Enter picks another option and hands focus back (${m0} -> ${a.lbl})`);
 	// switch: Grid ▸ Show grid
-	const sw = await tabUntil(page, (x) => x.id === 'grid-show', 120);
+	const sw = await tabUntil(page, (x) => x.id === 'grid-show', 'panel');
 	h.check(sw > 0, `Tab reaches Grid ▸ Show grid (${sw} presses)`);
 	await shoot(page, 'switch');
 	const sg0 = await store(page, 's => s.showGrid');

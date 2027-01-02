@@ -1,19 +1,20 @@
 <script lang="ts">
+	import Lazy from './shared/Lazy.svelte';
 	import * as THREE from 'three';
 	import { mainPixelRatio, watchContextLoss } from '$lib/render/mainRenderer.js';
 	import { mainContextReleased } from '$lib/render/view.js';
 	import { onMount, onDestroy } from 'svelte';
 	import { qualityOverrides } from '$lib/qualityGovernor';
 	import { T, useTask, useThrelte } from '@threlte/core';
-	import { Environment, interactivity, OrbitControls } from '@threlte/extras';
+	import { interactivity, OrbitControls } from '@threlte/extras';
 	// the transform gizmo: the editor hands it over at boot (App.svelte); /play loads it on first need (boot-diet-190)
 	import { gizmoComponent, loadGizmoComponent } from '$lib/gizmo/gizmoComponent.js';
-	import { XR, Controller, Hand, useHand } from '@threlte/xr'
+	import { XR, Controller, Hand, useHand, useXR, toggleXRSession } from '@threlte/xr'
 	import { spring } from 'svelte/motion';
 	import { peers, username, userdata, specatorMode, avatarConfig, viewportMenu, objectContextMenu, viewportMenuOpener, addMenu, addMenuOpener, showToast, multiSelectMode } from '../stores/appStore';
 	import { get } from 'svelte/store';
 	import { vrPostEnabled } from '$lib/viewportOverrides';
-	import { isLocked, editorMode, editorCam, isVRMode, globalScene, objectsGroup, showGrid, TControls, selectedObject, selectedObjects, lockedObjects, marqueeRect, worldRig, vrOverride, specators, globalCamera, globalRenderer, orbitControls, passthroughActive, sessionCompositesOverRoom, setSessionComposites, vrObjectsPanelOpen, vrPaletteOpen, vrPropsPanelOpen, vrPrefabsPanelOpen, vrChatPanelOpen, vrEditMenuOpen, vrSnapMenuOpen, vrSettingsPanelOpen, vrApprovePanelOpen, vrToolMode, viewMode, contextLost, contextLossShown, readVrOverride } from '../stores/sceneStore';
+	import { isLocked, editorMode, editorCam, isVRMode, vrPassthrough, globalScene, objectsGroup, showGrid, TControls, selectedObject, selectedObjects, lockedObjects, marqueeRect, worldRig, vrOverride, specators, globalCamera, globalRenderer, orbitControls, passthroughActive, sessionCompositesOverRoom, setSessionComposites, vrObjectsPanelOpen, vrPaletteOpen, vrPropsPanelOpen, vrPrefabsPanelOpen, vrChatPanelOpen, vrEditMenuOpen, vrSnapMenuOpen, vrSettingsPanelOpen, vrApprovePanelOpen, vrToolMode, viewMode, contextLost, contextLossShown, readVrOverride } from '../stores/sceneStore';
 	import { startContextLossGate } from '$lib/contextLoss.js';
 	import {
 		selectObject,
@@ -38,10 +39,25 @@
 	import { recordTransform } from '$lib/history';
 	import { suspendAnimation, resumeAnimation, pumpFlowTick, preparePoseStage, runPoseStage } from '$lib/flowRuntime';
 	import { holdBody, releaseBody, simulating as physicsSimulating, remoteSimulating as physicsRemoteSimulating } from '$lib/physics';
-	import { sculptObject, enterSculpt, beginStroke, strokeMove, endStroke as sculptEndStroke, showCursorAt, hideCursor } from '$lib/terrainSculpt';
-	import { scatterSelectArmed, scatterSelectDown, scatterSelectMove, scatterSelectUp, onScatterProxyMoved, onScatterProxyDragChanged } from '$lib/scatterEdit';
+	// play-boot-room: the snap engine, the sculpt brush and the scatter editor boot with the editor only (editorToolsHold.js);
+	// on /play these stand-ins answer empty, and every branch below that calls a tool waits on an editor mode /play never enters
+	import { snapTool, sculptTool, scatterTool, sculptObjectStore, snapAnchorPickingStore } from '$lib/editorToolsHold';
+	const sculptObject = sculptObjectStore();
+	const snapAnchorPicking = snapAnchorPickingStore();
+	const enterSculpt = (uuid: string) => sculptTool()?.enterSculpt(uuid);
+	const beginStroke = (uuid: string) => sculptTool()?.beginStroke(uuid);
+	const strokeMove = (uuid: string, x: number, z: number, dt: number, y: number) => sculptTool()?.strokeMove(uuid, x, z, dt, y);
+	const sculptEndStroke = () => sculptTool()?.endStroke();
+	const showCursorAt = (point: any, normal: any) => sculptTool()?.showCursorAt(point, normal);
+	const hideCursor = () => sculptTool()?.hideCursor();
+	const scatterSelectArmed = () => !!scatterTool()?.scatterSelectArmed();
+	const scatterSelectDown = (uuid: string, event: PointerEvent) => scatterTool()?.scatterSelectDown(uuid, event);
+	const scatterSelectMove = (event: PointerEvent) => scatterTool()?.scatterSelectMove(event);
+	const scatterSelectUp = (uuid: string, event: PointerEvent, cam: any) => scatterTool()?.scatterSelectUp(uuid, event, cam);
+	const onScatterProxyMoved = () => scatterTool()?.onScatterProxyMoved();
+	const onScatterProxyDragChanged = (dragging: boolean) => scatterTool()?.onScatterProxyDragChanged(dragging);
 	import { sceneHits, hitWorldNormal } from '$lib/scenePick';
-	import { pickStack, chooseInStack, altCycleIndex, primaryIndex } from '$lib/selectThrough';
+	import { pickStack, chooseInStack, altCycleIndex, primaryIndex, lightPicks, withInnerLights } from '$lib/selectThrough';
 	import { editorPass } from '$lib/pickPass'; // 36 F22
 	import { showPickPreview, hidePickPreview, notePickCycled } from '$lib/pickCycle'; // 36 F22 / S6
 	import { tickModuleProxy, selectModuleGroup, moduleGroupOf } from '$lib/moduleContent';
@@ -49,6 +65,7 @@
 	import { startPlayInteract, tickPlayInteract, stopPlayInteract, carriedUuid, editorInteractActive, cursorGrabStart, cursorGrabMove, cursorGrabEnd, interactClick } from '$lib/playInteract';
 	import { registerKeySessionProbe } from '$lib/shortcuts';
 	import { startKnock, tickKnock, stopKnock } from '$lib/knock';
+	import { tickStorm } from '$lib/storm/stormHook.js';
 	import { startClap, tickClap, stopClap } from '$lib/clap'; // 31: two hands together make something
 	import { tickMoveSmoothing } from '$lib/moveSmoothing';
 	import { moduleInteractiveGroups, fireClickMiss, runClickHandlers } from '$lib/moduleSDK';
@@ -58,6 +75,7 @@
 	import { tickSim } from '$lib/sim/runtime.js'; // 36-sim: jiggle, splashes, fluid tanks
 	import { tickTextPathsLazy } from '$lib/textPathTick.js'; // 64 D2: text on a path
 	import { tickDecalsLazy } from '$lib/decalTick.js'; // 102 M3: decals
+	import { tickWetLazy } from '$lib/weather/wetGate.js';
 	import { tickSprites2dLazy } from '$lib/sprite2d/sprite2dTick.js'; // 64-2d: sprite frames, flipbooks, parallax (lazy)
 	import { view2d } from '$lib/sprite2d/view2d.js'; // 64-2d: the flat 2D view stands the perspective controls down
 	import { tickSplatsLazy } from '$lib/splat/splatTick.js'; // 102: Gaussian splats (Spark loads with the first one)
@@ -65,19 +83,29 @@
 	import { startPackBehaviors, tickPackBehaviors } from '$lib/packBehavior';
 	import { startArchParts } from '$lib/arch/archParts.js';
 	import { tickAnimationPreview, captureAutoKey, playheadOf } from '$lib/animationPreview';
-	import { tickSequences } from '$lib/sequencePlayer'; // 48 S2: the Timeline's runs
+	import { tickSequences } from '$lib/sequenceBoot'; // boot-diet-195 (player lazy) / 48 S2: the Timeline's runs
 	import { tickConstraints, holdConstraints, releaseConstraints, updateConstraintHelpers } from '$lib/rig/constraintHub.js'; // 102 M7 (the solver loads on first use)
-	import { drawMode, drawTool, strokePointFromRay, endStroke, setDrawScene } from '$lib/drawMode';
+	import { drawMode, drawTool, strokePointFromRay, endStroke, cancelStroke as cancelDraw, setDrawScene } from '$lib/drawMode';
+	import { brushFingers, brushTouchHeld, holdBrushTouch } from '$lib/brushTouch';
 	import { splinePlaceFromRay, splineToolActive, finishSpline } from '$lib/splineTool';
 	import { flattenPicking, flattenPickClick } from '$lib/flattenActions';
 	import { onLodProxyMoved, onLodProxyDragChanged } from '$lib/lodLevelEdit';
 	import { underlayGizmo, underlayCalibrate, underlayTrace, underlayGizmoNow } from '$lib/underlayGizmoState'; // 81 X4; 110 row 3 trace (boot-diet-191: the gizmo loads with its window)
+	// 111 deform: the lattice deformer's frame tick + its control-point proxy
+	import { tickLattices } from '$lib/lattice/latticeRuntime.js';
+	import { updateLatticeEdit, onLatticeProxyMoved, onLatticeProxyDragChanged } from '$lib/lattice/latticeEdit.js';
 	import { splineEditObject, splineEditClick, splineEditRightClick, exitSplineEdit, beginRadiusDrag, radiusDragMove, endRadiusDrag, radiusDragActive, onSplineProxyMoved, onSplineProxyDragChanged, tickSplineEdit } from '$lib/splineEdit';
 	import { capturePathClick } from '$lib/pathCapture';
 	import { captureOwns } from '$lib/captureStack'; // 78 F5: the top capture owns viewport clicks
 	import { tickPathObjects } from '$lib/path/pathObject.js'; // 78 F4
 	import { surfaceSnap, dropToSurface } from '$lib/snapping';
-	import { startSnapEngine, setSnapPointer, beginSnapDrag, endSnapDrag, maybeSnapGizmo, snapAnchorPicking, snapAnchorClick, updateSnapAnchor } from '$lib/snapEngine';
+	const startSnapEngine = () => snapTool()?.startSnapEngine();
+	const setSnapPointer = (x: number, y: number) => snapTool()?.setSnapPointer(x, y);
+	const beginSnapDrag = (uuids: string[]) => snapTool()?.beginSnapDrag(uuids);
+	const endSnapDrag = () => snapTool()?.endSnapDrag();
+	const maybeSnapGizmo = (object: any) => !!snapTool()?.maybeSnapGizmo(object);
+	const snapAnchorClick = (raycaster: any, at: [number, number]) => snapTool()?.snapAnchorClick(raycaster, at);
+	const updateSnapAnchor = () => snapTool()?.updateSnapAnchor();
 	import { meshPivotPicking, meshPivotClick, tickMeshPivotMarker } from '$lib/meshPivot';
 	import { tickGizmoOrientation, registerStandInHooks } from '$lib/multiTransform'; // gizmo orientation
 	import { gizmoFacePicking, gizmoHold } from '$lib/gizmo/gizmoOrientation.js';
@@ -90,14 +118,19 @@
 	import { peerScenes } from '$lib/peerScenes';
 	// 37 R23/R22: presence extras on the camera stream (a walker's feet, the knocked-off idle)
 	import { localFeet, localKnockedOut, tickIdle } from '$lib/avatars/avatarState';
-	import { initVRControls, updateVRControls, raycastMenu, radialStickSelection, raycastPanel, raycastPalette, raycastProps, raycastPrefabs, raycastKeyboard, raycastChat, raycastEdit, raycastSnap, raycastSettings, raycastApprove, placePrefabGhost, vrFaceTrigger, vrVertexTrigger, vrVertexGrabStart, vrVertexGrabEnd, beginStretchSliderDrag, endStretchSliderDrag, executeVRMenuAction, resetWorldRig, onInputSourcesChange, worldToContentPose, boxSelectStart, boxSelectEnd, boxSelectActive, applyVRFrameRate, shouldSendHands, onHandPinchStart, onHandPinchEnd, pinchMenuToggledAt, firePingIfArmed, vrModuleTriggerStart, vrModuleTriggerEnd, vrModuleSelectSwallowed, handSnapshot, vrGrabbedUuids, hapticKnock, hapticPulse, onVRSessionStart } from '$lib/vrControls';
+	import { myWings } from '$lib/playViewSeam';
+	// play-diet-195: vrControls is the VR chunk (vrControlsLazy); its boot halves are static
+	import { initVRControls, worldToContentPose, shouldSendHands } from '$lib/vr/core.js';
+	import { vrModuleTriggerStart, vrModuleTriggerEnd, vrModuleSelectSwallowed } from '$lib/vr/hooks.js';
+	import { answeringPress, notePressStart, notePressEnd } from '$lib/askArm.js';
+	import { hapticKnock } from '$lib/vr/haptics.js';
+	import { vrControlsModule, loadVRControls, whenVRControls } from '$lib/vr/vrControlsLazy.js';
 	// 30b (vr-play): the game in your hands — hover/press haptics (P1), the sweep (P4)
-	import { startVrGameInput, stopVrGameInput } from '$lib/vrGameInput';
-	import { tickArTable } from '$lib/arTable'; // 50 R1: phone AR table placement
+	// (tickArTable: through the loaded VR controls namespace, play-diet-195)
 	import { arTableActive, tickPhoneAr } from '$lib/arTableState.js';
-	import { vrUiHidden } from '$lib/vrUiGate.js';
+	import { vrUiHidden } from '$lib/vr/vrUiGate.js';
 	import { gameFeelActive } from '$lib/gameFeel';
-	import { vrKeyboardTarget } from '$lib/vrKeyboard';
+	import { vrKeyboardTarget } from '$lib/vr/vrKeyboard';
 	import { measureMode, measureClick, measureHoverAt } from '$lib/measure';
 	import { pinsGroup, openAnnotation, showNotePins } from '$lib/annotationsHandler';
 	import { setParticleRoot } from '$lib/particleRuntime';
@@ -106,9 +139,12 @@
 	import { sendPing, surfaceHit } from '$lib/ping';
 	import { startLightHelpers, updateLightHelpers, lightProxiesGroup } from '$lib/lightHelpers';
 	import { HELPER_LAYER } from '$lib/helperLayer';
-	import { startColliderHelpers, updateColliderHelpers } from '$lib/colliderHelpers';
+	import { startColliderHelpers, updateColliderHelpers } from '$lib/colliderViz.js';
+	import { gizmoPoseStep, noGizmoPose } from '$lib/gizmo/poseGate.js';
 	import { updateJointHelpers } from '$lib/jointHelpers'; // 102b joint gizmos
+	import { updateAreaRingHelpers } from '$lib/areaRingHelpers'; // radius rings of the selected object
 	import { startCameraHelpers, updateCameraHelpers } from '$lib/cameraHelpers';
+	import { updateSectionCuts } from '$lib/sectionCuts'; // section-cut: the cut planes follow their markers
 	import { updateOnionSkin } from '$lib/onionSkin';
 	import { startCables, updateCables } from '$lib/audioPatch';
 	import { updateTinyMarkers } from '$lib/tinyMarkers';
@@ -117,28 +153,27 @@
 	import CameraPreview from './CameraPreview.svelte';
 	import { startEditorNavigation, updateEditorNavigation } from '$lib/editorNavigation';
 	import { flewThisHold } from '$lib/flyPrefs'; // 103 H5
+	import { flyModeOn, startFlyDom } from '$lib/flyMode'; // 81 X5
 	import { notePointer } from '$lib/pointerAt'; // 103 H4
 	import { vrMenuOpen } from '../stores/sceneStore';
-	import VRMenu from './play/VRMenu.svelte';
-	import VRStats from './play/VRStats.svelte';
-	import VRKeyboard from './play/VRKeyboard.svelte';
-	import VRChatPanel from './play/VRChatPanel.svelte';
+	// play-diet-195: VRMenu/VRStats/VRKeyboard/VRChatPanel/VRSettingsPanel/VRPeerApprove/TourVRPanel: play/VRPanels.svelte (lazy)
 	import { playEntry } from '$lib/play/playEntry.js';
-	import VRSettingsPanel from './play/VRSettingsPanel.svelte';
-	import VRPeerApprove from './play/VRPeerApprove.svelte';
 	import { dialogueView } from '$lib/dialogue/view.js'; // 92-dialogue
 	import VRSelectionShell from './play/VRSelectionShell.svelte';
 	// 36 U3b: the VR welcome tour's world-space panel
-	import TourVRPanel from './tours/TourVRPanel.svelte';
 	// 36 A2: the headset browser's own "Enter VR" offer — decided by us, not threlte's default
-	import { xrOfferMode } from '$lib/xrOffer';
+	import { xrOfferMode, xrSessionHeld } from '$lib/xrOffer';
+	import { entryInit, entryMode } from '$lib/xrEntry.js';
+	import { awaitPicture, watchSessions } from '$lib/xrFirstPicture.js';
 	import MeasureOverlay from './MeasureOverlay.svelte';
 	import UnderlayLayer from './UnderlayLayer.svelte'; // 60 Q5
 	import AnnotationPins from './AnnotationPins.svelte';
+	import NoteMarks from './NoteMarks.svelte'; // ai-marks: the drawings notes carry
 	import PingMarkers from './PingMarkers.svelte';
 	import PingHighlights from './PingHighlights.svelte';
 	import PathWaypoints from './PathWaypoints.svelte';
 	import LockHighlights from './LockHighlights.svelte';
+	import GrabIndicators from './GrabIndicators.svelte'; // SR2: who carries what (Play too)
 	import Grid from '../extensions/Grid.svelte';
 	import { safeStorage } from '$lib/safeStorage';
 	import { myKind } from '$lib/inviteStore';
@@ -159,7 +194,7 @@
 	// no guard (its TransformControls sibling guards exactly this), and Chromium refuses a
 	// capture with InvalidStateError while the page holds a pointer lock — which is every
 	// press in play, since the editor controls stay mounted there. The throw lands before
-	// `_addPointer`, so it fired once per press and surfaced as "Something went wrong".
+	// `_addPointer`, so it fired once per press and surfaced as "Unexpected error".
 	// Two halves: the controls stand down while playing (syncOrbitForPlay, per frame), and
 	// the capture itself is guarded on the element they listen on — the smaller of the two
 	// ways to reach it (a subclass would mean replacing threlte's <OrbitControls> with a
@@ -193,7 +228,7 @@
 	const orbitStoodDown = new Set<any>();
 	function syncOrbitForPlay() {
 		const controls: any = $activeOrbit;
-		if ($isLocked === true) {
+		if ($isLocked === true || $flyModeOn) {
 			if (controls && controls.enabled !== false) {
 				controls.enabled = false;
 				orbitStoodDown.add(controls);
@@ -203,6 +238,24 @@
 			orbitStoodDown.clear();
 		}
 	}
+
+	// 81 X5: editor fly mode (Shift+F): pointer lock + mouse look + wheel speed while it is on
+	let stopFlyDom: (() => void) | null = null;
+	const stopFlyWatch = flyModeOn.subscribe((on) => {
+		stopFlyDom?.();
+		stopFlyDom = null;
+		if (!on) return;
+		if ($isLocked === true || $isVRMode || $specatorMode) return flyModeOn.set(false);
+		stopFlyDom = startFlyDom(
+			renderer.domElement,
+			() => ({ camera: camera.current, controls: $activeOrbit }),
+			(text) => showToast(text)
+		);
+	});
+	onDestroy(() => {
+		stopFlyWatch();
+		stopFlyDom?.();
+	});
 
 	// 26-D: the quality governor's two knobs that live here. Resolution goes through
 	// threlte's OWN dpr (renderer.setPixelRatio directly would be undone by threlte's resize
@@ -389,7 +442,7 @@
 			const pose = poses[i];
 			if (pose) lastHandPositions[i].fromArray(pose.pos);
 		}
-		$peers.send({ type: 'vrhands', peerId: $peers.peer.id, left, right, active: true }, { fast: sameRep });
+		$peers.send({ type: 'vrhands', left, right, active: true }, { fast: sameRep });
 	}
 
 	useTask((delta) => {
@@ -401,6 +454,7 @@
 		// 24-A A1: the knock probes (hands in VR, the camera on desktop) against every
 		// dynamic body — inert unless the scene's knock block is on and a sim runs
 		tickKnock(performance.now(), camera.current);
+		tickStorm(camera.current); // lightning (nothing until a scene has a storm)
 		tickClap(performance.now()); // 31: the clap (VR hands, inert unless an On Clap node listens)
 		// 21-B: ease between a remote peer's ~10 Hz physics poses (no-op unless a
 		// remote peer is simulating and something is mid-ease)
@@ -410,7 +464,7 @@
 		// threlte's XR-aware loop or everything freezes the moment VR starts
 		if (renderer?.xr?.isPresenting) pumpFlowTick(performance.now());
 		// 50 R1: the AR table's reticle + placement (a no-op unless one is running)
-		if (renderer?.xr?.isPresenting) tickArTable(renderer, camera.current);
+		if (renderer?.xr?.isPresenting) $vrControlsModule?.tickArTable(renderer, camera.current);
 		if (renderer?.xr?.isPresenting) tickPhoneAr(renderer, camera.current); // 68 V3: Film's AR walk
 		// fix-film (the AR smear): an XR frame is CLEARED every frame. postprocessing's EffectComposer
 		// turns autoClear off for the desktop pipeline and nothing turned it back on while presenting;
@@ -425,7 +479,7 @@
 		if (camera.current.fov !== fov) {
 			// console.log('fov changed')
 			fov = camera.current.fov;
-			$peers.send({ type: 'cameraSettings', peerId: $peers.peer.id, fov: fov });
+			$peers.send({ type: 'camerasettings', fov: fov });
 			// console.log(camera.current.rotation)
 		}
 		if (resetSettings == true) {
@@ -453,6 +507,8 @@
 			}
 			tickIdle(camContentPos.toArray(), camContentQuat.toArray(), performance.now());
 			if (localKnockedOut()) camExtras.knocked = 1;
+			const wings = myWings(); // a gliding bird: what its wings do, for the peers' copy (flight/bird.js)
+			if (wings) camExtras.wings = wings;
 			worldToContentPose($worldRig, camContentPos, camContentQuat);
 			const camExtrasKey = JSON.stringify(camExtras);
 			// 27-E (audit H7): the camera stream is RATE-GATED now. It used to send on every
@@ -472,14 +528,14 @@
 				camContentEuler.setFromQuaternion(camContentQuat);
 				// 60 Q2: a pose of the stream rides the fast channel; a change of the extras (seat,
 				// feet, knocked…) is state and goes reliable, or a lost datagram could strand it
-				$peers.send({ type: 'camera', peerId: $peers.peer.id, position: camContentPos.toArray(), rotation: [camContentEuler.x, camContentEuler.y, camContentEuler.z], ...camExtras }, { fast: camExtrasKey === lastCameraExtras });
+				$peers.send({ type: 'camera', position: camContentPos.toArray(), rotation: [camContentEuler.x, camContentEuler.y, camContentEuler.z], ...camExtras }, { fast: camExtrasKey === lastCameraExtras });
 				lastCameraExtras = camExtrasKey;
 				lastCameraPosition.copy(camContentPos);
 				lastCameraQuaternion.copy(camContentQuat);
 			}
 		}
 		if (renderer.xr.isPresenting && !arTableActive()) broadcastVRHands(); // 50 R1: a phone has no hands
-		updateVRControls(); // also manages ray/hover visibility outside sessions
+		$vrControlsModule?.updateVRControls(); // also manages ray/hover visibility outside sessions
 		updateSpatialAudio(camera.current, scene); // voices follow avatars (throttled)
 		preparePoseStage(); // 96 R5: flow-driven parts of animated models back to base, then...
 		tickAnimatedMixers(); // imported clips run on the synced clock
@@ -488,12 +544,15 @@
 		tickTextPathsLazy($objectsGroup, performance.now()); // 64 D2: letters follow their carriers (and linked paths)
 		tickSprites2dLazy($objectsGroup, camera.current, renderer, performance.now()); // 64-2d (frames + the parallax view camera)
 		tickAnimationPreview(); // Animation window: local transform preview (not synced)
+		tickLattices($objectsGroup); // 111 deform: after every clip writer above (blends, keyed forms, matrices)
+		updateLatticeEdit(); // the cage follows the drawn pose
 		tickSequences(); // 48 S2: shots / clips / audio / events of running sequences
 		// 102 M7: constraints + IK, after every animation runtime above (mixers, clips, the sequencer's
 		// keyed weights) and before physics reads the poses; a no-op when no object has constraints
 		runPoseStage(); // 96 R5: ...MIXER -> SCRIPT -> CONSTRAINTS: flow effects on those parts sit on the clip's pose
 		tickConstraints({ physicsRunning: $physicsSimulating || !!$physicsRemoteSimulating });
 		tickDecalsLazy($objectsGroup, performance.now()); // 102 M3: decal surfaces follow their targets (after constraints pose them)
+		tickWetLazy($objectsGroup); // rain and wet surfaces (after everything that poses a roof)
 		tickSplatsLazy($objectsGroup, performance.now()); // 102: splat meshes follow their carriers (after anything that poses them)
 		tickArraysLazy($objectsGroup, performance.now()); // 102b-arrange: every peer draws its arrays' copies (102-int-2: after constraints, decals and splats pose the originals)
 		tickMeshEdit(); // vertex handles follow the object if it moves (119)
@@ -506,8 +565,10 @@
 		updateColliderHelpers(); // CL-A A7: collider proxies follow their objects
 		updateConstraintHelpers(scene, $objectsGroup, $selectedObjects ?? []); // 102 M7
 		updateJointHelpers(); // 102b: joint anchors, axes and limits
+		updateAreaRingHelpers(); // Proximity / On Enter Area / walk-up talk reach of the selection
 		updateSnapAnchor(); // 19-B P3: the picked snap-anchor marker follows its object
 		updateCameraHelpers(); // 16-P5: camera-object frustums follow their markers
+		updateSectionCuts(); // section-cut: one flag read in a scene without cuts
 		updateCables(); // 23-A4: patch cables follow their plugs; the routing diff runs here too
 		updateOnionSkin(); // 17-E F6: ghosts at the neighbouring keys (local, off by default)
 		updateTinyMarkers(); // R2: a dot to aim at when an object has no size left
@@ -537,7 +598,7 @@
 			// multi-select pivot excludes EVERY member (P3: its drags snap too).
 			if (!event.value) endSnapDrag();
 			else if (object.userData?.isMultiPivot) beginSnapDrag([...$selectedObjects]);
-			else if (!object.userData?.isVertexProxy && !object.userData?.isFaceProxy && !object.userData?.isLodLevelProxy && !object.userData?.isBisectProxy && !object.userData?.isUnderlayProxy)
+			else if (!object.userData?.isVertexProxy && !object.userData?.isFaceProxy && !object.userData?.isLodLevelProxy && !object.userData?.isLatticeProxy && !object.userData?.isBisectProxy && !object.userData?.isUnderlayProxy)
 				beginSnapDrag([object.uuid]);
 			// 81 X4: a reference image's proxy — the row follows; no move, no undo entry
 			if (object.userData?.isUnderlayProxy) {
@@ -569,6 +630,11 @@
 			// 33: one LOD level's offset — ONE lod write per drag, never a move
 			if (object.userData?.isLodLevelProxy) {
 				onLodProxyDragChanged(event.value);
+				return;
+			}
+			// 111 deform: one control point: ONE lattice write per drag, never a move
+			if (object.userData?.isLatticeProxy) {
+				onLatticeProxyDragChanged(event.value);
 				return;
 			}
 			// the multi-select pivot records per-member entries (multiTransform)
@@ -608,6 +674,16 @@
 	// 132: never show the transform gizmo without a real selection — a fresh
 	// reload used to leave it attached/visible at the origin with nothing to edit
 	// 53 A2: the High contrast theme's gizmo — bigger, axis hues from the theme's tokens
+	// a brush in hand: one finger never turns the view (brushTouch.js)
+	let releaseBrush: (() => void) | null = null;
+	$: brushArmed = !!$sculptObject || (!!$drawMode && $drawTool !== 'spline');
+	const holdBrush = (on: boolean) => {
+		if (on === !!releaseBrush) return;
+		releaseBrush?.();
+		releaseBrush = on ? holdBrushTouch() : null;
+	};
+	$: holdBrush(brushArmed);
+	onDestroy(() => holdBrush(false));
 	$: applyGizmoContrast($TControls, $highContrast);
 	$: if ($TControls && !$editingObject && !$faceEditObject && !$splineEditObject && !$selectedObject?.uuid && !$underlayGizmo) {
 		$TControls.visible = false;
@@ -664,7 +740,7 @@
 		mode: string | null = null,
 		click: { x: number; y: number; t: number } | null = null,
 		cycle = false,
-		{ touch = false, onGizmo = false }: { touch?: boolean; onGizmo?: boolean } = {}
+		{ touch = false, onGizmo = false, innerLights = [] }: { touch?: boolean; onGizmo?: boolean; innerLights?: any[] } = {}
 	) {
 		// module-owned interactive groups live at the scene root (pong, dungeon, ...)
 		// 30 P3: in EDIT the nearest module-content hit that no edit handler took is
@@ -679,13 +755,14 @@
 			if (moduleHits.length > 0 && (!moduleHit || moduleHits[0].distance < moduleHit.distance))
 				moduleHit = { name, distance: moduleHits[0].distance };
 		}
-		const hits = pickSceneObjects();
+		// a light inside a group is hit by its handle, in depth order with the meshes
+		const hits = innerLights.length ? [...pickSceneObjects(), ...innerLights].sort((a, b) => a.distance - b.distance) : pickSceneObjects();
 		// 30 P2: SELECT-THROUGH — collapse the hits into a stack of top-level targets and
 		// prefer the first OPAQUE one (a 0.12-opacity wall, a flagged ceiling or a hidden
 		// node no longer wins the click); a plain repeat on the same spot walks down it.
 		// 36 F22: water (and, by the scene's setting, transparent surfaces and triggers) stands
 		// aside too; Alt+click walks the whole stack front to back instead
-		const stack = pickStack(hits, editorTargetOf, editorPass());
+		const stack = withInnerLights(pickStack(hits, editorTargetOf, editorPass()), innerLights, editorTargetOf);
 		const altPick = cycle && click ? altCycleIndex(stack, click, lastAltClick) : null;
 		// 41 G14: on a finger, a repeat tap on a SELECTED front object lets go of it rather than
 		// walking to what is behind (on a phone the Objects list reaches that) — in most scenes
@@ -716,7 +793,7 @@
 				if (stack.length > 1 && !selectBehindHinted) {
 					selectBehindHinted = true;
 					safeStorage.setItem('hint:selectBehind', 'true');
-					showToast('Click again to select behind — or Alt+click to cycle through everything here');
+					showToast('Click again to select behind, or Alt+click to cycle through everything here');
 				}
 			}
 			if (target) {
@@ -770,6 +847,23 @@
 
 	// 72 LK3: the scene's look in a headset (Outline is not mounted there)
 	onMount(() => installXrLook(renderer, scene));
+	onMount(watchSessions); // a session that shows no picture is ended
+	// an accepted offer may be switched off once threlte holds its session (xrOffer.js)
+	const { session: heldSession } = useXR();
+	$: if ($heldSession) {
+		xrSessionHeld($heldSession);
+		awaitPicture($heldSession, () => renderer.info.render.frame);
+	}
+	// a session the browser grants over a page change: the same mode and list as every other way in
+	onMount(() => {
+		const xr = /** @type {any} */ (navigator).xr;
+		const granted = () => {
+			const mode = entryMode(get(vrPassthrough));
+			toggleXRSession(mode, entryInit(mode), 'enter')?.catch(() => {});
+		};
+		xr?.addEventListener?.('sessiongranted', granted);
+		return () => xr?.removeEventListener?.('sessiongranted', granted);
+	});
 	// /play: the gizmo component loads the first time it would show, unlocked with something selected (the
 	// editor has it from boot); a gizmo made then takes the standing selection (reseatGizmo below)
 	$: if (!$gizmoComponent && !$isLocked && !$isVRMode && $selectedObjects.length) loadGizmoComponent();
@@ -855,15 +949,15 @@
 			faceEditNow()?.exitFaceEdit(); // and face edit mode (118)
 			exitSplineEdit(); // and any spline session (57.4)
 			$isVRMode = false; // back to the editor whichever way the session ended
-			resetWorldRig(); // the grabbed world snaps back to 1:1 (least surprise)
-			$peers?.send({ type: 'vrhands', peerId: $peers.peer.id, left: null, right: null, active: false });
+			$vrControlsModule?.resetWorldRig(); // the grabbed world snaps back to 1:1 (least surprise)
+			$peers?.send({ type: 'vrhands', left: null, right: null, active: false });
 			import('$lib/vr/agentComfort.js').then((m) => m.stopAgentComfort()).catch(() => {}); // 85b S5
 		};
 		renderer.xr.addEventListener('sessionend', onSessionEnd);
 
 		// 188: rebind on hands<->controllers / reconnect — the controller slot can
 		// flip handedness, so reset per-slot input state + drop in-progress grabs
-		const onSourcesChange = () => onInputSourcesChange();
+		const onSourcesChange = () => $vrControlsModule?.onInputSourcesChange();
 		const onSessionStart = () => {
 			renderer.xr.getSession()?.addEventListener('inputsourceschange', onSourcesChange);
 			// W3: the AUTHORITATIVE half of the VR flag. playMode sets it optimistically
@@ -912,6 +1006,16 @@
 		// #20: is the marquee in progress selecting mesh ELEMENTS rather than objects?
 		let elementMarquee = false;
 		let sculptActive = false; // T-2 brush drag in progress
+		// the sculpt / paint / scatter brush and the freehand pen on touch: one finger is theirs, two are the camera's
+		const brush = brushFingers(() => {
+			if (sculptActive) {
+				if (scatterSelectArmed()) scatterTool()?.scatterSelectCancel();
+				else sculptTool()?.cancelStroke();
+			}
+			if (strokeActive) cancelDraw();
+			sculptActive = strokeActive = false;
+			hideCursor();
+		});
 		let lastSculptAt = 0;
 		// shift-drag box select (13). Annotated because this file is lang="ts" and the
 		// #20 element-marquee branch is a second assignment site — without a type the
@@ -989,10 +1093,13 @@
 					return;
 				}
 			}
+			if (brushArmed && $TControls?.dragging) return; // a second finger while the gizmo is held: the gizmo keeps the gesture
+			if (brushArmed && !$isLocked && !$isVRMode && !brush.press(event)) return;
 			// draw mode: dragging paints a FREEHAND stroke instead of orbiting; the
 			// spline tool places its points on pointerUP instead (57.2)
 			if ($drawMode && $drawTool !== 'spline' && !$isLocked && !$isVRMode && captureOwns('draw')) {
 				strokeActive = true;
+				brush.own(event);
 				setOrbitEnabled(false);
 				setRayFromEvent(event);
 				strokePointFromRay(selectionRaycaster);
@@ -1006,6 +1113,7 @@
 					if ($TControls?.axis) return;
 					scatterSelectDown($sculptObject, event);
 					sculptActive = true;
+					brush.own(event);
 					setOrbitEnabled(false);
 					return;
 				}
@@ -1014,6 +1122,7 @@
 				const hit = terrain ? selectionRaycaster.intersectObject(terrain, !terrain.isMesh)[0] : null; // 51-surface: a group host's children
 				if (hit) {
 					sculptActive = true;
+					brush.own(event);
 					lastSculptAt = performance.now();
 					setOrbitEnabled(false);
 					beginStroke($sculptObject);
@@ -1158,6 +1267,8 @@
 					y1: Math.max(marqueeStart[1], event.clientY)
 				};
 			}
+			brush.track(event);
+			if (brush.foreign(event) || brush.viewing()) return;
 			// 51 E4: the Scatter Select tool draws a box, never a brush ring
 			if ($sculptObject && scatterSelectArmed()) {
 				hideCursor();
@@ -1213,6 +1324,8 @@
 		};
 
 		const onPointerUp = (event) => {
+			brush.lift(event);
+			if (brush.foreign(event)) return;
 			if (modulePressOwned && event.button === 0) {
 				if (modulePress && event.pointerId !== modulePress.pointerId) return;
 				modulePressOwned = false;
@@ -1296,6 +1409,7 @@
 			}
 			if (sculptActive && event.button === 0) {
 				sculptActive = false;
+				brush.done();
 				setOrbitEnabled(true);
 				if ($sculptObject && scatterSelectArmed()) scatterSelectUp($sculptObject, event, camera.current);
 				else sculptEndStroke(); // flush the pending preview + ONE undoable snapshot
@@ -1303,6 +1417,7 @@
 			}
 			if (strokeActive && event.button === 0) {
 				strokeActive = false;
+				brush.done();
 				setOrbitEnabled(true);
 				endStroke();
 				return;
@@ -1502,14 +1617,18 @@
 				interactClick(selectionRaycaster);
 				return;
 			}
-			// light pick-proxies select their light (lights have no raycastable geometry)
+			// light pick-proxies select their light (lights have no raycastable geometry). Only a light
+			// on its own takes the click here; one inside a group goes through the stack below, so the
+			// first click takes the group like a click on any of its meshes
+			let innerLights: any[] = [];
 			if ($lightProxiesGroup && !onGizmo) {
-				const proxyHits = selectionRaycaster.intersectObject($lightProxiesGroup, true);
-				const proxyHit = proxyHits.find((hit) => hit.object.userData.lightUuid && hit.object.visible);
-				if (proxyHit) {
-					selectObject(proxyHit.object.userData.lightUuid, true);
+				const handleHits = selectionRaycaster.intersectObject($lightProxiesGroup, true).filter((hit) => hit.object.visible);
+				const picks = lightPicks(handleHits, (handle) => $objectsGroup?.getObjectByProperty('uuid', handle.userData.lightUuid), editorTargetOf, editorPass());
+				if (picks.alone) {
+					selectObject(picks.alone.uuid, true);
 					return;
 				}
+				innerLights = picks.inner;
 			}
 			// note pins take priority over object selection (H3: skipped entirely
 			// while pins are hidden — never rely on raycaster-vs-invisible semantics)
@@ -1526,7 +1645,7 @@
 			// "click the background to get back" instinct as deselecting.
 			const additive = event.shiftKey || $multiSelectMode;
 			hidePickPreview();
-			if (!raycastSelect(additive, 'edit', { x: event.clientX, y: event.clientY, t: eventNow(event) }, event.altKey && !additive, { touch: touchTap, onGizmo: touchTap && onGizmo }) && !additive) {
+			if (!raycastSelect(additive, 'edit', { x: event.clientX, y: event.clientY, t: eventNow(event) }, event.altKey && !additive, { touch: touchTap, onGizmo: touchTap && onGizmo, innerLights }) && !additive) {
 				if (isIsolated()) clearIsolation();
 				deselectObject();
 			}
@@ -1542,6 +1661,8 @@
 		// 41 G4: a cancelled touch (the browser took the gesture, a call came in) lets the carry go
 		// where it is — a cancel is never a throw
 		const onPointerCancel = (event: PointerEvent) => {
+			if (sculptActive || strokeActive) return onPointerUp(event); // the stroke ends where the touch was taken
+			brush.lift(event);
 			if (!interactCarrying || event.pointerId !== interactCarryPointer) return;
 			interactCarrying = false;
 			cursorGrabEnd(false);
@@ -1677,6 +1798,7 @@
 					// 64-vector-edit: a tool (or module) that owns the press keeps it — a slow pen handle
 					// drag that starts with a still finger is not a long-press
 					if (modulePressOwned) return;
+					if (brushTouchHeld()) return; // one finger is the brush's, however long it rests
 					// gizmo-handle-long-press (1.89.1 HONOR): a finger held still on a gizmo handle is the
 					// HANDLE's press (the gizmo is already dragging, or names the handle under it) — a long
 					// press there must not open the menu over it; empty viewport still does
@@ -1706,113 +1828,123 @@
 		initVRControls(renderer);
 		const tempMatrix = new THREE.Matrix4();
 		const xrControllers = [renderer.xr.getController(0), renderer.xr.getController(1)];
-		const onXRSelect = (event) => {
+		// the join card in VR: a yes needs a fresh press (askArm.js knows which controller answers and when its press began)
+		const onXRSelect = (event: any) => {
+			answeringPress(xrControllers.indexOf(event.target));
+			try {
+				onXRSelectOf(event);
+			} finally {
+				answeringPress(null);
+			}
+		};
+		const onXRSelectOf = (event) => {
 			// 50 R1: an AR table takes its taps from its overlay (arTable.js), never as a VR trigger
 			if (arTableActive()) return;
+			const vrm = $vrControlsModule; if (!vrm) return; // play-diet-195: not loaded = no VR session yet
 			const controller = event.target;
 			// B2.4: a pinch-HOLD that just toggled the radial also fires 'select' on
 			// release — swallow that click so it doesn't immediately pick a sector
-			if (Date.now() - pinchMenuToggledAt < 250) return;
+			if (Date.now() - vrm.pinchMenuToggledAt < 250) return;
 			// K1: a sleeve ghost pick/place just handled this trigger — the release
 			// must not fall through to raycastSelect
 			if (vrModuleSelectSwallowed(xrControllers.indexOf(controller))) return; // 52-browser: per controller
 			// the keyboard is modal on top of any panel (116)
 			if ($vrKeyboardTarget) {
-				const key = raycastKeyboard(xrControllers.indexOf(controller));
-				if (key) executeVRMenuAction(key);
+				const key = vrm.raycastKeyboard(xrControllers.indexOf(controller));
+				if (key) vrm.executeVRMenuAction(key);
 				return;
 			}
 			if ($vrMenuOpen) {
 				// 31 R1: the ray's sector first, else the one a thumbstick holds highlighted
-				const action = raycastMenu(xrControllers.indexOf(controller)) ?? radialStickSelection();
+				const action = vrm.raycastMenu(xrControllers.indexOf(controller)) ?? vrm.radialStickSelection();
 				if (action) {
-					executeVRMenuAction(action);
+					vrm.executeVRMenuAction(action);
 					return;
 				}
 			}
 			if ($vrObjectsPanelOpen) {
 				// objects panel rows select on trigger (101)
-				const action = raycastPanel(xrControllers.indexOf(controller));
+				const action = vrm.raycastPanel(xrControllers.indexOf(controller));
 				if (action) {
-					executeVRMenuAction(action);
+					vrm.executeVRMenuAction(action);
 					return;
 				}
 			}
 			// the palette paint loop owns triggers landing on it (110)
-			if ($vrPaletteOpen && raycastPalette(xrControllers.indexOf(controller))) return;
+			if ($vrPaletteOpen && vrm.raycastPalette(xrControllers.indexOf(controller))) return;
 			if ($vrPropsPanelOpen) {
 				// properties panel controls act on trigger (112)
-				const action = raycastProps(xrControllers.indexOf(controller));
+				const action = vrm.raycastProps(xrControllers.indexOf(controller));
 				if (action) {
-					executeVRMenuAction(action);
+					vrm.executeVRMenuAction(action);
 					return;
 				}
 			}
 			if ($vrPrefabsPanelOpen) {
 				// prefab cells arm the placement ghost (115)
-				const action = raycastPrefabs(xrControllers.indexOf(controller));
+				const action = vrm.raycastPrefabs(xrControllers.indexOf(controller));
 				if (action) {
-					executeVRMenuAction(action);
+					vrm.executeVRMenuAction(action);
 					return;
 				}
 			}
 			if ($vrChatPanelOpen) {
 				// chat panel controls (117): close, input row → keyboard
-				const action = raycastChat(xrControllers.indexOf(controller));
+				const action = vrm.raycastChat(xrControllers.indexOf(controller));
 				if (action) {
-					executeVRMenuAction(action);
+					vrm.executeVRMenuAction(action);
 					return;
 				}
 			}
 			if ($vrSettingsPanelOpen) {
 				// VR Settings panel buttons (187)
-				const action = raycastSettings(xrControllers.indexOf(controller));
+				const action = vrm.raycastSettings(xrControllers.indexOf(controller));
 				if (action) {
-					executeVRMenuAction(action);
+					vrm.executeVRMenuAction(action);
 					return;
 				}
 			}
 			if ($vrApprovePanelOpen) {
 				// VR peer-approval panel buttons (211): Approve / Deny
-				const action = raycastApprove(xrControllers.indexOf(controller));
+				const action = vrm.raycastApprove(xrControllers.indexOf(controller));
 				if (action) {
-					executeVRMenuAction(action);
+					vrm.executeVRMenuAction(action);
 					return;
 				}
 			}
 			if ($vrEditMenuOpen) {
 				// Edit Mesh side-menu buttons win over a face-pick (137)
-				const action = raycastEdit(xrControllers.indexOf(controller));
+				const action = vrm.raycastEdit(xrControllers.indexOf(controller));
 				if (action) {
-					executeVRMenuAction(action);
+					vrm.executeVRMenuAction(action);
 					return;
 				}
 			}
 			if ($vrSnapMenuOpen) {
 				// Snap side-menu buttons (156)
-				const action = raycastSnap(xrControllers.indexOf(controller));
+				const action = vrm.raycastSnap(xrControllers.indexOf(controller));
 				if (action) {
-					executeVRMenuAction(action);
+					vrm.executeVRMenuAction(action);
 					return;
 				}
 			}
 			// D6: an armed radial ping consumes the trigger and pings the exact
 			// pointed spot (one-shot, from the FIRING controller)
-			if (firePingIfArmed(xrControllers.indexOf(controller))) return;
+			if (vrm.firePingIfArmed(xrControllers.indexOf(controller))) return;
 			// an armed ghost places on trigger and stays armed (115)
-			if (placePrefabGhost()) return;
+			if (vrm.placePrefabGhost()) return;
 			// face edit mode (122): a pending extrude/inset adjust commits on the
 			// next trigger; otherwise extrude/inset START a live adjust, move/delete
 			// commit immediately
 			if ($faceEditObject) {
-				vrFaceTrigger();
+				vrm.vrFaceTrigger();
 				return;
 			}
 			// 159: in vertex edit mode a trigger no longer EXITS the session (a
 			// stray click off the object used to cancel it); exit is explicit
 			// (Edit ▸ Done / ring). 160 makes the trigger drag a vertex.
 			if ($editingObject) {
-				vrVertexTrigger(xrControllers.indexOf(controller));
+				vrm.vrVertexTrigger(xrControllers.indexOf(controller));
 				return;
 			}
 			// 57.2: the spline tool places a control point per trigger; freehand
@@ -1827,7 +1959,7 @@
 			if ($drawMode) return; // VR trigger feeds the stroke poll instead
 			// 214: in Box Select mode the marquee (selectstart/selectend) owns the
 			// trigger — the click never falls through to a single ray pick
-			if ($vrToolMode === 'box' || boxSelectActive()) return;
+			if ($vrToolMode === 'box' || vrm.boxSelectActive()) return;
 			if (!$objectsGroup) return;
 			tempMatrix.identity().extractRotation(controller.matrixWorld);
 			selectionRaycaster.ray.origin.setFromMatrixPosition(controller.matrixWorld);
@@ -1844,21 +1976,25 @@
 		// 182: hold-to-move a vertex — grab on trigger press, drop on release
 		// (the functions no-op unless in vertex mode with the hold setting on)
 		const onXRSelectStart = (event: any) => {
+			notePressStart(xrControllers.indexOf(event.target));
 			if (arTableActive()) return; // 50 R1
+			const vrm = $vrControlsModule; if (!vrm) return; // play-diet-195: not loaded = no VR session yet
 			const idx = xrControllers.indexOf(event.target);
 			// K1: a module hook (sleeve ghost pick) may consume the press
 			if (vrModuleTriggerStart(idx)) return;
-			vrVertexGrabStart(idx); // 182: hold to move a vertex (no-op unless vertex mode)
-			beginStretchSliderDrag(idx); // 193: grab a stretch slider (no-op unless stretch mode)
-			boxSelectStart(idx); // 214: start a box-select marquee (no-op unless tool = box)
+			vrm.vrVertexGrabStart(idx); // 182: hold to move a vertex (no-op unless vertex mode)
+			vrm.beginStretchSliderDrag(idx); // 193: grab a stretch slider (no-op unless stretch mode)
+			vrm.boxSelectStart(idx); // 214: start a box-select marquee (no-op unless tool = box)
 		};
 		const onXRSelectEnd = (event: any) => {
+			notePressEnd(xrControllers.indexOf(event?.target));
 			if (arTableActive()) return; // 50 R1
+			const vrm = $vrControlsModule; if (!vrm) return; // play-diet-195: not loaded = no VR session yet
 			// K1: a held sleeve preview places on release
 			if (vrModuleTriggerEnd(xrControllers.indexOf(event?.target))) return;
-			vrVertexGrabEnd();
-			endStretchSliderDrag();
-			boxSelectEnd(); // 214: finalize a box-select marquee (no-op unless active)
+			vrm.vrVertexGrabEnd();
+			vrm.endStretchSliderDrag();
+			vrm.boxSelectEnd(); // 214: finalize a box-select marquee (no-op unless active)
 		};
 		// 194: stamp handedness onto the persistent controller objects so anything
 		// resolving a controller by hand (radial, menus) survives a reorder
@@ -1874,12 +2010,24 @@
 		// this seam rather than an import (knock.js stays off vrControls' 3500 lines),
 		// and the two "what am I holding" reads keep a probe off its own carried object.
 		// A2: the hand that hit gets a buzz — LOCAL, the same seam shape as the hand poses
-		startKnock({ hands: handSnapshot, heldUuids: () => [carriedUuid(), ...vrGrabbedUuids()], haptic: hapticKnock });
-		startClap({ hands: handSnapshot }); // 31: the same hand seam
-		startPackBehaviors({ hands: handSnapshot }); // 33 P2: functional pack items (the knock reads hands)
+		// play-diet-195: the hand poses come from the VR controls once loaded (no session = no hands)
+		const vrHandSnapshot = (h: string) => $vrControlsModule?.handSnapshot(h) ?? null;
+		startKnock({ hands: vrHandSnapshot, heldUuids: () => [carriedUuid(), ...($vrControlsModule?.vrGrabbedUuids() ?? [])], haptic: hapticKnock });
+		startClap({ hands: vrHandSnapshot }); // 31: the same hand seam
+		startPackBehaviors({ hands: vrHandSnapshot }); // 33 P2: functional pack items (the knock reads hands)
 		startArchParts(); // 37 R3: parametric door leaves / window sashes on that same runtime
-		// 30b: game feel in VR (a frame hook + a trigger hook through vrControls' registries)
-		startVrGameInput();
+		// 30b: game feel in VR (a frame hook + a trigger hook through vrControls' registries).
+		// play-boot-room: started when the VR controls load (they run those registries, and vrControls.js imports
+		// vrGameInput, so both arrive in one fetch): a page with no headset never boots it
+		let vrGameInputOff = false;
+		let vrGameInput: typeof import('$lib/vr/vrGameInput') | null = null;
+		whenVRControls(() =>
+			import('$lib/vr/vrGameInput').then((m) => {
+				if (vrGameInputOff) return;
+				vrGameInput = m;
+				m.startVrGameInput();
+			})
+		);
 
 		xrControllers.forEach((controller) => {
 			controller.addEventListener('select', onXRSelect);
@@ -1895,7 +2043,8 @@
 			stopPlayInteract(); // 21-B B3 (releases any carried body with zero velocity)
 			stopKnock(); // 24-A A1
 			stopClap(); // 31
-			stopVrGameInput(); // 30b
+			vrGameInputOff = true;
+			vrGameInput?.stopVrGameInput(); // 30b
 			element.removeEventListener('pointerdown', onPointerDown);
 			dom.removeEventListener('contextmenu', onContextMenu);
 			window.removeEventListener('pointerup', onRightRelease);
@@ -1928,16 +2077,13 @@
 		seatedGizmo = $TControls;
 		reseatGizmo();
 	}
-	// 80a K15: the gizmo fires `change` on attach, hover and axis changes too; only a pose that moved
-	// is an edit (a `move` sent on select would take the object in "Lock only while editing")
-	let gizmoPose = { uuid: '', key: '' };
-	/** true = the pose moved since the last one we sent */
+	// 80a K15: only a pose a DRAG moved is an edit (lib/gizmo/poseGate.js)
+	let gizmoPose = noGizmoPose();
+	/** true = send the pose */
 	function gizmoPoseMoved(o: any): boolean {
-		const key = o.position.toArray().join() + '|' + o.rotation.toArray().slice(0, 3).join() + '|' + o.scale.toArray().join();
-		const fresh = gizmoPose.uuid !== o.uuid;
-		const moved = fresh ? !!$TControls.dragging : gizmoPose.key !== key;
-		gizmoPose = { uuid: o.uuid, key };
-		return moved;
+		const step = gizmoPoseStep(gizmoPose, o, !!$TControls.dragging);
+		gizmoPose = step.pose;
+		return step.moved;
 	}
 	function onchange() {
 		// vertex-edit proxy: write through to the geometry, never broadcast a move
@@ -1981,6 +2127,12 @@
 		if ($TControls.object?.userData?.isLodLevelProxy) {
 			$TControls.visible = true;
 			onLodProxyMoved();
+			return;
+		}
+		// 111 deform: a control point's proxy: the pose follows locally; the release commits
+		if ($TControls.object?.userData?.isLatticeProxy) {
+			$TControls.visible = true;
+			onLatticeProxyMoved();
 			return;
 		}
 		// multi-select pivot: multiTransform drives + broadcasts the members,
@@ -2065,7 +2217,7 @@
 	     then a `true` from execute_effect_teardown). It never touches `enableZoom`.
 	     isLocked is three-state: null editor / true playing / false just exited. -->
 	{#if !$specatorMode && !$cameraPreview && !($view2d.on && $isLocked !== true)}
-		<OrbitControls bind:ref={$orbitControls} enableZoom={$isLocked !== true} enableDamping autoRotateSpeed={0.5} target.y={1.5} />
+		<OrbitControls bind:ref={$orbitControls} enableZoom={$isLocked !== true && !$flyModeOn} enableDamping autoRotateSpeed={0.5} target.y={1.5} />
 	{/if}
 </T.PerspectiveCamera>
 
@@ -2098,7 +2250,7 @@
 	<UnderlayLayer />
 
 	<CameraPreview />
-	{#if $view2d.on}{#await import('./sprite2d/Editor2dView.svelte') then m}<m.default />{/await}{/if}<!-- 64-2d: the local flat 2D view (lazy) -->
+	{#if $view2d.on}<Lazy load={() => import('./sprite2d/Editor2dView.svelte')} />{/if}<!-- 64-2d: the local flat 2D view (lazy) -->
 
 	<!-- CO4: no virtual ground in AR — the grid stands down over passthrough
 	     (LOCAL: showGrid itself is untouched, so it returns on session end) -->
@@ -2107,11 +2259,13 @@
 	<MeasureOverlay />
 
 	<AnnotationPins />
+	<NoteMarks />
 
 	<PingMarkers />
 	<PingHighlights />
 	<PathWaypoints />
 	<LockHighlights />
+	<GrabIndicators />
 
 	<!-- PFX-A: particle Points live here at the scene root (never inside
 	     sceneObjects — they'd leak into GLTF sync). oncreate passes the ref
@@ -2153,56 +2307,73 @@ position={[0, 2, 3]}
      headset, the phone's AR walk): Film's own DOM controls are the whole UI, and a head-locked panel
      would be filmed (on a phone's AR framebuffer it smeared across every frame) -->
 {#if !$vrUiHidden}
-<VRMenu />
-<VRStats />
+{#if $vrControlsModule}<Lazy load={() => import('./play/VRPanels.svelte')} part="menu" />{/if}
 <!-- 94 SP1: the editor's VR panels load when they open, never with a play link's boot. Each one's
      markup sat entirely inside its own open store already, and none has script side effects, so
      mounting it on open is the same panel. -->
-{#if $vrObjectsPanelOpen}{#await import('./play/VRObjectsPanel.svelte') then m}<m.default />{/await}{/if}
-{#if $vrPaletteOpen}{#await import('./play/VRColorPalette.svelte') then m}<m.default />{/await}{/if}
-{#if $vrPropsPanelOpen}{#await import('./play/VRPropertiesPanel.svelte') then m}<m.default />{/await}{/if}
-{#if $vrPrefabsPanelOpen}{#await import('./play/VRPrefabsPanel.svelte') then m}<m.default />{/await}{/if}
-<VRChatPanel />
+{#if $vrObjectsPanelOpen}<Lazy load={() => import('./play/VRObjectsPanel.svelte')} />{/if}
+{#if $vrPaletteOpen}<Lazy load={() => import('./play/VRColorPalette.svelte')} />{/if}
+{#if $vrPropsPanelOpen}<Lazy load={() => import('./play/VRPropertiesPanel.svelte')} />{/if}
+{#if $vrPrefabsPanelOpen}<Lazy load={() => import('./play/VRPrefabsPanel.svelte')} />{/if}
+{#if $vrControlsModule}<Lazy load={() => import('./play/VRPanels.svelte')} part="panels" />{/if}
 <!-- 94 SP1 (94-routes Q2 F2): the VR AI panel is an editing tool — a lazy chunk in the editor (it still
      mounts at boot: it registers the VR menu's AI entry) and absent from the play entry, whose boot it
      filled with the whole AI stack (providers, speech-to-text) -->
-{#if !playEntry}{#await import('./play/VRAiPanel.svelte') then m}<m.default />{/await}{/if}
-{#if $vrEditMenuOpen}{#await import('./play/VREditMenu.svelte') then m}<m.default />{/await}{/if}
-{#if $vrSnapMenuOpen}{#await import('./play/VRSnapMenu.svelte') then m}<m.default />{/await}{/if}
-<VRSettingsPanel />
-<VRPeerApprove />
+{#if !playEntry && $vrControlsModule}<Lazy load={() => import('./play/VRAiPanel.svelte')} />{/if}
+{#if $vrEditMenuOpen}<Lazy load={() => import('./play/VREditMenu.svelte')} />{/if}
+{#if $vrSnapMenuOpen}<Lazy load={() => import('./play/VRSnapMenu.svelte')} />{/if}
 <!-- 92-dialogue (GC6): an open talk in a headset is a world-locked panel (lazy) -->
-{#if $isVRMode && $dialogueView}{#await import('./play/VRDialoguePanel.svelte') then m}<m.default />{/await}{/if}
-<VRKeyboard />
+{#if $isVRMode && $dialogueView}<Lazy load={() => import('./play/VRDialoguePanel.svelte')} />{/if}
+{#if $vrControlsModule}<Lazy load={() => import('./play/VRPanels.svelte')} part="keyboard" />{/if}
 <VRSelectionShell />
-<TourVRPanel />
 <!-- the wrist Asset Browser (52) and the logic panel (74 VH1) only add radial entries + their
      planes inside an XR session, so they mount with the session -->
 {#if $isVRMode}
-	{#await import('./play/VRAssetBrowser.svelte') then m}<m.default />{/await}
-	{#await import('./play/VRLogicPanel.svelte') then m}<m.default />{/await}
+	<Lazy load={() => import('./play/VRAssetBrowser.svelte')} />
+	<Lazy load={() => import('./play/VRLogicPanel.svelte')} />
+	<Lazy load={() => import('./play/VRCurvesPanel.svelte')} />
 {/if}
 {/if}
 
 <XR
 	offerSession={$xrOfferMode}
+	enterGrantedSession={false}
 	onsessionstart={() => {
+		// play-diet-195: a session the Enter button did not start (a browser-offered one, a test emulator) may
+		// begin before the VR controls are loaded: the session-start half below then runs when they arrive
+		const vrNow = $vrControlsModule;
+		if (!vrNow) {
+			loadVRControls().then(
+				(vrm) => {
+					if (!renderer.xr.isPresenting) return;
+					vrm.applyVRFrameRate();
+					if (!arTableActive()) vrm.onVRSessionStart();
+				},
+				() => {
+					// fable-read-958: the chunk would not load (offline, or a deploy replaced it; chunkReload has put its
+					// sticky Reload card on the page). A headset session without the controls has no rays, no menu and
+					// no in-app way out, so leave it: the person is back on the page, where the card is. A phone AR
+					// session keeps its own on-screen Exit.
+					if (renderer.xr.isPresenting && !arTableActive()) renderer.xr.getSession()?.end().catch(() => {});
+				}
+			);
+		}
 		// passthrough (90): AR sessions blend with the room — drop the local sky
 		const session = renderer.xr.getSession();
 		// (fix-film: through roomLook — Film's walk may keep the scene's own sky over the room)
 		setSessionComposites(sessionCompositesOverRoom(session));
 		// B2.1: request the preferred refresh rate (auto = highest supported) —
 		// without this the Quest stays at its 90Hz default
-		applyVRFrameRate();
+		vrNow?.applyVRFrameRate();
 		// 30b P4: remember the untouched reference space (the walker's floor), and a
 		// GAME lands in Interact on its spawn — not an AR table, which is placed first (50 R1)
-		if (!arTableActive()) onVRSessionStart();
+		if (vrNow && !arTableActive()) vrNow.onVRSessionStart();
 	}}
 	onsessionend={() => setSessionComposites(false)}
 >
 	<Controller left />
 	<Controller right />
 	<!-- B2.4: pinch-HOLD on the menu hand toggles the radial (hands have no B/Y) -->
-	<Hand left onpinchstart={() => onHandPinchStart('left')} onpinchend={() => onHandPinchEnd('left')} />
-	<Hand right onpinchstart={() => onHandPinchStart('right')} onpinchend={() => onHandPinchEnd('right')} />
+	<Hand left onpinchstart={() => $vrControlsModule?.onHandPinchStart('left')} onpinchend={() => $vrControlsModule?.onHandPinchEnd('left')} />
+	<Hand right onpinchstart={() => $vrControlsModule?.onHandPinchStart('right')} onpinchend={() => $vrControlsModule?.onHandPinchEnd('right')} />
 </XR>

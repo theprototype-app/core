@@ -5,7 +5,7 @@
 	import { flowValues } from '../../../stores/flowStore';
 	import { setNodeData } from '$lib/nodesHandler';
 	import { sequences } from '$lib/sequences';
-	import { seqTransport } from '$lib/sequencePlayer';
+	import { seqTransport } from '$lib/sequenceBoot';
 	import { findSequence, END_EVENT } from '$lib/sequenceCore';
 	import { openTimeline } from '$lib/timelineOpen';
 

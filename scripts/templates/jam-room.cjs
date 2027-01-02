@@ -39,7 +39,7 @@ const JAM_PANEL = { bg: 'rgba(28, 18, 12, 0.9)', radius: 18, border: '1px solid 
 const JAM_BTN = { size: 17, weight: '600', bg: '#d9772b', color: '#ffffff', radius: 10 };
 const JAM_QUIET = { size: 15, weight: '500', bg: '#4a3b32', color: '#f1e6dc', radius: 10 };
 function jamGraph() {
-	const g = graphBuilder();
+	const g = graphBuilder({ legacyValueNodes: true }) // TEMP-17: its 15 value nodes move to L() with the game's re-save;
 	const { N, E } = g;
 	// ---- starting: the Start button, or Play again / Restart after a reset ---------------
 	N('bgo', 'hudbutton', 'Start jam button', 40, 40, { element: 'go-btn' });

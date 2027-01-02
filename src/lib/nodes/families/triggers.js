@@ -14,7 +14,9 @@ export default {
 		{
 			type: 'onclick', label: 'On Click', defaults: { pulse: 0.3 },
 			sockets: { out: 'event' },
+			aliases: ['click'],
 			card: 'OnClickNode',
+			trigger: { on: 'click', check: true }, // NODE-01 part A: fireObjectClick pulses it (and writes its why row)
 			eval: shared.evalPulseWindow
 		},
 		// 78 F2: a pointer, a phone tap or a VR laser over the object (Play / Interact). The
@@ -31,7 +33,6 @@ export default {
 				{ key: 'who', kind: 'select', options: ['anyone', 'me'] },
 				{ key: 'cooldown', kind: 'range', min: 0, max: 10, step: 0.1 }
 			],
-			note: 'Wire it into an Object Selector, or put it in the object\'s own flow. Mouse in Interact, the crosshair in Play, a tap on a phone, the laser in VR.',
 			// 78 F2
 			// 78 F2 / F3
 			sockets: { out: 'event', in: { enabled: 'boolean' } },
@@ -53,6 +54,7 @@ export default {
 			sockets: { out: 'event' },
 			// 30b (core-games): the same pulse card
 			card: 'OnClickNode',
+			trigger: { on: 'grab' }, // NODE-01 part A: fireObjectGrab pulses it
 			// 30b (core-games): the On Click window, fired on a player's grab
 			eval: shared.evalPulseWindow
 		},
@@ -76,7 +78,9 @@ export default {
 			],
 			// H3
 			sockets: { out: 'event' },
+			aliases: ['key', 'keyboard'],
 			card: 'KeyPressNode',
+			trigger: { key: 'keyboard' }, // NODE-01 part A: fired by a KeyboardEvent code (`data.code`); a held re-stamp is one press
 			eval(node, { ctx, time, d }, rt) {
 				// H3 + 21-E3: LOCAL keys arrive as replicated trigger stamps. `edge` picks the
 				// moment: 'down' pulses on press (held keys re-pulse, so it reads 1 while held -
@@ -159,6 +163,7 @@ export default {
 			sockets: { out: 'event' },
 			// 21-E5: ONE card for the pad group (the HudNode precedent)
 			card: 'GamepadNode',
+			trigger: { key: 'gamepad' }, // NODE-01 part A: the keypress model verbatim, on `data.button` against a 'Gamepad*' code
 			eval(node, { ctx, time, d }, rt) {
 				// 21-E5: the KEYPRESS MODEL VERBATIM, and that is the whole design. A pad press is
 				// local hardware, so it publishes a replicated trigger STAMP and every peer reads the

@@ -120,7 +120,7 @@ export function bindClip(tp, root, name) {
 	const fit = clipFit(tp, root);
 	// a peer's copy of a parts model may still be gaining its parts: no toast yet (it retries)
 	if (fit.fit === 'none' && partsModelSettling(root.uuid)) return settleRetry(root.uuid);
-	if (fit.fit === 'none') return warn('"' + name + '" was made for another skeleton — none of its bones are in "' + (root.name || 'this model') + '".');
+	if (fit.fit === 'none') return warn('"' + name + '" was made for another skeleton. None of its bones are in "' + (root.name || 'this model') + '".');
 	const clip = tpToThreeClip(tp, root);
 	clip.name = name;
 	return clip;
@@ -281,7 +281,12 @@ explorerItems.subscribe((items) => {
 	for (const hash of landed) {
 		const uuids = awaiting.get(hash) ?? new Set();
 		awaiting.delete(hash);
-		for (const uuid of uuids) void attachClipAssets(uuid);
+		for (const uuid of uuids) {
+			void attachClipAssets(uuid);
+			// a clip applied from a character that is gone plays from its file too
+			if (rootOf(uuid)?.userData?.character?.clips?.some((/** @type {any} */ c) => c?.file === hash))
+				void import('../humanoid/humanoidRig.js').then((m) => m.rebuildHumanoidClips(uuid));
+		}
 	}
 });
 
@@ -290,11 +295,12 @@ registerSceneAssetSource(() => {
 	const group = get(objectsGroup);
 	/** @type {{hash: string, name: string, kind: string}[]} */
 	const out = [];
-	// rigs (bytes) and parts models alike: every top-level object carrying refs
-	for (const root of group?.children ?? []) {
-		if (!root?.userData?.clipRefs) continue;
+	// rigs (bytes) and parts models alike: every object carrying refs, at any depth (199: a model inside a
+	// group was left out, so a .tpscene did not carry its clips)
+	group?.traverse?.((/** @type {any} */ root) => {
+		if (root === group || !root?.userData?.clipRefs) return;
 		for (const ref of clipRefsOf(root)) out.push({ hash: ref.hash, name: itemByHash(ref.hash)?.name ?? ref.name + '.tpanim', kind: 'anim' });
-	}
+	});
 	return out;
 });
 

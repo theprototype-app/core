@@ -173,14 +173,14 @@ const rollQuat = new THREE.Quaternion();
  * 68: the lens state a camera marker carries beyond its pose — `fov` (a prop track or the
  * Inspector may change it after the camera mounted) and the dutch `roll` (degrees about
  * the view axis, recorded as its own track). Called after the pose is copied each frame.
- * @param {any} camera @param {any} object
+ * @param {any} camera @param {any} object @param {number} [viewed] the angle to draw with, when not the marker's
  */
-export function applyMarkerLens(camera, object) {
+export function applyMarkerLens(camera, object, viewed) {
 	const spec = object?.userData?.camera;
 	if (!camera || !spec) return;
 	const roll = Number(spec.roll);
 	if (Number.isFinite(roll) && roll) camera.quaternion.multiply(rollQuat.setFromAxisAngle(rollAxis, (-roll * Math.PI) / 180));
-	const fov = Number(spec.fov);
+	const fov = viewed ?? Number(spec.fov);
 	if (camera.isPerspectiveCamera && Number.isFinite(fov) && Math.abs(camera.fov - fov) > 1e-4) {
 		camera.fov = fov;
 		camera.updateProjectionMatrix();
@@ -231,7 +231,7 @@ function setMarkerHidden(object, hide) {
 function broadcast(uuid) {
 	/** @type {any} */
 	const peer = get(peers);
-	if (peer?.peer?.id) peer.send({ type: 'campreview', peerId: peer.peer.id, uuid });
+	if (peer?.peer?.id) peer.send({ type: 'campreview', uuid });
 }
 
 /** @param {string} uuid */
@@ -289,13 +289,14 @@ export function toggleCameraControl() {
 	}
 	const object = findCameraObject(current.uuid);
 	if (!object) return;
+	// the shape of a 'transformSet' step
 	controlBefore = {
-		position: object.position.toArray(),
-		rotation: object.rotation.toArray(),
+		pos: object.position.toArray(),
+		rot: [object.rotation.x, object.rotation.y, object.rotation.z],
 		scale: object.scale.toArray()
 	};
 	cameraPreview.set({ ...current, controlling: true });
-	showToast('Flying the camera — WASD to move, drag to look, Exit when done');
+	showToast('Flying the camera: WASD to move, drag to look, Exit when done');
 }
 
 /**
@@ -322,13 +323,13 @@ function endControl() {
 		return;
 	}
 	const after = {
-		position: object.position.toArray(),
-		rotation: object.rotation.toArray(),
+		pos: object.position.toArray(),
+		rot: [object.rotation.x, object.rotation.y, object.rotation.z],
 		scale: object.scale.toArray()
 	};
 	const moved =
-		after.position.some((/** @type {number} */ v, /** @type {number} */ i) => Math.abs(v - controlBefore.position[i]) > 1e-4) ||
-		after.rotation.some((/** @type {number} */ v, /** @type {number} */ i) => Math.abs(v - controlBefore.rotation[i]) > 1e-4);
+		after.pos.some((/** @type {number} */ v, /** @type {number} */ i) => Math.abs(v - controlBefore.pos[i]) > 1e-4) ||
+		after.rot.some((/** @type {number} */ v, /** @type {number} */ i) => Math.abs(v - controlBefore.rot[i]) > 1e-4);
 	if (moved) {
 		recordTransformSet([{ uuid: object.uuid, before: controlBefore, after }]);
 		sendPose(object, true);

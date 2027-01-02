@@ -1,23 +1,7 @@
 // 48 S1/S2: the pure half of the Timeline — documents, evaluation, crossings, snapping
 import { describe, it, expect } from 'vitest';
-import {
-	normalizeSequence,
-	normalizeTrack,
-	normalizeItem,
-	shotAt,
-	crossedStarts,
-	liveItems,
-	playheadAt,
-	snapTime,
-	snapTargets,
-	snapToFrame,
-	findSequence,
-	uniqueName,
-	formatTime,
-	rulerTicks,
-	contentEnd,
-	smooth
-} from '../../src/lib/sequenceCore.js';
+import { normalizeSequence, normalizeTrack, normalizeItem, findSequence, uniqueName } from '../../src/lib/sequenceCore.js';
+import { shotAt, crossedStarts, liveItems, playheadAt, snapTime, snapTargets, snapToFrame, formatTime, rulerTicks, contentEnd, smooth } from '../../src/lib/sequenceEval.js';
 
 const seq = normalizeSequence({
 	id: 'seq-a',

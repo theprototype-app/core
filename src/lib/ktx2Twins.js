@@ -5,6 +5,7 @@ import { globalRenderer } from '../stores/sceneStore';
 import { getKtx2Loader, parseGltf, createGltfLoader } from './gltfLoader';
 import { registerTwinPass } from './lod';
 import { unpackGlb, ktx2Textures, asBytes } from './gltfOptimize/glbPost.js';
+import { uvCenterExporterPlugin } from './uvCenterExport.js';
 
 // 46 P1 — KTX2 TWINS: GPU-compressed textures in a scene whose every serializer wants pictures.
 //
@@ -43,7 +44,7 @@ import { unpackGlb, ktx2Textures, asBytes } from './gltfOptimize/glbPost.js';
 // texture-size saving survives, the GPU compression does not (stated in the docs).
 
 /**
- * @typedef {{bytes: Uint8Array, compressed: any, ready: Promise<any> | null, saved: any, failed?: boolean}} Twin
+ * @typedef {{bytes: Uint8Array, compressed: any, ready: Promise<any> | null, saved: any, failed?: boolean, ups?: number, upFrom?: number}} Twin
  */
 
 /** texture -> its twin @type {WeakMap<any, Twin>} */
@@ -64,8 +65,38 @@ const stats = {
 	uploads: 0,
 	swapped: 0,
 	failed: 0,
-	decompressed: 0
+	decompressed: 0,
+	keyWarned: 0
 };
+
+// Run-time watch for a key that never matches (r187 once did: every twin re-uploaded every frame,
+// silently). A real edit changes a key field a handful of times (a wrap or filter pick); a
+// texture re-uploaded KEY_WARN.uploads times inside KEY_WARN.frames frames (2 s at 60 fps) is a
+// loop, not an edit. Warns once, in the console and as stats.keyWarned (twinStats, the stats
+// plate and the perf report); never a toast. Costs two integer ops per upload, none otherwise.
+const KEY_WARN = { uploads: 8, frames: 120 };
+let frameNo = 0;
+let forceMiss = false;
+
+/** Count one twin upload; true on the single call that raises the warning. @param {Twin} twin @param {number} [now] */
+export function noteUpload(twin, now = frameNo) {
+	if (stats.keyWarned) return false;
+	if (now - (twin.upFrom ?? -Infinity) > KEY_WARN.frames) {
+		twin.upFrom = now;
+		twin.ups = 0;
+	}
+	twin.ups = (twin.ups ?? 0) + 1;
+	if (twin.ups < KEY_WARN.uploads) return false;
+	stats.keyWarned = 1;
+	console.warn(`ktx2Twins: a texture was uploaded ${twin.ups} times in ${now - twin.upFrom} frames; its GPU cache key probably never matches (three upgrade?)`);
+	return true;
+}
+
+/** Test hook: make the pass see every upload key as different (and clear the warning). @param {boolean} on */
+export function forceKeyMismatch(on) {
+	forceMiss = on;
+	stats.keyWarned = 0;
+}
 
 /** The parameters a twin lends its texture for a render. */
 const SWAP_KEYS = [
@@ -80,25 +111,32 @@ const SWAP_KEYS = [
 	'premultiplyAlpha'
 ];
 
-/** three r186 WebGLTextures.getTextureCacheKey, verbatim: the key under which a Texture's GL
- * texture lives. Used to tell whether the GL texture bound now is the compressed one. @param {any} t */
-function cacheKeyOf(t) {
-	return [
-		t.wrapS,
-		t.wrapT,
-		t.wrapR || 0,
-		t.magFilter,
-		t.minFilter,
-		t.anisotropy,
-		t.internalFormat,
-		t.format,
-		t.type,
-		t.generateMipmaps,
-		t.premultiplyAlpha,
-		t.flipY,
-		t.unpackAlignment,
-		t.colorSpace
-	].join();
+/** The fields of three's WebGLTextures.getTextureCacheKey, in three's order (r187: mipmapsAutoUpdate
+ * joined after generateMipmaps). The ONE list here: cacheKeyOf and twinState's probe both read it,
+ * and tests/unit/ktx2CacheKey.test.js compares it with three's own source, so a three bump that
+ * changes the key is a red unit row, not a twin uploaded again on every frame. */
+export const CACHE_KEY_FIELDS = [
+	'wrapS',
+	'wrapT',
+	'wrapR',
+	'magFilter',
+	'minFilter',
+	'anisotropy',
+	'internalFormat',
+	'format',
+	'type',
+	'generateMipmaps',
+	'mipmapsAutoUpdate',
+	'premultiplyAlpha',
+	'flipY',
+	'unpackAlignment',
+	'colorSpace'
+];
+
+/** three's WebGLTextures.getTextureCacheKey: the key under which a Texture's GL texture lives.
+ * Used to tell whether the GL texture bound now is the compressed one. @param {any} t */
+export function cacheKeyOf(t) {
+	return CACHE_KEY_FIELDS.map((f) => (f === 'wrapR' ? t.wrapR || 0 : t[f])).join();
 }
 
 /** @param {Uint8Array} bytes @returns {Promise<any>} */
@@ -214,6 +252,7 @@ const twinPass = {
 	/** @param {any} renderer */
 	before(renderer) {
 		let swapped = 0;
+		frameNo++;
 		for (const ref of live) {
 			const texture = ref.deref();
 			if (!texture) {
@@ -242,10 +281,11 @@ const twinPass = {
 			swapped++;
 			const props = renderer?.properties?.get?.(texture);
 			// uploaded before, under some other key (the plain picture): upload the twin now
-			if (props?.__webglInit && props.__cacheKey !== cacheKeyOf(texture)) {
+			if (props?.__webglInit && (forceMiss || props.__cacheKey !== cacheKeyOf(texture))) {
 				texture.needsUpdate = true;
 				ownVersion.set(texture.source, texture.source.version);
 				stats.uploads++;
+				noteUpload(twin);
 			}
 		}
 		stats.swapped = swapped;
@@ -273,17 +313,8 @@ export function twinState(texture) {
 	if (c) {
 		/** @type {any} */
 		const probe = {};
-		for (const k of [
-			'wrapS',
-			'wrapT',
-			'wrapR',
-			'magFilter',
-			'minFilter',
-			'anisotropy',
-			'unpackAlignment',
-			'colorSpace'
-		])
-			probe[k] = texture[k];
+		// every key field as the texture has it, then what the twin pass swaps in
+		for (const k of CACHE_KEY_FIELDS) probe[k] = texture[k];
 		Object.assign(probe, {
 			internalFormat: null,
 			format: c.format,
@@ -555,6 +586,8 @@ export function twinExporterPlugin(writer) {
  * autosave, gltfBytesFor). @template T @param {T} exporter @returns {T} */
 export function withTwins(exporter) {
 	/** @type {any} */ (exporter).register(twinExporterPlugin);
+	// glTF has no texture centre: the same UV matrix goes out with it folded into the offset (uvCenterExport.js)
+	/** @type {any} */ (exporter).register(uvCenterExporterPlugin);
 	return exporter;
 }
 

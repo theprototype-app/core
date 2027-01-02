@@ -80,13 +80,16 @@ export function estimateFromSamples(ring) {
 	};
 }
 
+/** two devices' clocks are never this far apart (ten years): a number past it is no clock, and is not kept */
+export const CLOCK_APART_MAX_MS = 10 * 365 * 86400 * 1000;
+
 /**
  * Fold one measurement into a peer's ring and republish the median — and, when that
  * peer is the one we keep time by, re-decide the session offset. Pure enough to test
  * without a connection. @param {string} peerId @param {number} offset @param {number} rtt
  */
 export function recordClockSample(peerId, offset, rtt) {
-	if (!Number.isFinite(offset) || !Number.isFinite(rtt) || rtt < 0) return;
+	if (!Number.isFinite(offset) || !Number.isFinite(rtt) || rtt < 0 || Math.abs(offset) > CLOCK_APART_MAX_MS) return;
 	const ring = (clockSamples[peerId] ??= { offsets: [], rtts: [] });
 	ring.offsets.push(offset);
 	ring.rtts.push(rtt);
@@ -204,7 +207,7 @@ export function setClockReference(peerId) {
  * is our reference. @param {string} peerId @param {any} so @param {any} ref
  */
 export function noteRemoteSessionClock(peerId, so, ref) {
-	if (typeof so !== 'number' || !Number.isFinite(so)) return; // an older peer: raw clock
+	if (typeof so !== 'number' || !Number.isFinite(so) || Math.abs(so) > CLOCK_APART_MAX_MS) return; // an older peer: raw clock
 	remoteSession[peerId] = { so, ref: typeof ref === 'string' && ref ? ref : null };
 	if (peerId === reference) reconsider();
 }

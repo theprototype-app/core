@@ -6,7 +6,7 @@
 // animation clip, a joint to a shared box, a duplicate — 0 sends name either uuid, peers never see them.
 // §2 a late joiner's handshake replies carry neither.
 // §3 files: the publish bundle, an Explorer scene save, a prefab and a Save-as .tpscene prefab leave
-// both drafts out and say "N drafts not included — share first?".
+// both drafts out and say "N drafts not included: share first?".
 // §4 Share delivers the draft once to B and to C.
 // §5 old scenes (saved by 1.67.0 / 1.68.0 / 1.69.0, tests/fixtures/drafts-1.6x): loaded with B connected,
 // their drafts come back as private drafts — nothing sent naming them, the shared crate reaches B, the
@@ -210,8 +210,8 @@ h.run(async () => {
 	const scene = strFromU8(unzipSync(new Uint8Array(Buffer.from(saved, 'base64')))['session.json'] || new Uint8Array());
 	console.log('DIAG scene save blocks naming a draft:', JSON.stringify(namedIn(scene)));
 	h.check(scene.includes(shared) && !drafts.some((u) => scene.includes(u)), '§3 an Explorer scene save (its bytes reach peers) leaves every draft out');
-	const want = new RegExp('^' + drafts.length + ' drafts not included — share first\\?');
-	h.check((await toasts(A.page)).some((t) => want.test(t)), `§3 toast "${drafts.length} drafts not included — share first?" (${JSON.stringify((await toasts(A.page)).filter((t) => /draft/.test(t)))})`);
+	const want = new RegExp('^' + drafts.length + ' drafts not included: share first\\?');
+	h.check((await toasts(A.page)).some((t) => want.test(t)), `§3 toast "${drafts.length} drafts not included: share first?" (${JSON.stringify((await toasts(A.page)).filter((t) => /draft/.test(t)))})`);
 	h.check(
 		(await A.page.evaluate(() => window.__tp.test.v1.sceneIdentity.recomputeSceneDirty())) === false,
 		'§3 the saved scene does not read as changed while its drafts exist'

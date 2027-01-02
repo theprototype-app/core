@@ -75,7 +75,7 @@
 					id={`terrain-layer-${i}-color`}
 					type="color"
 					class="h-6 w-8 shrink-0 cursor-pointer rounded-sm border border-border bg-transparent p-0"
-					title={i === 0 && !layer.color ? 'The material colour — pick one to override it' : 'Layer colour (multiplies the texture)'}
+					title={i === 0 && !layer.color ? 'The material colour. Pick one to override it' : 'Layer colour (multiplies the texture)'}
 					value={i === 0 && !layer.color ? materialColor : layer.color || WHITE}
 					oninput={(e) => edit(i, { color: e.currentTarget.value }, 'preview')}
 					onchange={(e) => edit(i, { color: e.currentTarget.value }, 'commit')}
@@ -89,7 +89,7 @@
 					<DragRow
 						id={`terrain-layer-${i}-tiling`}
 						label="×"
-						title="Tiling — how many times the texture repeats across the terrain"
+						title="Tiling: how many times the texture repeats across the terrain"
 						value={layer.tiling}
 						min={0.1}
 						max={200}
@@ -111,7 +111,7 @@
 			{/if}
 		{/each}
 	</div>
-	<div class="flex items-center gap-2 text-xs" title="How fine the paint is across this terrain — a bigger map paints sharper edges and costs more to send while you paint">
+	<div class="flex items-center gap-2 text-xs" title="How fine the paint is across this terrain. A bigger map paints sharper edges and costs more to send while you paint">
 		<span class="w-12 shrink-0 text-text-muted">Detail</span>
 		<ThemedSelect
 			id="terrain-paint-resolution"

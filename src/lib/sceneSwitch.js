@@ -124,7 +124,7 @@ export function unloadModules(mods, why = 'Unloaded') {
 	}
 	debug.unloads.push(ids);
 	const gone = mods.filter((m) => ids.includes(m.id));
-	showToast(why + ' ' + namesOf(gone) + ' — switch ' + (gone.length === 1 ? 'it' : 'them') + ' back on in Modules.', [
+	showToast(why + ' ' + namesOf(gone) + '. Switch ' + (gone.length === 1 ? 'it' : 'them') + ' back on in Modules.', [
 		{ label: 'Modules', action: () => modulesOpen.set(true) }
 	]);
 	return ids;
@@ -189,6 +189,15 @@ export async function prepareSceneSwitch(payload, opts = {}) {
 
 /* ------------------------------------------------------------- L3: Clear scene --- */
 
+/** How many notes stand in the scene: a Clear takes them with the objects, so its question names them. */
+export function sceneNoteCount() {
+	try {
+		return setupRefs.notes ? get(setupRefs.notes.annotations).length : 0;
+	} catch {
+		return 0;
+	}
+}
+
 /**
  * What a scene holds BESIDE its objects — the "game setup" an objects-only Clear leaves
  * standing (the user: "after hitting clear scene in an opened game I still see the Menu
@@ -204,7 +213,7 @@ export function sceneSetupParts() {
 	const r = setupRefs;
 	try {
 		if (r.hud?.hudDocsSnapshot() || r.game?.gameStateSnapshot()) parts.push('game menu & HUD');
-		if (r.phys?.scenePhysicsSnapshot()) parts.push('play & physics settings');
+		if (r.phys?.scenePhysicsSetUp()) parts.push('play & physics settings');
 		if (r.mus?.musicSnapshot()) parts.push('music');
 		if (r.env?.environmentSnapshot() || r.post?.scenePostSnapshot()) parts.push('sky & look');
 		if (r.seq?.sequencesSnapshot()) parts.push('timeline sequences'); // 48 S2
@@ -218,7 +227,7 @@ export function sceneSetupParts() {
 /** the singleton modules sceneSetupParts reads — PRIMED dynamic imports (resolved at boot,
  * long before anyone presses Clear), so the click path is synchronous: one await per import
  * cost a frame each on a heavy game scene, and the modal took ~15 s to appear (measured).
- * @type {{hud?: any, game?: any, phys?: any, mus?: any, env?: any, post?: any, seq?: any}} */
+ * @type {{hud?: any, game?: any, phys?: any, mus?: any, env?: any, post?: any, seq?: any, notes?: any}} */
 const setupRefs = {};
 if (typeof window !== 'undefined') {
 	void Promise.all([
@@ -228,9 +237,10 @@ if (typeof window !== 'undefined') {
 		import('./sceneMusic'),
 		import('./environment'),
 		import('./scenePost'),
-		import('./sequences')
+		import('./sequences'),
+		import('./annotationsHandler')
 	])
-		.then(([hud, game, phys, mus, env, post, seq]) => Object.assign(setupRefs, { hud, game, phys, mus, env, post, seq }))
+		.then(([hud, game, phys, mus, env, post, seq, notes]) => Object.assign(setupRefs, { hud, game, phys, mus, env, post, seq, notes }))
 		.catch(() => {});
 }
 

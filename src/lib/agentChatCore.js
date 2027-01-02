@@ -2,13 +2,15 @@
 //
 // One replicated message type, `{type:'agentchat', …}`, fields discriminate (the contract is
 // QUESTIONS-56-bridge Q1 + QUESTIONS-56-chat Q1):
-//   request   person → agent   {id, chatId, from, to, name?, text, images?, answers?}
+//   request   person → agent   {id, chatId, from, to, name?, text, images?, answers?, target?}
 //   reply     agent → all      {id, chatId, from, to?, replyTo?, text (FULL text so far), partial?, via?}
 //   terminal  agent → all      {id, chatId, from, role:'user', via:'cli', text}  (typed in the agent's terminal)
 //   ask       agent → all      {id, chatId, from, to?, ask: {question, options}}
 //   cancel    → agent          {cancel: requestId, chatId, from, to}            (Stop)
 //   status    agent → all      {from, status: listening|working|away, muted?, chatId?, mode?: mcp|repl, model?}
 //   mute      host → agent     {from, to, mute: bool}                            (the agent page obeys)
+//   halt      → agent(s)       {halt: true, from, to: agentId | 'agents'}       (team-demo-fixes: Activity Stop /
+//                              Stop all — stops the agent's work whatever started it, a request or team files)
 //   backlog   window → window  {backlog: [msg…]}                                 (late joiner, the one relay)
 // Every peer sees every message (F1: the session reads the thread); only the agent page ACTS on
 // one. The window keeps a reducer over them: chats keyed by chatId, messages merged by id (a
@@ -35,6 +37,50 @@ const OPTIONS_MAX = 6;
 
 export const STATUSES = /** @type {const} */ (['listening', 'working', 'away']);
 
+// 113 row 4: an agent names itself (its peer id never changes) and says what it is doing.
+/** an agent's own name, at most */
+export const AGENT_NAME_MAX = 32;
+/** the task line, at most */
+export const TASK_MAX = 80;
+/** renames one agent page may make in a session */
+export const RENAMES_MAX = 5;
+/** tool names an agent's status lists, at most (each at most 48 characters) */
+export const TOOLS_MAX = 120;
+/** names no agent may take (folded) */
+export const RESERVED_NAMES = ['you', 'owner', 'theprototype'];
+
+/** case and space folded: what "the same name" means @param {any} s */
+export const foldName = (s) => String(s ?? '').toLowerCase().replace(/\s+/g, '');
+
+/** one line of plain text: control and direction marks out, spaces collapsed @param {any} s */
+const oneLine = (s) =>
+	String(s ?? '')
+		.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+		.replace(/\s+/g, ' ')
+		.trim();
+
+/**
+ * Is `name` one an agent may take here? Never a person's name in this session, never You / Owner /
+ * ThePrototype (case and space folded), 1-32 characters.
+ * @param {any} name @param {string[]} [people] the names of the people here
+ * @returns {{name: string, error?: undefined} | {error: string, name?: undefined}}
+ */
+export function checkAgentName(name, people = []) {
+	const n = oneLine(name);
+	if (!n) return { error: 'a name needs 1-' + AGENT_NAME_MAX + ' characters' };
+	if ([...n].length > AGENT_NAME_MAX) return { error: 'a name is at most ' + AGENT_NAME_MAX + ' characters' };
+	const f = foldName(n);
+	if (RESERVED_NAMES.includes(f)) return { error: '"' + n + '" is not a name an agent may take' };
+	if (people.some((p) => foldName(p) === f)) return { error: '"' + n + '" is the name of a person here: an agent may not take it' };
+	return { name: n };
+}
+
+/** a task line, cleaned (null = too long) @param {any} t */
+export function cleanTask(t) {
+	const s = oneLine(t);
+	return [...s].length > TASK_MAX ? null : s;
+}
+
 /** @param {any} v @param {number} [max] */
 const isId = (v, max = ID_MAX) => typeof v === 'string' && v.length > 0 && v.length <= max;
 /** @param {any} a @param {any} b */
@@ -44,12 +90,13 @@ export const samePeer = (a, b) => typeof a === 'string' && typeof b === 'string'
  * What a wire message is. Cancel / status / mute / backlog are CONTROL (they change state,
  * not the thread); the rest are thread messages.
  * @param {any} d
- * @returns {'backlog'|'cancel'|'status'|'mute'|'ask'|'cli'|'reply'|'request'|null}
+ * @returns {'backlog'|'cancel'|'halt'|'status'|'mute'|'ask'|'cli'|'reply'|'request'|null}
  */
 export function kindOf(d) {
 	if (!d || typeof d !== 'object') return null;
 	if (Array.isArray(d.backlog)) return 'backlog';
 	if (d.cancel !== undefined) return 'cancel';
+	if (d.halt !== undefined) return 'halt';
 	if (d.status !== undefined) return 'status';
 	if (d.mute !== undefined) return 'mute';
 	if (d.ask !== undefined) return 'ask';
@@ -68,10 +115,14 @@ export function isAgentChatWire(d) {
 	if (!d || typeof d !== 'object') return false;
 	const k = kindOf(d);
 	if (!k) return false;
+	// fable-read-870: halt rides alone: the agent page reads `halt` first, so a message that is also a cancel / mute /
+	// status would stop every agent while the window showed something smaller
+	if (d.halt !== undefined && k !== 'halt') return false;
 	if (k === 'backlog') return d.backlog.length <= BACKLOG_CAP;
 	if (k === 'status') return STATUSES.includes(d.status) && (d.chatId === undefined || isId(d.chatId));
 	if (k === 'cancel') return isId(d.cancel) && (d.chatId === undefined || isId(d.chatId));
 	if (k === 'mute') return typeof d.mute === 'boolean' && isId(d.to);
+	if (k === 'halt') return d.halt === true && isId(d.to) && d.mute === undefined && d.status === undefined && d.id === undefined;
 	return isId(d.id) && isId(d.chatId) && (d.text === undefined || typeof d.text === 'string');
 }
 
@@ -113,6 +164,8 @@ export function cleanMessage(d, now = Date.now()) {
 	}
 	if (d.via === 'cli') m.via = 'cli';
 	if (kind === 'request' && isId(d.answers)) m.answers = d.answers;
+	// plan 90 A1: the object a delegated task is about (a uuid; it routes nothing and grants nothing)
+	if (kind === 'request' && isId(d.target)) m.target = d.target;
 	if (kind === 'ask') {
 		const q = d.ask && typeof d.ask === 'object' ? d.ask : {};
 		const options = (Array.isArray(q.options) ? q.options : [])
@@ -172,7 +225,8 @@ export function mergeMessage(list, m) {
 function putMessage(state, m) {
 	const had = state.chats[m.chatId];
 	const agent = agentOf(m);
-	if (had && had.agent && agent && !samePeer(had.agent, agent)) return state; // one chat = one agent
+	// one chat = one agent; 113: another agent may write TO it there (two agents' dialog: the answers both ways)
+	if (had && had.agent && agent && !samePeer(had.agent, agent) && !(m.to && samePeer(had.agent, m.to))) return state;
 	const chat = had ?? { id: m.chatId, agent, messages: [], at: m.at };
 	const messages = mergeMessage(chat.messages, m);
 	if (had && messages === had.messages) return state;
@@ -186,6 +240,38 @@ function putMessage(state, m) {
 		for (const id of oldest) delete chats[id];
 	}
 	return { ...state, chats };
+}
+
+/**
+ * A terminal line (`via: 'cli'`) is an agent's: from anyone else the marker is left out and the message is read as
+ * that peer's plain one. The backlog keeps its own rule (applyAgentChat).
+ * @param {any} d @param {boolean} fromAgent
+ */
+export function ownTerminalOnly(d, fromAgent) {
+	if (fromAgent || !d || typeof d !== 'object' || d.via !== 'cli' || Array.isArray(d.backlog)) return d;
+	const { via: _via, role: _role, ...rest } = d;
+	return rest;
+}
+
+/**
+ * WHO MAY SAY WHAT, before the reducer (the reducer knows no roles). A backlog is a relay of other people's
+ * messages, so it is believed whole only from the host this page joined; from anyone else only the entries the
+ * sender wrote itself are kept, and a viewer's backlog is dropped. Stop / Stop all from a viewer is dropped too
+ * (the agent would not obey it, so the windows must not show it as stopped).
+ * @param {any} d @param {string} fromPeer @param {{hostId: string | null, viewer: boolean}} who `hostId` = the host this
+ *   page joined (null when this page is the host), `viewer` = the sender is a viewer here
+ * @returns {any} the message to reduce, or null to drop it
+ */
+export function gateAgentChat(d, fromPeer, who) {
+	const kind = kindOf(d);
+	if (kind === 'backlog') {
+		if (who.hostId && samePeer(fromPeer, who.hostId)) return d;
+		if (who.viewer) return null;
+		const own = d.backlog.slice(-BACKLOG_CAP).filter((/** @type {any} */ m) => m && typeof m === 'object' && samePeer(m.from, fromPeer));
+		return own.length ? { ...d, backlog: own } : null;
+	}
+	if ((kind === 'halt' || kind === 'cancel') && who.viewer) return null;
+	return d;
 }
 
 /**
@@ -212,11 +298,46 @@ export function applyAgentChat(state, fromPeer, d, now = Date.now()) {
 		const had = state.agents[d.from];
 		const mode = d.mode === 'mcp' || d.mode === 'repl' ? d.mode : had?.mode ?? null; // how it runs, for the picker label
 		const model = typeof d.model === 'string' && d.model.trim() ? d.model.trim().slice(0, 48) : had?.model ?? null; // a REPL's model name
-		const row = { status: d.status, muted: d.muted === true, chatId: isId(d.chatId) ? d.chatId : had?.chatId ?? null, mode, model, at: now };
-		if (had && had.status === row.status && had.muted === row.muted && had.chatId === row.chatId && had.mode === row.mode && had.model === row.model) return state;
+		// 113: its own name (the people check is the reader's: it holds the roster), task line and tool list
+		const named = d.name === undefined ? null : checkAgentName(d.name);
+		const name = named?.name ?? had?.name ?? null;
+		const task = d.task === undefined ? had?.task ?? null : typeof d.task === 'string' ? [...oneLine(d.task)].slice(0, TASK_MAX).join('') || null : had?.task ?? null;
+		const tools = Array.isArray(d.tools)
+			? d.tools.filter((/** @type {any} */ x) => typeof x === 'string' && x.length <= 48).slice(0, TOOLS_MAX)
+			: had?.tools ?? null;
+		const row = { status: d.status, muted: d.muted === true, chatId: isId(d.chatId) ? d.chatId : had?.chatId ?? null, mode, model, name, task, tools, at: now };
+		if (
+			had &&
+			had.status === row.status &&
+			had.muted === row.muted &&
+			had.chatId === row.chatId &&
+			had.mode === row.mode &&
+			had.model === row.model &&
+			had.name === row.name &&
+			had.task === row.task &&
+			String(had.tools) === String(row.tools)
+		)
+			return state;
 		return { ...state, agents: { ...state.agents, [d.from]: row } };
 	}
 	if (kind === 'mute') return state; // the AGENT obeys it and says so in its status — that is what we show
+	if (kind === 'halt') {
+		// team-demo-fixes: Stop (one agent) / Stop all ('agents'): every running request to it reads as stopped, and its
+		// Activity row says who stopped it (the agent page obeys and refuses its own edits until its next message)
+		if (d.halt !== true || !isId(d.to)) return state;
+		const all = d.to === 'agents';
+		let next = state;
+		for (const chat of Object.values(state.chats)) {
+			if (!all && !samePeer(chat.agent, d.to)) continue;
+			const run = runningRequest(chat);
+			if (!run) continue;
+			const messages = chat.messages.map((/** @type {any} */ x) => (x.id === run.id ? { ...x, cancelled: true, cancelledBy: d.from } : x));
+			next = { ...next, chats: { ...next.chats, [chat.id]: { ...chat, messages } } };
+		}
+		const agents = { ...next.agents };
+		for (const k of Object.keys(agents)) if (all || samePeer(k, d.to)) agents[k] = { ...agents[k], stoppedBy: d.from, stoppedAt: now };
+		return { ...next, agents };
+	}
 	if (kind === 'cancel') {
 		if (!isId(d.cancel)) return state;
 		let next = state;
@@ -263,9 +384,67 @@ export function runningRequest(chat) {
 	return null;
 }
 
+/**
+ * Activity tab: the open requests one agent has, one per chat, oldest first, so each can be stopped on its own.
+ * `state` is the word the row shows: Working (a reply is streaming), else Waiting (sent, no word yet).
+ * @param {any} state agentChatState @param {string} agentId
+ * @returns {{chatId: string, id: string, text: string, from: string, state: 'Working'|'Waiting', at: number}[]}
+ */
+export function agentTaskRows(state, agentId) {
+	const rows = [];
+	for (const chat of /** @type {any[]} */ (Object.values(state?.chats ?? {}))) {
+		if (!samePeer(chat?.agent, agentId)) continue;
+		const m = runningRequest(chat);
+		if (!m) continue;
+		const text = [...String(m.text ?? '').replace(/\s+/g, ' ').trim()];
+		rows.push({
+			chatId: String(chat.id),
+			id: String(m.id),
+			text: text.length > 120 ? text.slice(0, 119).join('') + '…' : text.join(''),
+			from: String(m.from ?? ''),
+			state: /** @type {'Working'|'Waiting'} */ (streamingReply(chat, m.id) ? 'Working' : 'Waiting'),
+			at: Number(m.at) || 0
+		});
+	}
+	// two tasks sent in the same millisecond keep the order they were sent in (the sort is stable)
+	return rows.sort((a, b) => a.at - b.at);
+}
+
 /** the reply streaming into a request (its partial bubble), or null @param {any} chat @param {string} requestId */
 export const streamingReply = (chat, requestId) =>
 	(chat?.messages ?? []).find((/** @type {any} */ m) => m.kind === 'reply' && m.partial && m.replyTo === requestId) ?? null;
+
+/** plan 90 A1: an agent's status line, at most (sec G6: one line, drawn and spoken as text) */
+export const TASK_SAY_MAX = 80;
+/** the newest non-empty line of an agent's text, one line, at most TASK_SAY_MAX characters @param {any} text */
+export function lastLine(text) {
+	const lines = String(text ?? '').split(/\r?\n/).map(oneLine).filter(Boolean);
+	const chars = [...(lines.at(-1) ?? '')];
+	return chars.length > TASK_SAY_MAX ? chars.slice(0, TASK_SAY_MAX - 1).join('').trimEnd() + '…' : chars.join('');
+}
+
+/**
+ * plan 90 A1: where a delegated task is, read from the thread alone. A reply counts only when it answers the task's
+ * own request AND comes from the agent the task went to (applyAgentChat already keeps `from` = the connection), so
+ * no other peer can speak for the task. state: sent (no word yet), working (a reply is streaming), asked (it asked
+ * back: the person answers in their agent chat), done (its final reply), stopped (Stop / Stop all), left (the agent is
+ * away with no final reply). `says` = the agent's latest line (its words, never the person's).
+ * @param {any} chat @param {string} taskId @param {string} agentId @param {any} [agentStatus] agentChatState.agents row
+ * @returns {{state: 'unknown'|'sent'|'working'|'asked'|'done'|'stopped'|'left', says: string}}
+ */
+export function taskState(chat, taskId, agentId, agentStatus) {
+	const list = chat?.messages ?? [];
+	const req = list.find((/** @type {any} */ m) => m.id === taskId && m.kind === 'request');
+	if (!req) return { state: 'unknown', says: '' };
+	const mine = list.filter((/** @type {any} */ m) => samePeer(m.from, agentId) && (m.replyTo === taskId || (m.kind === 'ask' && (m.at ?? 0) >= (req.at ?? 0))));
+	const last = mine.at(-1);
+	const says = last ? lastLine(last.kind === 'ask' ? last.ask?.question : last.text) : '';
+	if (mine.some((/** @type {any} */ m) => m.kind === 'reply' && !m.partial)) return { state: 'done', says };
+	if (req.cancelled) return { state: 'stopped', says };
+	if (agentStatus?.status === 'away') return { state: 'left', says };
+	if (last?.kind === 'ask') return { state: 'asked', says };
+	return { state: last ? 'working' : 'sent', says };
+}
 
 /**
  * The thread as the window draws it: the chat's messages INTERLEAVED with the agent's A8
@@ -393,3 +572,29 @@ export function isChatWriter(f) {
 	const lowest = [...f.editors, f.myId].map((x) => x.toLowerCase()).sort()[0];
 	return lowest === f.myId.toLowerCase();
 }
+
+/**
+ * agent-status-rows: what the Activity tab's "waiting for you" rows list. An agent is held on the owner when a card it
+ * asked sits open in this tab (a toast row carrying `holds`: an Allow / Deny, a question, a reference image), or when
+ * the owner stopped it (it picks up again at its next message). Pure: the tab passes the toast rows and its own rows.
+ * @param {any[]} toasts the toast store's rows @param {{id: string, name: string, state: string}[]} rows the Activity rows
+ * @returns {{key: string, who: string, what: string, jump: string}[]} jump = a toast id, or `agent:<id>` for a stopped row
+ */
+export function waitingOnOwner(toasts, rows = []) {
+	/** @type {{key: string, who: string, what: string, jump: string}[]} */
+	const out = [];
+	for (const [i, t] of (toasts ?? []).entries()) {
+		if (!t || typeof t !== 'object' || !t.holds || !t.actions?.length) continue;
+		const what = String(t.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+		out.push({ key: 'card:' + (t.id ?? i), who: String(t.holds), what, jump: typeof t.id === 'string' ? t.id : '' });
+	}
+	for (const r of rows) if (/^Stopped by/.test(r.state)) out.push({ key: 'stop:' + r.id, who: r.name, what: r.state, jump: 'agent:' + r.id });
+	return out;
+}
+
+/**
+ * agent-status-rows: an agent whose page has lost its tools (bridge gone, tool list empty) — it reported a tool list
+ * and the list is empty. `null` tools = not reported (an older agent): never judged.
+ * @param {{tools?: string[] | null} | null | undefined} st an agents-map row @returns {string} '' or the reason
+ */
+export const toolsUnavailable = (st) => (st && Array.isArray(st.tools) && st.tools.length === 0 ? 'tools unavailable' : '');

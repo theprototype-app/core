@@ -1,11 +1,11 @@
-// 56 C8 / C9 / C10 — pictures in the chat, import_model, and chats as .tpchat scene data, on a HOST and
+// 56 C8 / C9 / C10 — pictures in the chat, import_asset, and chats as .tpchat scene data, on a HOST and
 // a LATE-JOINING PEER:
 //   1. the composer: a 4000x3000 phone photo WITH GPS EXIF goes in through the + menu's file input and
 //      comes out ≤ 1568 px, ≤ ~1 MB and with no EXIF/GPS (counterfactual: the input carried GPS)
 //   2. Keep in Explorer: Library ▸ References + Scene ▸ references, on the host and then the peer
 //   3. .tpchat: a chat saved on the host reaches a LATE JOINER (gettpchats) with its picture, shows as a
 //      Scene ▸ chats card in the peer's Explorer, and a rename replicates live
-//   4. import_model: a named-hierarchy GLB lands on BOTH peers with the same hierarchy + provenance; ONE
+//   4. import_asset: a named-hierarchy GLB lands on BOTH peers with the same hierarchy + provenance; ONE
 //      undo removes it everywhere; refusals: external URI, viewer
 //   5. outward doors: a .tpscene download / Publish bundle drops the private chat and keeps the one
 //      switched to "Include when publishing"; the scene's OWN save keeps both; a .tp export too
@@ -33,7 +33,7 @@ async function waitFor(fn, pred, timeout = 10000) {
 h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'A');
-	for (const name of ['tpchats', 'chatAttach', 'chatAttachCore', 'importModel', 'fflate'])
+	for (const name of ['tpchats', 'chatAttach', 'chatAttachCore', 'importShape', 'fflate'])
 		await A.page.waitForFunction((n) => !!window.__tp?.test.v1?.[n], name, { timeout: 30000 });
 
 	// ---- 1. the composer: downscale + EXIF/GPS strip on the sender --------------------------------
@@ -170,14 +170,14 @@ h.run(async () => {
 	h.check((await B.page.evaluate(() => window.__opened)).includes('chat-private'), 'double-clicking it opens the chat in the AI window (registered opener)');
 	await B.page.evaluate(() => window.__tp.test.v1.explorer.activeFolder.set(null));
 
-	// ---- 4. import_model ----------------------------------------------------------------------------
+	// ---- 4. import_asset ----------------------------------------------------------------------------
 	const b64 = fs.readFileSync(GLB).toString('base64');
 	const imported = await A.page.evaluate(
-		async (data) => window.__tp.test.v1.aiTools.executeAiTool('import_model', { data, name: 'Campfire', position: [2, 0, 1], rotation: [0, 90, 0], scale: 2, source: 'e2e fixture (img2threejs-shaped)', licence: 'CC0' }),
+		async (data) => window.__tp.test.v1.aiTools.executeAiTool('import_asset', { data, name: 'Campfire', position: [2, 0, 1], rotation: [0, Math.PI / 2, 0], scale: 2, source: 'e2e fixture (img2threejs-shaped)', licence: 'CC0' }),
 		b64
 	);
-	h.check(!!imported?.uuid, `import_model placed the model (${imported?.error ?? imported?.uuid})`);
-	const names = (imported?.nodes ?? []).map((n) => n.path);
+	h.check(!!imported?.uuid, `import_asset placed the model (${imported?.error ?? imported?.uuid})`);
+	const names = (imported?.parts ?? []).map((n) => n.path);
 	h.check(['Campfire/Logs/Log_1', 'Campfire/Flame_Pivot/Flame', 'Campfire/Socket_Pot'].every((p) => names.some((n) => n.endsWith(p.split('/').slice(1).join('/')))), `the named hierarchy is kept and returned (${names.join(', ')})`);
 	const onB = await waitFor(
 		() => B.page.evaluate((uuid) => {
@@ -193,7 +193,7 @@ h.run(async () => {
 	);
 	h.check(!!onB, 'the peer has the imported model under the same uuid');
 	h.check(['Logs', 'Log_1', 'Log_2', 'Log_3', 'Flame_Pivot', 'Flame', 'Socket_Pot'].every((n) => onB?.names.includes(n)), `with the same named hierarchy (${JSON.stringify(onB?.names)})`);
-	h.check(onB?.prov?.tool === 'import_model' && onB?.prov?.licence === 'CC0' && /e2e fixture/.test(onB?.prov?.source ?? '') && !!onB?.prov?.sha256, `provenance travels with it (${JSON.stringify(onB?.prov)})`);
+	h.check(onB?.prov?.tool === 'import_asset' && onB?.prov?.licence === 'CC0' && /e2e fixture/.test(onB?.prov?.source ?? '') && !!onB?.prov?.sha256, `provenance travels with it (${JSON.stringify(onB?.prov)})`);
 	h.check(Math.abs((onB?.x ?? 0) - 2) < 1e-3 && Math.abs((onB?.sx ?? 0) - 2) < 1e-3, `at the asked transform (${onB?.x}, scale ${onB?.sx})`);
 	// ONE undo removes it everywhere
 	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
@@ -204,7 +204,7 @@ h.run(async () => {
 	);
 	h.check(gone[0] && gone[1], `ONE undo removed it on host and peer (${gone})`);
 	// counterfactual: a GLB pointing at an external file is refused
-	const external = await A.page.evaluate(async () => window.__tp.test.v1.aiTools.executeAiTool('import_model', { data: btoa('glTF\u0002\u0000\u0000\u0000') }));
+	const external = await A.page.evaluate(async () => window.__tp.test.v1.aiTools.executeAiTool('import_asset', { data: btoa('glTF\u0002\u0000\u0000\u0000') }));
 	h.check(!!external?.error && !external?.uuid, `a broken / non-self-contained GLB is refused with a reason (${external?.error})`);
 
 	// ---- 5. outward doors ---------------------------------------------------------------------------
@@ -251,13 +251,13 @@ h.run(async () => {
 	await B.page.waitForTimeout(400);
 	const viewer = await B.page.evaluate(async (data) => {
 		const s = window.__tp?.test.v1;
-		const imp = await s.aiTools.executeAiTool('import_model', { data, name: 'Sneaky' });
+		const imp = await s.aiTools.executeAiTool('import_asset', { data, name: 'Sneaky' });
 		const keep = await s.tpchats.keepImage({ mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' });
 		const save = s.tpchats.saveChat({ id: 'viewer-chat', messages: [] });
 		return { imp: (imp?.refused === true || imp?.viewOnly === true) && !imp?.uuid, // fix-live F-1's viewer gate answers first ({viewOnly})
 			 keep: keep === null, save: save === null, plus: !!document.querySelector('#chat-attach') };
 	}, b64);
-	h.check(viewer.imp, 'a viewer’s import_model is refused');
+	h.check(viewer.imp, 'a viewer’s import_asset is refused');
 	h.check(viewer.keep && viewer.save, `a viewer cannot keep a picture or write a chat (${JSON.stringify(viewer)})`);
 	h.check(!viewer.plus, 'a viewer’s composer has no + button');
 	await B.page.evaluate(() => window.__tp.test.v1.cloudHooks.rolesInfo.set(null));

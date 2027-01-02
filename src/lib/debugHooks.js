@@ -1,5 +1,6 @@
-// The debug hook — `window.__stores`, how e2e suites (and a curious developer) reach the app's
-// singletons. Opt-in: App.svelte installs it only when safeStorage holds `debugStores`.
+// The debug hook — the table behind `window.__tp.test.v1` (the test facade; called `__stores` in the
+// notes below, and published under that name on `window` until 1.98), how e2e suites (and a curious
+// developer) reach the app's singletons. Opt-in: App.svelte installs it only when safeStorage holds `debugStores`.
 //
 // 34 R4 (A2): ONE ROW PER HOOK, its name and its loader on the same line. This replaced App.svelte's
 // three POSITIONAL tails (a Promise.all import list, a destructured parameter list and the
@@ -16,7 +17,7 @@
 
 // 94 SP1: the runtime registry lives in a leaf (the play entry imports it without this table)
 import { safeStorage } from './safeStorage';
-import { registeredDebugHooks as registered, registerDebugHook } from './debugHookRegistry.js';
+import { attachDebugHookTable, registeredDebugHooks as registered, registerDebugHook } from './debugHookRegistry.js';
 export { registerDebugHook };
 
 /** @type {[string, () => Promise<any>][]} */
@@ -39,6 +40,7 @@ export const DEBUG_HOOKS = [
 	['behaviours', () => import('./behaviours/debugHook.js')],
 	// 69: the sandbox engine (sandboxReady / loadSandbox / sandboxLoadError) — probes on built apps
 	['sandbox', () => import('./sandbox/engine.js')],
+	['madeHere', () => import('./sandbox/madeHere.js')],
 	['meshEdit', () => import('./meshEdit')],
 	['perf', () => import('./perf/recorder')],
 	['perfDetailed', () => import('./perf/detailed')],
@@ -59,7 +61,7 @@ export const DEBUG_HOOKS = [
 	['roomScan', () => import('./vr/roomScan.js')],
 	['profilerView', () => import('./perf/profilerView')],
 	['profilerModel', () => import('./perf/profilerModel.js')],
-	['vrRecIndicator', () => import('./vrRecIndicator')],
+	['vrRecIndicator', () => import('./vr/vrRecIndicator')],
 	// 36 U3b/I5: the tour engine (tours, activeTour, toursDebug) + the built-in tours
 	['tours', () => import('./tours/index.js')],
 	['toursBuiltin', () => import('./tours/builtin.js')],
@@ -83,7 +85,15 @@ export const DEBUG_HOOKS = [
 	['agentPresence', () => import('./agentPresence.js')],
 	['vrHands', () => import('./vr/handInput.js')],
 	['tourVR', () => import('./tours/vrPanel.js')],
+	// 67: agent panels on a person's page + the headset board
+	// 67: agentPanelsVR resolves to agentPanels.js, which re-exports the VR board (one lazy chunk)
+	['agentPanels', () => import('./agentPanels.js')],
+	['agentPanelsVR', () => import('./agentPanels.js')],
+	// 67 S2: the scene's own panels (store: boot leaf); the runner rides agentPanels.js (scenePanelsDebug)
+	['scenePanels', () => import('./scenePanels.js')],
 	// 36-share (B13): the recorder + its stores
+	// light-add-freeze: how each added light was let into the pictures (lightArrivalDebug)
+	['lightArrival', () => import('./render/lightArrival.js')],
 	['recording', () => import('./recording/recorder.js')],
 	['recordingStores', () => import('./recording/recordingStores.js')],
 	['webmDuration', () => import('./recording/webmDuration.js')],
@@ -99,12 +109,11 @@ export const DEBUG_HOOKS = [
 	['humanoidRig', () => import('./humanoid/humanoidRig.js')],
 	['provenance', () => import('./provenance.js')],
 	['characterUi', () => import('./characterUi.js')],
-	// 41 G9: the customise panel's presets / Custom / Surprise me (lookSignature for the e2e)
-	['characterLooks', () => import('./avatars/characterLooks.js')],
+	// (characterLooks -- 41 G9's presets / Custom / Surprise me -- publishes from MenuModals.svelte: editor-boot-room)
 	['perfLiveSource', () => import('./perf/liveSource')],
 	['perfLiveSink', () => import('./perf/liveSink')],
 	['perfLiveWire', () => import('./perf/liveWire')],
-	['vrControls', () => import('./vrControls')],
+	['vrControls', () => import('./vr/vrControls')],
 	['autosave', () => import('./autosave')],
 	// 60 Q4: files shared into the app / opened from the OS (lastLaunch, receiveLaunchFiles, readShareInbox)
 	['launchInbox', () => import('./launchInbox.js')],
@@ -115,8 +124,12 @@ export const DEBUG_HOOKS = [
 	['musicClock', () => import('./musicClock')],
 	['audioDevices', () => import('./audioDevices')],
 	['audioPatch', () => import('./audioPatch')],
-	['vrPatch', () => import('./vrPatch')],
+	['vrPatch', () => import('./vr/vrPatch')],
 	['musicToolbox', () => import('./musicToolbox')],
+	// 75 MU1: Web MIDI input (midiState, handleMidiMessage, parseMidi, midiDebug…)
+	['midiInput', () => import('./midiInput')],
+	// 75 MU2: the piano roll (rollFor, setRoll, pianoRollPick, notesStartingAt, pianoRollDebug…)
+	['pianoRoll', () => import('./pianoRoll')],
 	['micCapture', () => import('./micCapture')],
 	['annotationsHandler', () => import('./annotationsHandler')],
 	['noteHistory', () => import('./noteHistory')],
@@ -130,6 +143,8 @@ export const DEBUG_HOOKS = [
 	['historyGesture', () => import('./historyGesture')],
 	['materialsHandler', () => import('./materialsHandler')],
 	['materialMaps', () => import('./materialMaps')],
+	['reliefRuntime', () => import('./relief/reliefRuntime.js')],
+	['reliefActions', () => import('./meshBake.js')],
 	// 105-slots: slotsOf, removeSlot / moveSlot / renameSlot / duplicateSlot / setSlotOff / replaceSlotMaterial
 	['materialSlots', () => import('./materialSlots.js')],
 	['slotDraw', () => import('./slotDraw.js')],
@@ -149,6 +164,11 @@ export const DEBUG_HOOKS = [
 	['tweenCore', () => import('./motion/tweenCore.js')],
 	// 85 N5: Wind Sway + Flowing Water
 	['swayNodes', () => import('./motion/swayNodes.js')],
+	// scene wind: the live field and the scattered plants in it
+	['windField', () => import('./wind/windField.js')],
+	['scatterWind', () => import('./wind/scatterWind.js')],
+	// cloth and ropes: the settings' write path (loadSoft() gives the runtime)
+	['softProps', () => import('./softbody/softProps.js')],
 	// 85 N3: Ambient Animal
 	['ambientNodes', () => import('./motion/ambientNodes.js')],
 	// 85 I1: a Grabbable's return glides (suites read grabReturnDebug)
@@ -206,7 +226,8 @@ export const DEBUG_HOOKS = [
 	['scatterSources', () => import('./scatterSources')],
 	['scatterThin', () => import('./scatterThin')],
 	['userModules', () => import('./userModules')],
-	['environment', () => import('./environment')],
+	['environment', () => import('./environmentEdit.js')],
+	['storm', () => import('./storm/stormRuntime.js')],
 	// 37-hdri: the HDRI layer (hdriDebug, installHdriLayer) + its leaf stores (skyEnv, envToneMapping, hdriStatus) + the pure core
 	['hdri', () => import('./hdri/hdriRuntime.js')],
 	['hdriStores', () => import('./hdri/skyEnv.js')],
@@ -223,6 +244,9 @@ export const DEBUG_HOOKS = [
 	// 57 M3/M8/M11: clip edits + ops, the Animation states graph + runtime
 	['clipEdit', () => import('./tpanim/clipEdit.js')],
 	['clipOps', () => import('./tpanim/clipOps.js')],
+	// 96 R7: bake a script's poses to a clip; the clip download (Object > Download)
+	['scriptBake', () => import('./tpanim/scriptBake.js')],
+	['characterDownload', () => import('./download/characterDownload.js')],
 	['animGraph', () => import('./tpanim/animGraph.js')],
 	['animGraphRuntime', () => import('./tpanim/animGraphRuntime.js')],
 	['fileHandler', () => import('./fileHandler.svelte')],
@@ -231,7 +255,7 @@ export const DEBUG_HOOKS = [
 	['imageOps', () => import('./image/imageOps')],
 	['imageVersions', () => import('./image/imageVersions')],
 	// 105-noise: the noise generator, its worker pool and the slot fill (image-noise suite)
-	['noiseCore', () => import('./image/noiseCore.js')],
+	['noiseCore', () => import('./image/noiseRun')],
 	['noiseRun', () => import('./image/noiseRun')],
 	['noiseFill', () => import('./image/noiseFill')],
 	['sceneBounds', () => import('./sceneBounds')],
@@ -254,6 +278,8 @@ export const DEBUG_HOOKS = [
 	['viewModeCtl', () => import('./viewMode')],
 	['inputRuntime', () => import('./inputRuntime')],
 	['shortcutsRegistry', () => import('./shortcuts')],
+	// 2.0 train 1: the lock suites load the lazy game modules (TEMP-19) before they take inventory
+	['gameModules', () => import('./gameModules')],
 	// 103 H4/H5/H10: the fly prefs and the start-at-once engine (modalTransformState)
 	['flyPrefs', () => import('./flyPrefs')],
 	['modalTransform', () => import('./modalTransform')],
@@ -278,6 +304,14 @@ export const DEBUG_HOOKS = [
 	['settingsReset', () => import('./settings/resetCategory')],
 	['motion', () => import('./motion')],
 	['captionsPref', () => import('./captionsPref')],
+	// 77 C1/C2: the caption bus + subtitles, the engine registry, the (lazy) caption jobs + file formats
+	['captions', () => import('./captions')],
+	['captionEngines', () => import('./captionEngines')],
+	['captionJobs', () => import('./captionJobs')],
+	['subtitleFormat', () => import('./subtitleFormat')],
+	['captionBurn', () => import('./captionBurn')],
+	['liveCaptions', () => import('./liveCaptions')],
+	['liveCaptionCapture', () => import('./liveCaptionCapture')],
 	['phoneShell', () => import('./ui/phoneShell.js')],
 	// 42 I5: the phone bar list (phoneBar / setBar) and More's three chrome switches
 	['phoneBar', () => import('./ui/phoneBar.js')],
@@ -285,27 +319,31 @@ export const DEBUG_HOOKS = [
 	// 42 I8/I9: the top-right / touch slots (toolbar-slots-42)
 	['toolbarSlots', () => import('./toolbarSlots')],
 	['textSelection', () => import('./textSelection')],
-	['vrRadialMenu', () => import('./vrRadialMenu')],
+	['vrRadialMenu', () => import('./vr/vrRadialMenu')],
 	['vrBindings', () => import('./vr/bindings.js')],
+	['askArm', () => import('./askArm.js')],
 	['vrSettingsSchema', () => import('./vr/settingsSchema.js')],
 	['vrDollhouse', () => import('./vr/dollhouse.js')],
 	['vrWorldSnap', () => import('./vr/worldSnap.js')],
 	['vrSculpt', () => import('./vr/sculpt.js')],
 	// 52 V1/V2: VR measure (the laser tool + its leaf) and the build-tool radial entries (Arrange's runArrange)
 	['vrMeasure', () => import('./vr/measure.js')],
-	['vrMeasureCore', () => import('./vrMeasureCore')],
+	['vrMeasureCore', () => import('./vr/vrMeasureCore')],
 	['vrBuildRings', () => import('./vr/buildRings.js')],
 	['align', () => import('./align')],
 	['vrTourTargets', () => import('./vr/tourTargets.js')],
 	['vrPrefs', () => import('./vr/prefs.js')],
 	// 53 (A7): recenter + the lift / recenter counts
 	['vrLocomotion', () => import('./vr/locomotion.js')],
-	['vrPalette', () => import('./vrPalette')],
-	['vrWindowPoses', () => import('./vrWindowPoses')],
-	['vrKeyboard', () => import('./vrKeyboard')],
+	['vrPalette', () => import('./vr/vrPalette')],
+	['vrWindowPoses', () => import('./vr/vrWindowPoses')],
+	['vrKeyboard', () => import('./vr/vrKeyboard')],
 	['vrAiPanel', () => import('./vr/aiPanel.js')],
 	['aiStt', () => import('./ai/stt.js')],
 	['sttCapture', () => import('./ai/sttCapture.js')],
+	// fw-voice-replies: spoken replies have no hook of their own (a hook's import() would make them a build file): the
+	// engines and the queue are aiAssistant.speech.tts / .ttsPlayback, the switch and its stores aiAssistant.speech.state.*
+	// (no ['aiState', import()] row: it would cost the boot a namespace object for a module that is bundled statically)
 	['faceEdit', () => import('./faceEdit')],
 	['meshToolParams', () => import('./meshToolParams')],
 	['avatarModel', () => import('./avatarModel')],
@@ -322,11 +360,14 @@ export const DEBUG_HOOKS = [
 	['dockHost', () => import('./dockHost')],
 	['focusMode', () => import('./focusMode')],
 	['explorerDrop', () => import('./explorerDrop')],
+	['flyMode', () => import('./flyMode')],
 	// 105 T1: the Explorer drop target (desktop drag + touch long-press drop) and the shared Explorer picker
 	['explorerDropTarget', () => import('./explorerDropTarget.js')],
 	['explorerPick', () => import('./explorerPick.js')],
 	['assetShare', () => import('./assetShare')],
 	['soundRuntime', () => import('./soundRuntime')],
+	// world sounds: the eager door (worldSoundsNow() is the loaded half) + the surface write
+	['worldSound', () => import('./worldSound/door.js')],
 	// 102b-sound: a scene's sound trims / fades (soundEdits, setSoundEdit, editedBuffer)
 	['soundEdits', () => import('./soundEdits')],
 	['dungeonPlay', () => import('./dungeonPlay')],
@@ -340,15 +381,19 @@ export const DEBUG_HOOKS = [
 	['packs', () => import('./packs')],
 	['customNodes', () => import('./customNodes')],
 	['convertToCode', () => import('./convertToCode')],
+	['nodeVersions', () => import('./nodes/nodeVersions')],
+	['formatUpgrades', () => import('./format/upgrades.js')],
+	['sceneFields', () => import('./format/sceneFields.js')],
 	['nodesHandler', () => import('./nodesHandler')],
+	['nodeLibrary', () => import('./nodes/library/libraryState.js')],
+	['nativeTable', () => import('./nodes/library/codeNodes.js')],
 	['nodeCatalog', () => import('./nodeCatalog')],
 	['objectMenu', () => import('./objectMenu')],
 	['animationPreview', () => import('./animationPreview')],
 	['aiProviders', () => import('./ai/providers')],
 	['aiTools', () => import('./ai/tools')],
-	// 2.0 N1/N2: the node definition registry, the codeView flag and the code generator (flow-code-view suite)
+	// 2.0 N1/N2: the node definition registry and the code generator (flow-code-view suite)
 	['nodeRegistry', () => import('./nodes/index.js')],
-	['codeView', () => import('./nodes/codeViewFlag.js')],
 	['flowCode', () => import('./nodes/flowCodeView.js')],
 	['aiAssistant', () => import('./ai/assistant')],
 	['meshProviders', () => import('./ai/meshProviders')],
@@ -356,6 +401,7 @@ export const DEBUG_HOOKS = [
 	['toolLinks', () => import('./tools/toolLinks.js')],
 	['meshJobs', () => import('./ai/meshJobs')],
 	['flowGraphsCtl', () => import('./flowGraphs')],
+	['aiFlowTools', () => import('./ai/flowTools')],
 	// 37 (R6): socket add/remove + the switcher type
 	['variadic', () => import('./variadicEdit.js')],
 	// 36 F10: where the node editor opens (saved views, the setting)
@@ -370,6 +416,8 @@ export const DEBUG_HOOKS = [
 	['peerApproval', () => import('./peerApproval')],
 	['inviteStore', () => import('./inviteStore')],
 	['agentLog', () => import('./agentLog')],
+	// mesh-undo-agents: heldSteps (what the log's lines keep)
+	['agentLogRecorder', () => import('./agentLogRecorder.js')],
 	// 56 C1: the agent chat window; `tpchatStore` = the same module as `tpchats` below (56-chat's suites read it by this name)
 	['agentChat', () => import('./agentChat')],
 	['tpchatStore', () => import('./chat/tpchatStore.js')],
@@ -404,15 +452,19 @@ export const DEBUG_HOOKS = [
 	['colliderSpec', () => import('./colliderSpec')],
 	['colliderHelpers', () => import('./colliderHelpers')],
 	['jointHelpers', () => import('./jointHelpers')],
+	['areaRingHelpers', () => import('./areaRingHelpers')],
 	['colliderDecompose', () => import('./colliderDecompose')],
 	['colliderEdit', () => import('./colliderEdit')],
 	['editSession', () => import('./editSession')],
 	['trackpadNav', () => import('./trackpadNav')],
-	['vrSleeve', () => import('./vrSleeve')],
+	['vrSleeve', () => import('./vr/vrSleeve')],
 	['gridSettings', () => import('./gridSettings')],
 	['viewPrefs', () => import('./viewPrefs')],
+	['frameVisible', () => import('./frameVisible')],
 	['cameraBookmarks', () => import('./cameraBookmarks')],
 	['cameraObjects', () => import('./cameraObjects')],
+	// section-cut (already in the boot graph: Scene imports it)
+	['sectionCuts', () => import('./sectionCuts')],
 	['cameraHelpers', () => import('./cameraHelpers')],
 	['onionSkin', () => import('./onionSkin')],
 	['cameraPreview', () => import('./cameraPreview')],
@@ -436,9 +488,12 @@ export const DEBUG_HOOKS = [
 	['meshPaintPrefs', () => import('./meshPaintPrefs')],
 	// 103 H2: pen / finger rule
 	['penInput', () => import('./penInput')],
+	['brushTouch', () => import('./brushTouch.js')],
 	['uvUnwrap', () => import('./uvUnwrap')],
 	['meshTopology', () => import('./meshTopology')],
 	['meshBoolean', () => import('./meshBoolean')],
+	['meshSession', () => import('./meshSession.js')],
+	['subdivProp', () => import('./subdivProp')],
 	['meshBudget', () => import('./meshBudget')],
 	['proportional', () => import('./proportional')],
 	['proportionalRing', () => import('./proportionalRing')],
@@ -464,16 +519,32 @@ export const DEBUG_HOOKS = [
 	// 106: shadow quality (the pure table + the lazy Soft / Far half)
 	['shadowLevelParams', () => import('./shadows/shadowLevelParams.js')],
 	['shadowLevels', () => import('./shadows/shadowLevels.js')],
+	['wetRuntime', () => import('./weather/wetRuntime.js')],
+	['wetActions', () => import('./weather/wetActions.js')],
+	['hairRuntime', () => import('./hair/hairRuntime.js')],
+	['hairActions', () => import('./hair/hairActions.js')],
+	['hairCore', () => import('./hair/hairCore.js')],
+	['furRuntime', () => import('./fur/furRuntime.js')],
+	['furActions', () => import('./fur/furActions.js')],
+	['furCore', () => import('./fur/furCore.js')],
 	// 106 S2b: the Contact shadows cost meter
 	['contactCost', () => import('./shadows/contactCost.js')],
 	['contactShadows', () => import('./shadows/contactShadows.js')],
 	['traaPass', () => import('./post/traaPass.js')],
 	['xrLook', () => import('./xrLook.js')],
 	['xrLookCore', () => import('./xrLookCore.js')],
+	// 77 L1: the film look (lens, focus pull, matte, live look props, tap-to-focus)
+	['filmLook', () => import('./filmLook')],
+	// boot-diet-195: filmLookCore's lazy per-frame half (matteBars, dofFromLens, ...) is its own hook (one import per row)
+	['filmLookCore', () => import('./filmLookCore')],
+	['filmLookMath', () => import('./post/filmLookMath')],
+	['lookProps', () => import('./lookProps')],
+	['focusPick', () => import('./focusPick')],
 	['viewportOverrides', () => import('./viewportOverrides')],
 	['postprocessing', () => import('postprocessing')],
 	['shaderBackends', () => import('./shaderBackends')],
 	['shaderGraph', () => import('./shaderGraph')],
+	['shaderBake', () => import('./shaderBake.js')],
 	['shaderCodeGuard', () => import('./shaderCodeGuard')],
 	['shaderCodeReach', () => import('./shaderCodeReach.js')],
 	['shaderSync', () => import('./shaderSync')],
@@ -510,9 +581,9 @@ export const DEBUG_HOOKS = [
 	// 56 C8: the composer's picture pipeline (prepareImage, lastPrepare, composerPending) + its pure half
 	['chatAttach', () => import('./chat/attachments.js')],
 	['chatAttachCore', () => import('./chat/attachCore.js')],
-	// 56 C9: the import_model tool (importModelTool, inspectGlb)
-	['importModel', () => import('./ai/importModel.js')],
-	// 66 S4b: the import_file tool + its pure half + the scene cards
+	// 2.0 AGEN-17: the one import tool (importAssetTool; the model path importShapeTool)
+	['importShape', () => import('./ai/importShape.js')],
+	// 66 S4b: the file importer + its pure half + the scene cards
 	['importFile', () => import('./ai/importFile.js')],
 	['importFileCore', () => import('./ai/importFileCore.js')],
 	['imageCards', () => import('./ai/imageCards.js')],
@@ -525,6 +596,10 @@ export const DEBUG_HOOKS = [
 	// 68 V7: who is filming (presence) + the prop-playback ledger a presence pose sits in
 	['filmPresence', () => import('./film/filmPresence')],
 	['propPlayback', () => import('./propPlayback')],
+	// 77: the cut's import path and in-page test clips (cutState() rides sequencePlayer)
+	['cutImport', () => import('./cut/clipImport.js')],
+	['cutTestClips', () => import('./cut/testClips.js')],
+	['cutCore', () => import('./cutCore')],
 	['idb', () => import('./idb')],
 	['hudKinds', () => import('./hudKinds')],
 	['hudImages', () => import('./hudImages')],
@@ -552,7 +627,6 @@ export const DEBUG_HOOKS = [
 	// 64-extrude: the extrude arrow (extrudeDebug / setDepth) + the mesh builder's debug (vectorMeshDebug)
 	['vectorExtrude', () => import('./vector/vectorExtrude.js')],
 	['vectorMesh', () => import('./vector/vectorMesh.js')],
-	['vectorOldPeers', () => import('./vector/vectorOldPeers.js')],
 	['splineTube', () => import('./splineTube')],
 	['splineTool', () => import('./splineTool')],
 	['splineEdit', () => import('./splineEdit')],
@@ -593,9 +667,13 @@ export const DEBUG_HOOKS = [
 	// 104 C1-C3: the person's tools (files counters, the in-tab questions)
 	['filesTool', () => import('./ai/filesTool.js')],
 	['personAsk', () => import('./ai/personAsk.js')],
+	['trustLevel', () => import('./ai/trustLevel.js')],
+	// 113-final Q6b: the host's "Mute AI lines" list (e2e connector-together3-113)
+	['connectorMute', () => import('./connectorMute.js')],
 	// 107b L1: the Inspector's sections by name (show panel {section})
 	['inspectorSections', () => import('./inspectorSections.js')],
 	['showTool', () => import('./ai/showTool.js')],
+	['guideMarks', () => import('./ai/guideMarks.js')],
 	// 107-ui-state: ui_state / scene_stats and the first-use grants list
 	['uiStateTool', () => import('./ai/uiStateTool.js')],
 	['showGrants', () => import('./ai/showGrants.js')],
@@ -650,7 +728,9 @@ export const DEBUG_HOOKS = [
 	// 36-export: the export builder, its stores, the export boot + runtime state
 	['exportBuilder', () => import('./export/exportBuilder.js')],
 	['exportStores', () => import('./export/exportStores.js')],
-	// 63-publish: the publish check's data door (save_scene, cloudApi.publishCheck)
+	// 102b-embed: the embed settings (origins / events / values, pendingOrigins)
+	['embedSettings', () => import('./embedSettings.js')],
+	// 63-publish: the publish check's data door (scene {action: "save"}, cloudApi.publishCheck)
 	['publishCheckData', () => import('./export/publishCheckData.js')],
 	// 63: the pure export core (EXPORT_ALLOWED_HOSTS, the preset limits) + the export check rules
 	['exportCore', () => import('./export/exportCore.js')],
@@ -689,7 +769,8 @@ export const DEBUG_HOOKS = [
 	['drawAs', () => import('./drawAs.js')],
 	['drawAsRender', () => import('./drawAsRender.js')],
 	['judgeFor', () => import('./judgeFor.js')],
-	['previewPill', () => import('./previewPill.js')],
+	// (previewPill publishes from Menu.svelte through the registry: an import() of it here split a boot module into
+	// a file of its own -- editor-boot-room)
 	['overloadGuard', () => import('./overloadGuard')],
 	['qualityGovernor', () => import('./qualityGovernor')],
 	['importBudget', () => import('./importBudget')],
@@ -703,6 +784,9 @@ export const DEBUG_HOOKS = [
 	['gameMenusKit', () => import('./gameMenusKit.js')],
 	['moduleWorld', () => import('./moduleWorld')],
 	['playSpawn', () => import('./playSpawn')],
+	// the loading screen: the hold, what it shows, and the logic's pause
+	['loadHold', () => import('./play/loadHold.js')],
+	['flowStore', () => import('../stores/flowStore')],
 	// 78 PL32: the joiner's side step (lastJoinSideStep) + the near-avatar fade maths
 	['joinSideStep', () => import('./joinSideStep.js')],
 	['nearAvatars', () => import('./nearAvatars.js')],
@@ -715,6 +799,7 @@ export const DEBUG_HOOKS = [
 	['replaceModel', () => import('./replaceModel')],
 	// 59 T1/T2/T7: Replace from file, Edit in Blender, the drop router, the file watch
 	['modelReplace', () => import('./modelReplace')],
+	['sdkModels', () => import('./sdk/models.js')],
 	// 102 M1/M2: Simplify (scene half + pure core) and Export for 3D print / AR (writers, dialogs)
 	['meshSimplify', () => import('./meshSimplify')],
 	['meshSimplifyAction', () => import('./meshSimplifyAction')],
@@ -729,6 +814,7 @@ export const DEBUG_HOOKS = [
 	['lod', () => import('./lod')],
 	['gltfOptimize', () => import('./gltfOptimize.js')],
 	['gltfLoader', () => import('./gltfLoader.js')],
+	['gltfLookBake', () => import('./gltfLookBake.js')],
 	['ktx2Twins', () => import('./ktx2Twins.js')],
 	['importOptimize', () => import('./importOptimize.js')],
 	['lodGroup', () => import('./lodGroup')],
@@ -743,6 +829,10 @@ export const DEBUG_HOOKS = [
 	['sprite2dTick', () => import('./sprite2d/sprite2dTick.js')],
 	['view2d', () => import('./sprite2d/view2d.js')],
 	['lodLevelEdit', () => import('./lodLevelEdit')],
+	['latticeCore', () => import('./lattice/latticeCore.js')],
+	['latticeRuntime', () => import('./lattice/latticeRuntime.js')],
+	['latticeActions', () => import('./lattice/latticeActions.js')],
+	['latticeEdit', () => import('./lattice/latticeEdit.js')],
 	['packBehavior', () => import('./packBehavior')],
 	// 37 R3: parametric architecture parts (archPartsDebug, reconcileArchParts)
 	['arch', () => import('./arch/archParts.js')],
@@ -751,7 +841,7 @@ export const DEBUG_HOOKS = [
 	['a11yAnnounce', () => import('./a11y/announce')],
 	['pickPass', () => import('./pickPass')],
 	['selectThrough', () => import('./selectThrough')],
-	['vrGameInput', () => import('./vrGameInput')],
+	['vrGameInput', () => import('./vr/vrGameInput')],
 	// 36 L2: the scene start view + the camera hold (startViewDebug, releaseHold, backToStartView)
 	['startView', () => import('./startView')],
 	['sceneSwitch', () => import('./sceneSwitch')],
@@ -759,6 +849,8 @@ export const DEBUG_HOOKS = [
 	['kitInstancing', () => import('./kitInstancing')],
 	['scriptSockets', () => import('./scriptSockets')],
 	['scriptLint', () => import('./scriptLint')],
+	// LIB-01 (c): the session seed scene code rolls from (sessionSeedState, forgetSessionSeed)
+	['sessionSeed', () => import('./sessionSeed')],
 	['codeWorkspace', () => import('./codeWorkspace')],
 	// 50 Y1/Y2: the shared code/text buffers
 	['sharedText', () => import('./sharedText')],
@@ -818,10 +910,11 @@ export const DEBUG_HOOKS = [
 ];
 
 /** boot-diet-191: rows `debugFirstUse` = 'cold' leaves unloaded, so their real first use runs (tests/e2e/first-use-191) */
-const COLD_191 = new Set(['underlayGizmo', 'underlayEdit', 'underlayPose', 'uvEditor', 'recording', 'videoExport']);
+const COLD_191 = new Set(['underlayGizmo', 'underlayEdit', 'underlayPose', 'uvEditor', 'recording', 'videoExport', 'swayNodes', 'scatterWind']);
 
-/** Load every row and publish `window.__stores` + the 101 F5 facade `window.__tp.test.v1` over it
- * (the facade forwards to this same live object, so a later registerDebugHook shows on both).
+/** Load every row and publish the 101 F5 facade `window.__tp.test.v1` over the table (the facade
+ * forwards to this same live object, so a later registerDebugHook shows on it; the `window.__stores`
+ * alias went in 1.98).
  * @param {{play?: boolean}} [opts] play = the player page (PlayApp): it has no dock editors to preload
  * @returns {Promise<Record<string, any>>} */
 export function installDebugHooks(opts = {}) {
@@ -831,11 +924,15 @@ export function installDebugHooks(opts = {}) {
 	// 102-boot-diet-4: `debugFirstUse` = 'cold' leaves the object menu and the lazy vector modules unloaded (a row answers
 	// null), so a suite drives their REAL first use on a test page with peers connected (tests/e2e/menu-on-demand)
 	const cold = safeStorage.getItem('debugFirstUse') === 'cold';
+	const seqCold = safeStorage.getItem('debugSeqCold') === 'cold'; // chunk-fail-e2e: the sequence file is NOT preloaded (its real first load)
 	/** @param {string} name */
 	// boot-diet-191: + the modules that load on first use since 1.91 (tests/e2e/first-use-191)
-	const skipCold = (name) => cold && (name === 'objectMenu' || COLD_191.has(name) || (/^vector/.test(name) && name !== 'vectorGate'));
-	return Promise.all([
-		Promise.all(DEBUG_HOOKS.map(([name, load]) => (skipCold(name) ? null : load()))),
+	const skipCold = (name) => (seqCold && (name === 'sequenceSync' || name === 'sequencePlayer')) || cold && (name === 'objectMenu' || COLD_191.has(name) || (/^vector/.test(name) && name !== 'vectorGate'));
+	// terrainSculpt first: it and scatterEdit import each other, and on a dev server scatterEdit entered first runs before it is ready
+	return import('./terrainSculpt').then(() => Promise.all([
+		// chunk-fail-e2e (`debugSeqCold`): the sequence file is BLOCKED there, and since 2.8.0 other rows share it
+		// (cutCore imports sequenceEval): a row that cannot load is left null instead of taking the whole table down
+		Promise.all(DEBUG_HOOKS.map(([name, load]) => (skipCold(name) ? null : seqCold ? load().catch(() => null) : load()))),
 		import('./testFacade.js'),
 		import('./editSession').then((m) => m.loadKernelOps()),
 		// 102-boot-diet-3: the lazy editor panels (dock windows, mesh toolbox), so a suite that opens one and acts at once finds it
@@ -847,8 +944,14 @@ export function installDebugHooks(opts = {}) {
 		// 102-boot-diet-4: the object menu (+ the vector rows riding its chunk) through its loader, so a suite that sets
 		// objectContextMenu and reads the menu at once finds it rendered (`debugFirstUse` = 'cold': the real first use)
 		// (through the registry: an import() of a boot module from here gives it a boot group of its own, a new file)
-		opts.play || cold ? null : registered.objectMenuLazy?.loadObjectMenu?.()
-	]).then(([mods, facade]) => {
+		opts.play || cold ? null : registered.objectMenuLazy?.loadObjectMenu?.(),
+		// editor-boot-room: the Sessions / Templates / Character / Generate windows (Menu.svelte's lazy MenuModals), so a
+		// suite that opens one and acts at once finds it mounted (`debugLazyPanels` = 'cold': the real first open)
+		opts.play || safeStorage.getItem('debugLazyPanels') === 'cold' ? null : registered.menuModalsLazy?.load?.().catch(() => null),
+		// nodes-panel-lazy: the Node editor's canvas (Flow.svelte's lazy FlowCanvas), so a suite that opens the panel and
+		// reads the graph's DOM at once finds it (`debugLazyPanels` = 'cold': the real first open)
+		opts.play || safeStorage.getItem('debugLazyPanels') === 'cold' ? null : registered.flowCanvasLazy?.load?.().catch(() => null)
+	])).then(([mods, facade]) => {
 		/** @type {Record<string, any>} */
 		const stores = {};
 		DEBUG_HOOKS.forEach(([name], i) => {
@@ -858,7 +961,7 @@ export function installDebugHooks(opts = {}) {
 			if (name !== '*') stores[name] = mods[i];
 		});
 		Object.assign(stores, registered);
-		/** @type {any} */ (window).__stores = stores;
+		attachDebugHookTable(stores);
 		facade.installTestFacade(stores);
 		return stores;
 	});

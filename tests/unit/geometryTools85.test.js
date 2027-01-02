@@ -248,6 +248,41 @@ describe('G3 create_tube', () => {
 		expect(live(o.uuid)).toBeUndefined();
 	});
 
+	it('fw-mcp-enhance M5: a ring from a few numbers', () => {
+		const e = tubeRecordOf({ ring: { shape: 'ellipse', size: [0.6, 0.5], at: [1, 1.6, 0] }, radius: 0.03 });
+		expect(e.error).toBeUndefined();
+		expect(e.center).toEqual([1, 1.6, 0]);
+		expect(e.record.closed).toBe(true);
+		expect(e.record.points.length).toBe(12);
+		// on the wall (axis z): every point at z 0, 0.3 wide and 0.25 high from the centre
+		expect(e.record.points.every((p) => p.pos[2] === 0)).toBe(true);
+		expect(Math.max(...e.record.points.map((p) => p.pos[0]))).toBeCloseTo(0.3, 5);
+		expect(Math.max(...e.record.points.map((p) => p.pos[1]))).toBeCloseTo(0.25, 5);
+		// flatten cuts the top off as a flat edge, the bottom stays
+		const f = tubeRecordOf({ ring: { size: [0.6, 0.5], flatten: 0.2 } });
+		expect(Math.max(...f.record.points.map((p) => p.pos[1]))).toBeCloseTo(0.15, 5);
+		expect(Math.min(...f.record.points.map((p) => p.pos[1]))).toBeCloseTo(-0.25, 5);
+		// flat on the ground (axis y)
+		const g = tubeRecordOf({ ring: { shape: 'roundedRect', size: [2, 1], corner: 0.2, axis: 'y' } });
+		expect(g.record.points.length).toBe(12);
+		expect(g.record.points.every((p) => p.pos[1] === 0)).toBe(true);
+		const q = tubeRecordOf({ ring: { shape: 'superellipse', size: 1 } });
+		expect(q.record.points.length).toBe(16);
+		expect(tubeRecordOf({ ring: { shape: 'star', size: 1 } }).error).toMatch(/ring\.shape/);
+		expect(tubeRecordOf({ ring: { size: [1] } }).error).toMatch(/ring\.size/);
+		expect(tubeRecordOf({ ring: { size: 1 }, path: [[0, 0, 0], [1, 0, 0]] }).error).toMatch(/not with path/);
+	});
+
+	it('M5: samples follow the path length (a 24-point ring is not 12 a span)', () => {
+		const ring24 = Array.from({ length: 24 }, (_, i) => [0.27 * Math.cos((i / 24) * Math.PI * 2), 1.6 + 0.24 * Math.sin((i / 24) * Math.PI * 2), 0]);
+		const dense = tubeRecordOf({ path: ring24, closed: true, radius: 0.03 });
+		expect(dense.record.segmentsPerSpan).toBe(2);
+		// a long, sparse path keeps the old smoothness
+		expect(tubeRecordOf({ path: [[0, 0, 0], [2, 1, 0], [4, 0, 0]], radius: 0.05 }).record.segmentsPerSpan).toBe(12);
+		expect(tubeRecordOf({ path: ring24, closed: true, tubularSegments: 96 }).record.segmentsPerSpan).toBe(4);
+		expect(tubeRecordOf({ path: ring24, tubularSegments: 2 }).error).toMatch(/tubularSegments/);
+	});
+
 	it('refuses a bad path', () => {
 		expect(tubeRecordOf({ path: [[0, 0, 0]] }).error).toMatch(/at least 2/);
 		expect(tubeRecordOf({ path: [[0, 0, 0], [1, 1]] }).error).toMatch(/path\[1\]/);
@@ -440,7 +475,7 @@ describe('mcp-shapes: create_shape in a group, colours at creation, many in one 
 	it('diorama2: a parentUuid that names nothing is an ERROR and nothing is made (it used to land at the root)', async () => {
 		const before = group.children.length;
 		const r = await call('create_mesh', { ...CUBE, parentUuid: 'nope' });
-		expect(r.error).toMatch(/parentUuid: no object with that uuid/);
+		expect(r.error).toMatch(/parentUuid: no object .*has that uuid or name/);
 		expect(group.children.length).toBe(before);
 		const t = await call('create_tube', { path: [[0, 0, 0], [0, 2, 0]], parentUuid: 'nope' });
 		expect(t.error).toMatch(/parentUuid/);
@@ -523,7 +558,7 @@ describe('mcp-shapes: create_shape in a group, colours at creation, many in one 
 		expect(new Float32Array(geo.colors).length).toBe(108);
 	});
 
-	it('vertex colours stay through an edit that keeps the vertex count, come back on undo after one that does not', async () => {
+	it('vertex colours stay through an edit (they ride the kernel op since K-attr) and come back on undo', async () => {
 		const colors = CUBE.vertices.map(() => [1, 0, 0]);
 		const r = await call('create_mesh', { ...CUBE, colors });
 		const uuid = r.created[0].uuid;
@@ -531,7 +566,10 @@ describe('mcp-shapes: create_shape in a group, colours at creation, many in one 
 		expect(ex.updated[0].ok).toBe(true);
 		const c = live(uuid).geometry.attributes.color;
 		expect(c.count).toBe(live(uuid).geometry.attributes.position.count);
-		expect(c.getY(0)).toBe(1); // a changed count resets to white
+		// fw-mesh-kernel 1b (DESIGN K-attr): vertex colour rides the kernel op, so the extrude keeps red (it used to
+		// reset to white when the count changed); every new corner takes its vertex's colour
+		expect([c.getX(0), c.getY(0), c.getZ(0)]).toEqual([1, 0, 0]);
+		for (let i = 0; i < c.count; i++) expect(c.getY(i), `corner ${i} green`).toBe(0);
 		history.undo();
 		const back = live(uuid).geometry.attributes.color;
 		expect([back.getX(0), back.getY(0), back.getZ(0)]).toEqual([1, 0, 0]);
@@ -576,11 +614,11 @@ describe('mcp-shapes: create_shape in a group, colours at creation, many in one 
 		expect(summarizeToolCall('create_shapes', {}, r)).toBe('made 3 shapes (Body, Vase +1)');
 	});
 
-	it('castShadow / receiveShadow at creation: the Inspector flag path (objectParameters), undone with the shape', async () => {
+	it('castShadow / receiveShadow at creation: the Inspector flag path (objectparams), undone with the shape', async () => {
 		const r = await call('create_mesh', { ...CUBE, castShadow: false, receiveShadow: false });
 		const o = live(r.created[0].uuid);
 		expect([o.castShadow, o.receiveShadow, o.userData.shadow]).toEqual([false, false, false]);
-		expect(sent.filter((m) => m.type === 'objectParameters').map((m) => m.parameter)).toEqual(['castShadow', 'receiveShadow']);
+		expect(sent.filter((m) => m.type === 'objectparams').map((m) => m.parameter)).toEqual(['castShadow', 'receiveShadow']);
 		expect((await call('create_tube', { path: [[0, 0, 0], [1, 0, 0]], receiveShadow: 'yes' })).created[0].warnings).toEqual(['receiveShadow: true or false']);
 	});
 

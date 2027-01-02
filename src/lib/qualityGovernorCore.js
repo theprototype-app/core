@@ -163,6 +163,52 @@ export function measureRefreshHz(frameMs) {
 	return best !== null && Math.abs(best - hz) / best <= 0.08 ? best : null;
 }
 
+/** a phone's panel runs at this rate or faster; anything slower has to be proven (createPhoneRate) */
+export const PHONE_MIN_HZ = 60;
+/** this many frames in a row with nothing left to blame prove a slower rate */
+export const PHONE_CAP_FRAMES = 90;
+
+/**
+ * THE RATE A PHONE IS JUDGED AGAINST. `measureRefreshHz` names the fast end of the frames, and a scene that
+ * misses EVERY other refresh has no fast end: a steady 30 fps on a 60 Hz panel read as a 30 Hz panel, so its
+ * 33 ms frames were "on time" and quality walked UP to full while the scene stayed slow. A reading under
+ * PHONE_MIN_HZ is therefore the scene's until something proves it is the browser's own cap (a phone's low
+ * power mode draws at 30): PHONE_CAP_FRAMES in a row either in an EMPTY scene or with every resolution step
+ * already taken. From then on the slower rate is the budget, and quality is given back, because lowering it
+ * bought nothing. A reading at PHONE_MIN_HZ or faster ends the cap at once; after that the steps cannot prove
+ * it again until a new scene (`newScene`), so a scene on the edge does not walk the ladder up and down.
+ */
+export function createPhoneRate() {
+	const bottom = GOVERNOR_STEPS.findIndex((s) => s.key === 'res50') + 1;
+	let run = 0;
+	let capped = false;
+	let tried = false;
+	return {
+		/**
+		 * @param {{measured: number | null, frames: number, level: number, empty: boolean}} d `frames` = drawn since the last call
+		 * @returns {number | null} the rate to judge by, null = no reading, keep the last one
+		 */
+		judge({ measured, frames, level, empty }) {
+			run = empty || (level >= bottom && !tried) ? run + frames : 0;
+			if (measured === null) return null;
+			if (measured >= PHONE_MIN_HZ) {
+				capped = false;
+				run = 0;
+				return measured;
+			}
+			if (!capped && run >= PHONE_CAP_FRAMES) {
+				capped = true;
+				if (!empty) tried = true;
+			}
+			return capped ? measured : PHONE_MIN_HZ;
+		},
+		newScene() {
+			run = 0;
+			tried = false;
+		}
+	};
+}
+
 /**
  * Is this scene too light to govern? (36 G1) @param {{calls?: number|null, p95?: number|null, budgetMs?: number|null}} d
  */
@@ -215,6 +261,20 @@ export function isPhoneLike(d) {
  * presence); the resolution steps are a desktop measure and are no-ops in a session.
  */
 export const XR_FRAMEBUFFER_SCALE = 1;
+
+/**
+ * FINE HAIR FROM NEAR (a phone; hair/closeHair.js says so). Curls drawn fine held 60 at 61 % of the resolution and 56 at all of it
+ * (HONOR, 2.10.0): about as few late frames as the ladder's own rule lets pass, or takes one small step for. So while they are near the picture is raised only after frames that
+ * were all but all on time, goes back in one step when they fall under HAIR_FPS, and is not raised again until that head has left.
+ * Frames wait for the screen, so how much room is left cannot be read from them: the raise itself is the test, made once.
+ */
+export const HAIR_FPS = 58;
+/** the share of late frames up to which there is room to raise the picture */
+export const HAIR_ROOM = 0.01;
+/** where the picture goes when it was high before the hair came near: resolution 61 % */
+export const HAIR_LEVEL = GOVERNOR_STEPS.findIndex((s) => s.key === 'res61') + 1;
+/** this many late frames are needed besides: one hitch is not a slow picture */
+const HAIR_LATE = 3;
 
 export const TIMING = {
 	/** p95 over this much recent time decides "overloaded" */
@@ -305,6 +365,9 @@ export function createGovernor(opts = {}) {
 	// exactly the old ladder. Same hold, same recovery (calm frames for the recovery hold, at level 0 only: the
 	// ladder walks back down first) and the same flap rule (back on, then off again within flapWindowMs = stays off
 	// until clearFlapLock). Not gated on `heavy`: the pass costs fill, not draw calls (the phone rule).
+	/** fine hair near: the level its first raise started from (-1 = none), and is the picture held down until it leaves */
+	let hairFrom = -1;
+	let hairHeld = false;
 	let contactOff = false;
 	let contactLock = false;
 	let contactOnAt = -Infinity;
@@ -327,6 +390,20 @@ export function createGovernor(opts = {}) {
 		// last change can be in here (the window was emptied then)
 		if (inWindow[0].at - inWindow[0].ms > from + windowMs * (1 - timing.coverage)) return null;
 		return percentile(inWindow.map((f) => f.ms).sort((a, b) => a - b), 0.95);
+	}
+
+	/** the frames of the last `windowMs` as pictures a second and the share that came late, or null (not full enough) */
+	function pace(/** @type {number} */ now, /** @type {number} */ windowMs, /** @type {number} */ budgetMs) {
+		if (p95Over(now, windowMs) == null) return null;
+		const seen = frames.filter((f) => f.at >= now - windowMs);
+		const late = seen.filter((f) => f.ms > budgetMs * 1.35).length;
+		return { fps: (1000 * seen.length) / seen.reduce((sum, f) => sum + f.ms, 0), late, share: late / seen.length };
+	}
+
+	/** the level the picture goes back to for near hair, or null: nothing left to lower */
+	function hairLevel() {
+		const to = hairFrom > level ? hairFrom : HAIR_LEVEL;
+		return overridesAt(to).dprScale < overridesAt(level).dprScale ? to : null;
 	}
 
 	function change(/** @type {number} */ to, /** @type {number} */ now) {
@@ -362,6 +439,24 @@ export function createGovernor(opts = {}) {
 			longTasks.push(now);
 			trim(now);
 		},
+		/**
+		 * late-joiner-big-scene-meshes-slow: THE FRAME'S COST WHEN FRAMES ARE TOO SLOW FOR A p95. A window is judged
+		 * on eight frames or more, so a device that draws under four frames a second (measured: software GL, 300-700 ms
+		 * a frame) never had a reading, and the ingest rule, written for exactly that device, never engaged on it.
+		 * When the window is covered by FEWER than eight frames, they are each slow by construction (1.5 s of frames,
+		 * seven at most): their median is the reading. Null otherwise; with eight or more it is the p95 the window gives.
+		 * For the ingest draw gap only: the level ladder keeps its full-window rule.
+		 * @param {number} now @returns {number|null}
+		 */
+		slowFrameMs(now) {
+			const windowMs = timing.triggerWindowMs;
+			const from = now - windowMs;
+			const inWindow = frames.filter((f) => f.at >= from);
+			if (inWindow.length >= 8) return p95Over(now, windowMs);
+			if (inWindow.length < 2) return null;
+			if (inWindow[0].at - inWindow[0].ms > from + windowMs * (1 - timing.coverage)) return null;
+			return percentile(inWindow.map((f) => f.ms).sort((x, y) => x - y), 0.5);
+		},
 		/** Throw the evidence away — a hidden tab, a pause, a resume. The next decision waits
 		 * for a full window of frames that describe the present. */
 		forget() {
@@ -381,9 +476,9 @@ export function createGovernor(opts = {}) {
 		},
 		/**
 		 * @param {number} now
-		 * @param {{profile?: 'desktop'|'vr', heavy: boolean, pinned?: boolean, calls?: number|null, contact?: boolean, snoozed?: boolean}} ctx
-		 *   contact (106 S2b): this device draws contact shadows unless the pre-step holds them off; snoozed: no climbing
-		 * @returns {{level: number, moved: 'up'|'down'|null, reason: string, p95: number|null, step?: 'contact'}}
+		 * @param {{profile?: 'desktop'|'vr', heavy: boolean, pinned?: boolean, calls?: number|null, contact?: boolean, snoozed?: boolean, empty?: boolean, hair?: 'fine'|'near'|''}} ctx
+		 *   contact (106 S2b): this device draws contact shadows unless the pre-step holds them off; snoozed: no climbing; hair: costly hair near (closeHair.js)
+		 * @returns {{level: number, moved: 'up'|'down'|null, reason: string, p95: number|null, step?: 'contact'|'hair'}}
 		 */
 		decide(now, ctx) {
 			trim(now);
@@ -403,6 +498,19 @@ export function createGovernor(opts = {}) {
 			const overloaded = !trivial && ((p95 != null && p95 > t.overMs) || tasks > timing.longTasksOver);
 			const since = now - changedAt;
 
+			// fine hair near (see HAIR_FPS): before the ladder's own steps, which would take one at a time
+			if (!ctx.hair) [hairFrom, hairHeld] = [-1, false];
+			if (ctx.hair === 'fine' && budgetMs != null && ctx.heavy && !ctx.snoozed) {
+				const to = hairLevel();
+				const seen = to === null ? null : pace(now, timing.triggerWindowMs, budgetMs);
+				if (to !== null && seen && seen.late >= HAIR_LATE && seen.fps < HAIR_FPS * Math.min(1, 1000 / 60 / budgetMs)) {
+					const [hold, lock] = [recoverHoldMs, flapLock];
+					change(to, now);
+					[recoverHoldMs, flapLock, lastDownAt] = [hold, lock, -Infinity]; // its own hold, let go when the head leaves: not the scene's flap
+					[hairFrom, hairHeld] = [-1, true];
+					return { level, moved: 'up', reason: 'fine hair near', p95, step: 'hair' };
+				}
+			}
 			// 106 S2b: contact shadows first (see contactOff)
 			if (overloaded && level === 0 && ctx.contact && !contactOff && !ctx.snoozed && since >= timing.stepHoldMs) {
 				if (now - contactOnAt < timing.flapWindowMs) contactLock = true;
@@ -416,6 +524,15 @@ export function createGovernor(opts = {}) {
 				change(level + 1, now);
 				return { level, moved: 'up', reason: p95 != null && p95 > t.overMs ? 'frames' : 'long tasks', p95 };
 			}
+			// 1.92.1 (2): an EMPTY scene is new evidence, as a new scene is: whatever flapped is gone, so the flap lock
+			// and the doubled recovery hold go too, and calm frames give the level back (a phone and a headset govern
+			// every scene as heavy, so the light-scene rule below never reached an emptied scene there)
+			if (ctx.empty && (flapLock >= 0 || recoverHoldMs > timing.recoverWindowMs)) {
+				flapLock = -1;
+				lastDownFrom = -1;
+				contactLock = false;
+				recoverHoldMs = timing.recoverWindowMs;
+			}
 			if (level > floor && !ctx.pinned && since >= recoverHoldMs) {
 				// the scene is no longer heavy: a light scene is never governed, so give it back
 				if (!ctx.heavy) {
@@ -426,6 +543,11 @@ export function createGovernor(opts = {}) {
 				if (level <= flapLock) return { level, moved: null, reason: 'held (flapped)', p95 };
 				const calm = p95Over(now, recoverHoldMs);
 				if (calm != null && calm < t.underMs && tasks === 0) {
+					if (ctx.hair && budgetMs != null) {
+						if (hairHeld) return { level, moved: null, reason: 'held (fine hair near)', p95 };
+						if ((pace(now, recoverHoldMs, budgetMs)?.share ?? 1) > HAIR_ROOM) return { level, moved: null, reason: 'no room (hair near)', p95 };
+						if (hairFrom < 0) hairFrom = level;
+					}
 					change(level - 1, now);
 					return { level, moved: 'down', reason: 'recovered', p95: calm };
 				}
@@ -452,6 +574,8 @@ export function createGovernor(opts = {}) {
 			} else if (next !== level) change(next, now);
 			return level;
 		},
+		/** can the picture still be lowered for near hair */
+		canLowerForHair: () => hairLevel() !== null,
 		/** 106 S2b: is the contact pre-step in effect */
 		contactOff: () => contactOff,
 		/** 40 F12: the lowest level recovery may reach because it flapped there (-1 = none) */

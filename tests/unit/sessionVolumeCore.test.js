@@ -21,6 +21,8 @@ import {
 	safeFolderTree,
 	assetAnswerable,
 	isCurrentProjectScene,
+	isOwnCurrentScene,
+	ownOffer,
 	projectScenesTravel
 } from '../../src/lib/sessionVolumeCore.js';
 
@@ -216,10 +218,93 @@ describe('current project scenes', () => {
 		expect(isCurrentProjectScene({ scenes: { Bad: { history: 'h-hunt-2' } } }, 'h-hunt-2')).toBe(false);
 		expect(isCurrentProjectScene({ scenes: { Empty: { history: [] } } }, undefined)).toBe(false);
 	});
+	it('travels only our own scene file of that name, whatever entries the union adds', () => {
+		const hunt = { id: 'r1', hash: 'h-hunt-2', name: 'Hunt.tpscene', kind: 'scene' };
+		expect(isOwnCurrentScene(doc, 'h-hunt-2', [hunt])).toBe(true);
+		// an entry somebody invented, ending on a file of ours that is not that scene
+		const invented = { scenes: { ...doc.scenes, Invented: { history: ['h-note'] }, Other: { history: ['h-hunt-1'] } } };
+		expect(isOwnCurrentScene(invented, 'h-note', [{ id: 'r2', hash: 'h-note', name: 'note.txt', kind: 'text' }])).toBe(false);
+		expect(isOwnCurrentScene(invented, 'h-hunt-1', [{ id: 'r3', hash: 'h-hunt-1', name: 'Hunt.tpscene', kind: 'scene' }])).toBe(false);
+		expect(isOwnCurrentScene(doc, 'h-hunt-2', [])).toBe(false);
+	});
+	it("a row's card named like a scene is not our scene; nor is a scene kept private here", () => {
+		const card = { id: 'c1', hash: 'h-hunt-2', name: 'Hunt.tpscene', kind: 'scene', share: 'peer' };
+		expect(ownOffer(card)).toBe(false);
+		expect(isOwnCurrentScene(doc, 'h-hunt-2', [card])).toBe(false);
+		expect(isOwnCurrentScene(doc, 'h-hunt-2', [{ ...card, heldBytes: 'h-hunt-2', sharedBy: { id: 'g1', name: 'G' } }])).toBe(false);
+		// a scene somebody sent us travels on (relay)
+		expect(isOwnCurrentScene(doc, 'h-hunt-2', [{ ...card, sharedBy: { id: 'g1', name: 'G' } }])).toBe(true);
+		const ours = { id: 'r1', hash: 'h-hunt-2', name: 'Hunt.tpscene', kind: 'scene' };
+		expect(isOwnCurrentScene(doc, 'h-hunt-2', [ours], (n) => n === 'Hunt')).toBe(false);
+		expect(isOwnCurrentScene(doc, 'h-hunt-2', [ours], (n) => n === 'Lobby')).toBe(true);
+	});
 	it('travel under every scope that shows anything, never at None or from a private scene', () => {
 		for (const s of ['scene', 'project', 'library']) expect(projectScenesTravel(s, false)).toBe(true);
 		expect(projectScenesTravel(undefined, false)).toBe(true);
 		expect(projectScenesTravel('none', false)).toBe(false);
 		for (const s of SHARE_SCOPES) expect(projectScenesTravel(s, true)).toBe(false);
+	});
+});
+
+describe('narrowing the share scope: the check a running send asks again', () => {
+	// a send to a guest goes on only while projectionHas(<the guest's projection NOW>, hash) holds
+	const allowed = (scope, hash) => projectionHas(volumeProjection({ scope, folders, items, sceneHashes, projectHashes }), hash);
+	it('every narrowing takes away what the wider scope gave', () => {
+		const cases = [
+			['library', 'project', 'h-tax'],
+			['library', 'scene', 'h-other'],
+			['project', 'scene', 'h-other'],
+			['library', 'none', 'h-scene'],
+			['project', 'none', 'h-scene'],
+			['scene', 'none', 'h-brick']
+		];
+		for (const [from, to, hash] of cases) {
+			expect(allowed(from, hash), from + ' shares ' + hash).toBe(true);
+			expect(allowed(to, hash), to + ' no longer shares ' + hash).toBe(false);
+		}
+	});
+	it('a file the narrower scope still shares keeps going', () => {
+		for (const scope of ['library', 'project', 'scene']) expect(allowed(scope, 'h-brick')).toBe(true);
+	});
+});
+
+// Card editor gap (b): "My files in a scene: Only ones I added or shared"
+import { sceneRefTrusted, sceneRefQuestionText, REF_QUESTION_MAX, refusedAsUnvouched, assetAnswerable as answerable } from '../../src/lib/sessionVolumeCore.js';
+
+describe('scene references this device vouches for', () => {
+	const none = new Set();
+	it('setting off: the scene naming a file is enough, as before', () => {
+		expect(sceneRefTrusted({ strict: false, hash: 'h', vouched: none, allowed: none })).toBe(true);
+	});
+	it('setting on: only a vouched file or one the person said Send for', () => {
+		expect(sceneRefTrusted({ strict: true, hash: 'h', vouched: none, allowed: none })).toBe(false);
+		expect(sceneRefTrusted({ strict: true, hash: 'h', vouched: new Set(['h']), allowed: none })).toBe(true);
+		expect(sceneRefTrusted({ strict: true, hash: 'h', vouched: none, allowed: new Set(['h']) })).toBe(true);
+		expect(sceneRefTrusted({ strict: true, hash: 'other', vouched: new Set(['h']), allowed: new Set(['g']) })).toBe(false);
+		expect(sceneRefTrusted({ strict: true, hash: '', vouched: new Set(['']), allowed: none })).toBe(false);
+	});
+	it('a held-back reference is refused, and is the one refusal the person is asked about', () => {
+		const held = { inScene: false, refHeld: true, sceneOpen: true };
+		expect(answerable(held)).toBe(false);
+		expect(refusedAsUnvouched(held)).toBe(true);
+	});
+	it('no question when something else answers it, the scene is private, nothing names it, or under This project', () => {
+		expect(refusedAsUnvouched({ shared: true, refHeld: true, sceneOpen: true })).toBe(false);
+		expect(refusedAsUnvouched({ inScope: true, refHeld: true, sceneOpen: true })).toBe(false);
+		expect(refusedAsUnvouched({ refHeld: true, sceneOpen: false })).toBe(false);
+		expect(refusedAsUnvouched({ refHeld: false, sceneOpen: true })).toBe(false);
+		expect(refusedAsUnvouched({ projectOnly: true, refHeld: true, sceneOpen: true })).toBe(false);
+		expect(refusedAsUnvouched(null)).toBe(false);
+	});
+	it('refHeld alone never answers', () => {
+		expect(answerable({ refHeld: true, sceneOpen: true })).toBe(false);
+	});
+	it('the question names every file it covers', () => {
+		expect(sceneRefQuestionText(['notes.txt'])).toBe('The scene uses "notes.txt", which you have not shared. If you did not add it, an Editor did. Share it with this session?');
+		expect(sceneRefQuestionText(['a.png', 'b.glb', 'c.txt'])).toBe('The scene uses 3 files you have not shared: "a.png", "b.glb", "c.txt". If you did not add them, an Editor did. Share them with this session?');
+		expect(REF_QUESTION_MAX).toBe(3);
+		expect(sceneRefQuestionText(['x'.repeat(200)]).length).toBeLessThan(200);
+		expect(sceneRefQuestionText([])).toContain('a file');
+		expect(sceneRefQuestionText(['a', 'b'])).not.toMatch(/\u2014/);
 	});
 });

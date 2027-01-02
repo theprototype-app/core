@@ -55,7 +55,7 @@ const camPos = (page) =>
 h.run(async () => {
 	const browser = await h.launch();
 	// 54i: count "ResizeObserver loop" errors from the first frame (the add menu used to resize its own box
-	// inside its observer callback at a real frame rate; the app toasts it as "Something went wrong")
+	// inside its observer callback at a real frame rate; the app toasts it as "Unexpected error")
 	const A = await h.setupPage(browser, 'A', {
 		init: () => {
 			window.__roLoops = 0;

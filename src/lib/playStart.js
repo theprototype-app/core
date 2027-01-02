@@ -10,6 +10,7 @@
 // A LEAF (svelte/store + safeStorage): playHere, the menus, Settings and the Inspector all read it.
 import { writable, get } from 'svelte/store';
 import { safeStorage } from './safeStorage';
+import { normalizeStartMark } from './startSettings';
 
 /** @typedef {'start' | 'here' | 'look'} StartChoice */
 /** @type {StartChoice[]} */
@@ -109,7 +110,7 @@ export function startAtPick(sceneKeys) {
  * @param {any} object @returns {boolean}
  */
 export function isStartPointObject(object) {
-	return object?.userData?.spawnPoint === true;
+	return normalizeStartMark(object?.userData?.spawnPoint) != null;
 }
 
 /**

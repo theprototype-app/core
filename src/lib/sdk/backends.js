@@ -1,4 +1,4 @@
-// Module SDK — UV-unwrap, shader and audio-device backends.
+// Module SDK — UV-unwrap, boolean, shader and audio-device backends.
 // One slice of the api object makeApi() assembles (sdk/index.js, the ONE table).
 
 
@@ -37,42 +37,32 @@ export function sdkBackends(ctx) {
 			});
 		},
 
+
 		/**
-		 * SH6: supply a shader-graph COMPILE BACKEND. `compile(ir, ctx)` receives the same IR
-		 * the built-ins get — `{uniforms, prelude, body, defines, albedo?, emissive?,
-		 * roughness?, metalness?, normal?, opacity?, ao?, vertex?}` — plus `{object, scene,
-		 * camera, renderer, baseMaterial}`, and returns a three Material (async allowed).
-		 * That is how a module ships a different lighting model, a TSL path or a wasm
-		 * compiler without core carrying any of it.
+		 * Plan 99 K7: supply the engine of the Boolean tool (Union / Subtract / Intersect). The app keeps its
+		 * guards, materials, undo and sync; a backend is ONLY the evaluate step, on plain numbers.
 		 *
-		 * A graph names its backend in its own document, so one authored against a module's
-		 * backend keeps working for peers that have the module, and a peer without it falls
-		 * back to the built-in with the reason surfaced per graph.
-		 *
-		 * RETURNS THE PROMISE, like registerUnwrapBackend — await it rather than sleeping on
-		 * it (the documented uv-unwrap-module lesson).
+		 * `load()` is called right before a boolean and resolves to the engine (start a wasm here, on first use,
+		 * and cache it). The engine is SYNCHRONOUS: `engine(a, b, op)` with `op` 'union' | 'subtract' |
+		 * 'intersect' and each operand `{position: Float32Array, props: Float32Array, size}`: a triangle soup
+		 * (9 position floats per triangle, both operands in one frame, winding outward) and `size` more floats
+		 * per corner. Interpolate ALL of `props` linearly onto every corner you create and return the same
+		 * shape. Return null, or throw, for inputs you cannot take (an open mesh): the built-in engine then
+		 * answers. The answer is checked before it is used.
 		 * @param {string} key @param {string} label
-		 * @param {(ir: any, ctx: any) => any} compile
-		 * @returns {Promise<void>}
+		 * @param {() => Promise<(a: any, b: any, op: string) => any>} load
 		 */
-		registerShaderBackend: (key, label, compile) => {
-			const full = `mod-${moduleId}-${key}`;
-			// T2: journaled SYNCHRONOUSLY (the registerPostEffect shape). Recording the
-			// disposer inside the `.then` put it into the module's NEXT journal whenever an
-			// unload landed first — the backend stayed registered after the unload.
+		registerBooleanBackend: (key, label, load) => {
+			if (typeof load !== 'function') throw new Error('registerBooleanBackend: load must be a function');
 			let off = /** @type {(() => void)|null} */ (null);
 			let disposed = false;
 			onDispose(() => {
 				disposed = true;
 				if (off) off();
-				// a graph still naming this backend must not be left compiling against
-				// nothing: re-compile those graphs so they fall back to the built-in rather
-				// than silently keeping a stale material
-				import('../shaderGraph').then((m) => m.fallBackFromBackend(full, label));
-			}, 'shaderBackend');
-			// dynamic for the same cycle reason as every other late import here
-			return import('../shaderBackends').then((m) => {
-				off = m.registerShaderBackend(full, label, compile);
+			}, 'booleanBackend');
+			// through meshBoolean (which re-exports it): the core then stays in the boolean's own build file (ceiling 900)
+			return import('../meshBoolean').then((m) => {
+				off = m.registerBooleanBackend(`mod-${moduleId}-${key}`, label, load);
 				if (disposed) off();
 			});
 		},
@@ -124,6 +114,6 @@ export function sdkBackends(ctx) {
  * teardown path; a member missing here fails it. */
 sdkBackends.surface = {
 	registerUnwrapBackend: 'registers',
-	registerShaderBackend: 'registers',
+	registerBooleanBackend: 'registers',
 	registerAudioDevice: 'registers'
 };

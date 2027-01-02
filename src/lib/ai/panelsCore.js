@@ -1,4 +1,5 @@
-// Roadmap 107 (connector round 3, 107-panels) — THE PANEL REGISTRY, the pure half (a LEAF: imports nothing).
+// Roadmap 107 (connector round 3, 107-panels) — THE PANEL REGISTRY, the pure half (a LEAF: imports only the
+// window table, windows/windowTable.js, itself a leaf: 2.0 EDIT-07, the rows live THERE, one per window).
 // Every real editor panel / window / dock tab the assistant may name, in one list: its id, the title the
 // person sees on its tab, one line on what is inside it, whether it is read-only, and how the app opens it.
 // `show` (showTool.js) acts on it and `readPanels` (panels.js) reports it; the connector's UI-state read
@@ -8,25 +9,30 @@
 // id, its title, or one of its aliases — the words people use for THAT panel. Nothing is guessed: an unknown
 // name is an error that lists every valid name and every refused surface with its reason.
 //
-// THE BLOCK RULE (rule 2 of show): sign-in, account, consent, publishing, connected apps, payment and settings
-// stay the person's own to open. Ruling 2026-11-27: each refused surface is listed BY ITS OWN NAME with its reason,
+// THE BLOCK RULE (rule 2 of show): sign-in, account, consent, sharing a moment, connected apps, payment and settings
+// stay the person's own to open. (2.0 EDIT-07, owner Q10: Publish / Export, Storage, Sessions, Checkpoints, Templates
+// and Modules are PREPARE-ONLY panels: show opens and closes them, and every button inside is the person's press.) Ruling 2026-11-27: each refused surface is listed BY ITS OWN NAME with its reason,
 // never matched by substring, so "Profiler" is not "profile", "Statistics" opens and "Scene settings" is
 // Configure Scene (scene content, not app settings).
 
+import { aiPanels } from '../windows/windowAiText.js';
+
 /**
- * @typedef {'toggle' | 'hosted' | 'inspector' | 'scene' | 'chat' | 'debugger'} PanelVia
+ * @typedef {'toggle' | 'hosted' | 'inspector' | 'scene' | 'chat' | 'debugger' | 'dialog'} PanelVia
  *   toggle     panelToggles.togglePanel / dockMenu.focusWindow / closeDockView (the dockable editors)
  *   hosted     dockHost.HOSTED[key] (floating windows the dock can host)
  *   inspector  the selection's Properties (showSidebar 'properties')
  *   scene      Configure Scene, the Inspector's other tab (showSidebar 'scene')
  *   chat       the Chat window on its Session or Assistant tab
  *   debugger   the flow Debugger (flowDebug.setDebugOpen)
+ *   dialog     a dialog or drawer over the app (panels.js DIALOGS): it opens and closes, it does not dock or move
  * @typedef {{
  *   id: string,
  *   key: string,
  *   title: string,
  *   description: string,
  *   via: PanelVia,
+ *   tier: 'free' | 'prepare',
  *   readOnly?: boolean,
  *   aliases?: string[],
  *   panes?: Record<string, string>
@@ -39,26 +45,7 @@
  * opens and closes (the WindowShell primary / secondary panes, the Code workspace's two sidebars).
  * @type {PanelDef[]}
  */
-export const PANELS = [
-	{ id: 'explorer', key: 'explorer', title: 'Explorer', via: 'toggle', description: 'The Library: the person\'s files and folders as a folder tree and a file list', aliases: ['library', 'files', 'file explorer', 'file browser'], panes: { tree: 'the folder tree (left)', details: 'the file details and settings sidebar (right)' } },
-	{ id: 'objects', key: 'objects', title: 'Objects', via: 'toggle', description: 'Every object in the scene as a tree (the outliner)', aliases: ['outliner', 'object list', 'hierarchy', 'scene tree'] },
-	{ id: 'inspector', key: 'inspector', title: 'Inspector', via: 'inspector', description: 'The selected object\'s properties (the Properties tab: transform, look, physics, lights, cameras)', aliases: ['properties', 'properties panel', 'object properties'] },
-	{ id: 'scene', key: 'scene', title: 'Configure Scene', via: 'scene', description: 'The scene\'s own setup: sky, light, fog, physics, grid (the Inspector\'s other tab)', aliases: ['configure scene', 'scene settings', 'scene setup', 'scene config', 'scene configuration', 'environment', 'sky'] },
-	{ id: 'flow', key: 'flow', title: 'Flow editor', via: 'toggle', description: 'The node editor: an object\'s or the scene\'s behaviour as a node graph', aliases: ['node editor', 'flow', 'nodes', 'flow graph', 'behaviours', 'graph editor'] },
-	{ id: 'animation', key: 'animation', title: 'Animation', via: 'toggle', description: 'The Animation editor: keyframes and clips for the selected object (its own moves, not the Timeline\'s shots)', aliases: ['animation editor', 'animator', 'keyframes', 'dope sheet'] },
-	{ id: 'timeline', key: 'timeline', title: 'Timeline', via: 'toggle', description: 'The Timeline: cutscene sequences of camera shots, clips, audio and events', aliases: ['sequencer', 'sequences', 'cutscenes'], panes: { sequences: 'the sequences list (left)', details: 'the selected track\'s details (right)' } },
-	{ id: 'uv', key: 'uv', title: 'UV editor', via: 'toggle', description: 'The selected mesh\'s UV map over its texture, with paint and UV tools', aliases: ['uv', 'uvs', 'uv map', 'texture editor'], panes: { materials: 'the materials list (left)', tools: 'the Tool and Settings sidebar (right)' } },
-	{ id: 'shader', key: 'shader', title: 'Shader editor', via: 'toggle', description: 'A material\'s shader as a node graph', aliases: ['shader', 'shader graph', 'shaders', 'material graph'] },
-	{ id: 'hud', key: 'hud', title: 'HUD editor', via: 'toggle', description: 'The on-screen HUD (buttons, text, bars) the scene shows while it plays, screen by screen', aliases: ['hud', 'ui editor', 'hud screens'], panes: { screens: 'the screens list (left)', properties: 'the selected element\'s properties (right)' } },
-	{ id: 'code', key: 'code', title: 'Code', via: 'toggle', description: 'The Code workspace: scripts, behaviours, flow code and graph JSON in tabs', aliases: ['code editor', 'code workspace', 'scripts', 'script editor'], panes: { files: 'Open editors and Project (left)', tools: 'Outline, Problems, Bound nodes, Find in files (right)' } },
-	{ id: 'profiler', key: 'profiler', title: 'Profiler', via: 'toggle', readOnly: true, description: 'Read-only: frame time and draw calls over time, recordings, and what draws most', aliases: ['performance', 'frame profiler', 'live profiler'], panes: { recordings: 'the recordings list (left)', details: 'the selected frame\'s details (right)' } },
-	{ id: 'stats', key: 'stats', title: 'Statistics', via: 'hosted', readOnly: true, description: 'Read-only: the scene budget (draw calls, triangles, textures, memory) against the device profile', aliases: ['stats', 'scene budget', 'scene statistics', 'budget'] },
-	{ id: 'assets', key: 'assets', title: 'Free assets', via: 'hosted', description: 'The free CC0 asset browser (Poly Haven, ambientCG): models, skies and materials to add', aliases: ['assets', 'asset browser', 'cc0 assets', 'free models'] },
-	{ id: 'preview', key: 'preview', title: 'Preview', via: 'hosted', description: 'A preview of the file selected in the Explorer (an image, model, sound or video); empty until a file is selected', aliases: ['file preview', 'image preview', 'model preview'] },
-	{ id: 'debugger', key: 'debugger', title: 'Debugger', via: 'debugger', description: 'The flow Debugger: breakpoints and the values flowing through nodes while the scene plays', aliases: ['flow debugger', 'debug'] },
-	{ id: 'chat', key: 'chat', title: 'Chat', via: 'chat', description: 'The session Chat: messages with the people in this session', aliases: ['session chat', 'messages'] },
-	{ id: 'assistant', key: 'chat', title: 'Assistant', via: 'chat', description: 'The in-app AI assistant (the Chat window\'s Assistant tab)', aliases: ['ai assistant', 'ai'] }
-];
+export const PANELS = /** @type {PanelDef[]} */ (aiPanels());
 
 /** id -> definition */
 export const PANEL_BY_ID = /** @type {Record<string, PanelDef>} */ (Object.fromEntries(PANELS.map((p) => [p.id, p])));
@@ -84,8 +71,7 @@ export const BLOCKED = [
 	{ id: 'account', title: 'Account', reason: 'sign-in and account', aliases: ['profile', 'edit profile', 'my account', 'profile menu', 'avatar menu', 'password'] },
 	{ id: 'consent', title: 'Consent', reason: 'consent and privacy', aliases: ['cookies', 'cookie consent', 'consent dialog'] },
 	{ id: 'privacy', title: 'Privacy', reason: 'consent and privacy', aliases: ['privacy settings', 'data and privacy'] },
-	{ id: 'publish', title: 'Publish / Export', reason: 'publishing', aliases: ['publish', 'publishing', 'export', 'publish export', 'export for 3d printing', 'export for ar', 'export 3d', 'publish your game'] },
-	{ id: 'moment', title: 'Share a moment', reason: 'publishing', aliases: ['share', 'share moment', 'moment', 'share as video'] },
+	{ id: 'moment', title: 'Share a moment', reason: 'sharing', aliases: ['share', 'share moment', 'moment', 'share as video'] },
 	{ id: 'connectedApps', title: 'Connected apps', reason: 'connected apps', aliases: ['connected app'] },
 	{ id: 'connectClaude', title: 'Connect AI', reason: 'connected apps', aliases: ['connect claude', 'connect ai app', 'connector', 'claude connector', 'ai app connector'] },
 	{ id: 'meshGen', title: 'Generate 3D', reason: 'connected apps', aliases: ['generate 3d model', 'mesh generator', 'meshy'] },
@@ -102,7 +88,7 @@ export const BLOCKED = [
 export const BLOCK_REASONS = /** @type {Record<string, string>} */ ({
 	'sign-in and account': 'signing in and the person\'s account stay theirs to open',
 	'consent and privacy': 'consent and privacy choices are the person\'s own',
-	publishing: 'publishing and export stay refused: they send the person\'s work out of the app, so the person opens them',
+	sharing: 'sharing a moment sends the person\'s work out of the app, and it opens only while they play, from their own Play bar (Publish / Export does open: its buttons stay the person\'s)',
 	'connected apps': 'connected apps (the connector itself, Generate 3D) are the person\'s own to open',
 	payment: 'payment is the person\'s own',
 	settings: 'the app\'s Settings stay the person\'s own (scene setup is Configure Scene, which opens)',

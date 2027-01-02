@@ -1,9 +1,10 @@
 {
-	"recordedAt": "2026-12-03T22:25:59.907Z",
+	"recordedAt": "2026-12-27T06:03:38.327Z",
 	"settings": {
 		"Theme": {
 			"rows": [
 				"Custom theme",
+				"Flashing lights",
 				"High contrast",
 				"Motion",
 				"Show captions",
@@ -302,7 +303,6 @@
 		"Pinch zoom": {
 			"rows": [
 				"Allow browser pinch zoom",
-				"Pen only draws",
 				"Pinch zoom",
 				"Trackpad gestures"
 			],
@@ -388,6 +388,8 @@
 				"Show axis and orientation chips (Separate tools)",
 				"Show helpers in Play",
 				"Show in edit",
+				"Show the centre dot",
+				"Show the exit button",
 				"Show touch controls",
 				"Wheel diagnostics"
 			],
@@ -406,6 +408,7 @@
 				"Show captions",
 				"Show everything",
 				"Show in edit",
+				"Show triangulation",
 				"Start and stop Play for me",
 				"Tool dock: show / hide (Node editor, Explorer, Animation, UV, Shader, HUD…)",
 				"UV editor: show / bring to front / hide"
@@ -415,17 +418,20 @@
 				"Accessibility",
 				"Touch controls",
 				"Shortcuts",
+				"Scene",
 				"Privacy"
 			]
 		},
 		"Look speed": {
 			"rows": [
+				"Fly mode: look with the mouse, W A S D and Q / E to move, wheel for speed (Enter or a click keeps the view, Esc goes back)",
 				"Look sensitivity",
 				"Look speed"
 			],
 			"sections": [
 				"Input",
-				"Touch controls"
+				"Touch controls",
+				"Shortcuts"
 			]
 		},
 		"Layout": {
@@ -440,6 +446,8 @@
 				"Project actions",
 				"Remember windows per screen setup",
 				"Show in edit",
+				"Show the centre dot",
+				"Show the exit button",
 				"Show touch controls",
 				"Sliders and values",
 				"Snapping",
@@ -464,6 +472,8 @@
 				"Layout",
 				"Look speed",
 				"Show in edit",
+				"Show the centre dot",
+				"Show the exit button",
 				"Show touch controls",
 				"Sliders and values",
 				"Snapping",
@@ -545,7 +555,7 @@
 		"Move (translate)": {
 			"rows": [
 				"Move (translate)",
-				"Move (translate) — in the viewport PiP"
+				"Move (translate): in the viewport PiP"
 			],
 			"sections": [
 				"Shortcuts"
@@ -563,8 +573,8 @@
 				"Rotate",
 				"Rotate now (in the UV editor)",
 				"Rotate now (vertices / edges / faces)",
-				"Rotate now — turns with the pointer",
-				"Rotate — in the viewport PiP",
+				"Rotate now: turns with the pointer",
+				"Rotate: in the viewport PiP",
 				"Theme",
 				"World grab snapping"
 			],
@@ -581,9 +591,9 @@
 				"Grab style",
 				"Phone selection toolbar",
 				"Pivot point",
-				"Resize now — scales with the pointer",
+				"Resize now: scales with the pointer",
 				"Scale",
-				"Scale — in the viewport PiP",
+				"Scale: in the viewport PiP",
 				"Theme",
 				"UI scale",
 				"World grab snapping"
@@ -595,9 +605,9 @@
 				"VR"
 			]
 		},
-		"Move (grab) — same as 1": {
+		"Move (grab): same as 1": {
 			"rows": [
-				"Move (grab) — same as 1"
+				"Move (grab): same as 1"
 			],
 			"sections": [
 				"Shortcuts"
@@ -740,9 +750,9 @@
 				"Shortcuts"
 			]
 		},
-		"Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits) — on a measurement, edit its points": {
+		"Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits). On a measurement, edit its points": {
 			"rows": [
-				"Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits) — on a measurement, edit its points"
+				"Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits). On a measurement, edit its points"
 			],
 			"sections": [
 				"Shortcuts"
@@ -846,6 +856,7 @@
 		},
 		"Save scene": {
 			"rows": [
+				"Ask before removing or replacing work",
 				"Autosave",
 				"Keep automatic checkpoints",
 				"Keep sent pictures in Explorer",
@@ -896,6 +907,7 @@
 			"rows": [
 				"Allow undocking on touch screens",
 				"Apply a look preset",
+				"Ask before removing or replacing work",
 				"Bake the lighting",
 				"Change the post effects",
 				"Change the scene lights",
@@ -904,6 +916,7 @@
 				"Customize buttons",
 				"Give tasks to my Assistant",
 				"Guide marks from Claude",
+				"Load official modules",
 				"Move my view",
 				"Nothing yet",
 				"Open and close my panels",
@@ -913,6 +926,7 @@
 				"See the controls in my open panels",
 				"Simplify mesh… (fewer triangles, one undo step)",
 				"Start and stop Play for me",
+				"Take back everything",
 				"Touch tools",
 				"Undo",
 				"Undock button"
@@ -920,6 +934,7 @@
 			"sections": [
 				"Interface",
 				"Shortcuts",
+				"AI",
 				"Privacy"
 			]
 		},
@@ -933,6 +948,7 @@
 				"Change this device’s preferences",
 				"Give tasks to my Assistant",
 				"Guide marks from Claude",
+				"Load official modules",
 				"Move my view",
 				"Nothing yet",
 				"Open and close my panels",
@@ -943,6 +959,7 @@
 				"Redo (alternative)",
 				"See the controls in my open panels",
 				"Start and stop Play for me",
+				"Take back everything",
 				"Touch tools"
 			],
 			"sections": [
@@ -1140,15 +1157,15 @@
 		"Add a node at the cursor (search)": {
 			"rows": [
 				"Add a node at the cursor (search)",
-				"Add a node at the cursor (search) — Space"
+				"Add a node at the cursor (search): Space"
 			],
 			"sections": [
 				"Shortcuts"
 			]
 		},
-		"Add a node at the cursor (search) — Space": {
+		"Add a node at the cursor (search): Space": {
 			"rows": [
-				"Add a node at the cursor (search) — Space"
+				"Add a node at the cursor (search): Space"
 			],
 			"sections": [
 				"Shortcuts"
@@ -1220,8 +1237,8 @@
 				"Group the selection",
 				"Grow the selection (faces)",
 				"Invert the selection (any mode)",
-				"Move now (in the UV editor) — the selection follows the pointer",
-				"Move now — the selection follows the pointer",
+				"Move now (in the UV editor): the selection follows the pointer",
+				"Move now: the selection follows the pointer",
 				"Mute / unmute the selection (a muted node does nothing)",
 				"Nudge the selection down",
 				"Nudge the selection down ×5",
@@ -1474,7 +1491,8 @@
 				"Placement preview",
 				"Show dimensions",
 				"Show grid",
-				"Show the simulation controls"
+				"Show the simulation controls",
+				"Show triangulation"
 			],
 			"sections": [
 				"Scene"
@@ -1675,6 +1693,7 @@
 				"Placement preview",
 				"Preview triangle budget",
 				"Show dimensions",
+				"Show triangulation",
 				"Simplify mesh… (fewer triangles, one undo step)",
 				"Snap angle",
 				"Texture threshold",
@@ -1777,6 +1796,7 @@
 				"Preview triangle budget",
 				"Shadow quality",
 				"Show dimensions",
+				"Vertex dot size",
 				"Water quality"
 			],
 			"sections": [
@@ -1790,6 +1810,8 @@
 				"Ping colour",
 				"Reset line colours",
 				"Selection outline colour",
+				"Show triangulation",
+				"Vertex dot size",
 				"Wireframe colour"
 			],
 			"sections": [
@@ -1892,10 +1914,12 @@
 		},
 		"Delete without asking": {
 			"rows": [
+				"Ask before removing or replacing work",
 				"Delete without asking"
 			],
 			"sections": [
-				"Explorer"
+				"Explorer",
+				"AI"
 			]
 		},
 		"Keep deleted files after a reload": {
@@ -2098,6 +2122,7 @@
 				"Show grid",
 				"Show the Made with ThePrototype badge",
 				"Show the simulation controls",
+				"Show triangulation",
 				"Simplify distant models",
 				"Sky image quality",
 				"Spatial voice",
@@ -2105,6 +2130,7 @@
 				"Stuck after",
 				"Sync animations",
 				"Use CDN for packs",
+				"Vertex dot size",
 				"Water quality",
 				"When opening another scene",
 				"Wireframe colour"
@@ -2167,11 +2193,13 @@
 		},
 		"Turning": {
 			"rows": [
+				"Let others caption my voice",
 				"Show my status",
 				"Turning"
 			],
 			"sections": [
 				"Interface",
+				"Accessibility",
 				"VR"
 			]
 		},
@@ -2268,10 +2296,12 @@
 		},
 		"Hold to open menu": {
 			"rows": [
+				"Hold on gizmo centre opens",
 				"Hold to open menu",
 				"One-handed"
 			],
 			"sections": [
+				"Controls",
 				"VR"
 			]
 		},
@@ -2409,10 +2439,12 @@
 		},
 		"My hand model": {
 			"rows": [
+				"Ask before spending my AI credits",
 				"My hand model"
 			],
 			"sections": [
-				"VR"
+				"VR",
+				"AI"
 			]
 		},
 		"Colocation": {
@@ -2521,6 +2553,7 @@
 		"Version": {
 			"rows": [
 				"Announce new versions",
+				"Ask before removing or replacing work",
 				"Auto checkpoints on large scenes",
 				"Automatic checkpoint every",
 				"Checkpoint storage",
@@ -2528,6 +2561,7 @@
 				"Keep automatic checkpoints",
 				"Keep versions per scene",
 				"LOD levels",
+				"Load official modules",
 				"Simplify distant models",
 				"Version"
 			],
@@ -2536,6 +2570,8 @@
 				"Scene",
 				"Explorer",
 				"Import",
+				"AI",
+				"Privacy",
 				"About & what’s new"
 			]
 		},
@@ -2544,6 +2580,7 @@
 				"Diagnostics",
 				"Error reports",
 				"Hide my IP",
+				"Panels you allowed",
 				"Usage counts",
 				"Wheel diagnostics"
 			],
@@ -2586,17 +2623,20 @@
 				"Allow text selection everywhere",
 				"Apply a look preset",
 				"Bake the lighting",
+				"Camera moves",
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
 				"Change this device’s preferences",
 				"Cinematic view on / off (bounced light and reflections)",
 				"Edit mesh wireframe colour",
+				"Flashing lights",
 				"Give tasks to my Assistant",
 				"Guide marks from Claude",
 				"Invert look Y",
 				"LOD levels",
 				"Light helper length",
+				"Load official modules",
 				"Move my view",
 				"Nothing yet",
 				"Open and close my panels",
@@ -2612,11 +2652,13 @@
 				"Simplify distant models",
 				"Sky image quality",
 				"Start and stop Play for me",
+				"Take back everything",
 				"Theme",
 				"Touch feedback"
 			],
 			"sections": [
 				"Interface",
+				"Accessibility",
 				"Controls",
 				"Input",
 				"Touch controls",
@@ -2624,6 +2666,7 @@
 				"Scene",
 				"Import",
 				"VR",
+				"AI",
 				"Privacy"
 			]
 		},
@@ -2632,6 +2675,7 @@
 				"Chat badge",
 				"Custom theme",
 				"Edit mesh wireframe colour",
+				"Flashing lights",
 				"Grid colour",
 				"High contrast",
 				"Motion",
@@ -2639,8 +2683,10 @@
 				"Reset line colours",
 				"Selection outline colour",
 				"Show captions",
+				"Show triangulation",
 				"Theme",
 				"UI scale",
+				"Vertex dot size",
 				"Wireframe colour",
 				"Your character"
 			],
@@ -2653,6 +2699,7 @@
 		"color": {
 			"rows": [
 				"Custom theme",
+				"Flashing lights",
 				"High contrast",
 				"Motion",
 				"Ping colour",
@@ -2672,6 +2719,7 @@
 		},
 		"contrast": {
 			"rows": [
+				"Flashing lights",
 				"High contrast",
 				"Motion",
 				"Show captions",
@@ -2699,6 +2747,7 @@
 				"Dock resizes the viewport",
 				"Editor tour",
 				"First-game quest",
+				"Frame in the visible area",
 				"Game sounds",
 				"Knocked-off idle",
 				"Lift the corner buttons above docked panels",
@@ -2725,6 +2774,7 @@
 				"Show the environment in the object list",
 				"Show tours automatically",
 				"Show viewport sidebar handles",
+				"Steps and hits",
 				"Theme",
 				"Toolbar always on top",
 				"Touch tools",
@@ -2741,7 +2791,8 @@
 		},
 		"sfx": {
 			"rows": [
-				"Game sounds"
+				"Game sounds",
+				"Steps and hits"
 			],
 			"sections": [
 				"Interface"
@@ -2753,7 +2804,8 @@
 				"Music",
 				"Ping sounds",
 				"Show captions",
-				"Spatial voice"
+				"Spatial voice",
+				"Steps and hits"
 			],
 			"sections": [
 				"Interface",
@@ -2765,7 +2817,8 @@
 		"volume": {
 			"rows": [
 				"Game sounds",
-				"Music"
+				"Music",
+				"Steps and hits"
 			],
 			"sections": [
 				"Interface",
@@ -2822,6 +2875,7 @@
 				"Show dimensions",
 				"Show grid",
 				"Show the simulation controls",
+				"Show triangulation",
 				"Simplify distant models",
 				"Sky image quality",
 				"Spatial voice",
@@ -2829,6 +2883,7 @@
 				"Sync animations",
 				"Texture threshold",
 				"Triangle threshold",
+				"Vertex dot size",
 				"Water quality",
 				"When opening another scene",
 				"Wireframe colour"
@@ -2857,6 +2912,7 @@
 			"rows": [
 				"Error reports",
 				"Hide my IP",
+				"Panels you allowed",
 				"Usage counts"
 			],
 			"sections": [
@@ -2869,6 +2925,7 @@
 				"Double-click to open notes",
 				"Gizmo style",
 				"Handle size",
+				"Hold on gizmo centre opens",
 				"Pen only draws",
 				"Pinch zoom",
 				"Reverse trackpad pan",
@@ -2889,6 +2946,7 @@
 				"Double-click to open notes",
 				"Gizmo style",
 				"Handle size",
+				"Hold on gizmo centre opens",
 				"Pen only draws",
 				"Pinch zoom",
 				"Reverse trackpad pan",
@@ -2949,6 +3007,8 @@
 				"Node editor mouse",
 				"Node editor opens",
 				"Show in edit",
+				"Show the centre dot",
+				"Show the exit button",
 				"Show touch controls",
 				"Sliders and values",
 				"Snapping",
@@ -3043,10 +3103,12 @@
 				"Automatic checkpoint every",
 				"Autosave",
 				"Checkpoint storage",
+				"Export settings",
 				"Keep automatic checkpoints"
 			],
 			"sections": [
-				"Scene"
+				"Scene",
+				"Account"
 			]
 		},
 		"recovery": {
@@ -3064,6 +3126,7 @@
 				"Autosave",
 				"Error reports",
 				"Hide my IP",
+				"Panels you allowed",
 				"Usage counts"
 			],
 			"sections": [
@@ -3129,8 +3192,8 @@
 				"Rotate",
 				"Rotate now (in the UV editor)",
 				"Rotate now (vertices / edges / faces)",
-				"Rotate now — turns with the pointer",
-				"Rotate — in the viewport PiP",
+				"Rotate now: turns with the pointer",
+				"Rotate: in the viewport PiP",
 				"Theme",
 				"World grab snapping"
 			],
@@ -3236,9 +3299,11 @@
 			"rows": [
 				"Apply changes",
 				"Cached downloads",
+				"Files added to a scene:",
 				"Let AI agents join as guests",
 				"Limit floods from peers",
 				"Locks",
+				"My files in a scene:",
 				"Require approval to join",
 				"Session size",
 				"Show where AI agents look",
@@ -3255,20 +3320,25 @@
 			"rows": [
 				"Error reports",
 				"Hide my IP",
+				"Panels you allowed",
+				"Transcribe for the session",
 				"Usage counts"
 			],
 			"sections": [
+				"Accessibility",
 				"Privacy"
 			]
 		},
 		"nat": {
 			"rows": [
 				"Redo (alternative)",
-				"Reverse trackpad pan"
+				"Reverse trackpad pan",
+				"Unwrap new meshes"
 			],
 			"sections": [
 				"Controls",
-				"Shortcuts"
+				"Shortcuts",
+				"AI"
 			]
 		},
 		"release": {
@@ -3294,6 +3364,7 @@
 				"Diagnostics",
 				"Error reports",
 				"Hide my IP",
+				"Panels you allowed",
 				"Show helpers in Play",
 				"Toggle a debugger breakpoint on the selected nodes (Play pauses when an event reaches them)",
 				"Usage counts",
@@ -3321,10 +3392,24 @@
 		},
 		"llm": {
 			"rows": [
+				"Always show details line",
+				"Ask before an AI sees my reference pictures",
+				"Ask before removing or replacing work",
+				"Ask before spending my AI credits",
+				"Back to Ask everywhere",
 				"Blender and other 3D tools",
+				"Bypass everything",
+				"Camera moves",
 				"Coding agents",
+				"Every AI",
 				"Keep sent pictures in Explorer",
+				"Meshes guests may generate, per session",
+				"Never at any level",
+				"Pace",
 				"Rigging and animation services",
+				"Set per connected app",
+				"Show a badge while Bypass is on",
+				"Unwrap new meshes",
 				"Voice typing",
 				"Your own GPU box"
 			],
@@ -3345,6 +3430,7 @@
 				"Give tasks to my Assistant",
 				"Guide marks from Claude",
 				"Let AI agents join as guests",
+				"Load official modules",
 				"Move my view",
 				"Nothing yet",
 				"Open and close my panels",
@@ -3353,6 +3439,7 @@
 				"Press my Undo and Redo",
 				"See the controls in my open panels",
 				"Start and stop Play for me",
+				"Take back everything",
 				"Voice typing"
 			],
 			"sections": [
@@ -3372,23 +3459,39 @@
 		},
 		"model": {
 			"rows": [
+				"Always show details line",
+				"Ask before an AI sees my reference pictures",
+				"Ask before removing or replacing work",
+				"Ask before spending my AI credits",
+				"Back to Ask everywhere",
 				"Blender and other 3D tools",
+				"Bypass everything",
+				"Camera moves",
 				"Coding agents",
 				"Distant scatter",
+				"Every AI",
 				"Keep sent pictures in Explorer",
+				"Meshes guests may generate, per session",
 				"My hand model",
+				"Never at any level",
 				"Optimize big models automatically",
+				"Pace",
 				"Peer hands",
 				"Pen only draws",
 				"Placement preview",
 				"Preview triangle budget",
 				"Rigging and animation services",
+				"Set per connected app",
+				"Show a badge while Bypass is on",
 				"Simplify distant models",
+				"Transcribe for the session",
 				"Triangle threshold",
+				"Unwrap new meshes",
 				"Voice typing",
 				"Your own GPU box"
 			],
 			"sections": [
+				"Accessibility",
 				"Controls",
 				"Scene",
 				"Import",
@@ -3448,12 +3551,13 @@
 				"Dock resizes the viewport",
 				"Editor tour",
 				"First-game quest",
+				"Frame in the visible area",
 				"Game sounds",
 				"Gizmo style",
 				"Knocked-off idle",
 				"Lift the corner buttons above docked panels",
 				"Lift the toolbar above docked panels",
-				"Move focus to the next region — top bar, panels, toolbar, viewport (Shift+F6: back)",
+				"Move focus to the next region: top bar, panels, toolbar, viewport (Shift+F6: back)",
 				"Music",
 				"Object search in the right-click menu",
 				"Offer Enter VR in a headset browser",
@@ -3476,12 +3580,14 @@
 				"Show the environment in the object list",
 				"Show tours automatically",
 				"Show viewport sidebar handles",
+				"Steps and hits",
 				"Theme",
 				"Toolbar always on top",
 				"Touch tools",
 				"UI scale",
 				"Undock button",
 				"VR welcome tour",
+				"Vertex dot size",
 				"Welcome card on start",
 				"Window positions",
 				"Workspace layouts",
@@ -3491,7 +3597,8 @@
 				"Interface",
 				"Accessibility",
 				"Controls",
-				"Shortcuts"
+				"Shortcuts",
+				"Scene"
 			]
 		},
 		"menu": {
@@ -3503,6 +3610,7 @@
 				"Announce new versions",
 				"Auto quality",
 				"Button hints",
+				"Caption engine",
 				"Chat badge",
 				"Custom theme",
 				"Customize buttons",
@@ -3511,7 +3619,9 @@
 				"Dock resizes the viewport",
 				"Editor tour",
 				"First-game quest",
+				"Frame in the visible area",
 				"Game sounds",
+				"Hold on gizmo centre opens",
 				"Hold to open menu",
 				"Knocked-off idle",
 				"Lift the corner buttons above docked panels",
@@ -3544,6 +3654,7 @@
 				"Show the environment in the object list",
 				"Show tours automatically",
 				"Show viewport sidebar handles",
+				"Steps and hits",
 				"Theme",
 				"Toolbar always on top",
 				"Touch tools",
@@ -3572,9 +3683,11 @@
 				"Allow browser pinch zoom",
 				"Double-click to open notes",
 				"Editor tour",
+				"Fly mode: look with the mouse, W A S D and Q / E to move, wheel for speed (Enter or a click keeps the view, Esc goes back)",
 				"Fly with WASD",
 				"Gizmo style",
 				"Handle size",
+				"Hold on gizmo centre opens",
 				"Look sensitivity",
 				"Node editor mouse",
 				"Pen only draws",
@@ -3598,7 +3711,7 @@
 		"keyboard": {
 			"rows": [
 				"Add a node at the cursor (search)",
-				"Add a node at the cursor (search) — Space",
+				"Add a node at the cursor (search): Space",
 				"Add a note around the selection (a frame)",
 				"Add a note at the cursor",
 				"Add object at the cursor (enable in Settings)",
@@ -3617,7 +3730,7 @@
 				"Bridge (faces)",
 				"Cinematic view on / off (bounced light and reflections)",
 				"Collapse / expand the selected nodes",
-				"Command palette — search every command and setting",
+				"Command palette: search every command and setting",
 				"Connect two corners of a face (vertices)",
 				"Copy the selection",
 				"Cut the selection",
@@ -3644,7 +3757,7 @@
 				"Edit points: pick every point",
 				"Edit points: split the path at the picked point",
 				"Editor tour",
-				"Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits) — on a measurement, edit its points",
+				"Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits). On a measurement, edit its points",
 				"Enter the selected group / leave the one you are in / else search for a node to add (wired from the selected node)",
 				"Explorer: show / bring to front / hide",
 				"Export for 3D print or AR… (STL, 3MF, USDZ)",
@@ -3655,9 +3768,10 @@
 				"Fly direction",
 				"Fly direction: switch between Level and Where I look",
 				"Fly down / up",
+				"Fly mode: look with the mouse, W A S D and Q / E to move, wheel for speed (Enter or a click keeps the view, Esc goes back)",
 				"Fly the camera (horizontal)",
 				"Fly with WASD",
-				"Focus mode — maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
+				"Focus mode: maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
 				"Focus selected object",
 				"Frame all nodes",
 				"Frame all nodes (Home)",
@@ -3669,6 +3783,7 @@
 				"HUD editor: show / bring to front / hide",
 				"Handle size",
 				"Hold and drag to pan, whatever the tool (no middle button needed)",
+				"Hold on gizmo centre opens",
 				"Hold while moving: snap the nearest corner onto a corner or edge middle",
 				"Invert the selection (any mode)",
 				"Keyboard cheat sheet (every scope; the focused one first)",
@@ -3686,13 +3801,13 @@
 				"Lock to Z while Move / Rotate / Resize now runs (again with another axis = that plane; again on the same = off)",
 				"Loop cut (faces)",
 				"Loop select (faces: again = perpendicular; edges: the chain)",
-				"Move (grab) — same as 1",
+				"Move (grab): same as 1",
 				"Move (translate)",
-				"Move (translate) — in the viewport PiP",
-				"Move focus to the next region — top bar, panels, toolbar, viewport (Shift+F6: back)",
-				"Move now (in the UV editor) — the selection follows the pointer",
-				"Move now — the picked vertices / edges / faces follow the pointer",
-				"Move now — the selection follows the pointer",
+				"Move (translate): in the viewport PiP",
+				"Move focus to the next region: top bar, panels, toolbar, viewport (Shift+F6: back)",
+				"Move now (in the UV editor): the selection follows the pointer",
+				"Move now: the picked vertices / edges / faces follow the pointer",
+				"Move now: the selection follows the pointer",
 				"Mute / unmute the selection (a muted node does nothing)",
 				"Next element mode (Vertices - Edges - Faces)",
 				"Node editor: show / bring to front / hide",
@@ -3713,7 +3828,7 @@
 				"Pen: remove the last point",
 				"Pinch zoom",
 				"Play / Enter VR·AR (right-click the play button for modes)",
-				"Play here — start from the editor camera",
+				"Play here: start from the editor camera",
 				"Previous element mode",
 				"Push to talk while the mic toggle is off",
 				"Race: back on the road",
@@ -3728,18 +3843,18 @@
 				"Redo (alternative)",
 				"Resize now (in the UV editor)",
 				"Resize now (vertices / edges / faces)",
-				"Resize now — scales with the pointer",
+				"Resize now: scales with the pointer",
 				"Reverse trackpad pan",
 				"Right sidebar: show / hide",
 				"Rotate",
 				"Rotate now (in the UV editor)",
 				"Rotate now (vertices / edges / faces)",
-				"Rotate now — turns with the pointer",
-				"Rotate — in the viewport PiP",
+				"Rotate now: turns with the pointer",
+				"Rotate: in the viewport PiP",
 				"Save checkpoint…",
 				"Save scene",
 				"Scale",
-				"Scale — in the viewport PiP",
+				"Scale: in the viewport PiP",
 				"Select all (any mode)",
 				"Select all nodes",
 				"Select all objects",
@@ -3834,11 +3949,13 @@
 				"Show dimensions",
 				"Show grid",
 				"Show the simulation controls",
+				"Show triangulation",
 				"Simplify distant models",
 				"Sky image quality",
 				"Spatial voice",
 				"Stuck after",
 				"Sync animations",
+				"Vertex dot size",
 				"Water quality",
 				"When opening another scene",
 				"Wireframe colour"
@@ -3872,14 +3989,17 @@
 		},
 		"files": {
 			"rows": [
+				"Ask before removing or replacing work",
 				"Cache size limit",
 				"Cached downloads",
 				"Delete without asking",
 				"Deleted files log",
 				"Download shared files automatically",
+				"Files added to a scene:",
 				"Keep a recycle bin",
 				"Keep deleted files after a reload",
 				"Keep versions per scene",
+				"My files in a scene:",
 				"Offer to merge unsaved work on connect",
 				"Save name",
 				"Storage used",
@@ -3889,7 +4009,9 @@
 			],
 			"sections": [
 				"Explorer",
-				"Storage"
+				"Storage",
+				"AI",
+				"Connection"
 			]
 		},
 		"library": {
@@ -3933,10 +4055,12 @@
 				"Show others as classic heads",
 				"Sky image quality",
 				"Start and stop Play for me",
+				"Transcribe for the session",
 				"Water quality"
 			],
 			"sections": [
 				"Interface",
+				"Accessibility",
 				"Scene",
 				"Export",
 				"VR",
@@ -3989,26 +4113,42 @@
 		"assistant": {
 			"rows": [
 				"AI assistant",
+				"Always show details line",
 				"Apply a look preset",
+				"Ask before an AI sees my reference pictures",
+				"Ask before removing or replacing work",
+				"Ask before spending my AI credits",
+				"Back to Ask everywhere",
 				"Bake the lighting",
 				"Blender and other 3D tools",
+				"Bypass everything",
+				"Camera moves",
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
 				"Change this device’s preferences",
 				"Coding agents",
+				"Every AI",
 				"Give tasks to my Assistant",
 				"Guide marks from Claude",
 				"Keep sent pictures in Explorer",
+				"Load official modules",
+				"Meshes guests may generate, per session",
 				"Move my view",
+				"Never at any level",
 				"Nothing yet",
 				"Open and close my panels",
 				"Open code for me",
+				"Pace",
 				"Press game buttons for me",
 				"Press my Undo and Redo",
 				"Rigging and animation services",
 				"See the controls in my open panels",
+				"Set per connected app",
+				"Show a badge while Bypass is on",
 				"Start and stop Play for me",
+				"Take back everything",
+				"Unwrap new meshes",
 				"Voice typing",
 				"Your own GPU box"
 			],
@@ -4024,10 +4164,12 @@
 				"Colocation",
 				"Compress textures (KTX2)",
 				"Diagnostics",
+				"Files added to a scene:",
 				"Keep a recycle bin",
 				"Let AI agents join as guests",
 				"Limit floods from peers",
 				"Locks",
+				"My files in a scene:",
 				"Peer hands",
 				"People leaving",
 				"Ping colour",
@@ -4053,17 +4195,24 @@
 		},
 		"server": {
 			"rows": [
+				"Always show details line",
 				"Apply changes",
+				"Caption engine",
+				"Files added to a scene:",
 				"Hide my IP",
 				"Let AI agents join as guests",
 				"Limit floods from peers",
 				"Locks",
+				"My files in a scene:",
 				"Require approval to join",
 				"Session size",
 				"Show where AI agents look",
-				"Signaling server"
+				"Signaling server",
+				"Spoken language"
 			],
 			"sections": [
+				"Accessibility",
+				"AI",
 				"Connection",
 				"Privacy"
 			]
@@ -4072,10 +4221,12 @@
 			"rows": [
 				"Apply changes",
 				"Coding agents",
+				"Files added to a scene:",
 				"First-game quest",
 				"Let AI agents join as guests",
 				"Limit floods from peers",
 				"Locks",
+				"My files in a scene:",
 				"Require approval to join",
 				"Session size",
 				"Show where AI agents look",
@@ -4091,10 +4242,12 @@
 			"rows": [
 				"Apply changes",
 				"Colocation",
+				"Files added to a scene:",
 				"Ghost hands",
 				"Let AI agents join as guests",
 				"Limit floods from peers",
 				"Locks",
+				"My files in a scene:",
 				"Require approval to join",
 				"Session size",
 				"Show others as classic heads",
@@ -4111,6 +4264,7 @@
 			"rows": [
 				"Apply a look preset",
 				"Apply changes",
+				"Back to Ask everywhere",
 				"Bake the lighting",
 				"Change the post effects",
 				"Change the scene lights",
@@ -4118,13 +4272,18 @@
 				"Change this device’s preferences",
 				"Clear saved session",
 				"Diagnostics",
+				"Files added to a scene:",
 				"Give tasks to my Assistant",
 				"Guide marks from Claude",
 				"Hide my IP",
 				"Let AI agents join as guests",
+				"Let others caption my voice",
 				"Limit floods from peers",
+				"Load official modules",
 				"Locks",
+				"Meshes guests may generate, per session",
 				"Move my view",
+				"My files in a scene:",
 				"Nothing yet",
 				"Open and close my panels",
 				"Open code for me",
@@ -4137,14 +4296,18 @@
 				"Show where AI agents look",
 				"Signaling server",
 				"Start and stop Play for me",
+				"Take back everything",
+				"Transcribe for the session",
 				"When several libraries are open",
 				"When you add files during a session",
 				"Who can unshare a file"
 			],
 			"sections": [
 				"Interface",
+				"Accessibility",
 				"Explorer",
 				"Save options",
+				"AI",
 				"Connection",
 				"Privacy",
 				"About & what’s new"
@@ -4153,12 +4316,13 @@
 		"keys": {
 			"rows": [
 				"Add a node at the cursor (search)",
-				"Add a node at the cursor (search) — Space",
+				"Add a node at the cursor (search): Space",
 				"Add a note around the selection (a frame)",
 				"Add a note at the cursor",
 				"Add object at the cursor (enable in Settings)",
 				"Align the selection into a column (left edges)",
 				"Align the selection into a row (top edges)",
+				"Always show details line",
 				"Animation: show / bring to front / hide",
 				"Arm Bisect (faces): two clicks draw the plane, Enter cuts",
 				"Arm Extrude (faces)",
@@ -4172,7 +4336,7 @@
 				"Change this device’s preferences",
 				"Cinematic view on / off (bounced light and reflections)",
 				"Collapse / expand the selected nodes",
-				"Command palette — search every command and setting",
+				"Command palette: search every command and setting",
 				"Connect two corners of a face (vertices)",
 				"Copy the selection",
 				"Cut the selection",
@@ -4197,10 +4361,11 @@
 				"Edit points: nudge up (Shift = 10x)",
 				"Edit points: pick every point",
 				"Edit points: split the path at the picked point",
-				"Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits) — on a measurement, edit its points",
+				"Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits). On a measurement, edit its points",
 				"Enter the selected group / leave the one you are in / else search for a node to add (wired from the selected node)",
 				"Explorer: show / bring to front / hide",
 				"Export for 3D print or AR… (STL, 3MF, USDZ)",
+				"Export settings",
 				"Fix overlaps and crossings, keeping the layout",
 				"Flip normals (faces); fill the hole (edges)",
 				"Flow code: open it in the Code window",
@@ -4208,9 +4373,10 @@
 				"Fly direction",
 				"Fly direction: switch between Level and Where I look",
 				"Fly down / up",
+				"Fly mode: look with the mouse, W A S D and Q / E to move, wheel for speed (Enter or a click keeps the view, Esc goes back)",
 				"Fly the camera (horizontal)",
 				"Fly with WASD",
-				"Focus mode — maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
+				"Focus mode: maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
 				"Focus selected object",
 				"Frame all nodes",
 				"Frame all nodes (Home)",
@@ -4237,13 +4403,13 @@
 				"Lock to Z while Move / Rotate / Resize now runs (again with another axis = that plane; again on the same = off)",
 				"Loop cut (faces)",
 				"Loop select (faces: again = perpendicular; edges: the chain)",
-				"Move (grab) — same as 1",
+				"Move (grab): same as 1",
 				"Move (translate)",
-				"Move (translate) — in the viewport PiP",
-				"Move focus to the next region — top bar, panels, toolbar, viewport (Shift+F6: back)",
-				"Move now (in the UV editor) — the selection follows the pointer",
-				"Move now — the picked vertices / edges / faces follow the pointer",
-				"Move now — the selection follows the pointer",
+				"Move (translate): in the viewport PiP",
+				"Move focus to the next region: top bar, panels, toolbar, viewport (Shift+F6: back)",
+				"Move now (in the UV editor): the selection follows the pointer",
+				"Move now: the picked vertices / edges / faces follow the pointer",
+				"Move now: the selection follows the pointer",
 				"Mute / unmute the selection (a muted node does nothing)",
 				"Next element mode (Vertices - Edges - Faces)",
 				"Node editor: show / bring to front / hide",
@@ -4262,7 +4428,7 @@
 				"Pen: finish the open path",
 				"Pen: remove the last point",
 				"Play / Enter VR·AR (right-click the play button for modes)",
-				"Play here — start from the editor camera",
+				"Play here: start from the editor camera",
 				"Previous element mode",
 				"Push to talk while the mic toggle is off",
 				"Race: back on the road",
@@ -4277,17 +4443,17 @@
 				"Redo (alternative)",
 				"Resize now (in the UV editor)",
 				"Resize now (vertices / edges / faces)",
-				"Resize now — scales with the pointer",
+				"Resize now: scales with the pointer",
 				"Right sidebar: show / hide",
 				"Rotate",
 				"Rotate now (in the UV editor)",
 				"Rotate now (vertices / edges / faces)",
-				"Rotate now — turns with the pointer",
-				"Rotate — in the viewport PiP",
+				"Rotate now: turns with the pointer",
+				"Rotate: in the viewport PiP",
 				"Save checkpoint…",
 				"Save scene",
 				"Scale",
-				"Scale — in the viewport PiP",
+				"Scale: in the viewport PiP",
 				"Select all (any mode)",
 				"Select all nodes",
 				"Select all objects",
@@ -4317,13 +4483,15 @@
 			],
 			"sections": [
 				"Shortcuts",
-				"Privacy"
+				"AI",
+				"Privacy",
+				"Account"
 			]
 		},
 		"hotkey": {
 			"rows": [
 				"Add a node at the cursor (search)",
-				"Add a node at the cursor (search) — Space",
+				"Add a node at the cursor (search): Space",
 				"Add a note around the selection (a frame)",
 				"Add a note at the cursor",
 				"Add object at the cursor (enable in Settings)",
@@ -4341,7 +4509,7 @@
 				"Bridge (faces)",
 				"Cinematic view on / off (bounced light and reflections)",
 				"Collapse / expand the selected nodes",
-				"Command palette — search every command and setting",
+				"Command palette: search every command and setting",
 				"Connect two corners of a face (vertices)",
 				"Copy the selection",
 				"Cut the selection",
@@ -4366,7 +4534,7 @@
 				"Edit points: nudge up (Shift = 10x)",
 				"Edit points: pick every point",
 				"Edit points: split the path at the picked point",
-				"Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits) — on a measurement, edit its points",
+				"Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits). On a measurement, edit its points",
 				"Enter the selected group / leave the one you are in / else search for a node to add (wired from the selected node)",
 				"Explorer: show / bring to front / hide",
 				"Export for 3D print or AR… (STL, 3MF, USDZ)",
@@ -4377,9 +4545,10 @@
 				"Fly direction",
 				"Fly direction: switch between Level and Where I look",
 				"Fly down / up",
+				"Fly mode: look with the mouse, W A S D and Q / E to move, wheel for speed (Enter or a click keeps the view, Esc goes back)",
 				"Fly the camera (horizontal)",
 				"Fly with WASD",
-				"Focus mode — maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
+				"Focus mode: maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
 				"Focus selected object",
 				"Frame all nodes",
 				"Frame all nodes (Home)",
@@ -4406,13 +4575,13 @@
 				"Lock to Z while Move / Rotate / Resize now runs (again with another axis = that plane; again on the same = off)",
 				"Loop cut (faces)",
 				"Loop select (faces: again = perpendicular; edges: the chain)",
-				"Move (grab) — same as 1",
+				"Move (grab): same as 1",
 				"Move (translate)",
-				"Move (translate) — in the viewport PiP",
-				"Move focus to the next region — top bar, panels, toolbar, viewport (Shift+F6: back)",
-				"Move now (in the UV editor) — the selection follows the pointer",
-				"Move now — the picked vertices / edges / faces follow the pointer",
-				"Move now — the selection follows the pointer",
+				"Move (translate): in the viewport PiP",
+				"Move focus to the next region: top bar, panels, toolbar, viewport (Shift+F6: back)",
+				"Move now (in the UV editor): the selection follows the pointer",
+				"Move now: the picked vertices / edges / faces follow the pointer",
+				"Move now: the selection follows the pointer",
 				"Mute / unmute the selection (a muted node does nothing)",
 				"Next element mode (Vertices - Edges - Faces)",
 				"Node editor: show / bring to front / hide",
@@ -4431,7 +4600,7 @@
 				"Pen: finish the open path",
 				"Pen: remove the last point",
 				"Play / Enter VR·AR (right-click the play button for modes)",
-				"Play here — start from the editor camera",
+				"Play here: start from the editor camera",
 				"Previous element mode",
 				"Push to talk while the mic toggle is off",
 				"Race: back on the road",
@@ -4446,17 +4615,17 @@
 				"Redo (alternative)",
 				"Resize now (in the UV editor)",
 				"Resize now (vertices / edges / faces)",
-				"Resize now — scales with the pointer",
+				"Resize now: scales with the pointer",
 				"Right sidebar: show / hide",
 				"Rotate",
 				"Rotate now (in the UV editor)",
 				"Rotate now (vertices / edges / faces)",
-				"Rotate now — turns with the pointer",
-				"Rotate — in the viewport PiP",
+				"Rotate now: turns with the pointer",
+				"Rotate: in the viewport PiP",
 				"Save checkpoint…",
 				"Save scene",
 				"Scale",
-				"Scale — in the viewport PiP",
+				"Scale: in the viewport PiP",
 				"Select all (any mode)",
 				"Select all nodes",
 				"Select all objects",
@@ -4491,7 +4660,7 @@
 		"binding": {
 			"rows": [
 				"Add a node at the cursor (search)",
-				"Add a node at the cursor (search) — Space",
+				"Add a node at the cursor (search): Space",
 				"Add a note around the selection (a frame)",
 				"Add a note at the cursor",
 				"Add object at the cursor (enable in Settings)",
@@ -4509,7 +4678,7 @@
 				"Bridge (faces)",
 				"Cinematic view on / off (bounced light and reflections)",
 				"Collapse / expand the selected nodes",
-				"Command palette — search every command and setting",
+				"Command palette: search every command and setting",
 				"Connect two corners of a face (vertices)",
 				"Copy the selection",
 				"Cut the selection",
@@ -4534,7 +4703,7 @@
 				"Edit points: nudge up (Shift = 10x)",
 				"Edit points: pick every point",
 				"Edit points: split the path at the picked point",
-				"Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits) — on a measurement, edit its points",
+				"Enter mesh edit mode (inside it Tab cycles Vertices/Edges/Faces; Esc exits). On a measurement, edit its points",
 				"Enter the selected group / leave the one you are in / else search for a node to add (wired from the selected node)",
 				"Explorer: show / bring to front / hide",
 				"Export for 3D print or AR… (STL, 3MF, USDZ)",
@@ -4545,9 +4714,10 @@
 				"Fly direction",
 				"Fly direction: switch between Level and Where I look",
 				"Fly down / up",
+				"Fly mode: look with the mouse, W A S D and Q / E to move, wheel for speed (Enter or a click keeps the view, Esc goes back)",
 				"Fly the camera (horizontal)",
 				"Fly with WASD",
-				"Focus mode — maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
+				"Focus mode: maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
 				"Focus selected object",
 				"Frame all nodes",
 				"Frame all nodes (Home)",
@@ -4574,13 +4744,13 @@
 				"Lock to Z while Move / Rotate / Resize now runs (again with another axis = that plane; again on the same = off)",
 				"Loop cut (faces)",
 				"Loop select (faces: again = perpendicular; edges: the chain)",
-				"Move (grab) — same as 1",
+				"Move (grab): same as 1",
 				"Move (translate)",
-				"Move (translate) — in the viewport PiP",
-				"Move focus to the next region — top bar, panels, toolbar, viewport (Shift+F6: back)",
-				"Move now (in the UV editor) — the selection follows the pointer",
-				"Move now — the picked vertices / edges / faces follow the pointer",
-				"Move now — the selection follows the pointer",
+				"Move (translate): in the viewport PiP",
+				"Move focus to the next region: top bar, panels, toolbar, viewport (Shift+F6: back)",
+				"Move now (in the UV editor): the selection follows the pointer",
+				"Move now: the picked vertices / edges / faces follow the pointer",
+				"Move now: the selection follows the pointer",
 				"Mute / unmute the selection (a muted node does nothing)",
 				"Next element mode (Vertices - Edges - Faces)",
 				"Node editor mouse",
@@ -4600,7 +4770,7 @@
 				"Pen: finish the open path",
 				"Pen: remove the last point",
 				"Play / Enter VR·AR (right-click the play button for modes)",
-				"Play here — start from the editor camera",
+				"Play here: start from the editor camera",
 				"Previous element mode",
 				"Push to talk while the mic toggle is off",
 				"Race: back on the road",
@@ -4615,17 +4785,17 @@
 				"Redo (alternative)",
 				"Resize now (in the UV editor)",
 				"Resize now (vertices / edges / faces)",
-				"Resize now — scales with the pointer",
+				"Resize now: scales with the pointer",
 				"Right sidebar: show / hide",
 				"Rotate",
 				"Rotate now (in the UV editor)",
 				"Rotate now (vertices / edges / faces)",
-				"Rotate now — turns with the pointer",
-				"Rotate — in the viewport PiP",
+				"Rotate now: turns with the pointer",
+				"Rotate: in the viewport PiP",
 				"Save checkpoint…",
 				"Save scene",
 				"Scale",
-				"Scale — in the viewport PiP",
+				"Scale: in the viewport PiP",
 				"Select all (any mode)",
 				"Select all nodes",
 				"Select all objects",
@@ -4662,6 +4832,7 @@
 		"version": {
 			"rows": [
 				"Announce new versions",
+				"Ask before removing or replacing work",
 				"Auto checkpoints on large scenes",
 				"Automatic checkpoint every",
 				"Checkpoint storage",
@@ -4669,6 +4840,7 @@
 				"Keep automatic checkpoints",
 				"Keep versions per scene",
 				"LOD levels",
+				"Load official modules",
 				"Simplify distant models",
 				"Version"
 			],
@@ -4677,6 +4849,8 @@
 				"Scene",
 				"Explorer",
 				"Import",
+				"AI",
+				"Privacy",
 				"About & what’s new"
 			]
 		},
@@ -4692,18 +4866,23 @@
 				"Give tasks to my Assistant",
 				"Guide marks from Claude",
 				"Hide my IP",
+				"Let others caption my voice",
+				"Load official modules",
 				"Move my view",
 				"Nothing yet",
 				"Open and close my panels",
 				"Open code for me",
+				"Panels you allowed",
 				"Press game buttons for me",
 				"Press my Undo and Redo",
 				"Recording the last 10 s",
 				"See the controls in my open panels",
 				"Start and stop Play for me",
+				"Take back everything",
 				"Usage counts"
 			],
 			"sections": [
+				"Accessibility",
 				"Privacy"
 			]
 		},
@@ -4731,6 +4910,7 @@
 				"Editor tour",
 				"First-game quest",
 				"Offer Enter VR in a headset browser",
+				"Pace",
 				"Reset tips",
 				"Reset tours",
 				"Show everything",
@@ -4738,7 +4918,8 @@
 				"VR welcome tour"
 			],
 			"sections": [
-				"Interface"
+				"Interface",
+				"AI"
 			]
 		},
 		"welcome": {
@@ -4822,9 +5003,11 @@
 			"rows": [
 				"Colocation",
 				"Download shared files automatically",
+				"Files added to a scene:",
 				"LOD 1 keeps",
 				"LOD 2 keeps",
 				"LOD 3 keeps",
+				"My files in a scene:",
 				"My hand model",
 				"Offer to merge unsaved work on connect",
 				"Ping colour",
@@ -4840,11 +5023,13 @@
 				"Explorer",
 				"Import",
 				"VR",
+				"Connection",
 				"Privacy"
 			]
 		},
 		"delete": {
 			"rows": [
+				"Ask before removing or replacing work",
 				"Clear saved session",
 				"Delete selection (Backspace)",
 				"Delete selection (a group asks first)",
@@ -4861,6 +5046,7 @@
 			"sections": [
 				"Shortcuts",
 				"Explorer",
+				"AI",
 				"About & what’s new"
 			]
 		},
@@ -4868,6 +5054,7 @@
 			"rows": [
 				"Custom theme",
 				"Export for 3D print or AR… (STL, 3MF, USDZ)",
+				"Export settings",
 				"Include VR button",
 				"Optimize for",
 				"Project actions",
@@ -4880,12 +5067,14 @@
 			"sections": [
 				"Interface",
 				"Shortcuts",
-				"Export"
+				"Export",
+				"Account"
 			]
 		},
 		"theme": {
 			"rows": [
 				"Custom theme",
+				"Flashing lights",
 				"High contrast",
 				"Motion",
 				"Show captions",
@@ -4900,7 +5089,6 @@
 		"pinch": {
 			"rows": [
 				"Allow browser pinch zoom",
-				"Pen only draws",
 				"Pinch zoom",
 				"Trackpad gestures"
 			],
@@ -4912,10 +5100,10 @@
 			"rows": [
 				"Allow browser pinch zoom",
 				"Both grips scale the world",
+				"Flashing lights",
 				"High contrast",
 				"Motion",
 				"Node editor opens",
-				"Pen only draws",
 				"Pinch zoom",
 				"Show captions",
 				"Trackpad gestures",
@@ -4945,6 +5133,7 @@
 				"Dock resizes the viewport",
 				"Explorer: show / bring to front / hide",
 				"Flow code: open it in the Code window",
+				"Frame in the visible area",
 				"Give tasks to my Assistant",
 				"Guide marks from Claude",
 				"HUD editor: show / bring to front / hide",
@@ -4953,7 +5142,8 @@
 				"Left sidebar: show / hide",
 				"Lift the corner buttons above docked panels",
 				"Lift the toolbar above docked panels",
-				"Move focus to the next region — top bar, panels, toolbar, viewport (Shift+F6: back)",
+				"Load official modules",
+				"Move focus to the next region: top bar, panels, toolbar, viewport (Shift+F6: back)",
 				"Move my view",
 				"Node editor mouse",
 				"Node editor opens",
@@ -4963,7 +5153,7 @@
 				"Open and close my panels",
 				"Open code for me",
 				"Panels button",
-				"Pen only draws",
+				"Panels you allowed",
 				"Press game buttons for me",
 				"Press my Undo and Redo",
 				"Reset panel positions",
@@ -4973,7 +5163,9 @@
 				"Shader editor: show / bring to front / hide",
 				"Show viewport sidebar handles",
 				"Spatial voice",
+				"Spoken language",
 				"Start and stop Play for me",
+				"Take back everything",
 				"Timeline: show / bring to front / hide",
 				"Toggle AI prompt bar",
 				"Toggle chat",
@@ -4998,6 +5190,7 @@
 		},
 		"wheel": {
 			"rows": [
+				"Fly mode: look with the mouse, W A S D and Q / E to move, wheel for speed (Enter or a click keeps the view, Esc goes back)",
 				"Stance",
 				"Trackpad gestures",
 				"Two-finger pan",
@@ -5005,11 +5198,13 @@
 			],
 			"sections": [
 				"Controls",
+				"Shortcuts",
 				"VR"
 			]
 		},
 		"hand": {
 			"rows": [
+				"Ask before spending my AI credits",
 				"Dim the handles at rest",
 				"Ghost hands",
 				"Gizmo style",
@@ -5026,13 +5221,16 @@
 				"Show axis and orientation chips (Separate tools)",
 				"Show viewport sidebar handles",
 				"Statistics card",
-				"Theme"
+				"Theme",
+				"Vertex dot size"
 			],
 			"sections": [
 				"Interface",
 				"Accessibility",
 				"Controls",
-				"VR"
+				"Scene",
+				"VR",
+				"AI"
 			]
 		},
 		"hud": {
@@ -5118,11 +5316,18 @@
 		"ai": {
 			"rows": [
 				"AI assistant",
+				"Always show details line",
 				"Apply a look preset",
+				"Ask before an AI sees my reference pictures",
+				"Ask before removing or replacing work",
+				"Ask before spending my AI credits",
+				"Back to Ask everywhere",
 				"Bake the lighting",
 				"Blender and other 3D tools",
 				"Both grips scale the world",
+				"Bypass everything",
 				"Cached downloads",
+				"Camera moves",
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
@@ -5132,8 +5337,9 @@
 				"Compress textures (KTX2)",
 				"Dim the handles at rest",
 				"Download shared files automatically",
+				"Every AI",
 				"Fly direction",
-				"Focus mode — maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
+				"Focus mode: maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
 				"GPU fluid",
 				"Ghost hands",
 				"Give tasks to my Assistant",
@@ -5148,18 +5354,22 @@
 				"LOD levels",
 				"Let AI agents join as guests",
 				"Lift the corner buttons above docked panels",
+				"Load official modules",
 				"Lock to X while Move / Rotate / Resize now runs (again with another axis = that plane; again on the same = off)",
 				"Lock to Y while Move / Rotate / Resize now runs (again with another axis = that plane; again on the same = off)",
 				"Lock to Z while Move / Rotate / Resize now runs (again with another axis = that plane; again on the same = off)",
 				"Locks",
 				"Loop select (faces: again = perpendicular; edges: the chain)",
 				"Max texture size",
+				"Meshes guests may generate, per session",
 				"Move my view",
+				"Never at any level",
 				"Nothing yet",
 				"Open and close my panels",
 				"Open code for me",
 				"Optimize big models automatically",
 				"Optimize for",
+				"Pace",
 				"Paint tool (in the UV editor)",
 				"Pen only draws",
 				"Placeholder style",
@@ -5171,17 +5381,22 @@
 				"Reverse trackpad pan",
 				"Rigging and animation services",
 				"See the controls in my open panels",
+				"Set per connected app",
+				"Show a badge while Bypass is on",
 				"Show everything",
 				"Show my status",
+				"Show the centre dot",
 				"Show where AI agents look",
 				"Stance",
 				"Start and stop Play for me",
 				"Storage breakdown",
 				"Storage used",
+				"Take back everything",
 				"Teleport",
 				"Texture threshold",
 				"Toggle AI prompt bar",
 				"Triangle threshold",
+				"Unwrap new meshes",
 				"Voice typing",
 				"When several libraries are open",
 				"Your own GPU box"
@@ -5189,6 +5404,7 @@
 			"sections": [
 				"Interface",
 				"Controls",
+				"Touch controls",
 				"Shortcuts",
 				"Scene",
 				"Explorer",
@@ -5211,22 +5427,29 @@
 		"object": {
 			"": [
 				"Array",
+				"Breakable",
+				"Cloth",
 				"Constraints",
+				"Deform",
 				"Emission",
 				"Geometry",
 				"LOD",
 				"Maps",
 				"Material",
 				"Model",
+				"Modifiers",
 				"Object",
 				"Particles",
 				"Physics",
 				"Scatter",
 				"Shadow",
+				"Subdivision",
+				"Surface",
 				"Tags",
 				"Texture",
 				"Tidy",
 				"Transform",
+				"Variants",
 				"Water"
 			],
 			"model": [
@@ -5245,6 +5468,7 @@
 			"object": [
 				"Array",
 				"Constraints",
+				"Deform",
 				"LOD",
 				"Object",
 				"Physics",
@@ -5270,8 +5494,17 @@
 			"array": [
 				"Array"
 			],
+			"deform": [
+				"Deform"
+			],
 			"geometry": [
 				"Geometry"
+			],
+			"subdivision": [
+				"Subdivision"
+			],
+			"modifiers": [
+				"Modifiers"
 			],
 			"tags": [
 				"Tags"
@@ -5313,6 +5546,24 @@
 				"Shadow",
 				"Texture"
 			],
+			"variants": [
+				"Variants"
+			],
+			"cloth": [
+				"Cloth"
+			],
+			"breakable": [
+				"Breakable"
+			],
+			"surface": [
+				"Emission",
+				"Maps",
+				"Material",
+				"Scatter",
+				"Shadow",
+				"Surface",
+				"Texture"
+			],
 			"physics": [
 				"Physics",
 				"Water"
@@ -5342,7 +5593,9 @@
 				"Shadow",
 				"Texture"
 			],
-			"colour": [],
+			"colour": [
+				"Variants"
+			],
 			"intensity": [],
 			"fog": [],
 			"grid": [
@@ -5471,12 +5724,15 @@
 				"Physics",
 				"Play",
 				"Quality",
+				"Rain and wetness",
 				"Scene look",
 				"Selection outline",
 				"Shader materials",
 				"Sky image",
 				"Snapping",
-				"View"
+				"Storm",
+				"View",
+				"Wind"
 			],
 			"environment": [
 				"Background",
@@ -5528,13 +5784,20 @@
 				"Quality",
 				"Sky image"
 			],
+			"storm": [
+				"Storm",
+				"Wind"
+			],
+			"rain and wetness": [
+				"Rain and wetness"
+			],
 			"scene look": [
 				"Baked light",
-				"Overrides — this device",
+				"Overrides (this device)",
 				"Scene look",
 				"Shader materials",
 				"View",
-				"Viewport — this device"
+				"Viewport (this device)"
 			],
 			"baked light": [
 				"Baked light",
@@ -5556,6 +5819,8 @@
 				"Scene look",
 				"Scene track (shared)",
 				"Shader materials",
+				"Step and hit sounds",
+				"Storm",
 				"This device"
 			],
 			"layers": [
@@ -5564,7 +5829,8 @@
 				"Physics",
 				"Play",
 				"Scene look",
-				"Shader materials"
+				"Shader materials",
+				"Step and hit sounds"
 			],
 			"levels": [
 				"Level of detail",
@@ -5585,6 +5851,9 @@
 				"Scene track (shared)",
 				"This device"
 			],
+			"wind": [
+				"Wind"
+			],
 			"level of detail": [
 				"Level of detail"
 			],
@@ -5603,7 +5872,7 @@
 				"Baked light",
 				"Camera",
 				"Orbit feel",
-				"Overrides — this device",
+				"Overrides (this device)",
 				"Play",
 				"Saved views",
 				"Scene look",
@@ -5614,20 +5883,20 @@
 				"Snapping",
 				"Start view",
 				"View",
-				"Viewport — this device"
+				"Viewport (this device)"
 			],
 			"camera": [
 				"Baked light",
 				"Camera",
 				"Grid",
 				"Orbit feel",
-				"Overrides — this device",
+				"Overrides (this device)",
 				"Saved views",
 				"Scene look",
 				"Shader materials",
 				"Start view",
 				"View",
-				"Viewport — this device"
+				"Viewport (this device)"
 			],
 			"grid": [
 				"Grid",
@@ -5674,25 +5943,27 @@
 			],
 			"material": [
 				"Baked light",
-				"Overrides — this device",
+				"Overrides (this device)",
 				"Physics",
 				"Scene look",
 				"Shader materials",
 				"View",
-				"Viewport — this device"
+				"Viewport (this device)"
 			],
 			"intensity": [],
 			"water": [
+				"Play",
 				"Selection outline",
-				"Selection passes through"
+				"Selection passes through",
+				"Step and hit sounds"
 			],
 			"lod": [
 				"Level of detail"
 			],
 			"render": [
-				"Overrides — this device",
+				"Overrides (this device)",
 				"View",
-				"Viewport — this device"
+				"Viewport (this device)"
 			],
 			"light": [
 				"Background",
@@ -5702,13 +5973,13 @@
 				"Fog",
 				"Level of detail",
 				"Lights",
-				"Overrides — this device",
+				"Overrides (this device)",
 				"Quality",
 				"Scene look",
 				"Shader materials",
 				"Sky image",
 				"View",
-				"Viewport — this device"
+				"Viewport (this device)"
 			],
 			"sky": [
 				"Background",
@@ -5760,12 +6031,12 @@
 			],
 			"this device": [
 				"Music",
-				"Overrides — this device",
+				"Overrides (this device)",
 				"Quality",
 				"Scene track (shared)",
 				"This device",
 				"View",
-				"Viewport — this device"
+				"Viewport (this device)"
 			],
 			"zz-no-match": []
 		}

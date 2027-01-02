@@ -2,6 +2,7 @@
 // (material map slots, the UV editor's slots, Image to 3D, touch button images). The window itself is a
 // lazy chunk mounted on <body> for the length of one pick; this leaf only opens it and keeps the
 // "recent" list (LOCAL: a fact about this person's habits, never saved with a scene or sent).
+import { loadPart } from './chunkReload.js';
 import { safeStorage } from './safeStorage';
 import { withRecent } from './explorerPickerCore.js';
 
@@ -27,17 +28,15 @@ let closeOpen = null;
 
 /**
  * Open the Explorer picker and resolve the chosen library record, or null when it was closed.
- * @param {{title?: string, accept?: string[], id?: string}} [opts] `accept`: item kinds ('image') and/or
+ * @param {{title?: string, accept?: string[], id?: string, hint?: string}} [opts] `hint`: one line under the search bar; `accept`: item kinds ('image') and/or
  *   extensions ('.svg'); default images. `id` names the dialog for suites (`#explorer-picker` by default).
  * @returns {Promise<any | null>}
  */
 export async function pickFromExplorer(opts = {}) {
 	closeOpen?.();
-	const [{ mount, unmount }, { default: Picker }, { loadExplorer }] = await Promise.all([
-		import('svelte'),
-		import('../components/editors/ExplorerPicker.svelte'),
-		import('./explorer')
-	]);
+	const [{ mount, unmount }, { default: Picker }, { loadExplorer }] = await loadPart(() =>
+		Promise.all([import('svelte'), import('../components/editors/ExplorerPicker.svelte'), import('./explorer')])
+	);
 	await loadExplorer();
 	return new Promise((resolve) => {
 		const host = document.createElement('div');
@@ -62,7 +61,7 @@ export async function pickFromExplorer(opts = {}) {
 		closeOpen = cancel;
 		app = mount(Picker, {
 			target: host,
-			props: { title: opts.title ?? 'Pick an image from the Explorer', accept: opts.accept ?? ['image'], dialogId: opts.id ?? 'explorer-picker', recent: recentPicks(), done }
+			props: { title: opts.title ?? 'Pick an image from the Explorer', accept: opts.accept ?? ['image'], dialogId: opts.id ?? 'explorer-picker', hint: opts.hint ?? '', recent: recentPicks(), done }
 		});
 	});
 }

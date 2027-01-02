@@ -32,7 +32,7 @@
 	function openAdd(e) {
 		const r = /** @type {HTMLElement} */ (e.currentTarget).getBoundingClientRect();
 		if (!groups.length) {
-			showToast('This element kind has no actions of its own — wire it in the node editor.');
+			showToast('This element kind has no actions of its own. Wire it in the node editor.');
 			return;
 		}
 		menu = {
@@ -93,7 +93,7 @@
 		{#if interactive}
 			Nothing happens when this is pressed yet.
 		{:else}
-			Nothing drives this element yet — it shows its own text.
+			Nothing drives this element yet. It shows its own text.
 		{/if}
 	</p>
 {/if}

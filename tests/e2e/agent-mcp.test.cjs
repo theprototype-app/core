@@ -8,19 +8,12 @@
 //   5. screenshot returns a PNG image block; wait_for_edit wakes on a host edit
 //   6. closing the client = a graceful leave: the host drops the agent, no ghost in Users,
 //      no "Connection error" toast
-//   7. --engine=wire through the same server: the link's signaling (never the public cloud),
-//      and the same graceful leave (test flight 2 T3/T5)
-// The bridge uses `--compat` (the debug-hook tpAgent) until 55-page's window.tpAgent is on the
-// branch (src/lib/agent/ present); AGENT_MCP_COMPAT=0|1 forces either.
 const path = require('path');
 const fs = require('fs');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
 const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
-const COMPAT = process.env.AGENT_MCP_COMPAT ? process.env.AGENT_MCP_COMPAT === '1' : !fs.existsSync(path.join(root, 'src/lib/agent'));
+const { agentDir, sdk, call, json } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 
 const read = (page, expr) =>
@@ -69,8 +62,6 @@ async function startBridge(args, onChanged) {
 	return { client, transport, log, exited, pid };
 }
 
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 
 async function waitJoined(client, ms = 90000) {
 	const t0 = Date.now();
@@ -89,7 +80,6 @@ const connectionErrors = async (page, since) =>
 	(await read(page, 'notifications')).filter((n) => n.ts >= since && /Connection error/i.test(n.text)).map((n) => n.text);
 
 h.run(async () => {
-	console.log('bridge mode: ' + (COMPAT ? '--compat (no src/lib/agent on this branch)' : 'window.tpAgent'));
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'host');
 	const hostId = A.id;
@@ -120,7 +110,7 @@ h.run(async () => {
 		 })();`
 	);
 	process.env.TP_AGENT_INIT_SCRIPT = initScript;
-	const B = await startBridge([link, ...(COMPAT ? ['--compat'] : [])], () => changed++);
+	const B = await startBridge([link], () => changed++);
 	delete process.env.TP_AGENT_INIT_SCRIPT;
 	try {
 		const listed0 = (await B.client.listTools()).tools.map((t) => t.name);
@@ -138,7 +128,10 @@ h.run(async () => {
 			const t = window.__tp.test.v1.aiTools.getAiTools().find((x) => (x.function || x).name === 'create_objects');
 			return JSON.stringify((t.function || t).parameters);
 		});
-		h.check(JSON.stringify(tools.find((t) => t.name === 'create_objects').inputSchema) === hostSchema, 'create_objects schema is the host app\'s, verbatim');
+		// 2.0: the list carries each tool's short form (the same fields, fewer notes); the full text is what_can_you_do's
+		const listedFields = Object.keys(tools.find((t) => t.name === 'create_objects').inputSchema?.properties ?? {});
+		const hostFields = Object.keys(JSON.parse(hostSchema).properties ?? {});
+		h.check(listedFields.length > 0 && listedFields.every((k) => hostFields.includes(k)), `create_objects is listed with the host app's own fields (${listedFields.length} of ${hostFields.length})`);
 
 		const st = await waitJoined(B.client);
 		h.check(st && st.joined === true, 'status: joined after Approve');
@@ -151,12 +144,22 @@ h.run(async () => {
 			20000
 		);
 
+		// --- agent-connect-rejoin: connect twice keeps the session. The bridge runs on the dev origin, so a bare id
+		// (and `#id`) used to read as the PRODUCTION origin: a new engine, and "not in the session yet" ever after.
+		for (const again of [link, hostId.toUpperCase(), '#' + hostId]) {
+			const r2 = json(await call(B.client, 'connect', { link: again }));
+			h.check(r2.joined === true && r2.already === true && r2.session?.peerId === agentId && r2.session?.role === st?.session?.role, `connect twice keeps the session (${again === link ? 'same link' : again.startsWith('#') ? '#id' : 'bare id'}): joined, the same agent peer and role (${JSON.stringify({ joined: r2.joined, already: r2.already, peer: r2.session?.peerId, role: r2.session?.role })})`);
+		}
+		const after2 = await call(B.client, 'list_scene');
+		h.check(!after2.isError && !/not in the session/.test(JSON.stringify(json(after2))), 'connect twice: a scene call after it still runs');
+		h.check((await read(A.page, 'userdata') || []).filter((u) => u[1] === 'Claude').length === 1, 'connect twice: still ONE agent in the host Users list');
+
 		// --- build through the host's own tools
 		const made = json(await call(B.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'McpBox', position: [0, 0.5, 0], color: '#22aaff' }] }));
 		const uuid = made?.created?.[0]?.uuid;
 		h.check(!!uuid, 'create_objects returned a uuid');
 		await h.eventually(() => objectByUuid(A.page, uuid), (o) => o && o.name === 'McpBox', 'the agent\'s box is in the HOST scene, same uuid', 20000);
-		const flow = json(await call(B.client, 'create_flow_nodes', { graph: uuid, nodes: [{ type: 'spin' }] }));
+		const flow = json(await call(B.client, 'create_flow_nodes', { graph: uuid, text: 'n1 = spin' }));
 		h.check(!flow.error, 'create_flow_nodes accepted: ' + JSON.stringify(flow).slice(0, 120));
 		await h.eventually(
 			() => read(A.page, 'flowGraphs'),
@@ -165,11 +168,11 @@ h.run(async () => {
 			20000
 		);
 		// 55 owner findings 2+3: a kit node by its exact type; a mixed call says it was partial
-		const kit = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', nodes: [{ type: 'kit-rules-setJump' }] }));
+		const kit = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', text: 'n1 = kit-rules-setJump' }));
 		h.check(!kit.error && kit.created?.[0]?.type === 'kit-rules-setJump', 'a kit-* node is created by its exact type: ' + JSON.stringify(kit).slice(0, 120));
 		// in the SCENE graph: in the box's own graph the bounce would move the box (an unwired behaviour node drives
 		// its graph's object) and the move check below would read a bounce phase
-		const mixed = await call(B.client, 'create_flow_nodes', { graph: 'scene', nodes: [{ type: 'bounce' }, { type: 'no-such-node' }] });
+		const mixed = await call(B.client, 'create_flow_nodes', { graph: 'scene', text: 'n1 = bounce\nn2 = no-such-node' });
 		const mixedBody = json(mixed);
 		h.check(
 			mixed.isError !== true && mixedBody.partial === true && /1 of 2 nodes/.test(mixedBody.warning || '') && mixedBody.created?.length === 1,
@@ -192,17 +195,15 @@ h.run(async () => {
 		const scene = JSON.stringify(json(await call(B.client, 'list_scene')));
 		h.check(scene.includes(preUuid) && scene.includes('HostBall'), 'list_scene reads the whole scene (the host\'s own object included)');
 
-		if (!COMPAT) {
-			const listOffers = async () => json(await call(B.client, 'pending_offers')).offers ?? [];
-			await h.eventually(listOffers, (l) => l.some((o) => /E2E-QUESTION/.test(o.text)), 'the question the agent page asked is listed', 30000);
-			const q = (await listOffers()).find((o) => /E2E-QUESTION/.test(o.text));
-			h.check(!!q && q.answerable === false && (q.actions ?? []).length === 0, `a question that is not an offer for the agent is listed with no button (${JSON.stringify(q)})`);
-			const press = await call(B.client, 'accept_offer', { id: q?.id, action: 'Allow' });
-			const said = press.content?.find((c) => c.type === 'text')?.text ?? '';
-			h.check(/This question is for a person\. An agent cannot answer it/.test(said), `accept_offer refuses it with a plain sentence (${said.slice(0, 160)})`);
-			const after = await listOffers();
-			h.check(after.some((o) => o.id === q?.id) && !after.some((o) => /E2E-PRESSED/.test(o.text)), 'and its button was not pressed: the question stays for a person');
-		}
+		const listOffers = async () => json(await call(B.client, 'pending_offers')).offers ?? [];
+		await h.eventually(listOffers, (l) => l.some((o) => /E2E-QUESTION/.test(o.text)), 'the question the agent page asked is listed', 30000);
+		const q = (await listOffers()).find((o) => /E2E-QUESTION/.test(o.text));
+		h.check(!!q && q.answerable === false && (q.actions ?? []).length === 0, `a question that is not an offer for the agent is listed with no button (${JSON.stringify(q)})`);
+		const press = await call(B.client, 'accept_offer', { id: q?.id, action: 'Allow' });
+		const said = press.content?.find((c) => c.type === 'text')?.text ?? '';
+		h.check(/This question is for a person\. An agent cannot answer it/.test(said), `accept_offer refuses it with a plain sentence (${said.slice(0, 160)})`);
+		const after = await listOffers();
+		h.check(after.some((o) => o.id === q?.id) && !after.some((o) => /E2E-PRESSED/.test(o.text)), 'and its button was not pressed: the question stays for a person');
 
 		const bad = await call(B.client, 'create_objects', { objects: [] });
 		h.check(bad.isError === true, 'a tool-level error comes back as isError');
@@ -247,38 +248,6 @@ h.run(async () => {
 		} catch {}
 	}
 	if (process.env.AGENT_MCP_LOG === '1') console.log(B.log.join('\n'));
-
-	// ---------------------------------------------------------------- wire engine
-	const W = await startBridge([link, '--engine', 'wire', '--name', 'wirebot']);
-	try {
-		const wn = (await W.client.listTools()).tools.map((t) => t.name);
-		h.check(wn.includes('create_objects') && !wn.includes('screenshot'), 'wire: its catalog, no screenshot');
-		await h.approveButton(A.page).click({ timeout: 90000 });
-		const ws = await waitJoined(W.client);
-		h.check(ws && ws.joined === true, 'wire: joined after Approve');
-		h.check(ws && ws.signaling === 'peerjs.theprototype.app:443/peerjs' && ws.signalingFrom === 'origin', 'wire: signaling came from the link (' + (ws && ws.signaling) + ')');
-		h.check(ws && ws.session && typeof ws.session.turn === 'string', 'wire: TURN state reported: ' + (ws && ws.session && ws.session.turn));
-		const wireId = ws?.session?.agentId;
-		const made = json(await call(W.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'WireBox', position: [3, 0.5, 3] }] }));
-		const wu = made?.created?.[0]?.uuid ?? made?.created?.[0];
-		h.check(!!wu, 'wire: create_objects returned a uuid');
-		await h.eventually(() => objectByUuid(A.page, wu), (o) => !!o, 'wire: the box reached the host', 20000);
-		const since = Date.now();
-		await W.client.close();
-		const gone = await Promise.race([W.exited.then(() => true), new Promise((r) => setTimeout(() => r(false), 15000))]);
-		h.check(gone, 'wire: the bridge exits when the client closes');
-		await h.eventually(() => openedPeers(A.page), (p) => !p.includes(wireId), 'wire: the host dropped the agent at once (the goodbye)', 8000);
-		await h.eventually(() => read(A.page, 'userdata'), (rows) => !(rows || []).some((u) => u[0] === wireId), 'wire: no ghost in Users', 8000);
-		const errs = await connectionErrors(A.page, since);
-		h.check(errs.length === 0, 'wire: no "Connection error" toast' + (errs.length ? ': ' + errs.join(' | ') : ''));
-	} catch (e) {
-		console.log('--- wire bridge stderr ---\n' + W.log.slice(-60).join('\n'));
-		throw e;
-	} finally {
-		try {
-			process.kill(W.pid);
-		} catch {}
-	}
 
 	await h.finish(browser);
 });

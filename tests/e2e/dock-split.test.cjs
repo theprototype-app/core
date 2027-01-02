@@ -29,7 +29,7 @@ const OUT = process.env.OUT || '/tmp';
 const DESK = { viewport: { width: 1440, height: 900 } };
 const UNFOLD = { viewport: { width: 770, height: 850 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2.9 };
 const DOCKED = { flowDocked: 'true', explorerDocked: 'true', animationDocked: 'true', timelineDocked: 'true', statsDocked: 'true' };
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 const read = (page, path) =>
 	S(page, (path) => {
 		const [mod, name] = path.split('.');

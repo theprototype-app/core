@@ -7,6 +7,7 @@
 // like. One order, always: the filters AND together into a pick, then linked, loop / ring, border, grow, shrink,
 // invert. The pick is answered back as data (count, bounds, area or length, the loops it holds), never as a dump.
 import { vertexKey, directionOf, facesOf, verticesOf, applySelect, parseSelect, DIRECTION_WORDS } from './meshSelectCore.js';
+import { noObject } from './objectRef.js';
 import { narrowAnswer, NARROW_ITEMS, NARROW_ITEMS_MAX } from '../agent/narrowAnswer.js';
 
 /** the element kinds edit_mesh selects */
@@ -288,7 +289,7 @@ export function edgeChains(topo, edgeIndices) {
 // ---- the select: what was asked ---------------------------------------------------------------------------------
 
 const WORDS_HELP =
-	'select words: loop (true, or the number of the face / edge it runs through, or in faces mode the axis it goes around: "x", "y", "z"), ring (edges: the parallel rungs), border (true = the rim of the pick; or a direction word: the rim of the faces facing that way), grow: n, shrink: n, invert, linked, island: n (a UV island as uv_islands numbers them), world: {box: {min, max}} (a box in WORLD metres), like: n (elements like number n), newLoop: n (a loop the last loop_cut of this call made)';
+	'select words: loop (true, or the number of the face / edge it runs through, or in faces mode the axis it goes around: "x", "y", "z", or the name summary gives: "loop 2"), ring (edges: the parallel rungs; "ring 1" = summary\'s ring), border (true = the rim of the pick; or a direction word: the rim of the faces facing that way), grow: n, shrink: n, invert, linked, outer (faces that see out: not a sill or floor inside an opening), largest (the biggest connected piece of the pick), island: n (a UV island as uv_islands numbers them), marked: crease | sharp | seam, world: {box: {min, max}} (a box in WORLD metres), like: n (elements like number n), newLoop: n (a loop the last loop_cut of this call made). A list of selects [{...}, {...}] picks their union';
 
 /** @param {any} v */
 const isIndex = (v) => Number.isInteger(v) && v >= 0;
@@ -298,15 +299,30 @@ const isIndex = (v) => Number.isInteger(v) && v >= 0;
  * (loop / ring: n, border, island, like, a world box) needs none.
  * @param {any} select @param {'faces'|'vertices'|'edges'} [as] the mode the select is read in when it names none
  *   (an edge op's select is an edge select)
- * @returns {{mode: 'faces'|'vertices'|'edges'|null, base: any, words: {loop: true|number|null, loopAxis: number|null, ring: true|number|null, border: boolean, borderNormal: number[]|null, grow: number, shrink: number, invert: boolean, linked: boolean, island: number[]|null, worldBox: {min: number[], max: number[]}|null, like: {index: number, by: string|null}|null, newLoop: number|'all'|null, angle: number}, wordy: boolean} | {error: string}}
+ * @returns {{mode: 'faces'|'vertices'|'edges'|null, base: any, words: {loop: true|number|null, loopAxis: number|null, ring: true|number|null, border: boolean, borderNormal: number[]|null, grow: number, shrink: number, invert: boolean, linked: boolean, island: number[]|null, marked: string|null, worldBox: {min: number[], max: number[]}|null, like: {index: number, by: string|null}|null, newLoop: number|'all'|null, angle: number}, wordy: boolean} | {error: string}}
  */
 export function parseSelectWords(select, as) {
-	if (!select || typeof select !== 'object' || Array.isArray(select)) return /** @type {{error: string}} */ (parseSelect(select));
+	// fw-mesh-tools T3 (owner, 5 Dec): a LIST of selects picks what any of them picks (two faces for a bridge)
+	if (Array.isArray(select)) {
+		if (select.length < 1 || select.length > SELECT_UNION_MAX) return { error: 'select: a list of 1-' + SELECT_UNION_MAX + ' selects (their union), got ' + select.length };
+		const readAs = select[0]?.mode ?? as;
+		/** @type {any[]} */
+		const any = [];
+		for (let i = 0; i < select.length; i++) {
+			if (Array.isArray(select[i])) return { error: 'select[' + i + ']: one select, not a list' };
+			const one = parseSelectWords(select[i], readAs);
+			if ('error' in one) return { error: '[' + i + '].' + one.error.replace(/^select\.?/, 'select.').replace(/^select\.:/, 'select:') };
+			if ((one.mode ?? readAs ?? 'faces') !== (readAs ?? 'faces')) return { error: 'select[' + i + '].mode: every select of a list reads the same mode (' + (readAs ?? 'faces') + ')' };
+			any.push(one);
+		}
+		return /** @type {any} */ ({ mode: select[0]?.mode ?? null, base: null, words: { ...any[0].words }, wordy: true, any });
+	}
+	if (!select || typeof select !== 'object') return /** @type {{error: string}} */ (parseSelect(select));
 	if (select.mode !== undefined && !SELECT_MODES.includes(select.mode)) return { error: 'select.mode: "faces" (the default), "vertices" or "edges", got ' + JSON.stringify(select.mode).slice(0, 40) };
 	const mode = select.mode ?? null;
 	const readAs = mode ?? as ?? 'faces';
 	/** @type {any} */
-	const words = { loop: null, loopAxis: null, ring: null, border: false, borderNormal: null, grow: 0, shrink: 0, invert: false, linked: false, island: null, worldBox: null, like: null, newLoop: null };
+	const words = { loop: null, loopAxis: null, ring: null, border: false, borderNormal: null, grow: 0, shrink: 0, invert: false, linked: false, outer: false, largest: false, named: null, island: null, marked: null, worldBox: null, like: null, newLoop: null };
 	if (select.newLoop !== undefined) {
 		if (select.newLoop !== 'all' && !isIndex(select.newLoop)) return { error: 'select.newLoop: which of the loops the last loop_cut of this call made, counted from 0 (around: from the low end of the axis), or "all"' };
 		words.newLoop = select.newLoop;
@@ -314,7 +330,10 @@ export function parseSelectWords(select, as) {
 	for (const k of ['loop', 'ring']) {
 		const v = select[k];
 		if (v === undefined || v === false) continue;
+		const named = typeof v === 'string' ? /^\s*(loop|ring)\s*#?(\d+)\s*$/i.exec(v) : null;
 		if (v === true || isIndex(v)) words[k] = v;
+		// fw-mesh-tools T11 (owner, 5 Dec): a loop or ring by the name summary gives it ("loop 2", "ring 1")
+		else if (named && Number(named[2]) >= 1) words.named = { kind: named[1].toLowerCase(), n: Number(named[2]) };
 		else if (typeof v === 'string' && directionOf(v)) {
 			const d = /** @type {number[]} */ (directionOf(v));
 			if (readAs === 'edges') {
@@ -343,10 +362,15 @@ export function parseSelectWords(select, as) {
 		if (!Number.isInteger(n) || n < 1 || n > 50) return { error: 'select.' + k + ': how many steps, 1-50' };
 		words[k] = n;
 	}
-	for (const k of ['invert', 'linked']) {
+	for (const k of ['invert', 'linked', 'outer', 'largest']) {
 		if (select[k] === undefined) continue;
 		if (typeof select[k] !== 'boolean') return { error: 'select.' + k + ': true or false' };
 		words[k] = select[k];
+	}
+	// fw-mesh-features stage 3: the edges carrying a mark (Edit Mesh's Select creased / sharp / seam)
+	if (select.marked !== undefined) {
+		if (!['crease', 'sharp', 'seam'].includes(select.marked)) return { error: "select.marked: 'crease', 'sharp' or 'seam' (the edges carrying that mark)" };
+		words.marked = select.marked;
 	}
 	if (select.island !== undefined) {
 		const list = Array.isArray(select.island) ? select.island : [select.island];
@@ -369,7 +393,7 @@ export function parseSelectWords(select, as) {
 		words.like = { index, by: by ?? null };
 	}
 	const filtered = select.all === true || select.indices !== undefined || select.normal !== undefined || localBox !== undefined || select.slot !== undefined || select.part !== undefined;
-	const started = words.newLoop !== null || isIndex(words.loop) || isIndex(words.ring) || words.borderNormal || words.island || words.worldBox || words.like || (words.border && !words.borderNormal);
+	const started = words.newLoop !== null || !!words.named || isIndex(words.loop) || isIndex(words.ring) || words.borderNormal || words.island || words.marked || words.worldBox || words.like || (words.border && !words.borderNormal);
 	if (!filtered && !started) return { error: 'select: give indices, normal, box, slot, part or all: true; or a word: ' + WORDS_HELP };
 	/** @type {any} */
 	let base = null;
@@ -377,9 +401,35 @@ export function parseSelectWords(select, as) {
 		base = parseSelect({ all: select.all, indices: select.indices, normal: select.normal, angle: select.angle, box: localBox, slot: select.slot, part: select.part });
 		if ('error' in base) return base;
 	} else if (select.angle !== undefined && (!Number.isFinite(Number(select.angle)) || Number(select.angle) < 0 || Number(select.angle) > 180)) return { error: 'select.angle: degrees, 0-180 (default 30)' };
-	const wordy = !!(words.newLoop !== null || words.loop !== null || words.ring !== null || words.border || words.grow || words.shrink || words.invert || words.linked || words.island || words.worldBox || words.like);
+	const wordy = !!(words.newLoop !== null || words.named || words.loop !== null || words.ring !== null || words.border || words.grow || words.shrink || words.invert || words.linked || words.outer || words.largest || words.island || words.marked || words.worldBox || words.like);
 	return { mode, base, words: { ...words, angle: select.angle === undefined ? 30 : Number(select.angle) }, wordy };
 }
+
+/** named loops and rings are worked out up to this many triangles (meshFacts' FACTS_MAX_TRIANGLES) */
+export const NAMED_MAX_TRIANGLES = 60000;
+
+/**
+ * fw-mesh-tools T11: summary's named loops and rings as this topology numbers them (edges by their welded ends, faces
+ * by the partition's index), or null over the limit.
+ * @param {Topo} topo @param {import('./meshFactsCore.js').NamedSets} keep the sets meshFacts filled
+ */
+export function namedSetsOn(topo, keep) {
+	if (!keep.loops || !keep.rings) return null;
+	const at = (/** @type {number[]} */ p) => vertexKey({ x: p[0], y: p[1], z: p[2] });
+	const loops = keep.loops.map((edges) => {
+		/** @type {Set<number>} */
+		const set = new Set();
+		for (const [a, b] of edges) {
+			const e = topo.edgeAt.get(edgeKey(at(a), at(b)));
+			if (e !== undefined) set.add(e);
+		}
+		return set;
+	});
+	return { loops, rings: keep.rings.map((faces) => new Set(faces)) };
+}
+
+/** how many selects a list may union */
+export const SELECT_UNION_MAX = 8;
 
 /** the full text of the words, for the tool's help */
 export const SELECT_WORDS_HELP = WORDS_HELP;
@@ -413,13 +463,31 @@ const verticesOfEdges = (topo, edges) => {
 /**
  * What a parsed select picks on a mesh.
  * @param {Topo} topo @param {'faces'|'vertices'|'edges'} mode @param {ReturnType<typeof parseSelectWords>} parsed
- * @param {{toWorld?: (p: number[]) => number[], islandOfFace?: (f: number) => number, islands?: number, newLoops?: number[][]}} [ctx]
- *   toWorld = a local point in world metres (a world box needs it); islandOfFace = a face's UV island number;
+ * @param {{toWorld?: (p: number[]) => number[], islandOfFace?: (f: number) => number, islands?: number, newLoops?: number[][], tris?: any[], named?: {loops: Set<number>[], rings: Set<number>[]} | null, markedEdges?: Set<number>}} [ctx]
+ *   named = the members of summary's named loops (edge numbers) and rings (face numbers); tris = the mesh's triangles (select.outer casts its rays at them); toWorld = a local point in world metres (a world box needs it); islandOfFace = a face's UV island number;
  *   newLoops = the edge numbers of each loop the call's last loop_cut made
  * @returns {{picked: number[], outOfRange: number[], note?: string} | {error: string}} element numbers, ascending
  */
 export function pickByWords(topo, mode, parsed, ctx = {}) {
 	if ('error' in parsed) return parsed;
+	// fw-mesh-tools T3: a list = the union of what each select picks
+	const any = /** @type {any} */ (parsed).any;
+	if (any) {
+		/** @type {Set<number>} */
+		const all = new Set();
+		/** @type {Set<number>} */
+		const out = new Set();
+		/** @type {string[]} */
+		const notes = [];
+		for (let i = 0; i < any.length; i++) {
+			const r = pickByWords(topo, mode, any[i], ctx);
+			if ('error' in r) return { error: '[' + i + '] ' + r.error };
+			r.picked.forEach((n) => all.add(n));
+			r.outOfRange.forEach((n) => out.add(n));
+			if (r.note) notes.push(r.note);
+		}
+		return { picked: [...all].sort((a, b) => a - b), outOfRange: [...out], ...(notes.length ? { note: notes.join('; ') } : {}) };
+	}
 	const { base, words } = parsed;
 	const w = /** @type {any} */ (words);
 	const rows = mode === 'faces' ? topo.faces : mode === 'vertices' ? topo.vertices : topo.edges;
@@ -477,6 +545,28 @@ export function pickByWords(topo, mode, parsed, ctx = {}) {
 			narrow((i) => ends.has(i));
 		}
 	}
+	if (w.named) {
+		const sets = ctx.named;
+		if (!sets) return { error: 'select.' + w.named.kind + ': named loops and rings are worked out up to ' + NAMED_MAX_TRIANGLES + ' triangles (as summary does)' };
+		const list = w.named.kind === 'loop' ? sets.loops : sets.rings;
+		const one = list[w.named.n - 1];
+		if (!one) return { error: 'select.' + w.named.kind + ': "' + w.named.kind + ' ' + w.named.n + '" does not exist: summary names ' + (list.length ? w.named.kind + ' 1 to ' + w.named.kind + ' ' + list.length : 'none') + ' on the mesh as it is now' };
+		if (w.named.kind === 'loop') {
+			if (mode === 'faces') return { error: 'select.loop: "loop ' + w.named.n + '" is edges; use mode "edges" (or "vertices")' };
+			if (mode === 'edges') narrow((i) => one.has(i));
+			else {
+				const ends = verticesOfEdges(topo, one);
+				narrow((i) => ends.has(i));
+			}
+		} else if (mode === 'faces') narrow((i) => one.has(i));
+		else if (mode === 'edges') narrow((i) => topo.edges[i].faces.some((f) => one.has(f)));
+		else {
+			/** @type {Set<number>} */
+			const ends = new Set();
+			topo.vertexFaces.forEach((list, vi) => list.some((f) => one.has(f)) && ends.add(vi));
+			narrow((i) => ends.has(i));
+		}
+	}
 	if (w.worldBox) {
 		if (!ctx.toWorld) return { error: 'select.world: this object has no place in the world to measure from' };
 		const toWorld = ctx.toWorld;
@@ -495,6 +585,14 @@ export function pickByWords(topo, mode, parsed, ctx = {}) {
 		if (mode === 'faces') narrow(inIsland);
 		else if (mode === 'vertices') narrow((i) => topo.vertexFaces[i].some(inIsland));
 		else narrow((i) => topo.edges[i].faces.some(inIsland));
+	}
+	if (w.marked) {
+		const mine = ctx.markedEdges ?? new Set();
+		if (mode === 'edges') narrow((i) => mine.has(i));
+		else if (mode === 'vertices') {
+			const ends = verticesOfEdges(topo, mine);
+			narrow((i) => ends.has(i));
+		} else narrow((f) => topo.faceEdges[f].some((/** @type {number} */ e) => mine.has(e)));
 	}
 	if (w.like) {
 		const i = w.like.index;
@@ -626,6 +724,20 @@ export function pickByWords(topo, mode, parsed, ctx = {}) {
 		}
 		return /** @type {Set<number>} */ (out);
 	};
+	// fw-mesh-tools T2 (owner, 5 Dec: a normal pick reached the sills and floors inside openings three times): outer
+	// keeps the faces that see out, largest the biggest connected piece; both before grow / shrink / invert
+	if (w.outer) {
+		if (mode !== 'faces') return { error: 'select.outer: a faces word (the faces that see out); for their edges pick the faces, then select {mode: "edges", border: true} on the next op' };
+		const r = outerFaces(topo, now, ctx.tris);
+		if ('error' in r) return r;
+		if (r.dropped) note = (note ? note + '; ' : '') + 'outer left out ' + r.dropped + ' face(s) that face into the object';
+		now = r.kept;
+	}
+	if (w.largest) {
+		const r = largestPiece(topo, mode, now);
+		if (r.pieces > 1) note = (note ? note + '; ' : '') + 'largest kept 1 of ' + r.pieces + ' pieces';
+		now = r.kept;
+	}
 	for (let i = 0; i < w.grow; i++) now = neighbours(now);
 	for (let i = 0; i < w.shrink; i++) {
 		// shrink = grow the rest: an element stays while nothing unpicked touches it
@@ -635,6 +747,92 @@ export function pickByWords(topo, mode, parsed, ctx = {}) {
 	}
 	if (w.invert) now = new Set(rows.map((r) => r.index).filter((k) => !now.has(k)));
 	return { picked: [...now].sort((a, b) => a - b), outOfRange, ...(note ? { note } : {}) };
+}
+
+/** a ray against a triangle (Moller-Trumbore): the distance along `d`, or -1 @param {number[]} o @param {number[]} d @param {any[]} t */
+function rayHit(o, d, t) {
+	const e1 = [t[1].x - t[0].x, t[1].y - t[0].y, t[1].z - t[0].z];
+	const e2 = [t[2].x - t[0].x, t[2].y - t[0].y, t[2].z - t[0].z];
+	const p = cross(d, e2);
+	const det = dot(e1, p);
+	if (Math.abs(det) < 1e-12) return -1;
+	const inv = 1 / det;
+	const s = [o[0] - t[0].x, o[1] - t[0].y, o[2] - t[0].z];
+	const u = dot(s, p) * inv;
+	if (u < -1e-9 || u > 1 + 1e-9) return -1;
+	const q = cross(s, e1);
+	const v = dot(d, q) * inv;
+	if (v < -1e-9 || u + v > 1 + 1e-9) return -1;
+	return dot(e2, q) * inv;
+}
+
+/** the most triangle tests `outer` runs (picked faces x triangles) */
+export const OUTER_TESTS_MAX = 20_000_000;
+
+/**
+ * fw-mesh-tools T2: the picked faces that SEE OUT: a ray from the face's centre along its normal leaves the object
+ * without meeting another of its triangles (a window sill faces up but looks at the lintel; a tunnel floor at its roof).
+ * @param {Topo} topo @param {Set<number>} pick @param {any[] | undefined} tris the mesh's triangles (local)
+ * @returns {{kept: Set<number>, dropped: number} | {error: string}}
+ */
+export function outerFaces(topo, pick, tris) {
+	if (!tris) return { error: 'select.outer: the mesh triangles are not at hand here' };
+	if (pick.size * tris.length > OUTER_TESTS_MAX) return { error: 'select.outer: too many faces x triangles to test (' + pick.size + ' x ' + tris.length + '); narrow the pick first (a box), or use largest' };
+	let size = 0;
+	for (const t of tris) for (const c of t) size = Math.max(size, Math.abs(c.x), Math.abs(c.y), Math.abs(c.z));
+	const lift = Math.max(size, 1e-3) * 1e-5;
+	/** @type {Set<number>} */
+	const kept = new Set();
+	for (const f of pick) {
+		const face = topo.faces[f];
+		const own = new Set(face.tris);
+		const o = face.centroid.map((c, i) => c + face.normal[i] * lift);
+		let blocked = false;
+		for (let ti = 0; ti < tris.length && !blocked; ti++) {
+			if (own.has(ti) || !tris[ti]) continue;
+			if (rayHit(o, face.normal, tris[ti]) > lift) blocked = true;
+		}
+		if (!blocked) kept.add(f);
+	}
+	return { kept, dropped: pick.size - kept.size };
+}
+
+/**
+ * fw-mesh-tools T2: the biggest connected piece of a pick (faces joined by an edge, by area; edges by a vertex, by
+ * length; vertices by an edge, by count); ties keep the piece with the lowest element number.
+ * @param {Topo} topo @param {'faces'|'vertices'|'edges'} mode @param {Set<number>} pick
+ * @returns {{kept: Set<number>, pieces: number}}
+ */
+export function largestPiece(topo, mode, pick) {
+	/** @param {number} i @returns {number[]} */
+	const next = (i) =>
+		mode === 'faces'
+			? topo.faceEdges[i].flatMap((e) => topo.edges[e].faces)
+			: mode === 'edges'
+				? topo.edges[i].v.flatMap((v) => topo.vertexEdges[v])
+				: topo.vertexEdges[i].flatMap((e) => topo.edges[e].v);
+	/** @param {number} i */
+	const sizeOf = (i) => (mode === 'faces' ? topo.faceArea[i] : mode === 'edges' ? len(topo.edges[i].a.map((c, k) => topo.edges[i].b[k] - c)) : 1);
+	const seen = new Set();
+	/** @type {Set<number>} */
+	let best = new Set();
+	let bestSize = -1;
+	let pieces = 0;
+	for (const start of [...pick].sort((a, b) => a - b)) {
+		if (seen.has(start)) continue;
+		pieces++;
+		const piece = new Set([start]);
+		seen.add(start);
+		const queue = [start];
+		let total = 0;
+		while (queue.length) {
+			const i = /** @type {number} */ (queue.pop());
+			total += sizeOf(i);
+			for (const j of next(i)) if (pick.has(j) && !seen.has(j)) (seen.add(j), piece.add(j), queue.push(j));
+		}
+		if (total > bestSize + 1e-9) (best = piece, bestSize = total);
+	}
+	return { kept: best, pieces };
 }
 
 // ---- the pick, answered back --------------------------------------------------------------------------------------
@@ -724,7 +922,13 @@ export function parseTransform(op) {
 		const r = op.rotate;
 		axis = r && typeof r === 'object' && !Array.isArray(r) ? directionOf(r.axis) : null;
 		angle = Number(r?.angle);
-		if (!axis || !Number.isFinite(angle)) return { error: 'transform: rotate is {"axis": "x" | "y" | "z" | [x, y, z], "angle": degrees} about the pivot' };
+		// fw-mesh-tools T6 (owner, 5 Dec): {y: 45} = 45 degrees about y, the obvious first guess
+		const named = r && typeof r === 'object' && !Array.isArray(r) && r.axis === undefined ? ['x', 'y', 'z'].filter((k) => r[k] !== undefined) : [];
+		if (named.length === 1 && r.angle === undefined) {
+			axis = directionOf(named[0]);
+			angle = Number(r[named[0]]);
+		}
+		if (!axis || !Number.isFinite(angle)) return { error: 'transform: rotate is {"axis": "x" | "y" | "z" | [x, y, z], "angle": degrees} (or {"y": degrees}) about the pivot' };
 	}
 	let offset = null;
 	if (op.offset !== undefined) {
@@ -914,4 +1118,244 @@ export function softWeights(topo, mine, f) {
 		}
 	}
 	return out;
+}
+
+// ---- edit-mesh-hints: the near-miss shapes ----------------------------------------------------------------------
+// The tool-map sequences (7 Dec) refused edit_mesh 64 times, on three shapes: select given as a word or a list of
+// numbers, ops that are not a list of {op}, and the object given by its name. A shape with ONE reading is taken and
+// the answer says how it was read (`read`), so the next call can use the real form; anything else is refused with the
+// right shape built from the caller's own input. Pure: geometryTools runs these before its own checks.
+
+/** @param {any} v */
+const j = (v) => {
+	const s = JSON.stringify(v) ?? String(v);
+	return s.length > 120 ? s.slice(0, 117) + '…' : s;
+};
+/** @param {any} v */
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** a select given as text: "top", "the top face", "all" @param {string} text @returns {any | null} */
+function selectOfWord(text) {
+	const w = text.trim().toLowerCase().replace(/^the\s+/, '').replace(/\s+(face|faces|side|sides)$/, '');
+	if (w === 'all' || w === 'everything' || w === '*') return { all: true };
+	return directionOf(w) ? { normal: w } : null;
+}
+
+/** the keys a caller reaches for in place of indices / normal, and the field each one means */
+const SELECT_KEY_ALIASES = /** @type {Record<string, string>} */ ({ faces: 'indices', face: 'indices', index: 'indices', ids: 'indices', id: 'indices', vertices: 'indices', edges: 'indices', direction: 'normal', side: 'normal', facing: 'normal', dir: 'normal' });
+
+/**
+ * A select object whose keys are not select fields ({faces: "top"}, {face: 2}): the same select in its real shape,
+ * for the refusal's example. Null when nothing can be read from it.
+ * @param {any} select @returns {any | null}
+ */
+export function selectKeyHint(select) {
+	if (!isObj(select)) return null;
+	for (const [k, field] of Object.entries(SELECT_KEY_ALIASES)) {
+		const v = select[k];
+		if (v === undefined) continue;
+		const mode = k === 'vertices' || k === 'edges' ? { mode: k } : {};
+		if (typeof v === 'string') {
+			const read = selectOfWord(v);
+			if (read) return { ...mode, ...read };
+		} else if (isIndex(v)) return { ...mode, indices: [v] };
+		else if (Array.isArray(v) && v.length && v.every(isIndex)) return { ...mode, indices: v };
+		else if (field === 'normal' && directionOf(v)) return { normal: v };
+	}
+	return null;
+}
+
+/**
+ * A select in a near-miss shape, read where there is ONE reading: a direction word ("top" = {normal: "top"}), "all",
+ * a list of whole numbers (= {indices}), a list of such words (their union). Everything else is left as it is (the
+ * parser refuses it) or refused here with the caller's own value in the right shape.
+ * @param {any} select @param {string} where 'select' or 'ops[i].select'
+ * @returns {{select: any, read: string | null} | {error: string}}
+ */
+export function easeSelect(select, where) {
+	const shapes = '{"normal": "top"} (a direction: ' + DIRECTION_WORDS.split(':')[0] + '), {"indices": [0, 3]} (numbers from a preview), {"all": true}, {"part": "<name>"}';
+	if (typeof select === 'string' && /^\s*[[{]/.test(select)) {
+		// the select as JSON text: read as the value it spells
+		try {
+			return easeSelect(JSON.parse(select), where);
+		} catch {
+			return { error: where + ': JSON that does not parse (' + j(select) + '); a select is an object: ' + shapes };
+		}
+	}
+	if (typeof select === 'string') {
+		const read = selectOfWord(select);
+		if (read) return { select: read, read: where + ': ' + j(select) + ' read as ' + j(read) };
+		return { error: where + ': ' + j(select) + ' is text; a select is an object: ' + shapes + '. A named part of this mesh is ' + j({ part: select.trim().slice(0, 60) }) };
+	}
+	if (Array.isArray(select) && select.length) {
+		if (select.every(isIndex)) return { select: { indices: select }, read: where + ': ' + j(select) + ' read as ' + j({ indices: select }) };
+		if (select.every((s) => typeof s === 'string')) {
+			const each = select.map(selectOfWord);
+			const bad = each.findIndex((s) => !s);
+			if (bad < 0) return { select: each, read: where + ': ' + j(select) + ' read as ' + j(each) };
+			return { error: where + '[' + bad + ']: ' + j(select[bad]) + ' is text; a list holds selects (their union), each an object: ' + shapes };
+		}
+		if (select.some((s) => typeof s === 'number' || typeof s === 'string'))
+			return { error: where + ': a list is either whole numbers (= {"indices": [..]}) or selects (objects, their union), not a mix; got ' + j(select) };
+	}
+	if (isObj(select)) {
+		const hint = selectKeyHint(select);
+		const known = ['indices', 'normal', 'all', 'box', 'slot', 'part', 'picked'].some((k) => select[k] !== undefined);
+		if (hint && !known) {
+			const key = Object.keys(SELECT_KEY_ALIASES).find((k) => select[k] !== undefined);
+			return { error: where + '.' + key + ' is not a select field: write ' + where + ': ' + j(hint) + ' (fields: indices, normal, box, slot, part, all; mode says faces, vertices or edges)' };
+		}
+	}
+	return { select, read: null };
+}
+
+/** one worked example per op a caller is likely to mis-shape */
+const OP_EXAMPLES = /** @type {Record<string, any>} */ ({
+	extrude: { distance: 0.5 },
+	inset: { distance: 0.1 },
+	move: { distance: 0.5 },
+	bevel: { width: 0.05, segments: 2 },
+	loop_cut: { around: 'y', cuts: 1 },
+	transform: { scale: 0.5 },
+	subdivide_smooth: { levels: 1 },
+	bisect: { point: [0, 0, 0], normal: [0, 1, 0], clear: 'below', fill: true }
+});
+/** @param {string} name */
+const exampleOf = (name) => ({ op: name, ...(OP_EXAMPLES[name] ?? {}) });
+
+/** words a caller writes for an op that has another name, and what to say */
+const OP_OTHER_NAMES = /** @type {Record<string, string>} */ ({
+	scale: '{"op": "transform", "scale": 0.5}',
+	resize: '{"op": "transform", "scale": 0.5}',
+	rotate: '{"op": "transform", "rotate": {"axis": "y", "degrees": 45}}',
+	translate: '{"op": "move", "distance": 0.5} (faces, along their normal) or {"op": "transform", "offset": [0, 0.5, 0]}',
+	remove: '{"op": "delete"}',
+	loopcut: '{"op": "loop_cut", "around": "y", "cuts": 1}',
+	cut: '{"op": "loop_cut", "around": "y", "cuts": 1} or bisect {point, normal}',
+	undo: 'undo is its own tool, history {action: "undo"}; to repair an edit that is not yours: describe_node_types {recipe: "undo-extrude"}',
+	revert: 'undo is its own tool, history {action: "undo"}; to repair an edit that is not yours: describe_node_types {recipe: "undo-extrude"}'
+});
+
+/** @param {string} s */
+const opWord = (s) => s.trim().toLowerCase().replace(/[\s-]+/g, '_');
+
+/**
+ * The op a wrong name most likely means ("Extrude Faces" = extrude), or null. @param {string} name @param {string[]} known
+ */
+function nearOp(name, known) {
+	const w = opWord(name);
+	if (known.includes(w)) return w;
+	const bare = w.replace(/_(faces?|edges?|vertices|vertex|verts?|region|selection|selected)$/, '');
+	return known.includes(bare) ? bare : null;
+}
+
+/**
+ * An op name the tool does not have: what to write instead, or '' when nothing is close.
+ * @param {any} name @param {string[]} known every op name @returns {string}
+ */
+export function opNameHint(name, known) {
+	if (typeof name !== 'string') return '';
+	const w = opWord(name);
+	const near = nearOp(name, known);
+	if (near && near !== name) return 'write ' + j(exampleOf(near));
+	const other = OP_OTHER_NAMES[w.replace(/_/g, '')] ?? OP_OTHER_NAMES[w];
+	return other ? (other.startsWith('undo') ? other : 'write ' + other) : '';
+}
+
+/**
+ * edit_mesh's ops in a near-miss shape. Taken, with a line saying how: ONE op object (a list of one), the op's name
+ * under type / action / operation ({type: "extrude"}), an op keyed by its name ({extrude: {distance: 1}}), its
+ * numbers under params / args / options. Refused with the caller's own op in the right shape: a bare word, a
+ * "select" op (the select goes ON the op it picks for), ops JSON as text that does not parse, anything else.
+ * @param {any} raw args.ops @param {string[]} known every op name
+ * @returns {{ops: any[], read: string[]} | {error: string}}
+ */
+export function easeOps(raw, known) {
+	/** @type {string[]} */
+	const read = [];
+	if (raw === undefined || raw === null) return { ops: [], read };
+	let list = raw;
+	if (typeof list === 'string') {
+		const text = list.trim();
+		try {
+			list = JSON.parse(text);
+		} catch {
+			const near = nearOp(text, known);
+			return { error: 'ops: a list of op objects, got text ' + j(text) + '; write ops: [' + j(exampleOf(near ?? 'extrude')) + ']' };
+		}
+	}
+	if (isObj(list)) {
+		read.push('ops: one op read as a list of one (ops is a list: [{"op": …}])');
+		list = [list];
+	}
+	if (!Array.isArray(list)) return { error: 'ops: a list of op objects: [{"op": "extrude", "distance": 0.5}], got ' + j(raw) };
+	/** @type {any[]} */
+	const ops = [];
+	for (let i = 0; i < list.length; i++) {
+		let op = list[i];
+		const at = 'ops[' + i + ']';
+		if (typeof op === 'string') {
+			const near = nearOp(op, known);
+			const hint = near ? '' : opNameHint(op, known);
+			return { error: at + ': ' + j(op) + ' is text; an op is an object: ' + (hint ? hint.replace(/^write /, '') : j(exampleOf(near ?? 'extrude'))) };
+		}
+		if (!isObj(op)) return { error: at + ': an op is an object like {"op": "extrude", "distance": 0.5}, got ' + j(op) };
+		if (typeof op.op !== 'string') {
+			const alias = ['type', 'action', 'operation'].find((k) => typeof op[k] === 'string' && (known.includes(op[k]) || opWord(op[k]) === 'select'));
+			const keyed = Object.keys(op).filter((k) => known.includes(k));
+			if (alias) {
+				const { [alias]: name, ...rest } = op;
+				read.push(at + '.' + alias + ' read as op (' + j({ op: name }) + ')');
+				op = { op: name, ...rest };
+			} else if (keyed.length === 1 && (isObj(op[keyed[0]]) || op[keyed[0]] === true)) {
+				const { [keyed[0]]: inner, ...rest } = op;
+				const next = { op: keyed[0], ...rest, ...(isObj(inner) ? inner : {}) };
+				read.push(at + ': ' + j(op) + ' read as ' + j(next));
+				op = next;
+			} else if (keyed.length === 1 && typeof op[keyed[0]] === 'number') {
+				const { [keyed[0]]: n, ...rest } = op;
+				const field = Object.keys(OP_EXAMPLES[keyed[0]] ?? {})[0];
+				return { error: at + ': the op\'s name goes under "op" and each number under its own name: ' + j({ op: keyed[0], ...(field ? { [field]: n } : {}), ...rest }) + (field ? '' : ' (' + keyed[0] + ' takes no bare number)') };
+			} else {
+				const near = Object.keys(op).map((k) => (typeof op[k] === 'string' ? nearOp(op[k], known) : null)).find(Boolean);
+				return { error: at + ': no "op" in ' + j(op) + '; each op names itself: ' + j(exampleOf(near ?? 'extrude')) };
+			}
+		}
+		const nested = ['params', 'args', 'options', 'parameters'].find((k) => isObj(op[k]));
+		if (nested) {
+			const { [nested]: inner, ...rest } = op;
+			const next = { ...inner, ...rest };
+			read.push(at + '.' + nested + ': its fields read on the op itself (' + j(next) + ')');
+			op = next;
+		}
+		if (opWord(op.op) === 'select' || opWord(op.op) === 'select_faces') {
+			const { op: _op, select: given, ...rest } = op;
+			// the select they meant, in its real shape, for the example
+			const g = given ?? rest;
+			const eased = easeSelect(g, 'select');
+			const fields = isObj(g) && ['indices', 'normal', 'all', 'box', 'slot', 'part', 'picked'].some((k) => g[k] !== undefined);
+			const sel = selectKeyHint(g) ?? (!('error' in eased) && (!isObj(g) || fields) ? eased.select : { normal: 'top' });
+			const after = list[i + 1];
+			const next = isObj(after) && typeof after.op === 'string' && known.includes(after.op) ? after : exampleOf('extrude');
+			return { error: at + ': "select" is not an op; a select goes ON the op it picks for (or once at the top level, for them all): ' + j({ ...next, select: sel }) };
+		}
+		ops.push(op);
+	}
+	return { ops, read };
+}
+
+/**
+ * `object` is not a uuid of the scene: when it is an object's NAME, the refusal names the uuid (create_flow_nodes'
+ * rule for graph, #925: named, not taken, because a name is not unique and the scene shows it to everyone as text).
+ * @param {any} raw @param {{uuid: string, name: string, mesh: boolean}[]} named objects whose name is `raw` (case-insensitive)
+ * @returns {string}
+ */
+export function objectNameRefusal(raw, named) {
+	const shown = String(raw ?? '').slice(0, 60);
+	if (!shown) return 'object: the uuid of the mesh to edit (list_scene lists them)';
+	const meshes = named.filter((o) => o.mesh);
+	if (named.length === 1 && meshes.length === 1) return 'object: "' + shown + '" is the object\'s name; pass its uuid, object: "' + named[0].uuid + '"';
+	if (named.length === 1) return 'object: "' + shown + '" is the name of ' + named[0].uuid + ', which is not a mesh (a group or a light has no faces); pass the uuid of one of its child meshes';
+	if (named.length > 1) return 'object: ' + named.length + ' objects are named "' + shown + '" (' + named.slice(0, 4).map((o) => o.uuid + (o.mesh ? '' : ' (not a mesh)')).join(', ') + '); pass one uuid';
+	return 'object: ' + noObject(null, '');
 }

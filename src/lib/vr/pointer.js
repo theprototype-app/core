@@ -1,10 +1,9 @@
 // VR controls — controller rays, the beam + reticle, hover highlight, panel groups and the panel overlay, ray helpers.
-// 34 R4 (A5): one concern of src/lib/vrControls.js, which re-exports the public names unchanged.
+// 34 R4 (A5): one concern of src/lib/vr/vrControls.js, which re-exports the public names unchanged.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import {
 	objectsGroup,
-	globalCamera,
 	globalScene,
 	vrMenuOpen,
 	vrSettingsPanelOpen,
@@ -19,19 +18,20 @@ import {
 	vrApprovePanelOpen
 } from '../../stores/sceneStore';
 import { moduleGroupList, moduleGroupsRevision } from '../moduleContent';
-import { overlayPanel, makeDepthSentinel, PANEL_ORDER, BEAM_ORDER } from '../vrPanelOverlay';
+import { overlayPanel, makeDepthSentinel, PANEL_ORDER, BEAM_ORDER } from './vrPanelOverlay';
 import { moduleWorldChildren } from '../moduleWorld';
 import { editingObject, vertexHandleMesh } from '../meshEdit';
 import { peers } from '../../stores/appStore';
 import { topLevelObjectOf } from '../objectActions';
 import { pickStack, primaryIndex } from '../selectThrough'; // 36 S6
 import { rayPass } from '../pickPass';
-import { vrKeyboardTarget } from '../vrKeyboard';
+import { vrKeyboardTarget } from './vrKeyboard';
 import { pingColor } from '../ping';
 import { peerColor } from '../lockControl';
 import { helpersHidden } from '../helperLayer';
-import { renderer, raycaster, tempMatrix } from './core.js';
-import { panelGroupProviders } from './hooks.js';
+import { renderer, raycaster, tempMatrix, withRayCamera } from './core.js';
+export { withRayCamera }; // play-diet-195: lives in core.js
+import { panelGroupProviders, overlayPanels } from './hooks.js';
 import { controllerIndexFor } from './input.js';
 import {
 	vrMenuGroup,
@@ -90,6 +90,7 @@ function ensureRayLines() {
 			new THREE.MeshBasicMaterial({
 				color: RAY_HOVER,
 				transparent: true,
+				forceSinglePass: true,
 				opacity: 0.9,
 				depthWrite: false,
 				side: THREE.DoubleSide
@@ -101,7 +102,7 @@ function ensureRayLines() {
 		// point itself empty, which is where a small button is
 		const dot = new THREE.Mesh(
 			new THREE.CircleGeometry(0.0075, 16),
-			new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide })
+			new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, forceSinglePass: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide })
 		);
 		dot.name = 'vr-ray-dot';
 		dot.position.z = 0.0005;
@@ -187,24 +188,8 @@ function openPanelGroups() {
 	return list;
 }
 
-/** 31 K2: module-registered VR panels (api.vrPanel) @type {Set<any>} */
-const overlayPanels = new Set();
-/**
- * 31 K2: make a module's object a VR PANEL — drawn over the scene like core's panels, and
- * a beam end. Returns the undo. @param {any} object @returns {() => void}
- */
-export function registerOverlayPanel(object) {
-	if (!object) return () => {};
-	overlayPanels.add(object);
-	overlayPanel(object);
-	return () => {
-		overlayPanels.delete(object);
-	};
-}
-/** 34 R6: the registered module panels (the lifecycle contract checks a module's go with it) */
-export function overlayPanelsDebug() {
-	return [...overlayPanels];
-}
+// vr-editor-chunk: registerOverlayPanel lives in hooks.js (the boot half), re-exported here
+export { registerOverlayPanel, overlayPanelsDebug } from './hooks.js';
 /** @type {any} */ let depthSentinel = null;
 /**
  * 31 K2 (U4): every open panel draws OVER the scene — see vrPanelOverlay.js for why a depth
@@ -427,20 +412,6 @@ export function controllerRay(index) {
 	return withRayCamera(raycaster);
 }
 
-/**
- * 31 (found by 31-untangle): a THREE.Sprite cannot be raycast without `raycaster.camera` —
- * three warns and Sprite.raycast THROWS on the null camera. Since the VR rays reach module
- * content (G5's beam ends, the bounded teleport's arc and wall probe), one Sprite in a module's
- * group threw inside updateVRControls every frame and aborted it before the grips ran
- * (worldGrab silently dead in Untangle's globe mode). Every VR ray carries the camera the
- * viewer sees through — the XR camera in a session, the editor camera otherwise.
- * @template T @param {T} ray @returns {T}
- */
-export function withRayCamera(ray) {
-	const camera = renderer?.xr?.isPresenting ? renderer.xr.getCamera() : get(globalCamera);
-	if (camera) /** @type {any} */ (ray).camera = camera;
-	return ray;
-}
 
 /**
  * Module content is not ours: a raycast into it must never take the VR frame down with it

@@ -2,6 +2,7 @@
 // fix-agenttest item 10: a SHARED Set Variable writes once per event — the authority applies each
 // event's rid once (N peers see one stamp; a slow peer used to count it again from the value it
 // already received), and every other peer sends the event there.
+import { wireRow } from '$lib/wire/registry.js';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { get } from 'svelte/store';
@@ -41,14 +42,15 @@ describe('applyGameVarOp', () => {
 		expect(validateWireMessage({ type: 'gamevarop', rid: 'var:a:1', name: 'n', op: 'mul', value: 1 })).toBe(false);
 		expect(validateWireMessage({ type: 'gamevarop', rid: '', name: 'n', op: 'set', value: 1 })).toBe(false);
 		expect(validateWireMessage({ type: 'gamevarop', rid: 'r', name: 'n', op: 'set', value: 'x' })).toBe(false);
-		const scenes = readFileSync(new URL('../../src/lib/peerScenes.js', import.meta.url), 'utf8');
-		expect(scenes).toMatch(/'game', 'gamevarop', 'kit'/);
+		expect(wireRow('gamevarop')?.room).toBe(true);
 	});
 
 	it('the Set Variable node routes its shared write through the authority, keyed by node + stamp', () => {
 		const src = readFileSync(new URL('../../src/lib/flowRuntime.js', import.meta.url), 'utf8');
 		// 92-dialogue: the write is one helper (Set Variable and a Dialogue choice); Set Variable keys it by node + stamp
-		expect(src).toMatch(/writeGameVar\(name, op, v, data\.scope, 'var:' \+ node\.id \+ ':' \+ stamp, stamp\)/);
+		// NODE-01: Set Variable's fire lives on its definition (`act`, families/game.js)
+		const game = readFileSync(new URL('../../src/lib/nodes/families/game.js', import.meta.url), 'utf8');
+		expect(game).toMatch(/rt\.writeGameVar\(name, op, v, data\.scope, 'var:' \+ node\.id \+ ':' \+ stamp, stamp\)/);
 		expect(src).toMatch(/if \(!sandboxedWrite\(stamp\)\) shareGameVarOp\(\{ rid, name, op, value: v \}\);/);
 		expect(src).not.toMatch(/if \(!sandboxedWrite\(stamp\)\) setGameVar\(name, value\);/);
 	});
@@ -147,5 +149,29 @@ describe('applyGameVarOp across two writers (peers that disagree about the autho
 		expect(mergeGameState(local, { ...older, varOps: ['a'] })).toBe(null);
 		const many = Array.from({ length: GAMEVAR_RID_SHARED + 10 }, (_, i) => 'r' + i);
 		expect(mergeGameState(st({ changedAt: 1 }), st({ changedAt: 2, varOps: many })).varOps).toHaveLength(GAMEVAR_RID_SHARED);
+	});
+});
+
+describe('gaps-hud-play: noHistory', () => {
+	it('setGameState with noHistory broadcasts but makes no undo step', async () => {
+		const { registerGameHistory, registerGameBroadcast, setGameState } = await import('../../src/lib/gameState.js');
+		const history = [];
+		const sent = [];
+		const offH = registerGameHistory((b, a) => history.push([b, a]));
+		const offB = registerGameBroadcast((a) => sent.push(a));
+		try {
+			commitGameState({ state: 'menu' });
+			history.length = 0;
+			sent.length = 0;
+			setGameState('playing', { noHistory: true });
+			expect(get(gameState).state).toBe('playing');
+			expect(history.length).toBe(0);
+			expect(sent.length).toBe(1);
+			setGameState('menu');
+			expect(history.length).toBe(1);
+		} finally {
+			offH?.();
+			offB?.();
+		}
 	});
 });

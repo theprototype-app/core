@@ -10,7 +10,7 @@
 //   9 B6: the graph as JSON — an edit applies on both peers as one undo step; invalid JSON never applies
 const h = require('./helpers.cjs');
 
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 // evidence screenshots for the lane's status page: CW_SHOTS=<dir>
 const SHOTS = process.env.CW_SHOTS || '';
 const shot = async (page, name) => SHOTS && page.screenshot({ path: SHOTS + '/' + name });

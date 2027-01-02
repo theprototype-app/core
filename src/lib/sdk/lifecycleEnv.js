@@ -67,7 +67,13 @@ export async function lifecycleEnv() {
 		sdkRegistries,
 		pointerSeam,
 		moduleWorldItems,
-		gameValues
+		gameValues,
+		midiInput,
+		captionEngines,
+		codeWorkspace,
+		meshBoolean,
+		sandboxBatch,
+		animatedImports
 	] = await Promise.all([
 		import('../moduleSDK.js'),
 		import('./index.js'),
@@ -83,7 +89,7 @@ export async function lifecycleEnv() {
 		tryLoad(import('../playSettings')),
 		tryLoad(import('../moduleToolboxes')),
 		tryLoad(import('../shortcuts')),
-		tryLoad(import('../vrRadialMenu')),
+		tryLoad(import('../vr/vrRadialMenu')),
 		tryLoad(import('../inputRuntime')),
 		tryLoad(import('../knock')),
 		tryLoad(import('../gameMusic')),
@@ -110,7 +116,7 @@ export async function lifecycleEnv() {
 		tryLoad(import('../modelLoader')),
 		tryLoad(import('../water/volumes.js')),
 		// the bundled modules, for the leak suite's load/unload cycles (a .svelte import: browser only)
-		tryLoad(import('../../modules/index.js')),
+		tryLoad(import('../../modules/games.js')),
 		tryLoad(import('../touchActions')),
 		tryLoad(import('../behaviours/engines.js')),
 		tryLoad(import('../vr/seat.js')),
@@ -118,7 +124,14 @@ export async function lifecycleEnv() {
 		tryLoad(import('./registries.js')),
 		tryLoad(import('./pointerSeam.js')),
 		tryLoad(import('../moduleWorldItems.js')),
-		tryLoad(import('../gameValues.js')) // 102b-hud: api.values
+		tryLoad(import('../gameValues.js')), // 102b-hud: api.values
+		tryLoad(import('../midiInput')),
+		tryLoad(import('../captionEngines.js')),
+		tryLoad(import('../codeWorkspace')), // api.openDocument (a .svelte chain: browser only, else skipped)
+		// registerBooleanBackend: the boolean core is reached through meshBoolean.js (its build chunk; browser only, else skipped)
+		tryLoad(import('../meshBoolean')),
+		tryLoad(import('../sandbox/batch.js')),
+		tryLoad(import('../animatedImports')) // api.holdFace (browser only, else skipped)
 	]);
 	const browser = typeof window !== 'undefined' && typeof document !== 'undefined';
 	return {
@@ -174,8 +187,14 @@ export async function lifecycleEnv() {
 			vrSeat,
 			modulePointer,
 			sdkRegistries,
+			sandboxBatch,
 			pointerSeam,
-			moduleWorldItems
+			moduleWorldItems,
+			midiInput,
+			captionEngines,
+			codeWorkspace,
+			meshBoolean,
+			animatedImports
 		}
 	};
 }

@@ -42,7 +42,6 @@ export const DEFAULT_QUESTS = {
 	race: 'Make it yours: add a ramp or a cone on the track.',
 	// templates
 	'level-blockout': 'Add a cover block to the level, then walk around it.',
-	'physics-playground': 'Add a box on top of the ramp and watch it slide.',
 	'architecture-shell': 'Add a column or a wall to the room.',
 	'castle-courtyard': 'Add a crate or a barrel to the courtyard.',
 	'forest-clearing': 'Add a rock or a tree to the clearing.',
@@ -117,7 +116,7 @@ export function firstWinSteps({ quest, touch = false }) {
 		{
 			id: 'share',
 			title: 'You made a game!',
-			body: 'Invite a friend: copy your link and send it — they join you in this scene, no account needed.',
+			body: 'Invite a friend: copy your link and send it. They join you in this scene, no account needed.',
 			hint: touch ? 'Tap your ID to copy the link' : 'Click your ID to copy the link',
 			target: 'connect',
 			advanceOn: [SIGNALS.copied, SIGNALS.joined]

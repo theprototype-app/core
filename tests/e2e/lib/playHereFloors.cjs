@@ -151,7 +151,7 @@ module.exports = async function playHereFloors(browser) {
 		// here: an ORDINARY Play (no start point in this scene + the preference); look: Play here (the last non-pawn pick)
 		const hasSpawn = await P.evaluate(() => window.__tp.test.v1.playHere.hasStartPoint());
 		h.check(!hasSpawn, `${label}: premise: the scene has no start point`);
-		await P.keyboard.press(choice === 'here' ? 'Control+Enter' : 'Control+Shift+Enter');
+		await P.keyboard.press(choice === 'here' ? 'ControlOrMeta+Enter' : 'ControlOrMeta+Shift+Enter');
 		const ok = await waitLocked(P, true);
 		const t0 = Date.now(); const samples = []; const ys = []; const xz = [];
 		for (const at of [0, 400, 1500, 3000, 6000]) { await P.waitForTimeout(Math.max(0, at - (Date.now() - t0))); const st = await state(P); ys.push(st.y); xz.push([st.x, st.z]); samples.push(`${(at / 1000).toFixed(1)}s y=${st.y.toFixed(2)} ${st.src ?? '-'}${st.world ? ' W' : ''}`); }

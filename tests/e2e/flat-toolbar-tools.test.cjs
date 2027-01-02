@@ -10,14 +10,14 @@
 // Run: APP_URL=https://theprototype.app:7229/ node tests/e2e/flat-toolbar-tools.test.cjs
 const h = require('./helpers.cjs');
 
-const undoDepth = (page) => page.evaluate(() => new Promise((r) => window.__stores.history.undoStack.subscribe((s) => r(s.length))()));
+const undoDepth = (page) => page.evaluate(() => new Promise((r) => window.__tp.test.v1.history.undoStack.subscribe((s) => r(s.length))()));
 const view = (page) =>
 	page.evaluate(() => ({
 		view: window.__view2dDebug?.() ?? null,
 		tools: [...document.querySelectorAll('#toolbar-2d [id^="tool2d-"]')].map((b) => b.id.replace('tool2d-', '')),
 		armed: (() => {
 			let t = null;
-			window.__stores.vectorGate?.vectorTool?.subscribe((v) => (t = v))();
+			window.__tp.test.v1.vectorGate?.vectorTool?.subscribe((v) => (t = v))();
 			return t;
 		})()
 	}));
@@ -26,7 +26,7 @@ const scene = (page) =>
 	page.evaluate(() => {
 		let g;
 		window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
-		const T = window.__stores.THREE;
+		const T = window.__tp.test.v1.THREE;
 		const out = [];
 		g.traverse((o) => {
 			if (o === g) return;
@@ -86,9 +86,9 @@ h.run(async () => {
 	h.check(onALayer(rect.z), `1.2 ...on a 2D layer's plane (z ${rect.z}; layers ${JSON.stringify(layerZ)})`);
 	h.check(facesView(rect.zAxis), `1.3 ...facing the view (+Z ${JSON.stringify(rect.zAxis)})`);
 	h.check((await undoDepth(A.page)) === depth + 1, '1.4 ...as ONE undo entry');
-	await A.page.evaluate(() => window.__stores.history.undo());
+	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
 	await h.eventually(() => scene(A.page), (l) => !l.some((o) => o.uuid === rect.uuid), '1.5 one undo removes it', 8000);
-	await A.page.evaluate(() => window.__stores.history.redo());
+	await A.page.evaluate(() => window.__tp.test.v1.history.redo());
 	await h.eventually(() => scene(A.page), (l) => l.some((o) => o.uuid === rect.uuid), '1.6 redo brings it back', 8000);
 	await A.page.keyboard.press('Escape');
 	await A.page.keyboard.press('Escape');
@@ -113,13 +113,13 @@ h.run(async () => {
 	await A.page.keyboard.press('Escape');
 
 	// ---- 3 Extrude -----------------------------------------------------------------------------------------
-	await A.page.evaluate(() => window.__stores.objectActions.deselectObject());
+	await A.page.evaluate(() => window.__tp.test.v1.objectActions.deselectObject());
 	await A.page.waitForTimeout(300);
 	const before = JSON.stringify((await scene(A.page)).map((o) => [o.uuid, o.depth]));
 	await A.page.click('#tool2d-extrude');
 	await h.eventually(() => A.page.evaluate(() => document.body.textContent ?? ''), (t) => /Select a shape or a text first/.test(t), '3.0 with nothing selected, Extrude says what to select', 8000);
 	h.check(JSON.stringify((await scene(A.page)).map((o) => [o.uuid, o.depth])) === before, '3.0b ...and changes nothing');
-	await A.page.evaluate((uuid) => window.__stores.objectActions.selectObject(uuid, true), rect.uuid);
+	await A.page.evaluate((uuid) => window.__tp.test.v1.objectActions.selectObject(uuid, true), rect.uuid);
 	await A.page.waitForTimeout(400);
 	depth = await undoDepth(A.page);
 	await A.page.click('#tool2d-extrude');
@@ -128,13 +128,13 @@ h.run(async () => {
 	h.check((await undoDepth(A.page)) === depth + 1, '3.3 ...as ONE undo entry');
 	await A.page.click('#tool2d-extrude');
 	await h.eventually(() => scene(A.page), (l) => (l.find((o) => o.uuid === rect.uuid)?.depth ?? -1) === 0, '3.4 a second press makes it flat again', 15000);
-	await A.page.evaluate(() => window.__stores.history.undo());
+	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
 	await h.eventually(() => scene(A.page), (l) => Math.abs((l.find((o) => o.uuid === rect.uuid)?.depth ?? 0) - 0.1) < 1e-6, '3.5 undo goes back to the solid', 8000);
 
 	// ---- 5 Play looks through the template's 2D camera (64-int: the template had no way into `playing`) --------
 	const play = () =>
 		A.page.evaluate(() => {
-			const st = window.__stores;
+			const st = window.__tp?.test.v1;
 			let game = null;
 			let prev = null;
 			st.gameState.gameState.subscribe((v) => (game = v))();
@@ -145,11 +145,11 @@ h.run(async () => {
 			g.traverse((o) => o.userData?.camera?.kind === 'orthographic' && (cam = o.uuid));
 			return { state: game?.state, preview: prev?.uuid ?? null, cam, ortho: window.__tp.test.v1.sprite2d.sprite2dDebug().ortho };
 		});
-	await A.page.evaluate(() => window.__stores.isLocked.set(true));
+	await A.page.evaluate(() => window.__tp.test.v1.isLocked.set(true));
 	await h.eventually(play, (p) => p.state === 'playing' && !!p.cam && p.preview === p.cam && p.ortho, '5.1 Play starts the game and looks through the template\'s orthographic camera (sprites see an ortho view: parallax on)', 20000);
-	await A.page.evaluate(() => window.__stores.isLocked.set(false));
+	await A.page.evaluate(() => window.__tp.test.v1.isLocked.set(false));
 	await h.eventually(play, (p) => p.state === 'menu', '5.2 leaving Play ends the game (state menu)', 20000);
-	await A.page.evaluate(() => window.__stores.isLocked.set(null));
+	await A.page.evaluate(() => window.__tp.test.v1.isLocked.set(null));
 
 	// ---- 4 --------------------------------------------------------------------------------------------------
 	h.check(!(A.page.__errors ?? []).length, `4. no page error (${(A.page.__errors ?? []).join(' | ') || 'none'})`);

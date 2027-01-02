@@ -9,13 +9,15 @@
 // Shape (version 1):
 //   {version: 1, entry: stateId, driver: 'motion' | 'none',
 //    params: [{name, type: 'float'|'bool'|'trigger', default?}],
-//    states: [{id, name, clip?, blend?: {param, idle, walk, run, walkSpeed, runSpeed}, speed?, loop?}],
+//    states: [{id, name, clip?, blend?: {param, idle, walk, run, walkSpeed, runSpeed}, speed?, loop?, fromStart?}],
 //    transitions: [{from: stateId | '*', to: stateId, fade, when: [{param, op, value?}], exitTime?}]}
+// `fromStart`: a looping clip (in a blend: the idle one) begins at its beginning when a transition enters the state. Without
+// it, and in the state a run starts in, a loop runs on the scene's clock, the same for everyone in the session.
 // ops: '>' '<' '>=' '<=' '==' '!=' (numbers), 'true' / 'false' (bools), 'trigger' (fired since the
 // state was entered and not yet used). `driver: 'motion'` fills speed / vy / grounded from how the
 // object moves (the character controller, an NPC's logic, a peer's replicated moves alike).
 
-import { blendSpeedWeights, clipForSlot } from './blendSpeed.js';
+import { blendSpeedWeights, clipForSlot, gaitBlend } from './blendSpeed.js';
 
 export const ANIM_GRAPH_VERSION = 1;
 export const OPS = ['>', '<', '>=', '<=', '==', '!=', 'true', 'false', 'trigger'];
@@ -25,6 +27,18 @@ export const MOTION_PARAMS = ['speed', 'vy', 'grounded'];
 const MAX = { states: 32, transitions: 64, params: 32, when: 8 };
 const str = (/** @type {any} */ v, n = 60) => String(v ?? '').slice(0, n);
 const num = (/** @type {any} */ v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
+
+/** the optional part of a speed blend: a sprint slot, and how many strides each clip holds (then all share ONE stride phase) @param {any} b */
+function lockedOf(b) {
+	/** @type {any} */
+	const o = {};
+	if (b.sprint) (o.sprint = str(b.sprint, 80)), (o.sprintSpeed = Math.max(0.2, num(b.sprintSpeed, 7)));
+	if (b.strides && typeof b.strides === 'object') {
+		const n = (/** @type {any} */ v) => Math.min(16, Math.max(1, Math.round(num(v, 1))));
+		o.strides = { walk: n(b.strides.walk), run: n(b.strides.run), sprint: n(b.strides.sprint) };
+	}
+	return o;
+}
 
 /**
  * A graph as stored and sent: unknown fields dropped, lists capped, ids unique, references valid.
@@ -48,11 +62,13 @@ export function normalizeAnimGraph(raw) {
 				walk: str(s.blend.walk, 80),
 				run: str(s.blend.run, 80),
 				walkSpeed: Math.max(0.05, num(s.blend.walkSpeed, 1.4)),
-				runSpeed: Math.max(0.1, num(s.blend.runSpeed, 3.5))
+				runSpeed: Math.max(0.1, num(s.blend.runSpeed, 3.5)),
+				...lockedOf(s.blend)
 			};
 		else st.clip = str(s.clip, 80);
 		if (num(s.speed, 1) !== 1) st.speed = Math.min(8, Math.max(0.05, num(s.speed, 1)));
 		if (s.loop === false) st.loop = false;
+		else if (s.fromStart === true && (st.clip || st.blend)) st.fromStart = true;
 		if (Number.isFinite(s.x)) st.x = num(s.x);
 		if (Number.isFinite(s.y)) st.y = num(s.y);
 		states.push(st);
@@ -91,7 +107,7 @@ export function normalizeAnimGraph(raw) {
 
 /** a fresh run of a graph (where it is, what it has used) @param {any} graph @param {number} t */
 export function newRun(graph, t) {
-	return { state: graph.entry, entered: t, prev: null, fadeStart: t, fadeDur: 0, used: /** @type {Record<string, number>} */ ({}), seen: /** @type {Record<string, number>} */ ({}) };
+	return { state: graph.entry, entered: t, first: true, prev: null, fadeStart: t, fadeDur: 0, used: /** @type {Record<string, number>} */ ({}), seen: /** @type {Record<string, number>} */ ({}) };
 }
 
 /** @param {any} c @param {Record<string, any>} params @param {any} run */
@@ -127,8 +143,11 @@ function holds(c, params, run) {
 /**
  * One state's clip weights + rates (+ a pinned time for a play-once clip).
  * @param {any} st @param {Record<string, any>} params @param {string[]} clips @param {Record<string, number>} durations @param {number} sinceEntered
+ * @param {number} [stride] the shared stride phase of a locked blend, in strides
+ * @param {Record<string, number>} [speeds] the clips' own speeds (1 when absent): they count for a pinned time
+ * @returns {{weights: Record<string, number>, rates: Record<string, number>, times: Record<string, number>, cadence?: number}} cadence = strides a second, locked blends only
  */
-export function stateWeights(st, params, clips, durations, sinceEntered) {
+export function stateWeights(st, params, clips, durations, sinceEntered, stride = 0, speeds = {}) {
 	/** @type {Record<string, number>} */
 	const weights = {};
 	/** @type {Record<string, number>} */
@@ -137,8 +156,27 @@ export function stateWeights(st, params, clips, durations, sinceEntered) {
 	const times = {};
 	if (!st) return { weights, rates, times };
 	const k = st.speed ?? 1;
+	/** seconds into a clip counted from the state's start, at the speed a person gave it */
+	const since = (/** @type {string} */ clip) => Math.max(sinceEntered * k * (speeds[clip] ?? 1), 0);
+	const looped = (/** @type {string} */ clip) => since(clip) % (durations[clip] || 1);
 	if (st.blend) {
 		const b = st.blend;
+		if (b.strides) {
+			const g = gaitBlend(Number(params[b.param]) || 0, b, durations);
+			for (const [s, w] of Object.entries(g.weights)) {
+				const clip = b[s];
+				if (!(w > 0) || !clips.includes(clip)) continue;
+				weights[clip] = w;
+				rates[clip] = k;
+				if (s === 'idle') {
+					if (st.fromStart) times[clip] = looped(clip);
+					continue;
+				}
+				const n = b.strides[s];
+				times[clip] = Math.min(((stride % n) / n) * (durations[clip] ?? 1), Math.max((durations[clip] ?? 1) - 1e-4, 0));
+			}
+			return { weights, rates, times, cadence: g.cadence * k };
+		}
 		const slot = { idle: clipForSlot(clips, 'idle', b.idle), walk: clipForSlot(clips, 'walk', b.walk), run: clipForSlot(clips, 'run', b.run) };
 		const r = blendSpeedWeights(Number(params[b.param]) || 0, { walkSpeed: b.walkSpeed, runSpeed: b.runSpeed, idle: !!slot.idle, walk: !!slot.walk, run: !!slot.run });
 		for (const s of /** @type {const} */ (['idle', 'walk', 'run'])) {
@@ -146,13 +184,21 @@ export function stateWeights(st, params, clips, durations, sinceEntered) {
 			if (!clip || !(r.weights[s] > 0)) continue;
 			weights[clip] = (weights[clip] ?? 0) + r.weights[s];
 			rates[clip] = r.rates[s] * k;
+			if (s === 'idle' && st.fromStart && clip !== slot.walk && clip !== slot.run) times[clip] = looped(clip);
 		}
 	} else if (st.clip && clips.includes(st.clip)) {
 		weights[st.clip] = 1;
 		rates[st.clip] = k;
-		if (st.loop === false) times[st.clip] = Math.min(Math.max(sinceEntered * k, 0), Math.max((durations[st.clip] ?? 1) - 1e-4, 0));
+		if (st.loop === false) times[st.clip] = Math.min(since(st.clip), Math.max((durations[st.clip] ?? 1) - 1e-4, 0));
+		else if (st.fromStart) times[st.clip] = looped(st.clip);
 	}
 	return { weights, rates, times };
+}
+
+/** the state a run is in; the one it started in keeps the scene's clock @param {any} graph @param {{state: string, first?: boolean}} at */
+function stateOf(graph, at) {
+	const st = graph.states.find((/** @type {any} */ s) => s.id === at.state);
+	return at.first && st?.fromStart ? { ...st, fromStart: false } : st;
 }
 
 /**
@@ -160,9 +206,10 @@ export function stateWeights(st, params, clips, durations, sinceEntered) {
  * state, or from '*'), then blend the previous state out over the transition's fade.
  * @param {any} graph @param {any} run (mutated) @param {Record<string, any>} params
  * @param {number} t now (s) @param {string[]} clips the model's clip names @param {Record<string, number>} durations
+ * @param {Record<string, number>} [speeds] the clips' own speeds
  * @returns {{weights: Record<string, number>, rates: Record<string, number>, times: Record<string, number>, state: string, entered: boolean}}
  */
-export function stepGraph(graph, run, params, t, clips, durations) {
+export function stepGraph(graph, run, params, t, clips, durations, speeds = {}) {
 	let entered = false;
 	const cur = graph.states.find((/** @type {any} */ s) => s.id === run.state) ?? graph.states[0];
 	if (cur.id !== run.state) run.state = cur.id;
@@ -170,11 +217,12 @@ export function stepGraph(graph, run, params, t, clips, durations) {
 		if (tr.to === run.state || (tr.from !== '*' && tr.from !== run.state)) continue;
 		if (tr.exitTime !== undefined && cur.clip) {
 			const d = durations[cur.clip] ?? 0;
-			if (d > 0 && (t - run.entered) * (cur.speed ?? 1) < tr.exitTime * d) continue;
+			if (d > 0 && (t - run.entered) * (cur.speed ?? 1) * (speeds[cur.clip] ?? 1) < tr.exitTime * d) continue;
 		}
 		if (!tr.when.every((/** @type {any} */ c) => holds(c, params, run))) continue;
 		for (const c of tr.when) if (c.op === 'trigger') run.used[c.param] = Number(params[c.param]);
-		run.prev = { state: run.state, entered: run.entered };
+		run.prev = { state: run.state, entered: run.entered, first: run.first };
+		run.first = false;
 		run.state = tr.to;
 		run.entered = t;
 		run.fadeStart = t;
@@ -182,16 +230,20 @@ export function stepGraph(graph, run, params, t, clips, durations) {
 		entered = true;
 		break;
 	}
-	const now = graph.states.find((/** @type {any} */ s) => s.id === run.state);
-	const a = stateWeights(now, params, clips, durations, t - run.entered);
+	const now = stateOf(graph, run);
+	// a locked blend: one stride phase for walk, run and sprint, carried on at the cadence the speed asks for
+	const cadence = stateWeights(now, params, clips, durations, 0).cadence;
+	if (cadence !== undefined) run.stride = ((run.stride ?? 0) + Math.min(Math.max(t - (run.strideAt ?? t), 0), 0.1) * cadence) % 5040;
+	run.strideAt = t;
+	const a = stateWeights(now, params, clips, durations, t - run.entered, run.stride, speeds);
 	const k = run.fadeDur > 0 ? Math.min(1, Math.max(0, (t - run.fadeStart) / run.fadeDur)) : 1;
 	if (k >= 1 || !run.prev) {
 		run.prev = null;
 		return { ...a, state: run.state, entered };
 	}
 	const e = k * k * (3 - 2 * k);
-	const prevState = graph.states.find((/** @type {any} */ s) => s.id === run.prev.state);
-	const b = stateWeights(prevState, params, clips, durations, t - run.prev.entered);
+	const prevState = stateOf(graph, run.prev);
+	const b = stateWeights(prevState, params, clips, durations, t - run.prev.entered, run.stride, speeds);
 	/** @type {Record<string, number>} */
 	const weights = {};
 	for (const [c, w] of Object.entries(b.weights)) weights[c] = (weights[c] ?? 0) + w * (1 - e);

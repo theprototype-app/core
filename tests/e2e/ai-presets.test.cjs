@@ -107,9 +107,9 @@ h.run(async () => {
 	console.log('\n=== 4. guard 2: a taken slot is never taken ===');
 	await inPage(A, RESET);
 	const own = await inPage(A, `
-		const id = s.aiProviders.addAiProvider({ preset: 'custom', label: 'My own vLLM', baseUrl: 'http://192.168.1.50:8000/v1', apiKey: 'mine', model: 'my-model' });
+		const id = s.aiProviders.addAiProvider({ preset: 'custom', label: 'My own vLLM', baseUrl: 'http://192.168.1.50:8000/v1', apiKey: 'mine', model: 'my-model' }); // leakcheck: allow (test vector)
 		s.aiProviders.setAiActiveProvider(id);
-		const mid = s.meshProviders.addMeshProvider({ kind: 'comfyui', label: 'My box', baseUrl: 'http://192.168.1.50:8188', apiKey: '', workflowJson: '{}' });
+		const mid = s.meshProviders.addMeshProvider({ kind: 'comfyui', label: 'My box', baseUrl: 'http://192.168.1.50:8188', apiKey: '', workflowJson: '{}' }); // leakcheck: allow (test vector)
 		s.meshProviders.setMeshActiveProvider(mid);
 		return { id, mid, userHas: api.aiPresets.userHas(arg) };`, TAG);
 	h.check(own.userHas.ai === true && own.userHas.mesh === true, 'userHas sees a provider of the user\'s own');

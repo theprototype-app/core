@@ -137,10 +137,13 @@
 			     deselect takes you, so it must be reachable even when empty -->
 			<button
 				class="gt-row gt-root"
+				role="treeitem"
+				aria-level={1}
+				aria-selected={!!sceneActive}
 				class:gt-active={sceneActive}
 				id={'graph-tree-' + kind + '-scene'}
 				onclick={() => deselectObject()}
-				title={kind === 'flow' ? 'Main — the scene-wide graph every game\'s logic is reachable from (deselects everything)' : 'The scene-wide graph — deselect everything'}
+				title={kind === 'flow' ? 'Main: the scene-wide graph every game\'s logic is reachable from (deselects everything)' : 'The scene-wide graph. Deselect everything'}
 			>
 				<span class="gt-ico"><Icon name="waypoints" size={16} aria-hidden="true" /></span>
 				<!-- 36 (G1): the scene's flow graph IS "Main" -->
@@ -150,12 +153,15 @@
 			{#each rows as row (row.uuid)}
 				<button
 					class="gt-row gt-child"
+					role="treeitem"
+					aria-level={2}
+					aria-selected={!!isActive(row.uuid)}
 					class:gt-active={isActive(row.uuid)}
 					class:gt-missing={row.missing}
 					onclick={() => !row.missing && applySelectionSet([row.uuid])}
 					disabled={row.missing}
 					title={row.missing
-						? row.name + ' — the object is gone; the graph is dropped on the next save'
+						? row.name + ': the object is gone; the graph is dropped on the next save'
 						: 'Edit ' + row.name + "'s own graph"}
 				>
 					<span class="flex-1 truncate text-left">{row.name}</span>
@@ -164,6 +170,9 @@
 				{#each row.slots as slot (slot.key)}
 					<button
 						class="gt-row gt-child gt-slot"
+						role="treeitem"
+						aria-level={3}
+						aria-selected={!!(isActive(row.uuid) && slot.index === $activeMaterialSlot)}
 						class:gt-active={isActive(row.uuid) && slot.index === $activeMaterialSlot}
 						class:gt-missing={slot.missing}
 						data-shader-key={slot.key}
@@ -186,7 +195,7 @@
 			{#if !rows.length}
 				<p class="gt-empty">
 					{kind === 'shader'
-						? 'No object has its own shader yet — select one and create it.'
+						? 'No object has its own shader yet. Select one and create it.'
 						: 'No object has its own flow yet.'}
 				</p>
 			{/if}

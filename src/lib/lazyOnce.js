@@ -5,20 +5,32 @@
 // gateOwner waits for an owner's answer it already has. Now the first message loads it and every later one is handed to it
 // in the same task. Order is kept: messages that arrive while it loads queue on the one load, in arrival order.
 // A failed load is swallowed (as the old `.catch(() => {})` did) and the next message tries again.
+// uv-peer-latency: a caller that must SEE failures (a remote's uvpaint is a wire error, #822) passes `fail`: it gets a failed
+// load and a `use` that throws or rejects, on either path. Same hop cost there: a uvpaint after a commit waited 1.2-2.0 s in
+// import(...).then on a busy peer (2048 map, Mac Chromium) though uvEditor was loaded long before.
 
 /**
  * @template M
  * @param {() => Promise<M>} load the dynamic import
- * @returns {(use: (m: M) => void) => void}
+ * @returns {(use: (m: M) => unknown, fail?: (e: unknown) => void) => void}
  */
 export function lazyOnce(load) {
 	/** @type {M | null} */
 	let mod = null;
 	/** @type {Promise<M> | null} */
 	let loading = null;
-	return (use) => {
+	return (use, fail) => {
 		if (mod) {
-			use(mod);
+			if (!fail) {
+				use(mod);
+				return;
+			}
+			try {
+				const r = /** @type {any} */ (use(mod));
+				if (r && typeof r.then === 'function') r.then(null, fail);
+			} catch (e) {
+				fail(e);
+			}
 			return;
 		}
 		loading ??= load().then(
@@ -28,6 +40,6 @@ export function lazyOnce(load) {
 				throw e;
 			}
 		);
-		loading.then(use).catch(() => {});
+		loading.then(use).catch(fail ?? (() => {}));
 	};
 }

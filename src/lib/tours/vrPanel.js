@@ -20,20 +20,16 @@
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { globalScene, globalRenderer, isVRMode } from '../../stores/sceneStore';
-import { vrUiStandsDown } from '../vrUiGate.js'; // fix-film: never in Film
+import { vrUiStandsDown } from '../vr/vrUiGate.js'; // fix-film: never in Film
 import { activeTour, tours } from './index.js';
 import { FAMILY_KEY, VR_TOUR } from './builtin.js';
 import { controllerSvg, litFor, sessionFamily } from './controllerArt.js';
 import { drawTourPanel, hitAtUv, PANEL_PX } from './vrPanelDraw.js';
-import {
-	registerVRFrameHook,
-	registerVRTriggerHooks,
-	registerOverlayPanel,
-	controllerIndexFor,
-	hapticPulse
-} from '../vrControls';
-import { followYaw } from '../vrGamePanel';
-import { registerVRMenuEntry, unregisterVRMenuEntry } from '../vrRadialMenu';
+import { registerVRFrameHook, registerVRTriggerHooks, registerOverlayPanel } from '../vr/hooks.js';
+import { controllerIndexFor } from '../vr/core.js';
+import { hapticPulse } from '../vr/haptics.js';
+import { followYaw } from '../vr/vrGamePanel';
+import { registerVRMenuEntry, unregisterVRMenuEntry } from '../vr/vrRadialMenu';
 import { safeStorage } from '../safeStorage';
 import { actionPressed } from '../vr/bindings.js';
 
@@ -103,7 +99,7 @@ function ensureMesh() {
 	texture.anisotropy = 4;
 	mesh = new THREE.Mesh(
 		new THREE.PlaneGeometry(PANEL_M.w, PANEL_M.h),
-		new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide, depthWrite: false })
+		new THREE.MeshBasicMaterial({ map: texture, transparent: true, forceSinglePass: true, side: THREE.DoubleSide, depthWrite: false })
 	);
 	mesh.name = 'vr-tour-panel';
 	mesh.visible = false;

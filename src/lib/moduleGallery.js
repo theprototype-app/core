@@ -1,5 +1,6 @@
 import { writable } from 'svelte/store';
 import { contentBase, fetchIndex, onContentStale } from './contentBase';
+import { officialEntry, officialInstallUrl } from './moduleIntegrity.js';
 
 // 17-A3: the module gallery — a Browse tab in ModulesManager listing the
 // community modules repo (github.com/theprototype-app/modules) off its
@@ -9,12 +10,12 @@ import { contentBase, fetchIndex, onContentStale } from './contentBase';
 // record keeps a real URL — Update and the A2 dev reload work unchanged.
 
 /** Off-bundle base for the community modules repo. 1.27 (21-C risk 6): pinned to the
- * moving tag `format-1` — the scenes/packs rule — instead of `@main`, so a modules merge
+ * moving tag `format-2` — the scenes/packs rule — instead of `@main`, so a modules merge
  * no longer reaches production before its release: every modules release retags it
- * (`git tag -f format-1 && git push -f origin format-1`, then purge — RELEASING.md). Not
+ * (`git tag -f format-2 && git push -f origin format-2`, then purge — RELEASING.md). Not
  * semver-looking on purpose (jsDelivr resolves a version ONCE). Module CODE is still
  * versioned by each manifest, and installs snapshot the fetched bytes. */
-export const MODULES_BASE = contentBase(import.meta.env.VITE_MODULES_BASE, 'https://cdn.jsdelivr.net/gh/theprototype-app/modules@format-1');
+export const MODULES_BASE = contentBase(import.meta.env.VITE_MODULES_BASE, 'https://cdn.jsdelivr.net/gh/theprototype-app/modules@format-2');
 
 /** normalized gallery entries @type {import('svelte/store').Writable<any[]>} */
 export const galleryModules = writable([]);
@@ -37,10 +38,13 @@ export const MODULE_CATEGORIES = ['game', 'tool', 'example'];
 function normalizeEntry(entry) {
 	if (!entry?.id || !entry?.name) return null;
 	const category = String(entry.category ?? '');
+	// the version a row offers is the one this build installs (its own table), not the list's:
+	// the list moves with the modules repo, the install does not
+	const official = officialEntry(String(entry.id));
 	return {
 		id: String(entry.id),
 		name: String(entry.name),
-		version: String(entry.version ?? ''),
+		version: official ? official.version : String(entry.version ?? ''),
 		description: String(entry.description ?? ''),
 		author: String(entry.author ?? ''),
 		source: entry.source ? String(entry.source) : '',
@@ -82,10 +86,12 @@ export async function loadModuleGallery(force = false) {
 	}
 }
 
-/** The URL installUrl pulls an entry from (its source folder on the CDN).
+/** The URL installUrl pulls an entry from: the official copy this build lists for the id
+ * (moduleIntegrity.js). '' for a row the build does not list: every caller installs with
+ * `{official: true, id}`, and installUrl refuses that id in words before fetching anything.
  * @param {any} entry */
 export function galleryInstallUrl(entry) {
-	return entry?.source ? `${MODULES_BASE}/${entry.source.replace(/^\//, '')}` : '';
+	return officialInstallUrl(entry?.id);
 }
 
 /** true when `a` is a newer dotted version than `b` @param {string} a @param {string} b */

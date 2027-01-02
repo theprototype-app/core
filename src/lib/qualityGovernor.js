@@ -15,16 +15,19 @@ import {
 	sceneMetrics,
 	isHeavy,
 	qualityBaseline,
-	setPhoneDevice
+	setPhoneDevice,
+	displayRefreshHz
 } from './sceneBudget';
 import { renderPaused } from './overloadGuard';
 import { sceneBatchOpen } from '../stores/sceneStore';
 import { loading as sceneLoading } from './sceneLoader';
 import { safeStorage } from './safeStorage';
-import { xrThresholds, XR_START_LEVEL, XR_FRAMEBUFFER_SCALE, PHONE_START_LEVEL, isPhoneLike, phoneThresholds, measureRefreshHz } from './qualityGovernorCore';
+import { filming } from './filmClock.js';
+import { xrThresholds, XR_START_LEVEL, XR_FRAMEBUFFER_SCALE, PHONE_START_LEVEL, isPhoneLike, phoneThresholds, createPhoneRate } from './qualityGovernorCore';
 import { globalRenderer } from '../stores/sceneStore';
 import { lodBias } from './lod';
 import { lodBiasFor } from './lodCore';
+import { closeHair } from './hair/closeHair.js';
 import { shadowClaims, shadowsKeptInXR } from './shadowClaims';
 
 // 26-D (roadmap 26 section 4, Stage 1) — ADAPTIVE QUALITY: THE WIRING.
@@ -102,13 +105,13 @@ let lastReason = '';
 let wasLoading = false;
 /** 33 G1: this device is a phone (decided once at load, see the bottom of the file) */
 let phone = false;
-/** 36 G1: the phone's measured refresh rate (null until enough frames) and the recent frame
- * intervals it is measured from (a ring, newest last) */
+/** 36 G1: the refresh rate the phone's thresholds were last set from (null until enough frames).
+ * 1.92.1 (1): read from sceneBudget.displayRefreshHz, the one reading; no ring of its own */
 /** @type {number | null} */
 let phoneHz = null;
-/** @type {number[]} */
-const recentFrameMs = [];
-const REFRESH_SAMPLE = 180;
+let phoneFramesSeen = 0;
+/** a rate under 60 Hz is the scene being slow until proven to be the panel's (createPhoneRate) */
+const phoneRate = createPhoneRate();
 
 function now() {
 	return typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -162,6 +165,10 @@ function context() {
 	return { metrics, profile: /** @type {'desktop'|'vr'} */ (profile), heavy: isHeavy(metrics, profile, get(qualityBaseline)) };
 }
 
+/** fw-mesh-features stage 2: other listeners to the SAME judged frames (hidden tab, paused render and scene
+ * loads already left out), e.g. the subdivision preview's own lowering. (ms, t) => void */
+export const frameTaps = new Set();
+
 /**
  * Fed every frame by sceneBudget's loop.
  * @param {number} ms
@@ -177,6 +184,11 @@ export function noteFrameForQuality(ms) {
 	}
 	if (wasHidden) {
 		wasHidden = false;
+		governor.forget();
+		return;
+	}
+	// a film waits for each picture (recording/offlineRender.js): slow is no reason for a step in the middle of it
+	if (filming()) {
 		governor.forget();
 		return;
 	}
@@ -200,26 +212,33 @@ export function noteFrameForQuality(ms) {
 		governor.settleFor(t);
 		// 40 F12: a new scene is new evidence — the last scene's flap lock does not carry over
 		governor.clearFlapLock();
+		phoneRate.newScene();
 		if (get(qualityState).held) qualityState.update((s) => ({ ...s, held: false }));
 	}
 	governor.noteFrame(ms, t);
-	if (phone) notePhoneFrame(ms);
+	for (const tap of frameTaps) tap(ms, t);
+	if (phone) notePhoneFrame();
 	if (t - lastDecideAt < DECIDE_EVERY_MS) return;
 	lastDecideAt = t;
 	decideNow(t);
 }
 
 /** 36 G1: a phone judges itself against its own refresh rate, re-measured as it runs (an LTPO
- * panel moves between 60, 90 and 120 Hz) @param {number} ms */
-function notePhoneFrame(ms) {
-	recentFrameMs.push(ms);
-	if (recentFrameMs.length > REFRESH_SAMPLE) recentFrameMs.shift();
-	if (xr.active || recentFrameMs.length % 30 !== 0) return;
-	const hz = measureRefreshHz(recentFrameMs);
+ * panel moves between 60, 90 and 120 Hz). 1.92.1 (1): the rate is sceneBudget's one reading, so the
+ * budget, status and ui state name the same number */
+function notePhoneFrame() {
+	if (xr.active || ++phoneFramesSeen % 30 !== 0) return;
+	const hz = phoneRate.judge({ measured: displayRefreshHz(), frames: 30, level: governor.level(), empty: sceneEmpty(get(sceneMetrics)) });
 	if (hz !== null && hz !== phoneHz) {
 		phoneHz = hz;
 		governor.setThresholds(phoneThresholds(hz));
 	}
+}
+
+/** 1.92.1 (2): nothing in the scene (the sampler's own count of the objects group); unknown = not empty
+ * @param {any} metrics */
+function sceneEmpty(metrics) {
+	return metrics?.objects === 0;
 }
 
 /** One decision, now. Exported for the suite, which drives time it cannot wait out.
@@ -232,18 +251,28 @@ export function decideNow(t = now()) {
 	// "Restore full quality" snoozes CLIMBING for a minute; it never blocks a walk back down
 	const snoozed = Date.now() < snoozedUntil;
 	const d = enabled
-		? governor.decide(t, { profile: ctx.profile, heavy: ctx.heavy && !snoozed, pinned, calls: /** @type {any} */ (ctx).calls, contact: contactLive, snoozed })
+		? governor.decide(t, { profile: ctx.profile, heavy: ctx.heavy && !snoozed, pinned, calls: /** @type {any} */ (ctx).calls, contact: contactLive, snoozed, empty: sceneEmpty(ctx.metrics), hair: phone && !xr.active ? closeHair.state(t) : '' })
 		: { level: governor.level(), moved: null, reason: 'off', p95: null };
+	// near hair stays fine while the picture can give way to it (hair/closeHair.js)
+	if (phone && !xr.active) {
+		if (d.moved && /** @type {any} */ (d).step === 'hair') closeHair.lowered(t);
+		else closeHair.canLower(t, enabled && !snoozed && governor.canLowerForHair());
+	}
 	if (d.moved) publish(d.level, d.reason);
+	// 1.92.1 (2): a lock let go without a move (an emptied scene) is no longer a hold
+	else if (get(qualityState).held && governor.flapLock() < governor.level()) qualityState.update((s) => ({ ...s, held: false }));
 
 	// THE INGEST RULE (26-E): while a received batch drains through slow frames, draw at
 	// most four frames a second so the queue gets the main thread back
 	// fix-late-joiners: an announced batch still arriving is a drain too (its objects come a message at a time,
 	// so the parked queue alone stays under the threshold for a whole 500-object join)
 	const left = Number(ctx.metrics?.loadingLeft) || 0;
-	const draining = sceneBatchOpen() || left > 0;
-	const backlog = Math.max(Number(ctx.metrics?.ingestBacklog) || 0, left);
-	const gap = enabled ? drawGapFor({ engaged: drawGapEngaged, engagedGap: drawGapMsEngaged, draining, backlog, p95: d.p95, profile: ctx.profile }) : 0;
+	// late-joiner-big-scene-meshes-slow: …and so are kit pieces being refilled from pack files this page already
+	// holds (packRefs.refillBacklog): the same main-thread work, whether the stubs came from a peer or a saved scene
+	const refill = Number(ctx.metrics?.refillLeft) || 0;
+	const draining = sceneBatchOpen() || left > 0 || refill > 0;
+	const backlog = Math.max(Number(ctx.metrics?.ingestBacklog) || 0, left, refill);
+	const gap = enabled ? drawGapFor({ engaged: drawGapEngaged, engagedGap: drawGapMsEngaged, draining, backlog, p95: d.p95 ?? governor.slowFrameMs(t), profile: ctx.profile }) : 0;
 	drawGapEngaged = gap > 0;
 	drawGapMsEngaged = gap;
 	if (get(ingestDrawGap) !== gap) ingestDrawGap.set(gap);

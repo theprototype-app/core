@@ -74,10 +74,10 @@ h.run(async () => {
 	// and a clip with NO markers field stays clean — every existing save is one
 	const legacy = await A.page.evaluate(() => {
 		const ap = window.__tp.test.v1.animationPreview;
+		// (a v1 animation, as upgrade step U04 hands it on: one clip, two keys)
 		return ap.normalizeAnimSet({
-			tracks: [{ id: 't', channel: 'pos.y', from: 0, to: 1 }],
-			duration: 1,
-			loop: 'loop'
+			clips: { default: { tracks: [{ id: 't', channel: 'pos.y', keys: [{ t: 0, v: 0 }, { t: 1, v: 1 }] }], duration: 1, loop: 'loop' } },
+			active: 'default'
 		});
 	});
 	h.check(

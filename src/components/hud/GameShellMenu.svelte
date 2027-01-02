@@ -1,4 +1,6 @@
 <script>
+	import { noEsc } from '$lib/keyLabel.js';
+	import Lazy from '../shared/Lazy.svelte';
 	// 31 K3 — THE PAUSE MENU, desktop. "I should be able to enter main menu during game in
 	// any game." One card over the game: Resume · Restart · Levels (when the game registered
 	// some) · Settings · How to play · Main menu, plus a quiet Back to editor. The pages and
@@ -14,12 +16,14 @@
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 	import { isLocked, isVRMode, editorMode } from '../../stores/sceneStore';
 	import { hudDocs } from '$lib/hudDocs';
+	import { gameState } from '$lib/gameState';
 	import {
 		shellMenu,
 		gameLevels,
 		gameHelp,
 		gameDescription,
 		shellMenuAvailable,
+		cornerMenuWanted,
 		shellMenuItems,
 		shellSettingViews,
 		shellLevelTabs,
@@ -51,10 +55,10 @@
 	import { titleScreen, gameMenus, pauseRefused, menuPause } from '$lib/gameMenus';
 	import { pendingApprovals } from '../../stores/appStore';
 	import { sessionHost } from '$lib/connectionState';
-	import { retryImport } from '$lib/chunkReload';
+	import { loadPart, retryImport } from '$lib/chunkReload';
 	// the lazy half (title, slots, join requests, the in-game card): one chunk, retried once like every lazy chunk,
 	// and a failure is SAID (an {#await} with no catch would draw nothing and say nothing)
-	const loadParts = () => import('./GameMenusParts.svelte').catch((e) => retryImport(() => import('./GameMenusParts.svelte'), e));
+	const loadParts = () => loadPart(() => import('./GameMenusParts.svelte').catch((e) => retryImport(() => import('./GameMenusParts.svelte'), e)));
 	/** @param {any} error */
 	const lazyFailed = (error) => (console.error('game menus: a part did not load', error), '');
 
@@ -63,11 +67,13 @@
 	// through get(), which a $derived cannot see
 	const offeredNow = (/** @type {any[]} */ ..._deps) => shellMenuAvailable();
 	const offered = $derived(!$isVRMode && offeredNow($isLocked, $editorMode, $hudDocs, $gameLevels, $pendingApprovals, $sessionHost, $shellMenu.open));
+	const cornerNow = (/** @type {any[]} */ ..._deps) => cornerMenuWanted();
+	const corner = $derived(cornerNow($gameState.state, $hudDocs));
 	// 53 (A6): the start card's standalone Accessibility page opens with no game menu around it
 	const open = $derived($shellMenu.open && (offered || (!!$shellMenu.standalone && !$isVRMode)));
 	const page = $derived($shellMenu.page);
 	const itemsFor = (/** @type {any[]} */ ..._deps) => shellMenuItems({ vr: false });
-	const items = $derived(itemsFor($gameLevels, $touchControlsVisible, $gameMenus, $pendingApprovals, $sessionHost, $isLocked, $hudDocs, $shellMenu.open));
+	const items = $derived(itemsFor($gameLevels, $touchControlsVisible, $gameMenus, $pendingApprovals, $sessionHost, $isLocked, $hudDocs, $shellMenu.open, $gameState.state));
 	// 92 (GC8): a join card waiting while I play (and host): the small in-game card says how to answer
 	const joinWaiting = $derived(playing && !$isVRMode && $sessionHost === null && /** @type {any[]} */ ($pendingApprovals).length > 0);
 	const viewsFor = (/** @type {any[]} */ ..._deps) => shellSettingViews({ vr: false });
@@ -200,7 +206,7 @@
 	{#await loadParts() then m}<m.default part="joincard" />{:catch error}{lazyFailed(error)}{/await}
 {/if}
 
-{#if offered && !open && !$titleScreen.open}
+{#if offered && corner && !open && !$titleScreen.open}
 	<button
 		id="game-shell-menu-button"
 		data-play-chrome
@@ -231,7 +237,7 @@
 					<p class="gs-sub">{page === 'access' ? gameName + ' · saved on this device for this game' : gameName}</p>
 					{#if page === 'main' && $pauseRefused}
 						<!-- 92 (GC2): with someone else in the game, the menu does not pause it -->
-						<p class="gs-sub gs-running" id="game-shell-running">Others are playing — the game keeps running.</p>
+						<p class="gs-sub gs-running" id="game-shell-running">Others are playing, so the game keeps running.</p>
 					{:else if page === 'main' && $menuPause}
 						<p class="gs-sub" id="game-shell-paused">The game is paused.</p>
 					{/if}
@@ -253,6 +259,7 @@
 							class:gs-quiet={item.id === 'editor'}
 							data-shell-item={item.id}
 							data-shell-focus={item.id === 'resume' ? '' : undefined}
+							title={item.id === 'restart' ? 'Start the game over: back to its menu, and you to your start point' : undefined}
 							onclick={() => runShellItem(item.id)}>{item.label}</button
 						>
 					{/each}
@@ -326,7 +333,7 @@
 					</div>
 					{#if !coarse || padRows.length}
 						<h3 class="gs-group">Controls</h3>
-						<p class="gs-note" data-remap-note aria-live="polite">{capturing ? captureNote || (capturing.kind === 'pad' ? 'Press a gamepad button… (Esc cancels)' : 'Press a key… (Esc cancels)') : captureNote || 'Pick a control, then press the key or button you want for it.'}</p>
+						<p class="gs-note" data-remap-note aria-live="polite">{capturing ? captureNote || (capturing.kind === 'pad' ? noEsc('Press a gamepad button… (Esc cancels)') : noEsc('Press a key… (Esc cancels)')) : captureNote || 'Pick a control, then press the key or button you want for it.'}</p>
 					{/if}
 					{#if !coarse}
 						{#each keyRows as row (row.code)}
@@ -366,7 +373,7 @@
 			aria-label={row.label + ': ' + codeLabel(now) + (waiting ? ', waiting for a press' : '. Press to change')}
 			aria-pressed={waiting}
 			onclick={() => (waiting ? stopCapture() : startCapture(kind, row.code))}
-			>{#if waiting}…{:else if kind === 'pad'}{#await import('../ui/InputGlyph.svelte')}{codeLabel(now)}{:then G}<G.default code={now} as="pad" raw />{/await}{:else}{codeLabel(now)}{/if}</button
+			>{#if waiting}…{:else if kind === 'pad'}<Lazy load={() => import('../ui/InputGlyph.svelte')} code={now} as="pad" raw={true}>{#snippet pending()}{codeLabel(now)}{/snippet}</Lazy>{:else}{codeLabel(now)}{/if}</button
 		>
 	</div>
 {/snippet}

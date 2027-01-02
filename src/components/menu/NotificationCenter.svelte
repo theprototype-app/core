@@ -1,5 +1,6 @@
 <script>
 	import Icon from '../ui/Icon.svelte';
+	import { pressAllowed, armWait, armSettled } from '$lib/askArm.js';
 	import WindowChrome from '../ui/WindowChrome.svelte';
 	import EmptyState from '../ui/EmptyState.svelte';
 	// E1 (roadmap #13): notification center. A bell with an unread badge; the panel
@@ -7,6 +8,7 @@
 	// missed (or dismissed while a modal was open) is still recoverable. Placed in the
 	// top-right chrome next to the peers/profile cluster (Users.svelte), mirroring the
 	// peers popover pattern (absolute dropdown, click-catcher backdrop).
+	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 	import { notifications, notificationsUnread, notificationCenterOpen, notificationActions } from '../../stores/appStore.js';
 
 	function toggle() {
@@ -30,18 +32,21 @@
 		return null;
 	}
 
+	/** build_with_code: the program a question is about @param {any[] | null | undefined} acts @returns {string | undefined} */
+	const programOf = (acts) => acts?.find((a) => a.program)?.program;
+
 	// NOTES-38 #13 (user): a message that repeats ("Cannot reach the peer server. Retrying…"
 	// eleven times) is ONE entry — ×N and its latest time — expandable to each time. A view
 	// over the same history: the store, the badge and Clear all are untouched. Newest first.
 	const groups = $derived.by(() => {
-		/** @type {Map<string, {key: string, text: string, source?: string, items: any[]}>} */
+		/** @type {Map<string, {key: string, text: string, source?: string, sub?: string, items: any[]}>} */
 		const byText = new Map();
 		for (const n of $notifications) {
 			// mac-play-notices-3: a module's / plugin's / scene script's line groups under its source, never with the app's
-			const k = n.source ? n.source + '\n' + n.text : n.text;
+			const k = (n.source ? n.source + '\n' + n.text : n.text) + (n.sub ? '\n' + n.sub : '') + (programOf($notificationActions[n.id]) ? '\n' + n.id : ''); // two programs are two questions
 			const g = byText.get(k);
 			if (g) g.items.push(n);
-			else byText.set(k, { key: k, text: n.text, source: n.source, items: [n] });
+			else byText.set(k, { key: k, text: n.text, source: n.source, sub: n.sub, items: [n] });
 		}
 		return [...byText.values()]
 			.map((g) => ({ ...g, latest: g.items[g.items.length - 1] }))
@@ -107,11 +112,13 @@
 								<span class="min-w-0">
 									{#if g.source}<span class="notif-src">{g.source}</span>{/if}
 									<span class="notif-text">{g.text}</span>
+									{#if g.sub}<span class="notif-sub">{g.sub}</span>{/if}
 									<span class="notif-time">{ago(g.latest.ts)}</span>
 									{#if liveActionsOf(g.items)}
+										{#if programOf(liveActionsOf(g.items))}<details class="ask-program" data-tree-skip ontoggle={(e) => e.isTrusted && armSettled(e.currentTarget.parentElement)}><summary>Show the program</summary><pre class="ask-program-code" dir="ltr" use:minimalScroll>{programOf(liveActionsOf(g.items))}</pre></details>{/if}
 										<span class="notif-actions">
 											{#each liveActionsOf(g.items) ?? [] as a (a.label)}
-												<button class="notif-act" class:notif-act--plain={!!g.source} onclick={() => a.action()}>{a.label}</button>
+												<button class="notif-act" class:notif-act--plain={!!g.source} use:armWait={a} onclick={(e) => pressAllowed(a, e) && a.action()}>{a.label}</button>
 											{/each}
 										</span>
 									{/if}
@@ -169,6 +176,12 @@
 	}
 	.notif-act--plain {
 		color: var(--text-2);
+	}
+	.notif-sub {
+		display: block;
+		font-size: var(--fs-badge);
+		color: var(--text-muted);
+		font-family: var(--font-ui-mono);
 	}
 	.notif-src {
 		display: block;

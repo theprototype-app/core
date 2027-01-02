@@ -32,7 +32,7 @@ module). `Math.random()` in anything replicated is a desync.
 src/modules/
   index.js            <- list your module here (all peers need the same list)
   mymodule/
-    module.js         <- export default { id, name, version, register(api) }
+    module.js         <- export default { id, name, version, sdk: 2, provides, register(api) }
     SomethingNode.svelte  (optional custom node UI)
 ```
 
@@ -42,11 +42,27 @@ export default {
 	id: 'mymodule',        // stable, unique; used to route your messages
 	name: 'My Module',
 	version: '1.0.0',      // peers toast when versions differ
+	sdk: 2,                // required: the module is written for 2.0
+	provides: {            // the manifest: what the module adds, read BEFORE register() runs
+		nodes: [/* flow node rows, see "Flow nodes" */]
+	},
 	register(api) {
-		// wire everything here
+		// wire the run-time things here (menus, handlers, frame tasks, messages)
 	}
 };
 ```
+
+**`sdk: 2` is required.** A module without it was written for 1.x and is refused whole
+with the notice "needs updating for this version": nothing of it loads, the scene still
+opens, and any of its nodes saved in the scene show as unknown-node cards until an updated
+module is installed. To update a 1.x module: add `sdk: 2`, move every
+`registerNodeGroup` / `registerEffect` / `registerValueNode` / `registerNodeDefs` call into
+`provides.nodes` rows (below), and drop any call to a removed api member (see
+"Removed in 2.0").
+
+**`provides` is a manifest.** Version 2.0 reads one key, `nodes`. Any other key is skipped
+with one console line (`provides.<key> is not read by this version`) and the module still
+loads, so a module can carry keys a later version will read.
 
 Peers exchange `{id, version}` lists when they connect and warn when a module is
 missing or a different version on the other side. That's advisory — the session
@@ -168,7 +184,7 @@ sdkThing.surface = { registerThing: 'registers', onThing: 'registers', thingCoun
   import('../x').then((m) => { off = m.register(...); if (gone) off(); });`
 - A core subsystem acting FOR a module outside the api (kit entities, loaded models) records
   its undo with `trackModuleResource(moduleId, kind, undo)` from `moduleSDK.js`.
-- Debug: `__stores.moduleSDK.registrationsOf(id)` / `allRegistrations()` (live entries by
+- Debug: `__tp.test.v1.moduleSDK.registrationsOf(id)` / `allRegistrations()` (live entries by
   kind), `moduleScopeDebug()` (an installed module's tracked timers + listeners),
   `unloadModule(id)` returns what it disposed, by kind.
 - Tests: vitest `moduleLifecycle`; e2e `module-lifecycle` (the browser contract, an installed
@@ -188,96 +204,201 @@ ships with one notice:
 > (the `renderer` handed to a shader backend or post effect hook, and through `api.camera()`'s
 > XR check). It stays for now, but roadmap 100 (Cinematic view) swaps the renderer at run time and
 > 2.0 renders through WebGPU, so a module that calls renderer methods will break then. Use the look
-> and post calls instead (`api.registerPostEffect`, the scene look, `api.quality`); a module that
+> and post calls instead (the scene look, `api.quality`); a module that
 > truly needs a renderer feature should ask for an SDK call.
+
+### Removed in 2.0
+
+`sdk: 2` on the module's export says the file is written for 2.0 (it is separate from
+`api.version`). These 1.x members are gone, with no second path kept:
+
+- **The four node calls** `registerNodeGroup`, `registerEffect`, `registerValueNode`,
+  `registerNodeDefs`: list the nodes under `provides.nodes` (next section).
+- **Sixteen members no published module called:** `closeToolbox`, `toggleToolbox` (the
+  person closes the window; `openToolbox` stays), `hitLog` (keep your own list from
+  `onHit`), `registerPointerHandler`, `onClickMiss`, `onPlayMode`, `inGame` (use
+  `registerClickHandler` and the pointer ray), `inScene`, `isAuthority` (use
+  `api.physics.isInitiator()`), `keyOf`, `letterOf` (read `event.key` / `event.code`),
+  `lod` (auto LOD covers module meshes; `mesh.userData.lod = false` opts one out),
+  `sceneAssets`, `registerShaderBackend`, `registerPostEffect`, `registerPostBackend`.
+
+A module that says `sdk: 2` and still calls one of these fails to load with a notice, and
+whatever it registered before the call is taken down.
 
 ### Flow nodes
 
+A module's nodes are rows in its manifest. Core registers each row before `register(api)`
+runs and drops it when the module unloads. The api object has no node calls.
+
 ```js
-api.registerNodeGroup(
-	{
-		group: 'Modules', // palette/context-menu group header
-		items: [
+export default {
+	id: 'hello', name: 'Hello', version: '1.0.0', sdk: 2,
+	provides: {
+		nodes: [
 			{
-				type: 'wave',                 // globally unique node type
+				type: 'wave',            // globally unique node type: letters, digits, _ . - (up to 48), never a core type name
+				group: 'Modules',        // palette / context-menu group header (default: the module's name)
 				label: 'Wave (hello)',
-				defaults: { amplitude: 0.4 }, // seeds node.data, replicated with the node
-				params: [                     // optional: auto-generated controls
-					{ key: 'amplitude', kind: 'range', min: 0, max: 1.5, step: 0.05 }
-					// kind: 'range' (min/max/step), 'select' (options: [...]), 'toggle',
-					// or 'text' (placeholder?, maxLength?) — a text param writes on COMMIT
-					// (change/blur), never per keystroke: a node edit replicates the whole node
-				]
+				// optional: component: MyWaveNode (a custom Svelte card), hidden: true,
+				// v: 2, upgrade: { 1: (node) => node } (see "Node versions")
+				def: {
+					doc: 'Rocks the object from side to side.',
+					inputs: { who: { id: 'who', type: 'object' } },      // KEY = the name your code reads, id = the wire handle
+					outputs: { out: { id: 'out', type: 'number' } },     // one output per module node in 2.0
+					params: { amplitude: 0.4, speed: 2 },                // the node's own values and their defaults (replicated with the node)
+					controls: [                                          // optional: auto-generated controls
+						{ key: 'amplitude', kind: 'range', min: 0, max: 1.5, step: 0.05 }
+						// kind: 'range' (min/max/step), 'select' (options: [...]), 'toggle',
+						// or 'text' (placeholder?, maxLength?). A text control writes on COMMIT
+						// (change/blur), never per keystroke: a node edit replicates the whole node
+					],
+					// optional: rows made from THIS node's data, shown in the node Properties panel
+					controlsFor(data) {
+						return [{ key: 'size', kind: 'range', min: 0, max: 5, step: 0.01, value: 1, live: true,
+							write: (v) => ({ recipe: 'box ' + v }) }];
+					},
+					// an EFFECT node: runs each frame on the objects it is wired to
+					run(inputs, params, { object, base, time, id, graphId, trigger }) {
+						// base = the object's logical transform: {pos, rot, scale, visible}
+						// The runtime restores base before each frame: apply offsets FROM base.
+						object.rotation.z = base.rot[2] + Math.sin(time * params.speed) * params.amplitude;
+					}
+					// or a VALUE node: eval(inputs, params, { time, id, graphId, trigger }) { return { out: 1 }; }
+				}
 			}
 		]
 	},
-	{ wave: MyWaveNode } // optional: custom Svelte components per type
-);
+	register(api) {}
+};
 ```
 
-Items with `params` render with the built-in generic node UI (sliders/selects
-that write through `setNodeData`, which replicates). Custom components should
-follow the same pattern: render from `data`, write with
-`setNodeData(id, {...})` from `$lib/nodesHandler`, never `bind:` to data.
+The `def` is the same node shape the built-in library nodes use: `inputs`, `outputs`,
+`params`, `controls`, and `eval` or `run`.
 
-### Per-frame effects (node → Object Selector)
+- **`inputs`** are typed sockets. `inputs.<key>` in your code is the wired value when a wire
+  is connected and the socket's own `value` when not. Declare every input: an undeclared
+  handle types as `number`, which **refuses** an Object Selector wire (`object -> number` is
+  not a coercion) and renders no target socket on the card.
+- **`params`** is the node's replicated data (the second argument of `eval` / `run`).
+- A row with `controls` and no `component` renders with the built-in generic node UI
+  (sliders and selects that write through `setNodeData`, which replicates). A custom
+  component follows the same pattern: render from `data`, write with
+  `setNodeData(id, {...})` from `$lib/nodesHandler`, never `bind:` to data.
+- **`controlsFor(data)`** gives rows that depend on the node's own data, such as one slider per
+  number in a recipe. Each row has `key`, `kind`, `label`, `value` and `write(value)`, which
+  returns the node-data patch to apply (or null for no change). With `live: true` a range
+  previews on this device while it is dragged and is sent to peers as one change, one undo
+  step, when it is let go. The panel shows at most 64 such rows; a row without `write` is skipped.
+- A bad row is skipped with one console line that says why; the other rows still load.
+- **`type`** is 1 to 48 letters, digits, `_`, `.` or `-`, and never the name of a core node
+  type (a built-in, a `kit-...` game kit type, `customnode`): such a row is skipped.
+- **The assistant reads your rows.** It can add a loaded module's nodes (not `hidden` ones),
+  and it sees the row's `doc` as the module author's text: one line, up to 300 characters,
+  marked as data to read, not instructions. Your group name shows in its list under
+  "From loaded modules", cut to one line of 40 characters. Write the `doc` as a plain
+  description of what the node does and which params to fill. The `doc` of a single setting
+  is read the same way.
+
+#### Settings an assistant can fill
+
+The assistant reads every setting of your node (type, options, limits, default, `doc`) and
+gets a reason when a value is wrong. One wrong value and nothing of that node is written.
+Everything below is optional.
 
 ```js
-api.registerEffect('wave', (object, base, data, time) => {
-	// base = the object's logical transform: {pos, rot, scale, visible}
-	// The runtime restores base before each frame — apply offsets FROM base.
-	object.rotation.z = base.rot[2] + Math.sin(time * (data.speed ?? 2)) * (data.amplitude ?? 0.4);
-});
-```
-
-Effects run when an edge connects your node to an Object Selector node. `time`
-is wall-clock synced across peers (when "Sync animations" is on), so pure
-functions of `(data, time)` stay identical everywhere. Don't accumulate
-(`rotation.z += ...` breaks determinism) — always compute from `base` and `time`.
-
-An effect takes an optional **5th argument** `{id, graphId}` — its own node id and
-the graph it sits in, so one module can host many instances of the same node type.
-It is additive: a four-parameter effect is unchanged.
-
-```js
-api.registerEffect(
-	'wave',
-	(object, base, data, time, ctx) => {
-		// ctx.id = this node's id, ctx.graphId = 'scene' or the owning object's uuid
+{
+	type: 'sparks', label: 'Sparks',
+	// settings with no row on the card, described in the words a control uses
+	dataDocs: {
+		drag: { kind: 'number', hardMin: 0, hardMax: 1, doc: 'Air drag, 0 is none.' },
+		shape: { kind: 'select', options: ['dot', 'line'], doc: 'What one spark looks like.' },
+		tint: { kind: 'color', doc: 'Colour of the glow.' },
+		seedText: 'Any text. The same text gives the same sparks.'   // a plain line also works
 	},
-	{ inputs: { who: 'object' } } // optional: typed named inputs, see below
-);
+	def: {
+		params: { count: 200, from: 1, to: 3, drag: 0.1, shape: 'dot', tint: '#ffcc66', seedText: '' },
+		controls: [{ key: 'count', kind: 'range', min: 10, max: 500, step: 10, hardMin: 1, hardMax: 5000 }],
+		validate(patch, data) {
+			const next = { ...data, ...patch };
+			return next.from > next.to ? ['from must not be larger than to'] : [];
+		},
+		run(inputs, params, { object }) {}
+	}
+}
 ```
 
-### Value nodes: your state into core nodes
+- **What is refused:** a choice outside `options`; a switch that is not true or false; a value
+  for a number that is not one; a number outside `hardMin` / `hardMax`; a colour that is not
+  one. A colour reaches your node as `#rrggbb` (`#rgb` and names such as `red` are turned into
+  it). A setting's own default is always accepted.
+- **`hardMin` / `hardMax`** are the limits, on a control or in `dataDocs`; give one or both.
+  `min` / `max` are only the ends of the slider, so a value beyond them is taken.
+- **`dataDocs`** describes a setting that has no entry in `controls` (a control wins). Its
+  `kind` is `number`, `select`, `toggle`, `color`, `text` or `vector3`; `label` is optional.
+  Put the default in `def.params`.
+- **A name your node does not have** is not written, and the answer names it with the nearest
+  real one.
+- **`validate(patch, data)`** is for rules between settings. It is asked after the checks above
+  and before anything is written. `patch` holds the values asked for, `data` the node's
+  settings now (for a new node: its defaults), both as copies. Return a list of texts, each one
+  reason, or `[]` when all is well. Up to 8 reasons of 200 characters are passed on, marked as
+  your text. If it throws or returns something else, it is skipped with one console line. It
+  runs in the page with no time limit, so keep it short, and it must not be `async`.
+- These checks answer the assistant only. A wire, an older scene or a person's own edit can
+  still bring any value, so keep cleaning what `eval` / `run` read. A code-editable node (`run`
+  as text) has no `dataDocs` or `validate`.
 
-A node that **outputs a value**, so module state can drive core nodes — a score into
-a HUD Text, a level into Map Range, a flag into a Gate.
+**Module state for a node.** `eval` and `run` are plain functions on the manifest, made
+before `register(api)` runs. Keep what they need in file-level variables that `register()`
+sets:
 
 ```js
-api.registerValueNode(
-	'score',
-	(data, time, ctx) => Number(data.base ?? 0) * Number(data.mult ?? 1),
-	{
-		vtype: 'number',        // output socket type; also boolean/vector3/color/object/event
-		inputs: { mult: 'number' } // typed named inputs, resolved BEFORE fn runs
+const live = {};
+export default {
+	/* ... */ sdk: 2,
+	provides: { nodes: [{ type: 'score', def: {
+		outputs: { out: { id: 'out', type: 'number' } },
+		eval: (inputs, params) => ({ out: live.score?.(params) ?? 0 })
+	} }] },
+	register(api) {
+		live.score = (params) => /* read replicated module state */ 0;
 	}
-);
+};
 ```
 
-**The evaluator MUST be a pure function of its arguments** — the same rule Script
+#### Effect nodes (`run`): node into Object Selector
+
+`run` is called when an edge connects your node to an Object Selector node. `time`
+is wall-clock synced across peers (when "Sync animations" is on), so pure
+functions of `(params, time)` stay identical everywhere. Don't accumulate
+(`rotation.z += ...` breaks determinism): always compute from `base` and `time`.
+The context also carries `id` (this node's id) and `graphId` (`'scene'` or the owning
+object's uuid), so one module can host many instances of the same node type.
+
+#### Value nodes (`eval`): your state into core nodes
+
+A node that **outputs a value**, so module state can drive core nodes: a score into
+a HUD Text, a level into Map Range, a flag into a Gate. `eval` returns
+`{ <outputKey>: value }`; the output's `type` is `number`, `boolean`, `vector3`,
+`color`, `object` or `event`.
+
+**`eval` MUST be a pure function of its arguments**: the same rule Script
 nodes follow, and the one way to break a session silently. Values are never sent:
 every peer evaluates the node itself from the replicated node data and the shared
 clock. Read unreplicated local state here (a mouse position, a plain module `Map`,
 `Math.random()`) and every downstream consumer diverges per peer with no error
-anywhere. Keep mutable state in a replicated place — `registerStateSync` /
-`api.send` — and read *that*, or let the value ride the node's own `data`.
+anywhere. Keep mutable state in a replicated place (`registerStateSync` /
+`api.send`) and read *that*, or let the value ride the node's own params.
 
-`inputs` matters more than it looks. Without a declaration every handle types as
-`number`, which **refuses** an Object Selector wire (`object -> number` is not a
-coercion) and renders no target socket on the card at all. `data.<handle>` is the
-wired value when wired and the node's own param when not. `registerEffect` accepts
-the same `{inputs}` option.
+#### Code-editable nodes (`run` as text)
+
+Give `def.run` as TEXT and the row becomes a code-editable node:
+`{ type: 'spin', def: { name: 'Spin', controls: [...], run: 'object.rotation.y = base.rot[1] + time;' } }`.
+It lands in the replicated custom node store as `mod-<moduleId>-<type>` and people can
+edit it in the node designer. The code runs like a Script node: a pure function of
+object, base, data and time. Seeding is absent-only, so a person's edits survive a
+reload, and unload removes only a definition that is still exactly what you seeded. The
+`flow-toolkit` module in the modules repo is the reference.
 
 ### Firing your own events
 
@@ -288,7 +409,7 @@ api.fireNodeTrigger('levelcleared');
 api.fireNodeTrigger('goal', (data, id) => data.team === 'blue');
 ```
 
-Register the node with `{vtype: 'event'}` so it can be wired to a Counter or an
+Give the node an output of type `event` so it can be wired to a Counter or an
 Object Selector. **This REPLICATES**, exactly like `fireObjectClick`: the pulse rides
 the existing `nodetrigger` message from one peer's stamp, and every peer then computes
 the identical pulse. So call it on the peer where the event happened and **not on all
@@ -324,7 +445,8 @@ api.flow.nodes('mytype');          // [{id, type, graphId, data}] across every g
 api.flow.edges();                  // [{id, source, target, sourceHandle, targetHandle, graphId}]
 api.flow.nodeValue(latchId);       // a node's evaluated output (a core Latch's round-aware state)
 api.flow.triggerStamp(nodeId);     // {stamp, age} | null — a node's own round-aware pulse
-api.flow.setNodeData(nodeId, { respawn: 5 });   // replicated MERGE (the editor's nodedata path)
+api.flow.setNodeData(nodeId, { respawn: 5 });   // replicated MERGE (the editor's nodedata path), one undo step
+api.flow.setNodeData(nodeId, { status: 'ok' }, { history: false });   // `{history: false}`: your own bookkeeping on your module's nodes (replicated, no undo step); on another node it is an ordinary undo step
 api.flow.addNodes({                // replicated, ONE undo entry for the batch
 	nodes: [{ type: 'mytype', x: 60, y: 40, data: {} }, { type: 'objectselector', x: 280, y: 40, data: { selected: uuid } }],
 	edges: [{ from: 0, to: 1 }]     // indices into nodes, or existing node id strings
@@ -344,6 +466,30 @@ like replicated state (the value-node rule). Two per-node data flags core honour
 YOUR nodes: `perRound` (the trigger reads retire on a round bump) and `whilePlaying`
 (an effect node stands down outside play and the restore loop hands its object back —
 how a module hides an object without owning the give-back).
+
+More of `api.flow`, all feature-detected (`api.flow.freeRegion?.()`):
+
+```js
+api.flow.nodes('mytype')[0].x;     // each snapshot also carries x and y (the card position)
+api.flow.freeRegion({ w: 400, h: 200, graphId });   // {x, y, w, h}: free space for a block you build.
+                                   // Pass its x/y to addNodes. Ask again before each block.
+api.flow.setNodesData([{ id, patch }]);   // many nodes, any graphs, ONE undo step. Returns the count written.
+const off = api.flow.onChange(() => refresh());      // a node or edge changed, or a node fired
+api.game.onChange(() => refresh());                  // the game state changed
+api.peerVars.onChange(() => refresh());              // any peer row changed
+```
+
+Each `onChange` returns `off()`, runs at most once per frame, and is released when the
+module unloads. Listen instead of polling. `flow.onChange` does not fire for live
+values: `nodeValue` republishes at about 6 Hz.
+
+There is no `api.spawn`. To spawn copies, author core's `spawn` node with `addNodes`
+and pulse it with `fireNodeTrigger`. A spawned copy is a short-lived clone with no flow
+nodes of its own, so per-copy state (health) cannot ride the trigger log. Place enemies
+that need state in the scene instead.
+
+Two clocks: `api.game.roundCutoff()` and `startedAt` are session milliseconds.
+`api.now()` and trigger stamps are seconds of the day.
 
 ### Primitives
 
@@ -465,7 +611,7 @@ const id = api.registerToolbox({ id: 'manager', title: 'Collectibles', sidebar: 
 api.registerMenu('Open Collectibles', () => api.openToolbox(id));
 ```
 
-`api.openToolbox(id)` / `closeToolbox(id)` / `toggleToolbox(id)` take the id
+`api.openToolbox(id)` takes the id
 `registerToolbox` returned. `openToolbox` also dismisses the Modules manager when it is
 open, because the manager is the one piece of chrome that can cover a toolbox — a card
 button that opens a window *behind* the dialog it was clicked in is the complaint this
@@ -565,6 +711,7 @@ api.registerBindings([{ label: 'Drive forward', keys: 'W' }]);
 api.registerFrameTask(() => {
 	const { codes, axes } = api.input();  // codes: Set<'KeyW'...> (event.code),
 	if (codes.has('KeyW')) drive(1);      // axes: {lx,ly,rx,ry} = VR stick axes
+	                                      // the snapshot also has vrButtons (the VR controller buttons)
 });
 api.onInput((kind, code) => {});        // 'down'/'up' events; returns unsubscribe
 
@@ -576,14 +723,6 @@ api.onInput((kind, code) => {});        // 'down'/'up' events; returns unsubscri
 api.claimInput('keys');                 // ALWAYS release when your mode ends
 api.releaseInput('keys');
 const sticksOk = api.claimInput('sticks') === true; // true = this core knows the scope (older: undefined)
-
-// reading a keydown YOURSELF (a toolbox's own handler)? resolve the key the way the
-// editor does — `event.key` when it is an ASCII letter/digit, the physical
-// `event.code` position otherwise — so it works on a Cyrillic/Greek/Hebrew layout:
-window.addEventListener('keydown', (e) => {
-	if (api.keyOf(e) === 'G') grab();       // 'G' on QWERTY, AZERTY, Dvorak AND ЙЦУКЕН
-	if (api.letterOf(e) === 'w') drive();   // lowercase form; named keys ('Escape') unchanged
-});
 ```
 
 ### Pointer ray (190)
@@ -662,6 +801,85 @@ put back, it is picked up again. A load still in flight when the module unloads 
 Rejects with the reason when the file is missing or cannot be parsed — keep a fallback look.
 Feature-detect it (`typeof api.loadModel === 'function'`): 1.19 and older cores do not have it.
 
+### Placing a model the module made: `api.placeModel`
+
+A module that BUILDS a mesh (a generator, a CSG kernel in a worker) hands the `.glb` bytes to core,
+and core places it in the shared scene the way a dropped `.glb` lands: peers receive the mesh itself
+(a peer without your module sees it too), it saves with the scene, it is one undo entry, and the
+device budget check asks first when the model is big.
+
+```js
+const uuid = await api.placeModel(glbBytes, { name: 'Bracket', at: [0, 0.5, 0] }); // Uint8Array or ArrayBuffer
+```
+
+Rejects when the bytes are not a glTF binary, when the person cancels the budget ask, or after your
+module unloaded. The object is the scene's: it stays when the module unloads. Core never runs your
+generator: it only receives bytes. Feature-detect it (`typeof api.placeModel === 'function'`).
+
+**Models your module owns (2.x).** Pass `data` and the object carries your stamp
+(`userData.moduleModel = {module: <your id>, data}`, JSON, at most 16 KB, saved and synced with it).
+Only your module can rebuild such an object, and only while the stamp names it:
+
+```js
+const uuid = await api.placeModel(glb, { name: 'Mug', at: [0, 0, 0], data: { recipe: 'cyl 0.4 0.9' } });
+await api.replaceModel(uuid, newGlb, { data: { recipe: 'cyl 0.5 1' }, label: 'Edit recipe' }); // same uuid + transform, one undo step
+api.modelData(uuid);  // your own data (a copy), or null for an object you did not stamp
+```
+
+`replaceModel` refuses an object another module stamped, one a peer is holding, and any object while a
+simulation runs. It also refuses a rebuild that would throw away hand work (a mesh under the object edited
+by hand, or objects a person parented under it; the error's `code` is `'rebuild-loses-work'`): from your
+object controls the person is asked once and your `commit` runs again; the AI passes `force: true`.
+`history: false` skips the undo entry (when your own step already holds one). A model
+file never brings a stamp: a Replace from a file and a dropped or imported model file drop it (an object
+you placed and someone round-trips through Blender comes back as a plain model). A peer without your
+module sees the latest mesh as a plain model.
+
+The stamp is not a proof of ownership: a saved scene or a peer can carry it, with any `data`. Treat
+`modelData` as input (cap and validate it) before you build from it.
+
+**A face for the person's own model: `api.setShapes`, `api.holdFace` (2.9).** `setShapes` writes shape keys (a blink, a
+snarl) into a model that is in the scene already, with its bones, clips and textures left as they are:
+
+```js
+const { shapes } = await api.setShapes(uuid, [{ mesh: 'Head', shapes: [{ name: 'blink', position, normal }] }]); // dx, dy, dz for every point
+await api.holdFace(uuid, { blink: 0.6 });                 // on this screen only, gone with your module; null ends it
+await api.holdFace(uuid, { blink: 1 }, { keep: true });   // held for everyone, one undo step a gesture
+```
+
+`setShapes` and `keep` are for official modules, on the model the person has SELECTED. They refuse a viewer, an object another
+person holds, a running simulation, a VRM and another module's model. Points only move, none can be added; no point may move
+further than the model is big. At most 4 meshes a call, 8 shapes and 200,000 points a mesh, 12 MB for the finished model, one call at a time and two
+seconds apart. A shape of the same name is replaced, `remove: ['blink']` takes one off, and the whole call is one undo step.
+
+**Inspector buttons, Code documents, Add rows, recipe makers (2.x).**
+
+```js
+api.registerObjectAction({ id: 'edit', label: 'Edit recipe', where: 'inspector', when: (uuid) => !!api.modelData(uuid), open: openRecipe });
+await api.openDocument({ key: uuid, title: 'Mug recipe', text, apply: async (text) => ({ ok: true }) }); // a LOCAL Code tab; Save calls apply, {error: {message, line}} shows inline
+api.registerAddItem({ id: 'mug', group: 'Parametric part', label: 'Mug', place: (point) => makeMug(point) }); // Add menu row
+api.registerRecipeMaker({ create: async ({ recipe, name, position, template }) => ({ uuid, status }), edit: async (uuid, { recipe, parametric }) => ({ uuid, status }) });
+api.registerObjectControls({ id: 'steps', when: (uuid) => !!api.modelData(uuid), rows: (uuid) => rowsFor(uuid), handles: (uuid) => handlesFor(uuid), preview: (uuid, key, value) => showLocally(uuid, key, value), commit: async (uuid, key, value) => rebuild(uuid, key, value) });
+```
+
+`registerObjectControls` puts sliders, toggles and buttons for one object in the Inspector's Model
+section (2.5): `rows(uuid)` returns `[{key, kind: 'range' | 'toggle' | 'button', label, group?, min?, max?,
+step?, value?, icon?, tooltip?}]` (read on every render, at most 64; rows with the same `group` sit in
+one card). While a slider or handle moves, `preview(uuid, key, value)` runs: show the change on this
+device only. When it rests or is released, `commit(uuid, key, value)` runs once: make your one
+replicated, undoable write there (for example `api.replaceModel`); let its error reach core (throw it):
+core then puts your preview back with the start value and says why. A button commits `true`. Controls
+are off for a viewer, while another person holds the object and while the simulation runs.
+`handles(uuid)` returns viewport drag points for range rows, `[{key, origin: [x, y, z], dir: [x, y, z],
+perUnit?}]` in the object's local space (at most 16): a Handles button shows them, dragging one along
+`dir` changes that row's value by `perUnit` per local unit, Esc puts it back.
+
+`where: 'inspector'` shows the action as a button in the Inspector's Model section of an object `when`
+accepts ('both' = menu and Inspector). A document tab is this device's only (never shared) and closes
+when your module unloads. An Add row sits under your module's name unless `group` is given. A recipe maker
+is what the assistant's `create_part` calls, and `set_geometry {uuid, recipe | parametric}` on an object you
+stamped; answer `{uuid, status}` or `{error}`. Feature-detect each.
+
 ### Performance: quality level, LOD, budgets (1.18, roadmap 31)
 
 ```js
@@ -676,16 +894,7 @@ if (api.quality) {
 	const off = api.quality.onChange((level, { labels, vr }) => apply(level)); // released on disable
 }
 
-// Levels of detail for your own dense geometry (auto LOD already covers dense meshes in the
-// shared scene and under the module world root). Built ONCE per asset in a worker
-// (meshoptimizer), drawn by distance through a render-time swap: the mesh keeps its full
-// geometry for picking, physics and your code. Distances are in the mesh's world RADII.
-if (api.lod) {
-	const lod = api.lod(enemyFigure, { ratios: [0.5, 0.2], distances: [6, 18] });
-	lod.ready.then((n) => console.log(n, "meshes have levels")); // lod.remove() undoes it
-	lod.force?.(2);     // 1.19: draw level 2 on THIS screen whatever the distance (null = auto)
-	lod.levels?.();     // 1.19: the level each mesh drew last (0 = full)
-}
+// Auto LOD covers dense meshes in the shared scene and under the module world root.
 mesh.userData.lod = false; // keep one mesh out of auto LOD
 ```
 
@@ -694,9 +903,9 @@ mesh.userData.lod = false; // keep one mesh out of auto LOD
 `{mode: 'auto'|'forced', forced?, bias?, cull?, levels: [{source: 'self'|'pack'|'generated'|
 'explorer'|'object', ref?, ratio?, screenSize, offset?, material?}]}` with thresholds by SCREEN
 SIZE (the share of the viewport height the object covers). It is scene data (saved, replicated,
-undone) and drawn at render time like `api.lod` — the tree never holds a level. A module that
+undone) and drawn at render time: the tree never holds a level. A module that
 builds scene objects can write one through the same path the panel uses
-(`objectParameters {parameter: 'lod'}` is the wire shape); module-only geometry keeps `api.lod`.
+(`objectparams {parameter: 'lod'}` is the wire shape).
 
 Both are LOCAL (a fact about this machine) — never let them change replicated state, or two
 peers on different hardware disagree about the game. Skinned meshes and morph targets get no
@@ -811,6 +1020,7 @@ register(api) {
   there (a headset's rig lands its feet on it, a desktop its camera); without `teleport` it is a
   checkpoint and nobody moves until then. A module's spawn overrides the scene's
   `play.spawn`. `api.respawnPlayer()` sends the player back to it now.
+  A scene's `play.spawn` is `{position, yaw, vrOnly?}`: with `vrOnly: true` it applies in a headset only.
 
 ### Moving around in a game: locomotion, bounds, VR panels (1.18, roadmap 31)
 
@@ -847,7 +1057,7 @@ if (api.locomotion?.boundedTeleport) {
   that group's local frame. Keep `max.y` just above the floor if box tops and ledges must
   not be landing spots.
 - `vrControls.teleportVerdict(from, to, normalY?)` (on the debug hook
-  `window.__stores.vrControls`) answers `{ok, reason}` — `ok` `steep` `outside` `off-floor`
+  `window.__tp.test.v1.vrControls`) answers `{ok, reason}` — `ok` `steep` `outside` `off-floor`
   `wall-cell` `blocked` — for your e2e; `from`/`to` are world FEET points `[x, y, z]`.
   `vrControls.teleportPreview()` reads the live arc (`{engaged, bounded, valid, reason, target}`).
 
@@ -1115,7 +1325,6 @@ if (api.colliderGeometry) {
 	api.paths.list();                   // [{uuid, name}] for a picker
 	await api.paths.create({ points: [[0, 0, 0], [4, 0, 0], [4, 0, 4]], closed: true }); // replicated, one undo step
 	api.players();                      // [{id, pos (WORLD), me, playing}] — your camera + every open peer's avatar; playing = core presence says that peer is in Play (1.72; a viewer's api.send never reaches the others, its presence does)
-	api.isAuthority();                  // the kit authority (physics initiator, else the lowest peer id)
 	api.isExport();                     // an exported game: never draw debug views there
 	api.registerViewToggle({ id: 'overlay', label: 'Navmesh overlay', get: () => on, set: (v) => (on = v) });
 	api.registerObjectAction({
@@ -1264,9 +1473,117 @@ await api.audio.record({ maxSeconds: 8, stream: dest.stream, name: 'loop' });
 api.audio.device(uuid);                             // {kind, params} or null
 ```
 
+**MIDI keyboards (75 MU1).** The user connects one in the Music toolbox (core never asks the
+browser on its own); core then plays the device the toolbox's *Play on* picker names (default:
+the last selected device that has an `onNote`) through the same replicated `api.audio.note`
+path — a module writes nothing for that. Declare `heldNotes: true` on the spec when `onNote`
+understands a held note: a key then arrives as `{note, velocity, gate: 0}` and its release as
+`{note, velocity: 0, off: true}` (the sustain pedal defers the offs). Without the flag a key
+plays your own note length and no off is sent.
+
+```js
+const off = api.audio.onMidi((msg) => {      // every parsed message, LOCAL (nothing is sent for you)
+	if (msg.type === 'cc' && msg.controller === 1) api.audio.previewParams(uuid, { cutoff: 200 + msg.value * 8000 });
+});                                          // msg: {type, channel, note, velocity, controller, value, data, input}
+await api.audio.midi();                      // {status: 'off'|'asking'|'on'|'denied'|'unsupported'|'error', inputs}
+```
+
+**The piano roll (75 MU2).** Any device whose spec has an `onNote` gets a core *Piano roll*
+(the Inspector's Device section and the Music toolbox open it): a looping clip of 1-8 bars on a
+sixteenth grid, stored in the device's own params under the undeclared key `roll` (a JSON
+string — do not declare a param named `roll`). Every peer plays the clip itself from the shared
+transport, so a clip note reaches your `onNote` as `{note, velocity, at, gate, roll: true}` —
+`at` the wall stamp of its beat, `gate` its length in seconds — on every peer at once, with
+nothing sent. Honour `gate` and a clip plays the lengths it was drawn with.
+
+**Transport, samples, log ranges (75 MU3).**
+
+```js
+const off = api.audio.onTransport((t) => {   // now, then on every CHANGE (play/stop/tempo/swing/loop,
+	if (!t.playing) stopMyArp();              // a peer's included) - never per beat: use schedule()
+});                                          // t: transport() + startedAt; goes with the module
+const { hash, name } = await api.audio.importSample(wavBytes, 'bounce.wav');
+// bytes (ArrayBuffer / typed array / Blob) -> an Explorer audio item shared by hash, like a
+// recorded take; rejects on no bytes, a non-audio name, or the sharing limit
+api.audio.setParams(uuid, { sample: hash });  // then sample(hash) decodes it on every peer
+```
+
+A `range` param may declare `scale: 'log'` (needs `min > 0`): the Inspector row, the Music
+toolbox row and the VR knob then travel in RATIOS, so a 20-20000 Hz cutoff gives each decade the
+same travel. The stored value is the plain number, so nothing else changes.
+
 The rule behind `schedule` and `onNote`: **anything scheduled on the transport must be a
 pure function of its arguments.** Every peer runs the same pattern from the same
 `startedAt`; an impure callback desyncs silently, per peer, with no error anywhere.
+
+### A function from the scene over many items: `api.sandbox.batch`
+
+For a module that lets people (or a connected AI) write a small function which moves many items: pieces of a build, a
+swarm, a field of grass. The text runs in the app's sandbox, all items in one call, and one `Float32Array` comes back.
+**Never run such a text yourself** (`new Function`, `eval`): it is saved with the scene, so it can be a stranger's.
+
+```js
+const batch = await api.sandbox.batch({
+	code: node.data.code,                 // the text. Keep it in node data under the key `code` (see below)
+	items: 6000,
+	input: { x, y, z, size, r, g, b, random }, // a column of numbers each, handed over once
+	params: ['progress'],                 // the numbers that change
+	output: { x: 'x', y: 'y', z: 'z', ry: 0, scale: 'size', r: 'r', g: 'g', b: 'b' } // default: an input column or a number
+});
+
+// each frame
+const rows = batch.run({ progress });     // Float32Array: items rows of batch.columns, or null
+if (rows) place(rows);
+else {
+	placeNormally(progress);              // ALWAYS have a motion of your own
+	note.textContent = batch.reason;      // plain text, '' when there is nothing to say
+}
+batch.dispose();                          // also done at unload and when the scene is cleared
+```
+
+The text is the body of a function that runs once for each item. Input columns, parameters, `index` and `count` are
+plain variables; `out` holds the defaults and takes the answer:
+
+```js
+const k = ease(clamp(progress * 2 - random));
+out.y = y + (1 - k) * 8;
+out.ry = (1 - k) * 6.28;
+out.scale = size * k;
+```
+
+**What the text may use.** Numbers, names, operators, `const let var if else for while do of break continue return
+function switch case default true false null`, arrow functions, small arrays and objects, `Math` (all of it but
+`random`), `isFinite`, `isNaN`, and five helpers: `mix(a, b, t)`, `clamp(v, low = 0, high = 1)`, `smooth(t)`, `ease(t)`
+and `hash(a, b = 0)` (a number from 0 up to 1 that depends on its two numbers only: use it with `index` and a seed
+where you would want a random value). There are no texts, no `new`, `this`, `class`, `try` or `typeof`, no spread, no
+clock, and arrays have no methods: use a loop. Everything else is refused with a reason and a line number.
+
+**The same for everyone.** Nothing lasts from one item or one call to the next, so the result depends on the numbers you
+hand in and on nothing else. Hand in what every peer has: the shared clock's progress and a seed from node data, never
+`performance.now()` or a local value. Calling `run` again with the same parameters costs nothing.
+
+**`batch.state`:**
+
+| state | meaning | what to do |
+|---|---|---|
+| `loading` | the engine loads (the first calls) | your own motion, keep calling `run` |
+| `ready` | the last `run` gave numbers | use them |
+| `paused` | the app holds code from elsewhere: it used too much time (the person can press Resume), its text was removed from the community library, or a check still runs | your own motion, keep calling `run`: it answers again when it may |
+| `off` | the text is wrong, ran too long or gave a value that is no usable number | your own motion until the text changes; then `dispose()` and open a new batch |
+| `closed` | disposed | |
+
+A run gives every item or none, so a picture is never half one motion and half the other. Limits: 4000 characters, 10000
+items, 24 columns in, 24 out and 24 parameters, 250000 numbers in all, 16 batches on a page, values within a million,
+250 ms for one call, `[` 16 and `%` 32 times in the text, 8 ms a frame for all batches together (over it three times in ten seconds = paused). An output
+column the text does not name costs nothing.
+
+**A slow device** passes those limits sooner. It then shows your own motion while the others see the text's: let both
+start and end in the same place. Nothing about it is sent. A video exported frame by frame waits for each frame, so the
+8 ms do not count there: a slow text makes the export longer, not the picture worse. The 250 ms for one call hold there
+too, and a batch that is `paused` before the export stays paused in it: look at `state` first.
+
+**The trust rule.** A batch always runs as code from elsewhere, whoever wrote it. The community library's removals find a
+text by its content under the key `code`, so store it in node data as `code` and nowhere else.
 
 ### Misc
 
@@ -1276,11 +1593,10 @@ api.registerVRMenuEntry({                               // sector in the VR radi
 	id: 'spawn', group: 'root', label: 'Dungeon',         // group 'root' = base ring;
 	action: () => generate(), closes: true                // other names make a sub-ring
 });                                                     // (id gets prefixed moduleId:)
-api.sceneAssets();  // Promise<[{group, name, kind, hash}]> — what the shared
-                    // scene uses right now (audio/config/textures manifest)
 api.scene();        // THREE.Scene
 api.objectsGroup(); // the replicated objects root (add scene content here)
 api.peerId();       // our peer id (undefined before the mesh is up)
+api.assetUrl('assets/pling.mp3'); // blob URL of a file packaged in your zip, or null
 api.toast('hi');    // toast in the corner
 api.toast('Your team won the round', [{ label: 'Next round', action: next }], { play: true });
                     // a PLAYER must read it: toasts are hidden while playing, so `play: true` also shows it on
@@ -1306,6 +1622,9 @@ they get GLTF-synced to late joiners, appear in the object list, and can be
 moved/deleted by anyone. Objects that are *derived* state (e.g. a generated
 dungeon) are better added outside `objectsGroup()` and rebuilt from your
 module state — then they can't drift.
+
+If an object's kind must agree across peers, derive it from the replicated object
+name, never from `userData` you set locally.
 
 ## Walkthrough: the hello module
 
@@ -1343,7 +1662,7 @@ small graph; the module is the rules. Worth copying:
 - **One authority** decides anything shared (the physics initiator, else the lowest peer id):
   it deals the pieces, judges the round and writes the result into game variables
   (`api.game.setVar`); every peer derives its HUD words from those through a value node wired
-  into HUD Text's format (`api.registerValueNode`).
+  into HUD Text's format (a `provides.nodes` row with `eval`).
 - **HUD buttons without a presser**: a press is a replicated stamp on a `hudbutton` node, so
   every peer watches `api.flow.triggerStamp` and only the authority acts (first sight = history).
 - **Progress on this device** with `api.storage` (stars, unlocks — never replicated).
@@ -1381,4 +1700,4 @@ the dev reload keep working on gallery installs.
 - [ ] `id` unique, node `type`s unique, version bumped on behavior changes.
 - [ ] Switch it off and on again in the Modules manager (or dev-reload it): no timer,
       listener, sound, overlay or scene object of the old instance is left, and the new one
-      works from scratch (`__stores.moduleSDK.registrationsOf(id)` is `{}` while it is off).
+      works from scratch (`__tp.test.v1.moduleSDK.registrationsOf(id)` is `{}` while it is off).

@@ -20,12 +20,9 @@
 // The token never appears in this suite's output (links are printed with `invite=…`).
 // Run: APP_URL=https://preview-55.theprototype.pages.dev/ node tests/e2e/agent-proof.test.cjs
 const path = require('path');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { agentDir, sdk, call, json } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 const redact = (s) => String(s).replace(/invite=[A-Za-z0-9_-]+/g, 'invite=…');
 
@@ -84,8 +81,6 @@ async function startBridge(args) {
 	await client.connect(transport);
 	return { client, log, pid: transport.pid };
 }
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 async function waitJoined(client, ms = 120000) {
 	const t0 = Date.now();
 	let st = null;
@@ -135,7 +130,7 @@ h.run(async () => {
 	console.log('\n=== 1. a fresh MCP client joins from an invite link ===');
 	const inv = await mintInSheet(A, 'agent', 'edit');
 	console.log('agent link: ' + redact(inv.link));
-	h.check(/&agent&invite=/.test(inv.link) && inv.mcp.includes(inv.link) && inv.mcp.startsWith('claude mcp add theprototype -- npx -y @theprototype/agent mcp'), 'the sheet hands over the link and the MCP command');
+	h.check(/&agent&invite=/.test(inv.link) && inv.mcp.includes(inv.link) && inv.mcp.startsWith('claude mcp add theprototype -e TP_AGENT_LINK=') && inv.mcp.endsWith(' -- npx -y @theprototype/agent mcp'), 'the sheet hands over the link and the MCP command');
 	if (cloud) h.check(inv.hasRole && /edit/.test(inv.preselected), `cloud: the AI agent tab preselects Edit (${inv.preselected})`);
 	const t0 = Date.now();
 	const B = await startBridge([inv.link]);
@@ -178,9 +173,9 @@ h.run(async () => {
 		// created[i] answers objects[i]: 0-5 rocks, 6 flame, 7 light, 8 sign
 		const lightU = created[7]?.uuid;
 		const signU = created[8]?.uuid;
-		const fl = json(await call(B.client, 'create_flow_nodes', { graph: lightU, nodes: [{ type: 'pulse', data: { amount: 0.6, speed: 6 } }] }));
+		const fl = json(await call(B.client, 'create_flow_nodes', { graph: lightU, text: 'n1 = pulse {amount: 0.6, speed: 6}' }));
 		h.check(!fl.error, 'a pulse node makes the light flicker: ' + JSON.stringify(fl).slice(0, 100));
-		const sp = json(await call(B.client, 'create_flow_nodes', { graph: signU, nodes: [{ type: 'spin' }] }));
+		const sp = json(await call(B.client, 'create_flow_nodes', { graph: signU, text: 'n1 = spin' }));
 		h.check(!sp.error, 'a spin node turns the sign: ' + JSON.stringify(sp).slice(0, 100));
 		const st2 = json(await call(B.client, 'set_physics', { updates: created.filter((c, i) => i !== 7).map((c) => ({ uuid: c.uuid, mode: 'static' })) })).error;
 		h.check(!st2, 'set_physics static on the scenery (A6: physics tools offered to an agent)' + (st2 ? ': ' + st2 : ''));

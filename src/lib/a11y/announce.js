@@ -40,7 +40,7 @@ export function announce(text, opts = {}) {
 
 /**
  * An error is said ASSERTIVELY. Toasts carry no kind, so the words decide — the app's error
- * toasts all say so ("Could not …", "… failed", "Something went wrong: …").
+ * toasts all say so ("Could not …", "… failed", "Unexpected error: …").
  * @param {string} text
  */
 export function isErrorText(text) {

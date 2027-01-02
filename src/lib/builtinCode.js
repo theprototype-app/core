@@ -17,7 +17,7 @@
  * }} BuiltinCode
  */
 
-const PLAYER_TEMPLATE = `// Player — this Character Controller's code. It runs every frame on each player's own
+const PLAYER_TEMPLATE = `// Player: this Character Controller's code. It runs every frame on each player's own
 // machine and returns how THIS player moves; Ctrl+S applies it on every peer.
 //
 //   settings  the card's values: { mode, speed, jumpHeight, eyeHeight, gravity }

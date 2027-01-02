@@ -308,6 +308,6 @@ export function commonSource(objects, keyOf) {
 	if (objects.length < 2) return { ok: false, reason: 'Select at least two copies of one object' };
 	const keys = new Set(objects.map(keyOf));
 	if (keys.has('')) return { ok: false, reason: 'Only primitives and Library models can become scatter' };
-	if (keys.size > 1) return { ok: false, reason: 'The selection holds different objects — select copies of ONE object' };
+	if (keys.size > 1) return { ok: false, reason: 'The selection holds different objects. Select copies of ONE object' };
 	return { ok: true, key: /** @type {string} */ ([...keys][0]) };
 }

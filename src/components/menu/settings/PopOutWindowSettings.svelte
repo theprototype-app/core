@@ -25,7 +25,7 @@
 	<SettingRow
 		id="row-windows-strip"
 		label="Always show tab strip in windows"
-		description="A pop-out window with one panel shows its tab strip too. Off, its header shows the panel's name — drag that name to move the panel."
+		description="A pop-out window with one panel shows its tab strip too. Off, its header shows the panel's name. Drag that name to move the panel."
 		badge="This device"
 		keywords="pop out popout window windows tabs tab strip monitor"
 	>

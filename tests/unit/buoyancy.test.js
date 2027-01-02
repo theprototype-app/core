@@ -3,7 +3,7 @@
 // same `applyBuoyancy` physics.js calls: a crate floats at the expected draft (±10%), a
 // stone sinks, a ball in a river drifts downstream.
 import { describe, it, expect, beforeAll } from 'vitest';
-import RAPIER from '@dimforge/rapier3d-compat';
+import RAPIER from '@dimforge/rapier3d-simd-compat';
 import {
 	normalizeFloats,
 	shapeSamples,

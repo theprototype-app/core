@@ -104,7 +104,9 @@ function keyOf(e, root) {
 	for (const v of c.matrixWorld.elements) parts.push(Math.round(v * 1e5));
 	for (const m of meshesOf(c)) {
 		const mats = Array.isArray(m.material) ? m.material.map((/** @type {any} */ x) => x.uuid).join('+') : m.material?.uuid;
-		parts.push(m.uuid, m.geometry?.uuid, mats, m.castShadow ? 1 : 0, m.receiveShadow ? 1 : 0);
+		// 111 deform: a lattice going on or off the object swaps its material for a clone with the SAME uuid; the
+		// shadow material it brings is what tells the two apart, so the copies pick the new one up
+		parts.push(m.uuid, m.geometry?.uuid, mats, m.customDepthMaterial?.uuid ?? '', m.castShadow ? 1 : 0, m.receiveShadow ? 1 : 0);
 		for (const v of m.matrixWorld.elements) parts.push(Math.round(v * 1e5));
 	}
 	if (e.rec?.mode === 'path' && e.rec.path) {
@@ -187,6 +189,21 @@ function rebuild(e, root) {
 		inst.material = src.material; // a material swap (Make it metal, a texture) follows
 		inst.castShadow = src.castShadow;
 		inst.receiveShadow = src.receiveShadow;
+		// 111 deform: the copies of a deformed object are deformed with it. The lit pass already is (the shared
+		// material carries the lattice); the shadow passes and every override pass (Wireframe, an outline's mask)
+		// need the object's own shadow materials and per-draw hooks; and a bent copy is never culled by the plain
+		// mesh's bounds.
+		const bent = !!src.customDepthMaterial?.userData?.isLatticeShadow;
+		inst.customDepthMaterial = bent ? src.customDepthMaterial : undefined;
+		inst.customDistanceMaterial = bent ? src.customDistanceMaterial : undefined;
+		if (bent) {
+			inst.onBeforeRender = src.onBeforeRender;
+			inst.onAfterRender = src.onAfterRender;
+		} else {
+			delete inst.onBeforeRender;
+			delete inst.onAfterRender;
+		}
+		inst.frustumCulled = !bent;
 		_rel.multiplyMatrices(_carrierInv, src.matrixWorld);
 		poses.forEach((pose, i) => {
 			_copy.compose(_p.fromArray(pose.position), _q.fromArray(pose.quaternion), _s.fromArray(pose.scale));

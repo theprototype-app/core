@@ -76,6 +76,12 @@ describe('meshKind / materialKind', () => {
 		expect(meshKind({ isMesh: true, material: std }, { helper: () => true })).toBe('skip-helper');
 		expect(meshKind({ isPoints: true })).toBe('skip-kind');
 		expect(meshKind({ isMesh: true, isTroikaText: true, material: std })).toBe('skip-text');
+		// fur and hair are instanced too, and a photo must not call them text
+		const coat = { isMesh: true, name: 'fur-hairs', geometry: { isInstancedBufferGeometry: true }, material: { isShaderMaterial: true } };
+		expect(meshKind({ ...coat, userData: { local: true } })).toBe('skip-coat');
+		expect(meshKind({ ...coat, name: 'hair-strands', userData: { local: true } })).toBe('skip-coat');
+		expect(meshKind({ isMesh: true, name: 'fur-coat stand', material: std })).toBe('trace');
+		expect(parityNotes({ 'skip-coat': 2 })[0].note).toMatch(/^Fur, hair and thick grass: left out/);
 		expect(meshKind({ isMesh: true, isInstancedMesh: true, material: std })).toBe('instances');
 		expect(meshKind({ isMesh: true, material: [std, { isShaderMaterial: true }] })).toBe('skip-shader');
 		expect(meshKind({ isGroup: true })).toBe('other');

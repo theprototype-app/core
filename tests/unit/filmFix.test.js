@@ -34,7 +34,7 @@ import {
 import { normalizeSequence } from '../../src/lib/sequenceCore.js';
 import { rangeTime, rangesDuration } from '../../src/lib/recording/frameClock.js';
 
-const { vrUiHidden, vrUiStandsDown } = await import('../../src/lib/vrUiGate.js');
+const { vrUiHidden, vrUiStandsDown } = await import('../../src/lib/vr/vrUiGate.js');
 const { filmOpen } = await import('../../src/lib/film/filmState.js');
 const { filmWalkActive, arTable, AR_OFF } = await import('../../src/lib/arTableState.js');
 const { roomLook, skyOverRoom, passthroughActive, setSessionComposites } = await import('../../src/stores/sceneStore.js');

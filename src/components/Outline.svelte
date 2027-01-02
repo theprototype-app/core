@@ -1,7 +1,9 @@
 <script lang="ts">
+	import { mainViewStands } from '$lib/render/startAgain.js';
 	import { createRenderTarget } from '$lib/render/renderTargets.js'; // 101 F3: the one factory
 	import { objectsGroup, selectedObjects, lockedObjects, viewMode, isLocked, editorMode } from '../stores/sceneStore.js';
-	import { showToast } from '../stores/appStore.js';
+	import { drawProgramOverlay } from '$lib/programOverlay'; // 77: the cut's overlay
+	import { showToast, paletteGlow, aiGlow } from '../stores/appStore.js';
 	import { get } from 'svelte/store';
 	import { chromiumMajor, postSupported, drawAsWantsAo } from '$lib/viewMode'; // 103 H11: Ambient occlusion only asks for the personal AO pass
 	import { registerToneMappingOwner, applyEnvironment } from '$lib/environment';
@@ -12,7 +14,7 @@
 	// P2: while WATCHING a peer, the chain resolves from THEIR look state (camera, view
 	// mode, local post switch, Set Look overrides) instead of ours — presence, never data.
 	import { specatorMode } from '../stores/appStore.js';
-	import { peerLooks, lookOf } from '$lib/lookPresence';
+	import { peerLooks, watchedLookOf } from '$lib/lookPresence';
 	import {
 		scenePost,
 		postStacks,
@@ -26,12 +28,14 @@
 	} from '$lib/scenePost';
 	// side-effecting import: registers the built-in effect kinds. It also owns the
 	// postprocessing/n8ao imports, which is what keeps scenePost.js a pure leaf.
-	import { compilePostStack, disposePostStack, n8aoReady, loadN8ao } from '$lib/postEffects';
+	import { compilePostStack, disposePostStack, n8aoReady, loadN8ao, applyLiveLook, filmLookDebug, filmLookState, loadFilmLook, needsFilmLook } from '$lib/postEffects';
+	import { setLookCamera, setRenderCamera } from '$lib/filmLook';
 	// P4: side-effecting too — registers the `graph` kind, so a post-domain shader graph
 	// is just another entry in the stack above. This component owns the one thing that
 	// module cannot: the NormalPass, added ON DEMAND below when a graph reads normals.
 	import '$lib/postGraphs';
 	import { registerOutlineLayer } from '$lib/editOverlays';
+	import { clearWhenEmpty } from '$lib/outlineStale';
 	import { faceEditObject, meshEditOutline } from '$lib/faceEditState';
 	import { editingObject } from '$lib/meshEdit';
 	import { coarsePointer } from '$lib/inputDevice';
@@ -40,9 +44,13 @@
 	import { recordingClean } from '$lib/helperLayer';
 	// 41 G10: the character studio hides the scene, so the selection glare stands down with it
 	import { studioIsolating } from '$lib/avatars/avatarState';
-	import { shadowQuality, contactShadowsWanted, contactFrameProbe } from '$lib/lightParams';
+	import { shadowQuality, contactShadowsWanted, contactShadowsRes, contactFrameProbe } from '$lib/lightParams';
 	// 106 S2: the local contact-shadow entry (its kind registers lazily with Soft / Far)
-	const CONTACT_ENTRY = Object.freeze({ id: 'builtin-contact', kind: 'contactshadows', enabled: true, params: { steps: 12 } });
+	// 106 S2c: one frozen entry per resolution (1 = per pixel, 0.5 = half; the tier decides, shadowLevels.js writes it)
+	const CONTACT_ENTRIES = Object.freeze({
+		1: Object.freeze({ id: 'builtin-contact', kind: 'contactshadows', enabled: true, params: { steps: 12, res: 1 } }),
+		0.5: Object.freeze({ id: 'builtin-contact', kind: 'contactshadows', enabled: true, params: { steps: 12, res: 0.5 } })
+	});
 	import { useTask, useThrelte } from '@threlte/core';
 	import { applyShake, frameHeldByHitPause } from '$lib/gameFeelFx';
 	import { applyPlayView } from '$lib/playViewSeam'; // 92-input GC4
@@ -59,6 +67,7 @@
 	} from 'postprocessing';
 	import { onMount, onDestroy, untrack } from 'svelte';
 	import { renderPaused } from '$lib/overloadGuard';
+	import { aiDrawGapMs, AI_SLOW_FRAME_MS } from '$lib/sceneEditBy.js';
 	import { qualityOverrides, ingestDrawGap, settleQuality, setContactLive } from '$lib/qualityGovernor';
 	import { liteLook } from '$lib/post/proPresetsCore.js';
 	import { agentRequested } from '$lib/agent/agentMode';
@@ -68,7 +77,9 @@
 	// 37-hdri: half-float buffers + the environment's tone-mapping pass while an HDRI shows
 	import { envToneMapping } from '$lib/hdri/skyEnv';
 	import { setComposerHdr, syncEnvTonePass } from '$lib/hdri/composerHdr';
-	import { viewOwnsFrame, drawView, setViewSelection } from '$lib/render/view.js'; // 100 C1
+	import { viewOwnsFrame, drawView, setViewSelection, fine, samplesNow, asPicture } from '$lib/render/view.js'; // 100 C1
+	import { softNow } from '$lib/softbody/softProps.js'; // outline the cloth as it hangs
+	import { subdivViewNow, subdivDisplay } from '$lib/subdivProp'; // fw-mesh-features: outline the drawn surface
 	import { exportOwnsFrames } from '$lib/recording/recordingStores.js'; // 110-tour (int: the boot-path leaf, never the lazy recorder.js)
 
 	let outlineEffectSelected: OutlineEffect | null = null;
@@ -116,6 +127,8 @@
 		xRay: true,
 		blur: true
 	});
+	clearWhenEmpty(outlineEffectSelected);
+	clearWhenEmpty(outlineEffectLocked);
 	// CHAIN POSITION IS A DECISION, NOT AN ACCIDENT: RenderPass -> the scene's post
 	// stack -> these two outline passes, ALWAYS last. The selection and lock
 	// outlines are EDITOR GIZMOS, not part of the authored look — they must not be
@@ -134,6 +147,7 @@
 	const outlinePassSelected = new EffectPass(camera.current, outlineEffectSelected);
 	composer.addPass(outlinePassLocked);
 	composer.addPass(outlinePassSelected);
+	mainViewStands(); // the start counts as up from here (a context lost before it gets the second chance)
 	// R22 — THE OUTLINE'S RENDER LAYER IS NOT SCENE DATA, and it used to be saved.
 	// postprocessing marks a selected object by enabling a layer on it, THREE's
 	// toJSON writes the layer mask, and ObjectLoader restores it — so a scene saved
@@ -145,8 +159,8 @@
 	// the reported ghost that survives a scene replace and does not move with the
 	// camera. Publishing the two numbers lets `editOverlays` scrub them at the
 	// parse and serialize sites it already owns — the wireframe's own two halves.
-	if (outlineEffectSelected) registerOutlineLayer(outlineEffectSelected.selection.layer);
-	if (outlineEffectLocked) registerOutlineLayer(outlineEffectLocked.selection.layer);
+	if (outlineEffectSelected) registerOutlineLayer(outlineEffectSelected.selection.layer, outlineEffectSelected.selection);
+	if (outlineEffectLocked) registerOutlineLayer(outlineEffectLocked.selection.layer, outlineEffectLocked.selection);
 
 	// ---- the scene post stack ------------------------------------------------
 	/** passes compiled from the stack, in chain order (between render and outlines) */
@@ -298,6 +312,7 @@
 		const active = $camera as any;
 		if (!active) return;
 		(composer as any).setMainCamera?.(active);
+		setRenderCamera(active); // 77 L1: tap-to-focus casts through what is on screen
 		// Every stack pass gets the same treatment, declared by its registry def: a
 		// third-party Pass (N8AO) keeps its OWN camera reference, outside the sweep
 		// setMainCamera does over `pass.mainCamera`. Generic, so a future effect that
@@ -356,9 +371,11 @@
 		// and so does leaving the watch — nothing of theirs is ever written into ours.
 		void $peerLooks;
 		const watching = typeof $specatorMode === 'string' ? $specatorMode : '';
-		const adopted = watching ? lookOf(watching) : null;
+		const adopted = watching ? watchedLookOf(watching) : null; // held to the flash limit
 		adoptedFrom = adopted ? watching : '';
 		const throughCamera = adopted ? adopted.camera : ($cameraPreview?.uuid ?? null);
+		// 77 L1: the camera whose look is on screen — the DOF lens and the live look overrides read it
+		setLookCamera(throughCamera);
 		// resolvedDoc reads the stores with get(), which registers NO svelte dependency —
 		// so BOTH have to be touched here or this effect stops re-running when a document
 		// changes (measured: setting a camera to No files replaced rendered nothing new).
@@ -399,10 +416,19 @@
 		setContactLive(contactLive);
 		const contact = contactLive && !reduced.contactOff;
 		contactInStack = contact;
-		const withContact = contact ? [CONTACT_ENTRY, ...entries] : entries;
+		const withContact = contact ? [CONTACT_ENTRIES[$contactShadowsRes === 0.5 ? 0.5 : 1], ...entries] : entries;
 		// 98-int: the governor's "Scene look lighter" step keeps the grade and drops the heavy passes
 		const shown = reduced.lookLite ? liteLook(withContact) : withContact;
-		const signature = postStackSignature(shown) + (aoReady ? '' : '|ao-loading');
+		// boot-diet-195: the film look's per-frame code is a lazy module. Fetch it as soon as ANY look document holds a
+		// dof or letterbox entry (a cut to another camera then finds it here), and while a stack that would show it
+		// waits for it, keep the chain as it is: one load's wait, never a frame with the look half-built
+		const filmState = $filmLookState;
+		if (filmState === 0) {
+			const docs = Object.values($postStacks ?? {});
+			if (needsFilmLook(shown) || docs.some((doc) => needsFilmLook(/** @type {any} */ (doc)?.effects))) void loadFilmLook().catch(() => {});
+			if (needsFilmLook(shown)) return;
+		}
+		const signature = postStackSignature(shown) + (aoReady ? '' : '|ao-loading') + (filmState < 0 ? '|film-failed' : '');
 		if (signature === stackSignature) return;
 		stackSignature = signature;
 		untrack(() => rebuildStack(shown));
@@ -442,7 +468,7 @@
 				postGateToasted = true;
 				showToast(
 					subject +
-						' stays off — this browser build (Chromium ' +
+						' stays off because this browser build (Chromium ' +
 						engineMajor +
 						') has a rendering bug with fullscreen effects. It returns after a browser update.'
 				);
@@ -451,7 +477,7 @@
 				postMobileToasted = true;
 				showToast(
 					subject +
-						' is heavy on mobile GPUs, and some drivers render it wrong — if the viewport stops updating as you move, switch the view mode back to Shaded.'
+						' is heavy on mobile GPUs, and some drivers render it wrong. If the viewport stops updating as you move, switch the view mode back to Shaded.'
 				);
 			}
 		});
@@ -522,8 +548,23 @@
 	const agentGap = agentRequested() ? AGENT_DRAW_GAP_MS : 0;
 	const stopGapWatch = ingestDrawGap.subscribe((value) => (drawGapMs = Math.max(value, agentGap)));
 	onDestroy(stopGapWatch);
+	// gaps-look-perf: what the last DRAWN frame took (this tick's start minus that one's), for the AI draw gap below
+	let tickAt = 0;
+	let drewLastTick = false;
+	let drawCostMs = 0;
+	let slowDrawn = 0;
+	let aiDrewAt = 0;
 	useTask(
-		(delta) => {
+		asPicture((delta: number) => {
+			const tickNow = performance.now();
+			if (drewLastTick) {
+				const cost = document.visibilityState === 'visible' ? tickNow - tickAt : 0;
+				// one long frame is a hitch (a shader compile, a big paste), not a slow device: two in a row count
+				slowDrawn = cost > AI_SLOW_FRAME_MS ? slowDrawn + 1 : 0;
+				drawCostMs = slowDrawn >= 2 ? cost : 0;
+			}
+			drewLastTick = false;
+			tickAt = tickNow;
 			if (renderIsPaused && !renderer.xr.isPresenting) return;
 			// 33 L1: a scene load holds the last frame while its programs link off-frame (bounded)
 			if (framesHeld() && !renderer.xr.isPresenting) return;
@@ -535,9 +576,22 @@
 				if (drawNow - lastDrawAt < drawGapMs) return;
 				lastDrawAt = drawNow;
 			}
+			// gaps-look-perf: on a device that draws slowly, a running AI tool call gets the time between frames
+			// (each of its async steps waited one whole frame: seconds per call on a software GPU)
+			if (!renderer.xr.isPresenting && !exportOwnsFrames()) {
+				const aiGap = aiDrawGapMs(drawCostMs);
+				if (aiGap > 0 && tickNow - aiDrewAt < aiGap) return;
+			}
+			aiDrewAt = tickNow;
+			drewLastTick = true;
 			// 100 C1: the Cinematic view draws this frame (its own renderer, on its own canvas)
 			if (viewOwnsFrame() && !renderer.xr.isPresenting) {
+				// a third person view and a camera shake move the camera for this one draw here too (and place the player's own body)
+				const unview = applyPlayView(camera.current, false);
+				const unshake = applyShake(camera.current, false);
 				drawView(delta);
+				unshake?.();
+				unview?.();
 				return;
 			}
 			// In WebXR the EffectComposer can't be used: its passes render to canvas-sized
@@ -554,6 +608,7 @@
 				stackPasses.length === 0 &&
 				outlineEffectSelected?.selection.size === 0 &&
 				outlineEffectLocked?.selection.size === 0;
+			if (!renderer.xr.isPresenting && fine.wait?.(renderer, scene, camera.current, nothingToCompose ? null : (composer as any).inputBuffer)) return;
 			// the warm-up counts FRAMES, not composer frames. Counting only composed
 			// ones deadlocks the moment the direct path exists: nothing to compose ->
 			// no composer frame -> postWarm never flips -> effectivePostStack stays
@@ -565,6 +620,8 @@
 			// what the parent plan names as the reason a param-driving node needs a seam
 			// like this one first).
 			for (const instance of stackInstances) instance.def?.tick?.(instance.object, delta);
+			// 77 L1: posed look params (sequencer property tracks) reach their uniforms, no rebuild
+			applyLiveLook(stackInstances);
 			// 43 K5: every PiP window (camera preview, the maximized dock's viewport PiP) draws FIRST,
 			// into a corner the main frame then paints over ($lib/pipViews)
 			if (!renderer.xr.isPresenting) renderPipViews(renderer, scene);
@@ -575,17 +632,27 @@
 			const unview = applyPlayView(camera.current, renderer.xr.isPresenting);
 			const unshake = applyShake(camera.current, renderer.xr.isPresenting);
 			if (!renderer.xr.isPresenting && mainViewCovered()) noteMainSkipped();
-			else if (renderer.xr.isPresenting || nothingToCompose) renderer.render(scene, camera.current);
 			else {
-				// 106 S2b: the contact cost meter times this frame's GPU work (lazy; null until loaded)
-				const probe = contactFrameProbe.on;
-				probe?.begin(renderer);
-				composer.render(delta);
-				probe?.end(contactInStack);
+				if (renderer.xr.isPresenting || nothingToCompose) renderer.render(scene, camera.current);
+				else {
+					// 106 S2b: the contact cost meter times this frame's GPU work (lazy; null until loaded)
+					const probe = contactFrameProbe.on;
+					probe?.begin(renderer);
+					const samples = samplesNow(undefined, $qualityOverrides.dprScale < 1);
+					if (composer.multisampling !== samples) composer.multisampling = samples;
+					// head hair gets less of the corner shadows, and says where it is (n8aoHalfRes.js spareHair)
+					fine.hair = false;
+					fine.marks = !fine.samples && stackInstances.some((instance: any) => instance.kind === 'ao' && instance.object?.enabled !== false);
+					composer.render(delta);
+					fine.marks = false;
+					probe?.end(contactInStack);
+				}
+				// 77: the cut's clips / titles / transitions, over the finished frame
+				if (!renderer.xr.isPresenting) drawProgramOverlay(renderer, scene, camera.current);
 			}
 			unshake?.();
 			unview?.();
-		},
+		}),
 		{ stage: renderStage, autoInvalidate: false }
 	);
 
@@ -595,8 +662,15 @@
 	// outline show exactly what the gizmo will move.
 	function addMeshes(selection: any, uuid: string) {
 		const object = $objectsGroup?.getObjectByProperty('uuid', uuid);
+		const view = subdivViewNow();
 		object?.traverse((node: any) => {
-			if (node.isMesh) selection.add(node);
+			if (!node.isMesh) return;
+			selection.add(node);
+			// fw-mesh-features: a subdivided mesh draws its SURFACE (a scene-root sibling), not the cage
+			const surface = view && (node.userData?.subdiv || node.userData?.modifiers) ? view.surfaceOf(node.uuid) : null;
+			if (surface) selection.add(surface);
+			const soft = node.userData?.cloth || node.userData?.rope ? softNow()?.softSurfaceOf(node.uuid) : null;
+			if (soft) selection.add(soft);
 		});
 	}
 	$effect(() => {
@@ -605,6 +679,7 @@
 		// inspector binds to it), so it can never signal "no outline". Empty set =
 		// cleared outline; a multi-selection outlines every member. $objectsGroup
 		// is a live dependency, so late-arriving children re-outline on the poke.
+		void $subdivDisplay; // fw-mesh-features: a surface built or rebuilt re-outlines
 		outlineEffectSelected.selection.clear();
 		// While a mesh-edit session is open the outline is glare, not information:
 		// it is composited AFTER the whole scene, so it paints over the vertex
@@ -622,11 +697,44 @@
 		const playing = $isLocked || $editorMode === 'interact' || $recordingClean || $studioIsolating;
 		if ($objectsGroup && !editing && !playing)
 			for (const uuid of $selectedObjects) addMeshes(outlineEffectSelected.selection, uuid);
+		// keyboard-nav: the palette's highlighted object row glows, without selecting it
+		if ($objectsGroup && $paletteGlow && !playing) addMeshes(outlineEffectSelected.selection, $paletteGlow);
+		// ai-marks: a guide mark's glow (the AI pointing at an object for this person), never in play or a clean recording
+		if ($objectsGroup && !playing) for (const uuid of $aiGlow) addMeshes(outlineEffectSelected.selection, uuid);
 		outlineEffectLocked.selection.clear();
 		if ($lockedObjects && $objectsGroup && !playing) {
 			for (let i = 0; i < $lockedObjects.length; i++)
 				addMeshes(outlineEffectLocked.selection, $lockedObjects[i][1]);
 		}
+	});
+	// e2e hook (debugStores opt-in), 111 deform: the selection outline's MASK as the pass drew it (the selected
+	// meshes through the effect's own material), as a box and a pixel count in 0..1 of the mask. A deformed object's
+	// mask must be its drawn silhouette, and only a read of the target can say so (a screenshot also holds the gizmo).
+	onMount(() => {
+		if (typeof localStorage === 'undefined' || !safeStorage.getItem('debugStores')) return;
+		(window as any).__outlineMask = () => {
+			const target = (outlineEffectSelected as any)?.renderTargetMask;
+			if (!target || !renderer) return null;
+			const w = target.width, h = target.height;
+			const px = new Uint8Array(w * h * 4);
+			(renderer as any).readRenderTargetPixels(target, 0, 0, w, h, px);
+			// the object is whichever of the two values covers less of the mask
+			let dark = 0;
+			for (let i = 0; i < px.length; i += 4) if (px[i] < 128) dark++;
+			const objectIsDark = dark * 2 < w * h;
+			let count = 0, minX = w, minY = h, maxX = -1, maxY = -1;
+			for (let y = 0; y < h; y++)
+				for (let x = 0; x < w; x++) {
+					if (px[(y * w + x) * 4] < 128 !== objectIsDark) continue;
+					count++;
+					if (x < minX) minX = x;
+					if (x > maxX) maxX = x;
+					if (y < minY) minY = y;
+					if (y > maxY) maxY = y;
+				}
+			// rows come bottom-up from GL: top = the highest row
+			return { w, h, count: count / (w * h), left: minX / w, right: (maxX + 1) / w, bottom: minY / h, top: (maxY + 1) / h };
+		};
 	});
 	// e2e hook (debugStores opt-in): the effects live in this component only
 	onMount(() => {
@@ -662,6 +770,8 @@
 				outlinedSelected: outlineEffectSelected?.selection.size ?? 0,
 				outlinedLocked: outlineEffectLocked?.selection.size ?? 0,
 				stackPasses: stackPasses.length,
+				// boot-diet: the width of each SMAA effect's lookup picture (160 once its lazy chunk arrived)
+				smaaArea: stackInstances.map((instance: any) => instance.object?.weightsMaterial?.uniforms.areaTexture.value?.image?.naturalWidth ?? 0),
 				// P4: the normal pass is not one of `stackPasses` (it is the chain's, not an
 				// entry's), so the suite needs it named to prove it is added ON DEMAND
 				normals: !!normalPass,
@@ -676,6 +786,8 @@
 				plan: stackPlan,
 				skipped: stackSkipped.map((entry: any) => entry.kind),
 				kinds: stackInstances.map((instance: any) => instance.kind),
+				// 77 L1: the film look as built (DOF lens, matte, posed look params)
+				film: filmLookDebug(stackInstances),
 				// the ordering INVARIANT, as a boolean: the two editor-gizmo outlines
 				// are the last two passes in the chain
 				outlinesLast:

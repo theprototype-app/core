@@ -1,9 +1,13 @@
 import { get } from 'svelte/store';
 import { objectsGroup, pokeScene, noteVisibility } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
-import { registerHistoryKind, registerHistoryMerge, recordEntry, sameJson } from './history';
-import { setShadowMapSize } from './lightParams';
+import { recordEntry, sameJson } from './history';
+import { registerHistoryKind, registerHistoryMerge } from './historyKinds';
+import { lightElement, setShadowMapSize } from './lightParams';
+import { switchShadow, switchVisible } from './render/lightSet.js';
 import { setBaseVisible } from './flowRuntime';
+import { refusePart } from './objectPermissions';
+import { ownSoftness, setOwnSoftness } from './lightParams';
 
 // 37 R1 — MULTI-SELECT v2: the Inspector writes that had NO undo before.
 //
@@ -18,7 +22,7 @@ import { setBaseVisible } from './flowRuntime';
 // Kept out of objectActions on purpose: its 'props' kind is the merge hot spot every lane
 // extends, and these two need nothing from it.
 
-/** the object flags this kind replays; each travels as `objectParameters` */
+/** the object flags this kind replays; each travels as `objectparams` */
 export const OBJECT_FLAGS = ['visible', 'castShadow', 'receiveShadow', 'renderOrder', 'frustumCulled'];
 
 /** @param {string} uuid */
@@ -37,6 +41,7 @@ function objectOf(uuid) {
  */
 export function setObjectFlag(object, parameter, value, opts = {}) {
 	if (!object || !OBJECT_FLAGS.includes(parameter)) return false;
+	if (parameter === 'visible' && refusePart(object)) return false;
 	const before = 'before' in opts ? opts.before : object[parameter];
 	const changed = object[parameter] !== value;
 	if (!changed && before === value) return false;
@@ -48,7 +53,9 @@ export function setObjectFlag(object, parameter, value, opts = {}) {
 
 /** @param {any} object @param {string} parameter @param {any} value */
 function writeFlag(object, parameter, value) {
-	object[parameter] = value;
+	if (parameter === 'castShadow' && object.isLight) switchShadow(object, value);
+	else if (parameter === 'visible') switchVisible(object, value);
+	else object[parameter] = value;
 	// 107b-props: an object a flow effect drives keeps a hand-set visibility (its base is restored every tick)
 	if (parameter === 'visible') {
 		setBaseVisible(object.uuid, value);
@@ -60,7 +67,7 @@ function writeFlag(object, parameter, value) {
 	}
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'objectParameters', parameter, uuid: object.uuid, [parameter]: value });
+	peer?.send({ type: 'objectparams', parameter, uuid: object.uuid, [parameter]: value });
 	pokeScene();
 }
 
@@ -102,7 +109,7 @@ export function lightStateOf(light) {
 	if (light.shadow)
 		state.shadow = {
 			bias: light.shadow.bias,
-			radius: light.shadow.radius,
+			radius: ownSoftness(light.shadow),
 			mapSize: light.userData?.shadowMapSize ?? light.shadow.mapSize?.x ?? null
 		};
 	return state;
@@ -111,14 +118,14 @@ export function lightStateOf(light) {
 /** @param {any} light @param {Record<string, any>} state */
 export function applyLightState(light, state) {
 	if (!state) return;
-	if ('visible' in state) light.visible = state.visible;
-	if ('castShadow' in state) light.castShadow = state.castShadow;
+	if ('castShadow' in state) switchShadow(light, state.castShadow);
+	if ('visible' in state) switchVisible(light, state.visible);
 	if (state.color != null && light.color?.setHex) light.color.setHex(state.color);
 	if (state.groundColor != null && light.groundColor?.setHex) light.groundColor.setHex(state.groundColor);
 	for (const key of LIGHT_NUMBERS) if (typeof state[key] === 'number' && typeof light[key] === 'number') light[key] = state[key];
 	if (state.shadow && light.shadow) {
 		light.shadow.bias = state.shadow.bias;
-		light.shadow.radius = state.shadow.radius;
+		setOwnSoftness(light.shadow, state.shadow.radius);
 		if (state.shadow.mapSize) setShadowMapSize(light, state.shadow.mapSize);
 	}
 }
@@ -127,7 +134,7 @@ export function applyLightState(light, state) {
 export function sendLight(light) {
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'object', element: light.toJSON(), override: true });
+	peer?.send({ type: 'object', element: lightElement(light), override: true });
 }
 
 /** @param {Record<string, any>} a @param {Record<string, any>} b */

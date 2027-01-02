@@ -24,8 +24,8 @@ import * as THREE from 'three';
 import { get, writable } from 'svelte/store';
 import { globalScene, globalRenderer, isVRMode, vrMenuOpen, vrMenuHand } from '../../stores/sceneStore';
 import { prefabs, loadPrefabs } from '../prefabs';
-import { openVRKeyboard, vrKeyboardTarget } from '../vrKeyboard';
-import { registerVRMenuEntry, unregisterVRMenuEntry } from '../vrRadialMenu';
+import { openVRKeyboard, vrKeyboardTarget } from './vrKeyboard';
+import { registerVRMenuEntry, unregisterVRMenuEntry } from './vrRadialMenu';
 import { assetBrowserRes } from '../cc0/assetBrowserState.js';
 import { registerVRFrameHook, registerVRTriggerHooks, registerGripHooks, registerStickOwner } from './hooks.js';
 import { registerOverlayPanel } from './pointer.js';
@@ -490,7 +490,7 @@ function ensureMesh() {
 	texture.anisotropy = 4;
 	mesh = new THREE.Mesh(
 		new THREE.PlaneGeometry(PANEL_M.w, PANEL_M.h),
-		new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide, depthWrite: false })
+		new THREE.MeshBasicMaterial({ map: texture, transparent: true, forceSinglePass: true, side: THREE.DoubleSide, depthWrite: false })
 	);
 	mesh.name = 'vr-asset-browser';
 	mesh.visible = false;

@@ -15,10 +15,11 @@ import {
 	STANDALONE_BUBBLES
 } from './presets.js';
 import { waterClock } from './waterRuntime.js';
+import { addObjectsRef } from '../sdk/refs.js';
 
 // 36-water — the REPLICATING write path for water (W1: userData.water) and standalone
 // bubble emitters (userData.bubbles). Same shape as particleActions: apply locally +
-// `objectParameters` (no new message type) + ONE `props` undo entry. A slider drag edits
+// `objectparams` (no new message type) + ONE `props` undo entry. A slider drag edits
 // locally per move, streams at most every 150 ms and commits ONE undo entry when it settles
 // (`gesture`), so a scrub is one Ctrl+Z and not sixty.
 //
@@ -28,7 +29,7 @@ const STREAM_MS = 150;
 const SETTLE_MS = 400;
 
 /** @param {string} uuid */
-function objectOf(uuid) {
+export function objectOf(uuid) {
 	return get(objectsGroup)?.getObjectByProperty('uuid', uuid);
 }
 
@@ -40,11 +41,11 @@ function poke() {
 /** @param {any} v */
 const clone = (v) => (v == null ? null : JSON.parse(JSON.stringify(v)));
 
-/** @param {string} uuid @param {'water'|'bubbles'|'pour'} key @param {any} value */
+/** @param {string} uuid @param {'water'|'bubbles'|'pour'|'wet'|'hair'|'fur'} key @param {any} value */
 function send(uuid, key, value) {
 	/** @type {any} */
 	const peer = get(peers);
-	if (peer) peer.send({ type: 'objectParameters', parameter: key, uuid, [key]: value ?? null });
+	if (peer) peer.send({ type: 'objectparams', parameter: key, uuid, [key]: value ?? null });
 }
 
 /** @type {Map<string, {before: any, streamTimer: any, settleTimer: any, lastSent: number}>} */
@@ -52,10 +53,10 @@ const gestures = new Map();
 
 /**
  * Write userData[key] now; replicate + record one undo entry, coalescing a burst of edits.
- * @param {string} uuid @param {'water'|'bubbles'|'pour'} key @param {any} value null = remove
- * @param {{immediate?: boolean}} [opts]
+ * @param {string} uuid @param {'water'|'bubbles'|'pour'|'wet'|'hair'|'fur'} key @param {any} value null = remove
+ * @param {{immediate?: boolean, open?: boolean}} [opts] open: a stroke that may rest, only an immediate write ends it
  */
-function write(uuid, key, value, opts = {}) {
+export function writeObjectKey(uuid, key, value, opts = {}) {
 	const object = objectOf(uuid);
 	if (!object) return false;
 	const gk = uuid + ':' + key;
@@ -102,7 +103,7 @@ function write(uuid, key, value, opts = {}) {
 		}, STREAM_MS);
 	}
 	clearTimeout(g.settleTimer);
-	g.settleTimer = setTimeout(commit, SETTLE_MS);
+	if (!opts.open) g.settleTimer = setTimeout(commit, SETTLE_MS);
 	return true;
 }
 
@@ -128,7 +129,7 @@ export function flushWaterEdits() {
  */
 export function setObjectWater(uuid, blob, opts = {}) {
 	const value = blob ? normalizeWater(blob) : null;
-	return write(uuid, 'water', value, { immediate: !opts.gesture });
+	return writeObjectKey(uuid, 'water', value, { immediate: !opts.gesture });
 }
 
 /**
@@ -142,7 +143,7 @@ export function updateObjectWater(uuid, patch, opts = {}) {
 	const cur = normalizeWater(object.userData.water);
 	const next = { ...cur, ...patch };
 	for (const k of ['look', 'waves', 'bubbles']) if (patch[k]) next[k] = { ...cur[k], ...patch[k] };
-	return write(uuid, 'water', normalizeWater(next), { immediate: !!opts.immediate });
+	return writeObjectKey(uuid, 'water', normalizeWater(next), { immediate: !!opts.immediate });
 }
 
 /** Apply a built-in preset, keeping the object's shape + level. @param {string} uuid @param {string} key */
@@ -188,7 +189,7 @@ export function burstWaterBubbles(uuid) {
 
 /** @param {string} uuid @param {any} config null = remove */
 export function setObjectBubbles(uuid, config) {
-	return write(uuid, 'bubbles', config ? { ...BUBBLE_DEFAULTS, ...STANDALONE_BUBBLES, enabled: true, ...config } : null, {
+	return writeObjectKey(uuid, 'bubbles', config ? { ...BUBBLE_DEFAULTS, ...STANDALONE_BUBBLES, enabled: true, ...config } : null, {
 		immediate: true
 	});
 }
@@ -198,7 +199,7 @@ export function updateObjectBubbles(uuid, patch, opts = {}) {
 	const object = objectOf(uuid);
 	if (!object?.userData.bubbles) return false;
 	const next = resolveBubbles({ ...object.userData.bubbles, ...patch });
-	return write(uuid, 'bubbles', next, { immediate: !!opts.immediate });
+	return writeObjectKey(uuid, 'bubbles', next, { immediate: !!opts.immediate });
 }
 
 // ── 36-fb-water F17: pour emitters (userData.pour, any object) ────────────────────────────
@@ -214,14 +215,14 @@ export function setObjectPour(uuid, config) {
 	const object = objectOf(uuid);
 	if (!object) return false;
 	const base = object.userData?.water ? RIM_SPOUT : {};
-	return write(uuid, 'pour', config ? normalizePour({ ...base, ...config, enabled: config.enabled ?? true }) : null, { immediate: true });
+	return writeObjectKey(uuid, 'pour', config ? normalizePour({ ...base, ...config, enabled: config.enabled ?? true }) : null, { immediate: true });
 }
 
 /** @param {string} uuid @param {any} patch @param {{immediate?: boolean}} [opts] */
 export function updateObjectPour(uuid, patch, opts = {}) {
 	const object = objectOf(uuid);
 	if (!object?.userData.pour) return false;
-	return write(uuid, 'pour', normalizePour({ ...object.userData.pour, ...patch }), { immediate: !!opts.immediate });
+	return writeObjectKey(uuid, 'pour', normalizePour({ ...object.userData.pour, ...patch }), { immediate: !!opts.immediate });
 }
 
 /** Add ▸ Water ▸ Pour: a small spout marker that pours (the Bubbles marker's shape). @param {any} object */
@@ -233,9 +234,9 @@ export function makePour(object) {
 	if (peer) peer.send({ type: 'name', uuid: object.uuid, name: object.name });
 	object.castShadow = false;
 	object.userData.shadow = false;
-	if (peer) peer.send({ type: 'objectParameters', parameter: 'castShadow', uuid: object.uuid, castShadow: false });
+	if (peer) peer.send({ type: 'objectparams', parameter: 'castShadow', uuid: object.uuid, castShadow: false });
 	delete object.userData.physics;
-	if (peer) peer.send({ type: 'objectParameters', parameter: 'physics', uuid: object.uuid, physics: null });
+	if (peer) peer.send({ type: 'objectparams', parameter: 'physics', uuid: object.uuid, physics: null });
 	object.userData.pour = normalizePour({});
 	send(object.uuid, 'pour', clone(object.userData.pour));
 	poke();
@@ -335,7 +336,7 @@ export function makeWater(object, kindKey) {
 	object.userData.shadow = false;
 	if (peer)
 		peer.send({
-			type: 'objectParameters',
+			type: 'objectparams',
 			parameter: 'castShadow',
 			uuid: object.uuid,
 			castShadow: false
@@ -343,7 +344,7 @@ export function makeWater(object, kindKey) {
 	object.userData.physics = { mode: 'static', sensor: true };
 	if (peer)
 		peer.send({
-			type: 'objectParameters',
+			type: 'objectparams',
 			parameter: 'physics',
 			uuid: object.uuid,
 			physics: object.userData.physics
@@ -366,16 +367,41 @@ export function makeBubbles(object) {
 	object.userData.shadow = false;
 	if (peer)
 		peer.send({
-			type: 'objectParameters',
+			type: 'objectparams',
 			parameter: 'castShadow',
 			uuid: object.uuid,
 			castShadow: false
 		});
 	delete object.userData.physics;
 	if (peer)
-		peer.send({ type: 'objectParameters', parameter: 'physics', uuid: object.uuid, physics: null });
+		peer.send({ type: 'objectparams', parameter: 'physics', uuid: object.uuid, physics: null });
 	object.userData.bubbles = { ...BUBBLE_DEFAULTS, ...STANDALONE_BUBBLES, enabled: true, spread: 0.3 };
 	send(object.uuid, 'bubbles', clone(object.userData.bubbles));
 	poke();
 	return object;
+}
+
+/**
+ * `api.water.create` (sdk/water.js documents the options): here because this file is off the boot path.
+ * @param {{kind?: string, preset?: string, size?: number[], at?: number[]}} opts
+ * @returns {Promise<string|null>} the new object's uuid
+ */
+export async function createWaterVolume(opts) {
+	const kind = WATER_KINDS.find((/** @type {any} */ k) => k.key === opts.kind) ?? WATER_KINDS[0];
+	let command = kind.command;
+	const s = Array.isArray(opts.size) ? opts.size.map(Number) : null;
+	if (s && s.every((n) => Number.isFinite(n) && n > 0))
+		command =
+			kind.shape === 'cylinder'
+				? `/create Cylinder ${s[0] / 2} ${s[0] / 2} ${s[1]}`
+				: `/create Box ${s[0]} ${s[1]} ${s[2] ?? s[0]}`;
+	const group = get(objectsGroup);
+	const before = new Set((group?.children ?? []).map((/** @type {any} */ c) => c.uuid));
+	if (opts.at && addObjectsRef) addObjectsRef.spawnAtPoint(command, opts.at);
+	else (await import('../commandsHandler.svelte')).sceneCommand(command);
+	const made = (get(objectsGroup)?.children ?? []).find((/** @type {any} */ c) => !before.has(c.uuid));
+	if (!made) return null;
+	makeWater(made, kind.key);
+	if (opts.preset && opts.preset !== kind.preset) applyWaterPreset(made.uuid, opts.preset);
+	return made.uuid;
 }

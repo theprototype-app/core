@@ -26,9 +26,6 @@ export const MAX_SOCKETS = INPUT_LETTERS.length;
 /** the switcher's item cap: one socket per item, 16 keeps the card on one screen */
 export const MAX_SWITCHER_ITEMS = 16;
 
-/** the per-socket type of each variadic node family @type {Record<string, string>} */
-export const VARIADIC_TYPES = Object.freeze({ math: 'number', gate: 'boolean' });
-
 /** ops that fold over every input. sub/div fold LEFT (a - b - c), as a calculator does @type {readonly string[]} */
 export const FOLD_MATH = Object.freeze(['add', 'sub', 'mul', 'div', 'min', 'max']);
 /** xor over N inputs = an ODD number of them true (parity), the chained-XOR reading @type {readonly string[]} */
@@ -106,11 +103,10 @@ export function switcherIndexOf(handle) {
 	const m = typeof handle === 'string' ? /^in(\d+)$/.exec(handle) : null;
 	return m ? Number(m[1]) : -1;
 }
-/** The selected index from the radio (legacy `shape` saves included), clamped. @param {any} data */
+/** The selected index from the radio, clamped (a node from before `index` gets it from its old `shape` when its file is opened: nodes/nodeVersions.js). @param {any} data */
 export function switcherRadioIndex(data) {
 	const items = switcherItems(data);
-	const raw = data?.index ?? Math.max(items.indexOf(data?.shape ?? 'cube'), 0);
-	const n = Math.round(Number(raw));
+	const n = Math.round(Number(data?.index ?? 0));
 	return Math.min(Math.max(Number.isFinite(n) ? n : 0, 0), items.length - 1);
 }
 

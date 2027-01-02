@@ -9,8 +9,7 @@
 // config (userdata slot 5) and the camera/vrhands streams.
 
 import * as THREE from 'three';
-// @ts-ignore - three addons ship no declarations here (project-wide)
-import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { cloneSkinned } from '../skeletonShare.js';
 // @ts-ignore
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadGltf } from '../gltfLoader.js';

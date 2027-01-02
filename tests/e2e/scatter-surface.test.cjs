@@ -121,6 +121,8 @@ h.run(async () => {
 		const head = A.page.locator('button', { hasText: /^Scatter$/ }).first();
 		if (await head.isVisible().catch(() => false)) await head.click({ timeout: h.PATIENT_CLICK_MS });
 	}
+	// 2.0: the Water section's rows mount a moment after the section (lazy panels), so wait for them before reading the order
+	for (const id of ['#pour-add', '#bubbles-add']) await A.page.locator(id).waitFor({ state: 'attached', timeout: h.PATIENT_CLICK_MS }).catch(() => {});
 	const order = await A.page.evaluate(() => {
 		const pour = document.querySelector('#pour-add');
 		const bubbles = document.querySelector('#bubbles-add');

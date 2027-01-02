@@ -1,8 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import { LocalDataConnection, createBotPeer, LINK_TAG, HELLO_EVERY_MS, HELLO_TRIES } from '../../src/lib/testPlayers/localLink.js';
-import { botMayApply, VIEWER_ALLOWED } from '../../src/lib/testPlayers/roles.js';
+import { readFileSync } from 'node:fs';
+import { botMayApply, VIEWER_FLOOR, VIEWER_ALLOWED, PLAYER_ALLOWED, PLAYER_WHILE_PLAYING } from '../../src/lib/testPlayers/roles.js';
 import { overlayStorage } from '../../src/lib/safeStorage.js';
 import { setFrameRefusalHandler } from '../../src/lib/peerCodec.js';
+import { wireSource } from './helpers/wireSource.js';
 
 // 61 G3 — Test with players. The transport is checked end to end in the e2e suite (two bots in real
 // frames); here: one local link's contract (open / data / close, the byte meter, the codec's limits),
@@ -130,7 +132,7 @@ describe('bot roles', () => {
 	it("a viewer sends the roles plugin's viewer set only", () => {
 		for (const t of VIEWER_ALLOWED) expect(botMayApply('viewer', t, false)).toBe(true);
 		// the plugin's list, pinned here as a literal (the cloud plugin's tests pin the same equality from its side)
-		expect([...VIEWER_ALLOWED].sort()).toEqual(['agentview', 'camera', 'info', 'ping', 'playmode', 'sent', 'specator']);
+		expect([...VIEWER_ALLOWED].sort()).toEqual(['agentview', 'camera', 'chat', 'info', 'ping', 'playmode', 'spectator']);
 		expect(botMayApply('viewer', 'playmode', false)).toBe(true); // being in Play is presence, like the plugin says
 		for (const t of ['create', 'object', 'move', 'delete', 'clearscene', 'nodetrigger', 'trigger', 'game', 'peervars', 'hudvalue']) expect(botMayApply('viewer', t, true)).toBe(false);
 	});
@@ -249,5 +251,28 @@ describe('bot hello', () => {
 			f.restore();
 			vi.useRealTimers();
 		}
+	});
+});
+
+// The role lists name WIRE message types. A string that the wire handler never dispatches (a flow node's
+// type, an old spelling) allows nothing and reads as if it did. Counterfactual: add 'transformset' back
+// to PLAYER_WHILE_PLAYING and the row is red.
+describe('every listed type is one the wire handler dispatches', () => {
+	const peerSrc = wireSource();
+	const pluginSrc = readFileSync(new URL('../../src/lib/cloudPlugin.js', import.meta.url), 'utf8');
+	// an applier in the APPLY table: `type(self, conn, data, dispatch) {`
+	const dispatched = (/** @type {string} */ t) => new RegExp("^\\t'?" + t + "'?\\(self, conn, data, dispatch\\) \\{$", 'm').test(peerSrc);
+	// NET-22: the no-roles fallback is derived from the one viewer floor, not a second list
+	it('cloudPlugin derives its no-roles fallback from VIEWER_FLOOR', () => {
+		expect(pluginSrc).toContain('const NO_ROLES_ALLOWED = new Set(VIEWER_FLOOR);');
+	});
+	it.each([
+		['VIEWER_ALLOWED', [...VIEWER_ALLOWED]],
+		['PLAYER_ALLOWED', [...PLAYER_ALLOWED]],
+		['PLAYER_WHILE_PLAYING', [...PLAYER_WHILE_PLAYING]],
+		['VIEWER_FLOOR', [...VIEWER_FLOOR]]
+	])('%s', (_name, list) => {
+		expect(list.length).toBeGreaterThan(2);
+		expect(list.filter((/** @type {string} */ t) => !dispatched(t))).toEqual([]);
 	});
 });

@@ -5,16 +5,15 @@
 //   3  night scene with fog: set_sky asks the HOST (its real toast), Allow applies it; set_light adds a light
 //   4  third-person spawn: place_spawn + an opening view reach the host's scene settings; first person = a
 //      Character Controller node on the host; third person says it is unavailable
+//   4b the default walker (#994): describe play.walker (on in a new scene); update_objects play.walker off and on,
+//      each asked on the host first (Allow)
 //   5  the host's A8 log has one line per writer; per-line Undo takes each back on the host
 //   6  a viewer's page refuses every writer and may read
 // Run: e2e-slot --dev <tree> 5871 -- node tests/e2e/agent-scene.test.cjs
 const path = require('path');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 const TOOLS = ['create_hud', 'edit_hud', 'list_hud', 'hud_panel', 'set_sky', 'set_light', 'get_environment', 'place_spawn', 'set_play_camera'];
 const WRITERS = ['create_hud', 'edit_hud', 'hud_panel', 'set_sky', 'set_light', 'place_spawn', 'set_play_camera'];
@@ -36,26 +35,9 @@ const controllersOnHost = async (page) => ((await read(page, 'flowGraphs'))?.sce
 async function answer(page, text, word) {
 	const toast = page.locator('.tp-toast').filter({ hasText: text }).last();
 	await toast.waitFor({ timeout: 30000 });
-	await toast.getByRole('button', { name: word, exact: true }).click({ timeout: 30000 });
+	if (!(await h.pressArmed(toast.getByRole('button', { name: word, exact: true }), { timeout: 30000 }))) throw new Error('the "' + word + '" button took no press'); // a question's buttons wait, then take a real press
 }
 
-async function startBridge(args, onChanged) {
-	const { Client } = await sdk('client/index.js');
-	const { StdioClientTransport } = await sdk('client/stdio.js');
-	const { ToolListChangedNotificationSchema } = await sdk('types.js');
-	const transport = new StdioClientTransport({
-		command: process.execPath,
-		args: [path.join(agentDir, 'src/cli.js'), 'mcp', ...args, '--verbose'],
-		env: { ...process.env },
-		stderr: 'pipe'
-	});
-	const client = new Client({ name: 'claude-code', version: 'e2e' });
-	client.setNotificationHandler(ToolListChangedNotificationSchema, () => onChanged && onChanged());
-	await client.connect(transport);
-	return { client, transport };
-}
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 const short = (v) => JSON.stringify(v ?? null).slice(0, 220);
 
 const CAP_MS = 12 * 60 * 1000;
@@ -63,7 +45,6 @@ setTimeout(() => {
 	console.error('SCRIPT FAILED: agent-scene passed its ' + CAP_MS / 60000 + ' min cap');
 	process.exit(2);
 }, CAP_MS).unref();
-const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms).unref())]);
 
 h.run(async () => {
 	const browser = await h.launch();
@@ -115,6 +96,17 @@ h.run(async () => {
 		// 102b-papercuts: a density is real exponential fog (kind distance) and reads back as one; an older build read it as linear 0-40 m
 		h.check((envRead.fog?.far === 40 || (envRead.fog?.kind === 'distance' && envRead.fog?.density === 0.05)) && envRead.envLights?.some((l) => l.id === lampId), '3. get_environment reads it back: ' + short({ fog: envRead.fog, envLights: envRead.envLights }));
 
+		// scene wind: the same tool, the same question; out of range is refused with the range, before any question
+		const gale = json(await call(B.client, 'set_sky', { wind: { strength: 400 } }));
+		h.check(/^wind\.strength: 0 to 40/.test(gale.error || ''), '3b. a wind out of range is refused: ' + short(gale));
+		const askedW = json(await call(B.client, 'set_sky', { wind: { strength: 9, direction: 90 } }));
+		h.check(askedW.needsConfirm === true && !(await envOnHost(A.page))?.wind, '3b. the wind asks the host first: ' + short(askedW));
+		await answer(A.page, /wind 9 m\/s toward 90/, 'Allow');
+		const windy = json(await call(B.client, 'set_sky', { confirmId: askedW.confirmId, wait: 30 }));
+		h.check(windy.wind?.strength === 9 && windy.wind?.direction === 90, '3b. the answer carries the wind: ' + short(windy.wind));
+		await h.eventually(() => envOnHost(A.page), (e) => e?.wind?.strength === 9 && e.wind.direction === 90 && e.preset === 'custom', '3b. the host has the wind, and its dark sky is untouched', 20000);
+		h.check(json(await call(B.client, 'get_environment')).wind?.strength === 9, '3b. get_environment reads it back');
+
 		console.log('\n=== 4. spawn + play camera ===');
 		const spawn = json(await call(B.client, 'place_spawn', { position: [0, 0, 6], facing: [0, 0, 0] }));
 		h.check(spawn.spawn?.position?.[2] === 6, '4. place_spawn answers the spawn: ' + short(spawn));
@@ -127,14 +119,36 @@ h.run(async () => {
 		const third = json(await call(B.client, 'set_play_camera', { mode: 'third', distance: 5 }));
 		h.check(!third.error && third.playCamera?.mode === 'third', '4. set_play_camera third: ' + short(third));
 		await h.eventually(() => controllersOnHost(A.page), (n) => n.length === 1 && n[0].data?.camera === 'third' && n[0].data?.distance === 5, '4. the host\'s one Character Controller is third person', 20000);
+		const bird = json(await call(B.client, 'set_play_camera', { mode: 'glide', cruise: 30, style: 'hunter' }));
+		h.check(!bird.error && !!bird.playCamera, '4. set_play_camera glide: ' + short(bird));
 		const orbit = json(await call(B.client, 'set_play_camera', { mode: 'orbit' }));
 		h.check(orbit.unavailable === true && /Possess Object/.test(orbit.error || ''), '4. orbit is said to be unavailable, with the route: ' + String(orbit.error).slice(0, 80));
+		// walker-feet-above-ground (#994): the default walker is a Play field the AI reaches by path through the agent
+		// package too: a new scene has it on; update_objects {uuid: 'scene', set: {'play.walker'}} asks the host first
+		const walkerOnHost = async () => (await read(A.page, 'scenePhysics.scenePhysicsState_'))?.play?.walker === true;
+		const field = (d, p) => d?.areas?.flatMap((a) => a.fields).find((f) => f.path === p);
+		const wd = json(await call(B.client, 'list_scene', { describe: 'scene', paths: ['play.walker'] }));
+		h.check(field(wd, 'play.walker')?.value === true && (await walkerOnHost()), '4b. a new scene walks with the default walker (describe + the host agree): ' + short(field(wd, 'play.walker')));
+		const askW = json(await call(B.client, 'update_objects', { updates: [{ uuid: 'scene', set: { 'play.walker': false } }] }));
+		const askWRow = askW?.updated?.[0] ?? askW;
+		h.check(askWRow?.needsConfirm === true && !!askWRow.confirmId, '4b. update_objects play.walker false asks the host first: ' + short(askWRow));
+		await answer(A.page, /play\.walker/, 'Allow');
+		const offW = json(await call(B.client, 'update_objects', { updates: [{ uuid: 'scene', confirmId: askWRow.confirmId, wait: 30 }] }));
+		const offRow = offW?.updated?.[0] ?? offW;
+		h.check(offRow?.ok === true && offRow.set?.['play.walker'] === false, '4b. Allow, re-call: play.walker off: ' + short(offRow));
+		await h.eventually(() => walkerOnHost(), (on) => on === false, "4b. the host's scene no longer has the default walker", 20000);
+		const askOn = json(await call(B.client, 'update_objects', { updates: [{ uuid: 'scene', set: { 'play.walker': true } }] }));
+		const askOnRow = askOn?.updated?.[0] ?? askOn;
+		await answer(A.page, /play\.walker/, 'Allow');
+		const onW = json(await call(B.client, 'update_objects', { updates: [{ uuid: 'scene', confirmId: askOnRow?.confirmId, wait: 30 }] }));
+		h.check((onW?.updated?.[0] ?? onW)?.set?.['play.walker'] === true, '4b. and back on: ' + short(onW?.updated?.[0] ?? onW));
+		await h.eventually(() => walkerOnHost(), (on) => on === true, "4b. the host's scene walks with the default walker again", 20000);
 
 		console.log('\n=== 5. the A8 log + Undo from the host ===');
 		await h.eventually(() => read(A.page, 'agentLog.agentLog'), (l) => WRITERS.every((t) => (l || []).some((e) => e.tool === t && e.ok !== false)), '5. the host\'s A8 log has a line for each writer', 20000);
 		const log = await read(A.page, 'agentLog.agentLog');
 		for (const e of (log || []).filter((x) => TOOLS.includes(x.tool))) console.log('   · ' + e.tool + ': ' + e.text);
-		h.check((log || []).filter((e) => e.tool === 'set_sky' && e.ok !== false).length === 1, '5. one set_sky line: the question wrote none');
+		h.check((log || []).filter((e) => e.tool === 'set_sky' && e.ok !== false).length === 2, '5. one set_sky line per applied change (the sky, the wind): the questions wrote none');
 		h.check(!(log || []).some((e) => ['list_hud', 'get_environment'].includes(e.tool)), '5. a read writes no line');
 		const lineOf = (tool) => {
 			const line = (log || []).find((e) => e.tool === tool && e.ok !== false);

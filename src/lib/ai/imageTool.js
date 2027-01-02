@@ -1,7 +1,7 @@
 // Roadmap 85 — the `add_image` tool, the browser half (rules + canvas drawing: imageToolCore.js).
 //
 // Four sources end the same way: pixels, re-encoded here on a canvas (only the pixels survive: EXIF, XMP,
-// anything appended to the file), then the 66 S4b `import_file` path with `place` off. That path owns the
+// anything appended to the file), then the 66 S4b file importer (importFile.js) with `place` off. That path owns the
 // library: type by bytes, caps, the shared folder, assetShare, the `libraryfile` undo entry. So an image
 // from here is the same library file as one dropped in, and the hash it returns goes into texture slots.
 //
@@ -10,6 +10,7 @@
 
 import { toBase64 } from '../chat/attachCore.js';
 import { addChunk } from './importFileCore.js';
+import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 import {
 	checkImageUrl,
 	sniffImage,
@@ -220,6 +221,6 @@ export async function addImageTool(args) {
 		...(done.file.existed ? { existed: true } : {}),
 		...(done.uuid ? { uuid: done.uuid } : {}),
 		...(made.scaled || done.warnings ? { warnings: [...(made.scaled ? ['scaled down to fit the size limit'] : []), ...(done.warnings ?? [])] } : {}),
-		note: 'In the library (see `sharing`). Use `hash` for a texture: update_objects materialParams {map: hash}. One undo step.'
+		note: 'In the library (see `sharing`). Use `hash` for a texture: ' + sayTool('update_objects') + ' materialParams {map: hash}. One undo step.'
 	};
 }

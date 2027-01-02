@@ -99,10 +99,28 @@ h.run(async () => {
 			return b.budgetRows(m, m?.profile ?? 'desktop').find((r) => r.key === k)?.tier ?? null;
 		}, key);
 	await h.eventually(() => tierOf('objects'), (t) => t === 'green', '24 objects reads green on the objects budget');
-	if ((await tierOf('frameP95')) === 'green') {
-		const greenDot = await A.page.getAttribute('#object-budget-dot', 'data-tier');
-		h.check(greenDot === 'green', `…and in the status line (${greenDot})`);
-	} else console.log('  (frame time is over budget on this renderer — the status-line dot is not the objects reading here)');
+	// The dot is the worst tier of EVERY row, and two rows are not about what the scene holds: frame time (software
+	// GL) and long tasks per minute. The second counts the page's own boot (4 in the last minute on a 4090: amber
+	// in both 1.96 batteries, where this row read the dot at once), and it leaves by itself: the window is 60 s.
+	// So wait until every other row is green, up to that window plus a margin, then judge the dot. A renderer
+	// whose frame time stays over budget never gets there, and says so.
+	const otherRows = () =>
+		A.page.evaluate(() => {
+			const b = window.__tp.test.v1.sceneBudget;
+			let m;
+			b.sceneMetrics.subscribe((v) => (m = v))();
+			return b
+				.budgetRows(m, m?.profile ?? 'desktop')
+				.filter((r) => r.key !== 'objects' && (r.tier === 'amber' || r.tier === 'red'))
+				.map((r) => `${r.key} ${m?.[r.key]} ${r.tier}`);
+		});
+	let over = await otherRows();
+	const firstOver = over.join(', ');
+	for (const t0 = Date.now(); over.length && Date.now() - t0 < 75000; over = await otherRows()) await A.page.waitForTimeout(1000);
+	if (firstOver) console.log(`  (the dot waited for rows the scene does not hold: ${firstOver}; left over: ${over.join(', ') || 'none'})`);
+	if (!over.length) {
+		await h.eventually(() => A.page.getAttribute('#object-budget-dot', 'data-tier'), (t) => t === 'green', '…and in the status line', 5000);
+	} else console.log(`  (${over.join(', ')}: over budget on this renderer — the status-line dot is not the objects reading here)`);
 
 	await A.page.evaluate(async () => {
 		const { THREE, objectsGroup, pokeScene } = window.__tp?.test.v1;

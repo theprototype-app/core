@@ -1,7 +1,9 @@
+import { thinkingLevel, THINKING_BUDGET_MAX, IDLE_MIN_SEC, IDLE_MAX_SEC } from './chatWaitCore.js'; // 197-chat-wait: a leaf
 import { writable, get } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
+import { localList } from '../localList.js';
 import { registerSecretSource } from '../diagnostics';
-import { normalizeEndpointUrl, CHAT_TAILS, willCall } from './url.js'; // fix-batch-2 B1: a leaf
+import { normalizeEndpointUrl, CHAT_TAILS, willCall, hostOf } from './url.js'; // fix-batch-2 B1: a leaf
 
 // AI provider settings (roadmap #10, A1). A LOCAL per-device preference — the
 // only credentials the app stores. Keys live in PLAINTEXT localStorage (there is
@@ -13,7 +15,7 @@ import { normalizeEndpointUrl, CHAT_TAILS, willCall } from './url.js'; // fix-ba
 /**
  * @typedef {Object} AiProviderConfig
  * @property {string} id       stable local id
- * @property {string} preset   preset key ('grok' | 'gemini' | 'custom')
+ * @property {string} preset   preset key (PROVIDER_PRESETS[].preset)
  * @property {string} label    display name
  * @property {string} baseUrl  OpenAI-compatible base (no trailing /chat/completions)
  * @property {string} apiKey   bearer token (plaintext)
@@ -23,9 +25,16 @@ import { normalizeEndpointUrl, CHAT_TAILS, willCall } from './url.js'; // fix-ba
  *   (vLLM 0.26 + Qwen3.5 swallows the call and streams an invented tool name);
  *   ai/client.js also detects that at runtime and falls back for the session.
  * @property {number} [temperature] sampling temperature; omitted = server default
+ * @property {'off'|'low'|'medium'|'high'} [thinking] 197-chat-wait: how much the model thinks before it answers
+ *   (chatWaitCore.thinkingBody: `reasoning_effort`); absent = the server's default, nothing is sent
+ * @property {number} [thinkingBudget] 197-chat-wait: Gemini only, thinking tokens (`thinking_budget`); wins over a level
+ * @property {number} [idleSec] 197-chat-wait: give a request up when nothing at all arrived for this long
+ *   (absent = 120 s, 0 = wait for ever)
  * @property {boolean} [physicsTools] offer the physics tool set (set_physics /
  *   create_joints / control_simulation) to this provider. Off by default —
  *   multi-step physics is hard for small local models (see the docs page).
+ * @property {'auto' | 'compact' | 'full'} [toolList] 197 chat-compact: the tool list a turn sends. compact =
+ *   the everyday tools plus a lookup of the rest; full = every tool; auto / unset = by host (url.js chatProfileFor)
  * @property {string[]} [models]   model ids the endpoint reported on the last
  *   successful Test connection (GET /models) — Settings' model-picker suggestions.
  *   Persisted so the picker still works after a reload without re-fetching.
@@ -36,23 +45,55 @@ import { normalizeEndpointUrl, CHAT_TAILS, willCall } from './url.js'; // fix-ba
  */
 
 /**
- * Built-in presets. Grok + Gemini expose OpenAI-compatible endpoints; "custom"
- * is a blank template for a self-hosted vLLM / OpenAI-compatible server.
- * @type {{preset: string, label: string, baseUrl: string, defaultModel: string}[]}
+ * Built-in presets. Hosted ones carry `keyUrl` (the provider's own page for making a key); `local`
+ * ones are servers on this computer at their default port (localServers.js looks for them) and need no
+ * key. "custom" is a blank template for any other OpenAI-compatible server, and stays last.
+ * OpenAI, OpenRouter and the local ones have no default model: pick from the endpoint's own list.
+ * @type {{preset: string, label: string, baseUrl: string, defaultModel: string, models?: string[], keyUrl?: string, local?: boolean}[]}
  */
 export const PROVIDER_PRESETS = [
 	{
 		preset: 'grok',
 		label: 'Grok (x.ai)',
 		baseUrl: 'https://api.x.ai/v1',
-		defaultModel: 'grok-3-mini'
+		defaultModel: 'grok-3-mini',
+		keyUrl: 'https://console.x.ai/'
 	},
 	{
 		preset: 'gemini',
 		label: 'Gemini (Google)',
 		baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-		defaultModel: 'gemini-flash-latest'
+		defaultModel: 'gemini-flash-latest',
+		keyUrl: 'https://aistudio.google.com/apikey'
 	},
+	{
+		// 197-anthropic-provider: the native Messages API (anthropicWire.js), straight from the browser
+		preset: 'anthropic',
+		label: 'Anthropic (Claude)',
+		baseUrl: 'https://api.anthropic.com/v1',
+		defaultModel: 'claude-opus-5-5',
+		// offered before the models call has answered (it needs the key): the newest of each line
+		models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'],
+		keyUrl: 'https://console.anthropic.com/settings/keys'
+	},
+	{
+		preset: 'openai',
+		label: 'OpenAI',
+		baseUrl: 'https://api.openai.com/v1',
+		defaultModel: '',
+		keyUrl: 'https://platform.openai.com/api-keys'
+	},
+	{
+		preset: 'openrouter',
+		label: 'OpenRouter',
+		baseUrl: 'https://openrouter.ai/api/v1',
+		defaultModel: '',
+		keyUrl: 'https://openrouter.ai/keys'
+	},
+	{ preset: 'ollama', label: 'Ollama', baseUrl: 'http://localhost:11434/v1', defaultModel: '', local: true },
+	{ preset: 'lmstudio', label: 'LM Studio', baseUrl: 'http://localhost:1234/v1', defaultModel: '', local: true },
+	{ preset: 'llamacpp', label: 'llama.cpp', baseUrl: 'http://localhost:8080/v1', defaultModel: '', local: true },
+	{ preset: 'vllm', label: 'vLLM', baseUrl: 'http://localhost:8000/v1', defaultModel: '', local: true },
 	{
 		preset: 'custom',
 		label: 'Custom (vLLM / OpenAI-compatible)',
@@ -63,7 +104,7 @@ export const PROVIDER_PRESETS = [
 
 /** @param {string} preset */
 export function presetFor(preset) {
-	return PROVIDER_PRESETS.find((p) => p.preset === preset) ?? PROVIDER_PRESETS[2];
+	return PROVIDER_PRESETS.find((p) => p.preset === preset) ?? /** @type {any} */ (PROVIDER_PRESETS.find((p) => p.preset === 'custom'));
 }
 
 /**
@@ -85,6 +126,8 @@ export function normalizeBaseUrl(baseUrl) {
 /** fix-batch-2 B1: the chat endpoint a typed base URL resolves to ("Will call …").
  * @param {string} baseUrl */
 export function chatEndpointFor(baseUrl) {
+	// 197-anthropic-provider: that host speaks its own Messages API
+	if (/(^|\.)anthropic\.com$/.test(hostOf(baseUrl))) return willCall(normalizeEndpointUrl(baseUrl, { tails: [...CHAT_TAILS, '/messages'] }).replace(/^(https?:\/\/[^/]+)$/, '$1/v1'), '/messages');
 	return willCall(normalizeBaseUrl(baseUrl), '/chat/completions');
 }
 
@@ -100,27 +143,17 @@ const PROVIDERS_KEY = 'aiProviders';
 const ACTIVE_KEY = 'aiActiveProvider';
 const ENABLED_KEY = 'aiEnabled';
 
-/** @returns {AiProviderConfig[]} */
-function loadProviders() {
-	try {
-		const raw = safeStorage.getItem(PROVIDERS_KEY);
-		const parsed = raw ? JSON.parse(raw) : null;
-		return Array.isArray(parsed) ? parsed : [];
-	} catch {
-		return [];
-	}
-}
-
-/** @param {AiProviderConfig[]} list */
-function persistProviders(list) {
-	try {
-		safeStorage.setItem(PROVIDERS_KEY, JSON.stringify(list));
-	} catch {}
+/** another tab removed the provider in use here: turn to the one it chose (its own choice is stored already) */
+function followActive() {
+	const has = (/** @type {string|null} */ id) => get(aiProviders).some((p) => p.id === id);
+	if (!get(aiActiveProvider) || has(get(aiActiveProvider))) return;
+	const chosen = safeStorage.getItem(ACTIVE_KEY);
+	aiActiveProvider.set(has(chosen) ? chosen : (get(aiProviders)[0]?.id ?? null));
 }
 
 /** Saved provider configs (list — a user can keep Grok + several vLLM boxes).
- * @type {import('svelte/store').Writable<AiProviderConfig[]>} */
-export const aiProviders = writable(loadProviders());
+ * One list for every tab (localList.js). */
+export const aiProviders = /** @type {ReturnType<typeof localList<AiProviderConfig>>} */ (localList({ key: PROVIDERS_KEY, onRemote: followActive }));
 // 69 T2: the keys never reach a pasted diagnostics bundle
 registerSecretSource(() => get(aiProviders).map((p) => p.apiKey));
 
@@ -147,6 +180,34 @@ export const aiEnabled = writable(
 	})()
 );
 
+/** owner addition (5 Dec, lane fw-mesh-features): a mesh an AI builds from raw data (create_mesh without uvs)
+ * gets an automatic seam unwrap. On by default; this device's choice (Settings > AI). */
+const AUTO_UNWRAP_KEY = 'aiAutoUnwrap';
+export const aiAutoUnwrap = writable(
+	(() => {
+		try {
+			return safeStorage.getItem(AUTO_UNWRAP_KEY) !== 'false';
+		} catch {
+			return true;
+		}
+	})()
+);
+/** the stored choice, read fresh (the store may be another module copy's in a dev page) */
+export function readAutoUnwrapOff() {
+	try {
+		return safeStorage.getItem(AUTO_UNWRAP_KEY) === 'false';
+	} catch {
+		return false;
+	}
+}
+/** @param {boolean} on */
+export function setAiAutoUnwrap(on) {
+	aiAutoUnwrap.set(!!on);
+	try {
+		safeStorage.setItem(AUTO_UNWRAP_KEY, String(!!on));
+	} catch {}
+}
+
 let idCounter = 0;
 /** @returns {string} a stable-enough local id */
 function newId() {
@@ -155,6 +216,32 @@ function newId() {
 	} catch {}
 	idCounter += 1;
 	return 'ai-' + idCounter + '-' + get(aiProviders).length;
+}
+
+const WAIT_KEYS = /** @type {const} */ (['thinking', 'thinkingBudget', 'idleSec']);
+/** 197-chat-wait: the three waiting fields, only when set to something (a saved list never carries a default)
+ * @param {Partial<AiProviderConfig>} config @returns {Partial<AiProviderConfig>} */
+function waitFields(config) {
+	/** @type {Partial<AiProviderConfig>} */
+	const out = {};
+	const level = thinkingLevel(config.thinking);
+	if (level !== 'default') out.thinking = level;
+	const budget = config.thinkingBudget;
+	if (typeof budget === 'number' && Number.isFinite(budget) && budget >= 0) out.thinkingBudget = Math.min(THINKING_BUDGET_MAX, Math.round(budget));
+	const wait = config.idleSec;
+	if (typeof wait === 'number' && Number.isFinite(wait) && wait >= 0) out.idleSec = wait === 0 ? 0 : Math.min(IDLE_MAX_SEC, Math.max(IDLE_MIN_SEC, Math.round(wait)));
+	return out;
+}
+
+/** 197-chat-wait: the ACTIVE chat provider's thinking level, for the `thinking_effort` preference row ('default' when
+ * none is set, or no provider) @returns {'default'|'off'|'low'|'medium'|'high'} */
+export function activeThinking() {
+	return thinkingLevel(activeAiConfig()?.thinking);
+}
+/** @param {string} level one of chatWaitCore.THINKING_LEVELS; changes ONLY that field of the active provider */
+export function setActiveThinking(level) {
+	const active = activeAiConfig();
+	if (active) updateAiProvider(active.id, { thinking: /** @type {any} */ (thinkingLevel(level)) });
 }
 
 /**
@@ -175,15 +262,15 @@ export function addAiProvider(config) {
 	};
 	if (config.stream === false) entry.stream = false;
 	if (config.physicsTools === true) entry.physicsTools = true;
+	if (config.toolList === 'compact' || config.toolList === 'full') entry.toolList = config.toolList;
 	if (typeof config.temperature === 'number') entry.temperature = config.temperature;
+	Object.assign(entry, waitFields(config));
 	if (Array.isArray(config.models) && config.models.length) {
 		entry.models = config.models.map(String).slice(0, 500);
 	}
 	// v3.1: a plugin-managed preset keeps its tag (the whitelist above used to drop it)
 	if (typeof config.managedBy === 'string' && config.managedBy) entry.managedBy = config.managedBy;
-	const list = [...get(aiProviders), entry];
-	aiProviders.set(list);
-	persistProviders(list);
+	aiProviders.update((list) => [...list, entry]);
 	// first provider becomes active automatically
 	if (!get(aiActiveProvider)) setAiActiveProvider(entry.id);
 	return entry.id;
@@ -194,24 +281,23 @@ export function addAiProvider(config) {
  * @param {Partial<AiProviderConfig>} patch
  */
 export function updateAiProvider(id, patch) {
-	const list = get(aiProviders).map((p) => {
+	aiProviders.update((list) => list.map((p) => {
 		if (p.id !== id) return p;
 		const next = { ...p, ...patch };
+		for (const k of WAIT_KEYS) delete next[k];
+		Object.assign(next, waitFields({ ...p, ...patch }));
 		if (typeof next.baseUrl === 'string') next.baseUrl = normalizeBaseUrl(next.baseUrl);
 		if (typeof next.label === 'string') next.label = next.label.trim();
 		if (typeof next.apiKey === 'string') next.apiKey = next.apiKey.trim();
 		if (typeof next.model === 'string') next.model = normalizeModel(next.model);
 		return next;
-	});
-	aiProviders.set(list);
-	persistProviders(list);
+	}));
 }
 
 /** @param {string} id */
 export function removeAiProvider(id) {
-	const list = get(aiProviders).filter((p) => p.id !== id);
-	aiProviders.set(list);
-	persistProviders(list);
+	aiProviders.update((all) => all.filter((p) => p.id !== id));
+	const list = get(aiProviders);
 	if (get(aiActiveProvider) === id) {
 		setAiActiveProvider(list.length ? list[0].id : null);
 	}

@@ -87,7 +87,7 @@ describe('15 search "use" names the call, never a lane', () => {
 describe('17 the confirm flow says what is asked and where it stands', () => {
 	it('a checkpoint restore is asked as a restore, not a look change', async () => {
 		const { askLine } = await import('../../src/lib/agent/confirmGate.js');
-		expect(askLine('undo_last', 'go back to a checkpoint "cp" (undo its last 2 changes)')).toBe(' wants to go back to a checkpoint "cp" (undo its last 2 changes)');
+		expect(askLine('history', 'go back to a checkpoint "cp" (undo its last 2 changes)')).toBe(' wants to go back to a checkpoint "cp" (undo its last 2 changes)');
 		expect(askLine('set_sky', 'sky: night')).toBe(' wants to change the whole scene: sky: night');
 	});
 	it('the host\'s prompt for a relayed restore reads "wants to go back to a checkpoint"', async () => {
@@ -95,7 +95,7 @@ describe('17 the confirm flow says what is asked and where it stands', () => {
 		const confirmGate = await import('../../src/lib/agent/confirmGate.js');
 		const shown = [];
 		const unsub = appStore.toastStore.subscribe((list) => shown.splice(0, shown.length, ...list.map((t) => String(t.message ?? t.text ?? ''))));
-		confirmGate.handleConfirmRelay('agentX', { type: 'agentconfirmreq', id: 'c9', tool: 'undo_last', summary: 'go back to a checkpoint "cp" (undo its last 1 change)' });
+		confirmGate.handleConfirmRelay('agentX', { type: 'agentconfirmreq', id: 'c9', tool: 'history', summary: 'go back to a checkpoint "cp" (undo its last 1 change)' });
 		unsub();
 		expect(shown.some((t) => /wants to go back to a checkpoint "cp"/.test(t))).toBe(true);
 		expect(shown.some((t) => /change the whole scene/.test(t))).toBe(false);

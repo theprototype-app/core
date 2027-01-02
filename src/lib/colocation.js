@@ -83,6 +83,9 @@ import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compar
 import * as THREE from 'three';
 import { worldRig } from '../stores/sceneStore';
 import { peers } from '../stores/appStore';
+import { retryUntilOpen } from './netBackoff.js';
+import { sendToPeer } from './wire/send.js';
+import { registerRoomKey } from './xrEntry.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const FORWARD = new THREE.Vector3(0, 0, -1);
@@ -244,6 +247,7 @@ export const roomAlignment = writable(null);
  * precedent); peers sharing my key are my colocated set (CO5).
  * @type {import('svelte/store').Writable<string|null>} */
 export const roomKey = writable(null);
+registerRoomKey(() => get(roomKey));
 
 /**
  * Install this device's alignment. The ONE write path, so the stamp and the
@@ -401,10 +405,10 @@ export function sendRoomAnchor(peerId, attempt = 0) {
 	if (!state) return;
 	const conn = peer.connections?.[peerId];
 	if (!conn || !conn.open) {
-		if (attempt < 20) setTimeout(() => sendRoomAnchor(peerId, attempt + 1), 500);
+		retryUntilOpen(attempt, 20, 500, (n) => sendRoomAnchor(peerId, n));
 		return;
 	}
-	conn.send(state);
+	sendToPeer(conn, state);
 }
 
 // NO `handleDisconnected` entry, and that is a decision rather than an omission. The

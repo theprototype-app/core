@@ -22,7 +22,7 @@ h.run(async () => {
 		const s = window.__tp?.test.v1;
 		s.viewModeCtl?.viewMode?.set?.('shaded');
 		await s.moduleSDK.initModules([
-			{ id: 'ontop31', name: 'On top', version: '1.0.0', description: '31 K2', register(api) { window.__api = api; } }
+			{ id: 'ontop31', name: 'On top', version: '1.0.0', description: '31 K2', sdk: 2, register(api) { window.__api = api; } }
 		]);
 	});
 	await xr.install(page);

@@ -136,7 +136,7 @@ h.run(async () => {
 	});
 	h.check(['vrai-close', 'vrai-input', 'vrai-stop'].every((n) => slow.names.includes(n)), `the panel renders close, input and (busy) stop (${slow.names.join(',')})`);
 	h.check(slow.busy && !slow.keyboardWhileBusy, 'while a run is in flight the input row stays shut');
-	h.check(!slow.busyAfter && slow.last?.role === 'error' && /Cancel/.test(slow.last?.content), `STOP aborts the run (${slow.last?.content})`);
+	h.check(!slow.busyAfter && slow.last?.role === 'stopped' && /Stopped after/.test(slow.last?.content), `STOP aborts the run (${slow.last?.content})`);
 
 	// --- 6. the controller ray: raycast, the trigger hook, the beam ---
 	const ray = await read(A.page, () => {

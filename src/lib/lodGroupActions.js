@@ -8,7 +8,7 @@ import { canEditObject, warnViewerReadOnly } from './objectPermissions';
 
 // 33 (K6) — THE ONE WRITE PATH for a LOD group block (`userData.lod`), the setPickThrough /
 // setCameraFor shape: apply locally, ONE `props` undo entry (objectActions' `props` kind
-// carries a `lod` key), ONE replicated `objectParameters {parameter: 'lod'}` message, a
+// carries a `lod` key), ONE replicated `objectparams {parameter: 'lod'}` message, a
 // poke so the runtime (lodGroup.js) and the panel re-read. A GESTURE (a threshold drag)
 // calls `previewLodGroup` per move — local only, nothing recorded or sent — and commits
 // with `setLodGroup(uuid, block, {before})` on release, so a drag is one entry and one
@@ -47,7 +47,7 @@ export function setLodGroup(uuid, block, opts = {}) {
 	if (opts.record !== false && JSON.stringify(before) !== JSON.stringify(next)) recordEntry({ kind: 'props', uuid, before: { lod: before }, after: { lod: next } });
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send?.({ type: 'objectParameters', parameter: 'lod', uuid, lod: next });
+	peer?.send?.({ type: 'objectparams', parameter: 'lod', uuid, lod: next });
 	pokeScene();
 	return true;
 }

@@ -341,7 +341,7 @@ h.run(async () => {
 		const tk = await takeUi(page);
 		h.check((tk.markers ?? 0) > marks0, tag(`at a Mark (${marks0} → ${tk.markers})`));
 		const msgs = await page.locator('.tp-toast').allTextContents();
-		h.check(msgs.some((t) => /Tracking was lost — the take paused at a mark/.test(t)), tag(`a short message says why (${msgs.join(' | ').slice(0, 140)})`));
+		h.check(msgs.some((t) => /Tracking was lost \(the take paused at a mark\)/.test(t)), tag(`a short message says why (${msgs.join(' | ').slice(0, 140)})`));
 		h.check(msgs.some((t) => /Recentre/.test(t)) || (await page.locator('.tp-toast button', { hasText: 'Recentre' }).count()) > 0, tag('the message offers Recentre'));
 		await h.eventually(() => iwer.state(page), (s) => !s.presenting, tag('the AR session ends'), 10000);
 		const wl = await walkUi(page);

@@ -14,7 +14,7 @@ h.run(async () => {
 	const exposure = () => read(() => { let s; window.__tp.test.v1.environment.environment.subscribe((v) => (s = v))(); return s.exposure; });
 	const undoKey = async () => {
 		await page.evaluate(() => /** @type {any} */ (document.activeElement)?.blur?.());
-		await page.keyboard.press('Control+z');
+		await page.keyboard.press('ControlOrMeta+z');
 	};
 
 	h.check(!(await read(() => !!window.__tp?.test?.v1?.connector?.connected)), 'no connector in this page');

@@ -1,0 +1,1 @@
+- **A very large scene opens again when its shapes hold a "minus zero".** Before, one such number, which is common in rounded normals and rotations, was enough to refuse the file as too big for this browser.

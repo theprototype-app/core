@@ -21,7 +21,7 @@ h.run(async () => {
 			id: 'worldroottest',
 			name: 'World root test',
 			version: '1',
-			register(api) {
+			sdk: 2, register(api) {
 				window.__wrApi = api;
 				api.registerInteractiveGroup('wr-board');
 				const scene = api.scene();

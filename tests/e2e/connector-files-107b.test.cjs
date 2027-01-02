@@ -11,7 +11,7 @@
 //      folder; next / previous walk it in the Explorer's order and stop at the ends; back; a .tpscene is refused; B
 //      has no Preview
 //   5. files replace: the model of a placed object swapped for another Library model, the same uuid on A and B, the
-//      geometry changed on B; one undo_last puts the old model back on B
+//      geometry changed on B; one history puts the old model back on B
 //   6. prefab: tags, move, rename, list; update from an object brings its copies in the scene along (one undo step)
 // Nothing here asserts on a frame: both pages stop drawing once B has the scene (the 206b94a5 pattern).
 // Run: APP_URL='https://localhost:7390/' npm run e2e -- connector-files-107b
@@ -203,20 +203,20 @@ h.run(async () => {
 	for (const n of ['brick.png', 'stone.png', 'wood.png'])
 		pics.push(await hook(A, async ([name, f]) => { const b = new Uint8Array(64); b.set([137, 80, 78, 71], 0); for (let i = 0; i < name.length; i++) b[8 + i] = name.charCodeAt(i); const it = await window.__tp.test.v1.explorer.addItemFromBytes(b.buffer, name, f); return it?.id; }, [n, folderId]));
 	const win = () => hook(A, () => { let l = []; window.__tp.test.v1.fileWindows.previewWindows.subscribe((v) => (l = v))(); const w = l[l.length - 1]; return w ? { id: w.id, itemId: w.itemId ?? '', kind: w.kind } : null; });
-	const pv = await asked('show', { action: 'preview', path: 'Textures/brick.png' }, 'This time');
+	const pv = await asked('show', { action: 'preview', preview: { path: 'Textures/brick.png' } }, 'This time');
 	h.check(pv?.previewing === 'brick.png' && pv.kind === 'image' && pv.at === '1 / 3' && pv.folder === 'Textures/', `preview: the file in A's Preview, 1 of 3 in its folder (${short(pv)})`);
 	h.check((await win())?.itemId === pics[0], 'A: the Preview shows brick.png');
 	h.check((await hook(A, () => { let f; window.__tp.test.v1.explorer.activeFolder.subscribe((v) => (f = v))(); return f; })) === folderId, 'A: the Explorer is on its folder');
-	const nx = await call('show', { action: 'preview', state: 'next' });
+	const nx = await call('show', { action: 'preview', preview: { state: 'next' } });
 	h.check(nx?.previewing === 'stone.png' && nx.at === '2 / 3' && (await win())?.itemId === pics[1], `next walks the folder in the Explorer's order (${short(nx)})`);
-	await call('show', { action: 'preview', state: 'next' });
-	const end = await call('show', { action: 'preview', state: 'next' });
+	await call('show', { action: 'preview', preview: { state: 'next' } });
+	const end = await call('show', { action: 'preview', preview: { state: 'next' } });
 	h.check(end?.moved === false && /last/.test(String(end.note ?? '')), `the walk stops at the end (${short(end)})`);
-	const pr = await call('show', { action: 'preview', state: 'previous' });
+	const pr = await call('show', { action: 'preview', preview: { state: 'previous' } });
 	h.check(pr?.previewing === 'stone.png' && (await win())?.itemId === pics[1], `previous (${short(pr)})`);
 	const bk = await call('show', { action: 'back' });
 	h.check(bk?.back === true && (await win())?.itemId === pics[2], `back puts the Preview where it was (${short(bk)})`);
-	const scn = await call('show', { action: 'preview', path: 'Harbour107.tpscene' });
+	const scn = await call('show', { action: 'preview', preview: { path: 'Harbour107.tpscene' } });
 	h.check(/cannot be previewed: a scene/.test(errOf(scn)), `a scene has no preview (${short(scn)})`);
 	h.check((await hook(B, () => { let l = []; window.__tp.test.v1.fileWindows.previewWindows.subscribe((v) => (l = v))(); return l.length; })) === 0, 'B: no Preview opened (the person\'s own screen only)');
 
@@ -244,8 +244,8 @@ h.run(async () => {
 	const rp = await call('files', { action: 'replace', object: target, path: 'tank.glb' });
 	h.check(rp?.sameObject === true && rp.object === target && rp.with === 'tank.glb', `replace keeps the object (${short(rp)})`);
 	await h.eventually(() => verts(B, target), (n) => n > 0 && n !== v0, 'B: the same uuid, the new model', 20000);
-	const u = await call('undo_last', {});
-	h.check(u?.undone?.length === 1, `one undo_last takes the replace back (${short(u)})`);
+	const u = await call('history', { action: 'undo' });
+	h.check(u?.undone?.length === 1, `one history takes the replace back (${short(u)})`);
 	await h.eventually(() => verts(B, target), (n) => n === v0, 'B: the old model is back', 20000);
 	const notFile = await call('files', { action: 'replace', object: target, path: 'Scripts/score.js' });
 	h.check(/not a 3D model/.test(errOf(notFile)), `a script is not a model (${short(notFile)})`);

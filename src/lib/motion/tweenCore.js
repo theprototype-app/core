@@ -240,6 +240,51 @@ export function lightLevel(events, time, fade, initial) {
 	return clamp01(easedPosition(p, 'smooth'));
 }
 
+/** a flame's brightness over time: how deep it dips, how fast, and how much of that is rare gusts */
+const FLAMES = /** @type {Record<string, {deep: number, rate: number, gust: number}>} */ ({
+	fire: { deep: 0.55, rate: 5, gust: 0.35 },
+	candle: { deep: 0.4, rate: 2.5, gust: 0.75 },
+	lantern: { deep: 0.2, rate: 1.6, gust: 0.4 }
+});
+export const FLAME_KINDS = Object.keys(FLAMES);
+
+/** a repeatable 0..1 for a step of a lane @param {number} i @param {number} seed */
+function stepValue(i, seed) {
+	let h = Math.imul(i | 0, 374761393) ^ Math.imul(seed | 0, 668265263);
+	h = Math.imul(h ^ (h >>> 13), 1274126177);
+	return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/** smooth 0..1 noise @param {number} x @param {number} seed */
+function smoothNoise(x, seed) {
+	const i = Math.floor(x), f = x - i;
+	const a = stepValue(i % 1e9, seed), b = stepValue((i + 1) % 1e9, seed);
+	return a + (b - a) * f * f * (3 - 2 * f);
+}
+
+/** a number of its own for each object, the same on every peer @param {string} text */
+export function flameSeed(text) {
+	let h = 2166136261;
+	for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+	return h | 0;
+}
+
+/**
+ * Light Flicker's level (times the light's own intensity) at `time`: pure of the shared clock and the object's seed, so
+ * every peer sees the same flame. It moves smoothly and never goes fully dark at strength 1 (no strobe).
+ * @param {any} data @param {number} time @param {number} seed
+ */
+export function flickerLevel(data, time, seed) {
+	const flame = FLAMES[data?.kind] ?? FLAMES.fire;
+	const base = typeof data?.level === 'boolean' ? (data.level ? 1 : 0) : clampNum(data?.level, 1, 0, 100);
+	const x = time * flame.rate * clampNum(data?.speed, 1, 0, 3);
+	// quick licks on a slower swell, and now and then a gust that ducks it
+	const lick = 0.6 * smoothNoise(x, seed) + 0.4 * smoothNoise(x * 0.37, seed + 11);
+	const gust = Math.max(0, smoothNoise(x * 0.5, seed + 23) - 0.6) / 0.4;
+	const dip = lick * (1 - flame.gust) + gust * flame.gust;
+	return base * (1 - Math.min(1, flame.deep * clampNum(data?.strength, 1, 0, 1.5) * dip));
+}
+
 /** parse "#ff0000, #00ff88 #3366ff" into hex strings (max 8) @param {any} raw @returns {string[]} */
 export function parseColours(raw) {
 	if (typeof raw !== 'string') return [];
@@ -260,7 +305,7 @@ export function hexRgb(hex) {
 }
 
 /** @param {number} h 0..1 @param {number} s @param {number} l @returns {[number, number, number]} */
-export function hslRgb(h, s, l) {
+function hslRgb(h, s, l) {
 	const k = (/** @type {number} */ n) => (n + h * 12) % 12;
 	const a = s * Math.min(l, 1 - l);
 	const f = (/** @type {number} */ n) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
@@ -324,7 +369,7 @@ export function pivotPoint(pivot, box) {
 
 // ---- 85 I2: Press Button ------------------------------------------------------------------
 
-export const PRESS_DEFAULTS = Object.freeze({ axis: '-y', depth: 0.04, down: 0.08, hold: 0.1, up: 0.3 });
+const PRESS_DEFAULTS = Object.freeze({ axis: '-y', depth: 0.04, down: 0.08, hold: 0.1, up: 0.3 });
 
 /** the press axes as local unit vectors */
 export const PRESS_AXES = /** @type {Record<string, [number, number, number]>} */ ({
@@ -354,4 +399,20 @@ export function pressDepthAt(dt, data) {
 	if (u >= 1) return 0;
 	// the spring back: out with a small overshoot past the rest position, settling to exactly 0
 	return 1 - ease('back', u);
+}
+
+/** @typedef {{from: number, to: number}} PauseSpan a pause on the real clock, seconds */
+/**
+ * A trigger's real-clock stamp on the pause-folded clock the effects run on. Each pause before the stamp is
+ * taken off; a stamp inside a pause lands on the moment it froze. Pure.
+ * @param {number} stamp @param {PauseSpan[]} spans oldest first @param {number | null} frozeAt a pause still open
+ */
+export function stampOnEffectClock(stamp, spans, frozeAt) {
+	let off = 0;
+	for (const s of spans) {
+		if (stamp < s.from) break;
+		if (stamp < s.to) return s.from - off;
+		off += s.to - s.from;
+	}
+	return (frozeAt !== null && stamp > frozeAt ? frozeAt : stamp) - off;
 }

@@ -13,7 +13,7 @@
 //   offline  A loses its network for SS_OFF_MS (30 s): signaling and every peer link cut, then back
 //   reload   A reloads (and comes back on its id: the host-reload relink)
 //   three    close, with three peers (B and C remain)
-//   starter  the physics-playground template (SCENES_DIR) + a bouncer, the run started with P; A closes
+//   starter  the topple-tower template (SCENES_DIR) + a bouncer, the run started with P; A closes
 //   playlink a play link (/play, what /p/<id> frames) opened by two people; A closes
 //   takeover A present: B asks to take the world over (the successor path and Play) -> refused
 //   askinplay (mac-play-sim-successor-2) A hosts IN PLAY and B, holding work of its own, joins: A's share-or-stash
@@ -31,7 +31,65 @@ const fs = require('fs');
 const path = require('path');
 const h = require('../helpers.cjs');
 
-const ALL = ['close', 'crash', 'offline', 'reload', 'three', 'starter', 'playlink', 'takeover', 'askinplay', 'gatedjoin'];
+const ALL = ['close', 'crash', 'offline', 'reload', 'three', 'starter', 'playlink', 'takeover', 'askinplay', 'gatedjoin', 'away', 'awaysilent', 'frozen', 'frozensilent', 'awaypaused', 'frozenpaused', 'awaykit', 'frozenkit', 'frozensilentpaused', 'awayleave', 'awaysilentpaused', 'leavepaused', 'olderfrozen'];
+// phone-host-handoff: THE HOST'S PAGE GOES AWAY WITHOUT LEAVING (a phone switching apps), three peers each:
+//   away         A's tab is hidden (visibility emulated: the state, the event, and its frames held, as a hidden tab's
+//                are; its timers run on) -> A hands the world over in its handler; A comes back and joins the run
+//   awaysilent   the same with A's handoff switched off (a page that never got to run its handler): its frames stop,
+//                so it stops beating; B and C notice the silence and one takes over; A yields to the higher epoch
+//   frozen       A's page is FROZEN (its JS stopped by CDP's debugger pause, after the freeze event): the event hands the world over
+//   frozensilent frozen with the handoff off: silence -> a successor; A thawed -> holds, yields, nothing rewinds
+// host-away-followups:
+//   awaypaused   A's run is PAUSED when its tab is hidden: the paused run moves to B or C, still paused; resumed there, it runs
+//   frozenpaused the same with A frozen (the freeze event, then the debugger's pause)
+//   awaykit      no run on: the kit authority's page (the smallest id) is hidden: the others stand it aside at once, and
+//                it agrees; back, the room agrees on one authority again
+//   frozenkit    the same with that page frozen (the freeze event says so before the JS stops)
+// host-away-cards:
+//   frozensilentpaused  A's run is PAUSED and A freezes with its handoff off (frozen before its handler ran): its timer
+//                beats stop, B and C judge it silent like a running stepper, and the run moves to one of them PAUSED
+//   awayleave    A leaves (its handoff off, so the successor rule decides) while the lower id of B and C is HIDDEN:
+//                the visible one takes the run over and the game runs; the hidden one, back, watches it
+// paused-handoff-edges:
+//   awaysilentpaused  A's run is PAUSED and A is HIDDEN (not frozen) with its handoff off: its timers still beat, so
+//                B and C judge it by its `linkaway` (hidden past SILENT_MS) and the run moves to one of them PAUSED
+//   leavepaused  A's run is PAUSED and A leaves (its handoff off, so the leave path's succession decides): the run
+//                moves to B PAUSED (before, B ran it); resumed there, it runs
+//   olderfrozen  (paused-handoff-edges, the frozen case) A holds a PAUSED run. An OLDER build that never judged a frozen
+//                stepper starts the run RUNNING from its own leave path, with no epoch: that start is sent here as the
+//                message such a build sends (a page of this tree cannot be an older build). From a HIGHER id nothing
+//                changes (A keeps the run, paused). From a LOWER id the room runs again, and A and the third page say
+//                "the game is running again" once, not "is simulating too" / "is simulating physics".
+const AWAY_CASES = ['away', 'awaysilent', 'frozen', 'frozensilent', 'awaypaused', 'frozenpaused', 'frozensilentpaused', 'awaysilentpaused'];
+const KIT_CASES = ['awaykit', 'frozenkit'];
+/** how long the room may take to agree on a new kit authority after its page went away (one linkaway on the wire) */
+const KIT_AWAY_MS = 2000;
+/** how long the others may take to have the bodies moving again: a handoff made in the handler / after the silence
+ * rule (SILENT_MS 5 s + up to two 1.5 s rounds + the succession's settle + the recorder on a loaded page) */
+const AWAY_HANDOFF_MS = 4000;
+const AWAY_SILENT_MS = 16000;
+/** emulates a hidden tab on the page: visibilityState / hidden, the visibilitychange event, and frames that do not
+ * run while hidden (queued, released on show); timers keep running, as in a real hidden tab */
+function awayShim() {
+	const D = (window.__away = { hidden: false, queue: /** @type {any[]} */ ([]) });
+	const raf = window.requestAnimationFrame.bind(window);
+	window.requestAnimationFrame = (cb) => (D.hidden ? (D.queue.push(cb), 0) : raf(cb));
+	Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (D.hidden ? 'hidden' : 'visible') });
+	Object.defineProperty(document, 'hidden', { configurable: true, get: () => D.hidden });
+	D.hide = () => {
+		D.hidden = true;
+		document.dispatchEvent(new Event('visibilitychange'));
+	};
+	D.show = () => {
+		D.hidden = false;
+		for (const cb of D.queue.splice(0)) raf(cb);
+		document.dispatchEvent(new Event('visibilitychange'));
+	};
+}
+const kitAuth = (P) => P.page.evaluate(() => window.__tp.test.v1.kit.kitAuthorityId()).catch((e) => 'error: ' + String(e?.message ?? e).split('\n')[0]);
+const pausedState = (P) =>
+	sub(P.page, `return { sim: get(s.physics.simulating) === true, paused: get(s.physics.simPaused) === true, remote: get(s.physics.remoteSimulating) ?? null, remotePaused: get(s.physics.remoteSimPaused) === true }`).catch((e) => ({ error: String(e?.message ?? e).split('\n')[0] }));
+const awayDbg = (P) => P.page.evaluate(() => window.__tp.test.v1.physics.successionDebug?.()?.away ?? null).catch(() => null);
 const CASES = (process.env.SS_CASES || ALL.join(',')).split(/[,+]/).filter(Boolean); // '+' too (a harness that splits on ',')
 // mac-play-sim-successor-3: 30 s, was 20. This is the case's OWN outage, and the moment it judges "while A is away"
 // (A comes back then), not a product window: B notices through the product's own link silence (LINK_SILENT_MS 7 s)
@@ -92,8 +150,8 @@ async function waitNoticed(others, t0, gone, settle = 6000) {
 }
 const STARTER = [
 	process.env.STARTER_TPSCENE,
-	process.env.SCENES_DIR && path.join(process.env.SCENES_DIR, 'templates/physics-playground/scene.tpscene'),
-	path.resolve(__dirname, '../../../../scenes/templates/physics-playground/scene.tpscene')
+	process.env.SCENES_DIR && path.join(process.env.SCENES_DIR, 'templates/topple-tower/scene.tpscene'),
+	path.resolve(__dirname, '../../../../scenes/templates/topple-tower/scene.tpscene')
 ].find((p) => p && fs.existsSync(p));
 
 /** runs before any app code on the page that will go offline: its network can be cut and given back. What a real
@@ -419,6 +477,219 @@ const play = async (P) => {
 	await P.page.waitForTimeout(1500);
 };
 
+/** host-away-followups (b): A's run was paused when A went away (t0). The paused run moves to B or C, still paused (one
+ * owner, nothing moves, everybody sees it paused); the owner resumes it and the game runs; A back steps nothing. */
+async function pausedAwayJudge(label, A, others, t0, cdp, matrix, bound = AWAY_HANDOFF_MS + 2000, opts = {}) {
+	const st = async () => Promise.all(others.map(pausedState));
+	const took = await h.eventually(st, (rs) => rs.some((r) => r.sim), `${label}: B or C takes the paused run within ${bound / 1000} s`, bound);
+	void took;
+	const tTook = await now(others[0]);
+	await others[0].page.waitForTimeout(3000);
+	const s1 = await st();
+	const i = s1.findIndex((r) => r.sim);
+	const owner = i >= 0 ? others[i] : null;
+	const rest = others.filter((P) => P !== owner);
+	console.log(`  [${label}] after the handoff (+${((tTook - t0) / 1000).toFixed(1)} s): ${others.map((P, k) => P.name + ' ' + JSON.stringify(s1[k])).join('; ')}`);
+	matrix[`${label} handoff`] = `owner ${owner?.name ?? '-'} at ${((tTook - t0) / 1000).toFixed(1)} s; ${others.map((P, k) => `${P.name} sim ${s1[k].sim} paused ${s1[k].paused} remotePaused ${s1[k].remotePaused}`).join('; ')}`;
+	h.check(tTook - t0 <= bound, `${label}: the paused run moved within ${bound / 1000} s of A going away (${((tTook - t0) / 1000).toFixed(1)} s)`);
+	// host-away-cards: with A's handoff off the move is the silence rule's, judged on a paused stepper
+	if (label.includes('silent')) h.check((await Promise.all(others.map(awayDbg))).some((d) => d?.silent >= 1 && d?.last?.paused === true), `${label}: B or C judged the PAUSED stepper A silent (its timer beats stopped) and handed the run over paused`);
+	h.check(s1.filter((r) => r.sim).length === 1, `${label}: exactly one of B and C holds the run (${s1.filter((r) => r.sim).length})`);
+	h.check(owner != null && s1[i].paused === true, `${label}: the run is still PAUSED on its new owner ${owner?.name ?? '-'}`);
+	for (const P of rest) {
+		const r = s1[others.indexOf(P)];
+		h.check(r.remote === owner?.id && r.remotePaused === true, `${label}: ${P.name} believes ${owner?.name ?? '-'} holds the run, paused (${JSON.stringify(r)})`);
+	}
+	for (const P of others) {
+		const rs = await rows(P);
+		const t = rs[rs.length - 1]?.t ?? 0;
+		h.check(movingAt(rs, t) === false, `${label}: nothing moves on ${P.name} while the run is paused (moving ${movingAt(rs, t)})`);
+	}
+	if (owner) {
+		await owner.page.evaluate(() => window.__tp.test.v1.physics.pauseSimulation(false));
+		await owner.page.waitForTimeout(3000);
+		for (const P of others) {
+			const rs = await rows(P);
+			const t = rs[rs.length - 1]?.t ?? 0;
+			h.check(movingAt(rs, t) === true, `${label}: resumed by ${owner.name}, the game runs on ${P.name} (moving ${movingAt(rs, t)})`);
+		}
+		const s2 = await st();
+		h.check(s2[i].sim && !s2[i].paused && rest.every((P) => s2[others.indexOf(P)].remotePaused === false), `${label}: resumed: the owner steps unpaused and the others see it running (${JSON.stringify(s2)})`);
+	}
+	if (opts.gone) return; // paused-handoff-edges: A left for good (leavepaused)
+	// A COMES BACK: it steps nothing and believes the owner
+	if (cdp) {
+		await cdp.send('Debugger.resume').catch(() => {});
+		await cdp.send('Debugger.disable').catch(() => {});
+		await A.page.evaluate(() => document.dispatchEvent(new Event('resume'))).catch(() => {});
+	} else await A.page.evaluate(() => /** @type {any} */ (window).__away.show());
+	await A.page.waitForTimeout(8000);
+	const a = await pausedState(A);
+	console.log(`  [${label}] A back 8 s: ${JSON.stringify(a)}`);
+	matrix[`${label} A after it is back`] = `steps ${a.sim}, believes ${a.remote ? (a.remote === owner?.id ? owner.name : a.remote.slice(0, 6)) : 'nobody'}`;
+	h.check(a.sim === false, `${label}: A back from away does not step a second world`);
+	if (!cdp) h.check(a.remote === owner?.id, `${label}: A back believes ${owner?.name ?? '-'} holds the run (${a.remote})`);
+	else if (a.remote !== owner?.id) console.log(`  INFO [${label}] A woke believing ${a.remote} (its links may have run out while frozen)`);
+}
+
+/** paused-handoff-edges (1): A's run is PAUSED and A leaves with its away handoff off, so the run moves by the leave
+ * path (physicsPeerDisconnected -> the succession). Before, that path armed the succession without the paused flag
+ * and the successor started the run RUNNING. Now it moves paused, and the new owner's resume runs it. */
+async function leavePausedCase(label, A, others, matrix) {
+	await A.page.evaluate(() => window.__tp.test.v1.physics.setSimHandoffEnabled(false));
+	await A.page.evaluate(() => window.__tp.test.v1.physics.pauseSimulation(true));
+	for (const P of others) await h.eventually(() => pausedState(P), (r) => r.remotePaused === true, `${label} premise: ${P.name} sees A's run paused`, 10000);
+	await A.page.waitForTimeout(2000);
+	const t0 = await now(others[0]);
+	await A.page.close({ runBeforeUnload: true });
+	await pausedAwayJudge(label, A, others, t0, null, matrix, 15000, { gone: true });
+	const dbg = await Promise.all(others.map((P) => P.page.evaluate(() => { const d = window.__tp.test.v1.physics.successionDebug?.(); return d ? { last: d.last, silent: d.away?.silent } : null; }).catch(() => null)));
+	console.log(`  [${label}] succession: ${JSON.stringify(dbg)}`);
+	h.check(dbg.some((d) => d?.last?.from === A.id && d?.last?.paused === true) && dbg.every((d) => !(d?.silent >= 1)), `${label}: the run moved by the leave path with the paused flag, not by silence (${JSON.stringify(dbg.map((d) => ({ paused: d?.last?.paused, silent: d?.silent })))})`);
+}
+
+/** paused-handoff-edges, the frozen case: an older build's epoch-less RUNNING start against the paused run A holds.
+ * The sender is a real page; the HIGHER id is a made-up one (nothing is adopted from it), the LOWER id is the sender's
+ * own when it is below A's, else a made-up one (said in the row). */
+async function olderFrozenCase(label, A, others) {
+	await A.page.evaluate(() => window.__tp.test.v1.physics.setSimHandoffEnabled(false));
+	await A.page.evaluate(() => window.__tp.test.v1.physics.pauseSimulation(true));
+	for (const P of others) await h.eventually(() => pausedState(P), (r) => r.remotePaused === true, `${label} premise: ${P.name} sees A's run paused`, 10000);
+	const resumed = (P) => P.page.evaluate(() => window.__tp.test.v1.physics.successionDebug?.()?.resumedByOlder ?? null).catch(() => null);
+	const SAID = 'so the game is running again';
+	// the pages are in Play: the toast stack is hidden there and the line shows on the Play notice surface, so read the
+	// words from both (present in the page, visible or not), not `toastShown` (visible only: always false in Play)
+	const says = (P, text) => P.page.evaluate((t) => [...document.querySelectorAll('#play-notice, .tp-toast')].some((el) => (el.textContent || '').includes(t)), text).catch(() => false);
+
+	// Protocol 2: the link names the sender, so a message cannot claim a made-up id any more. Each half runs from a page
+	// whose OWN id is on that side of A's (ids are random: one half always runs, both when the two pages straddle A)
+	const olderStart = (P) => sub(P.page, `get(s.peers).send({ type: 'simulate', running: true }); return true`);
+	const high = others.find((P) => P.id > A.id);
+	const low = others.find((P) => P.id < A.id);
+
+	// 1. the higher id: A keeps its paused run, the third page goes on watching A, nobody says anything
+	if (high) {
+		const W = others.find((P) => P !== high);
+		await olderStart(high);
+		await A.page.waitForTimeout(1500);
+		const [a1, w1] = [await pausedState(A), await pausedState(W)];
+		h.check(a1.sim === true && a1.paused === true, `${label} higher id (${high.name}): A keeps the run, still paused (${JSON.stringify(a1)})`);
+		h.check(w1.remote === A.id && w1.remotePaused === true, `${label} higher id: ${W.name} still watches A's paused run (${JSON.stringify(w1)})`);
+		h.check((await resumed(A)) === 0 && (await resumed(W)) === 0 && !(await says(A, SAID)) && !(await says(W, SAID)), `${label} higher id: nothing ran again, no notice`);
+	} else console.log(`     ${label}: no page has a higher id than A, the higher-id half is not run`);
+
+	// 2. the lower id: the room runs again under it, and the two newer pages say so
+	if (low) {
+		const W = others.find((P) => P !== low);
+		await olderStart(low);
+		await h.eventually(() => pausedState(A), (r) => r.sim === false && r.remote === low.id && r.remotePaused === false, `${label} lower id (${low.name}): A gives the run up and watches it running`, 10000);
+		await h.eventually(() => pausedState(W), (r) => r.remote === low.id && r.remotePaused === false, `${label} lower id: ${W.name} watches it running`, 10000);
+		for (const P of [A, W]) {
+			await h.eventually(() => says(P, SAID), (v) => v === true, `${label} lower id: ${P.name} says the game is running again`, 5000);
+			h.check((await resumed(P)) === 1, `${label} lower id: ${P.name} counted it once (resumedByOlder ${await resumed(P)})`);
+		}
+		h.check(!(await says(A, 'is simulating too')), `${label} lower id: A does not call it a race ("is simulating too")`);
+		h.check(!(await says(W, 'is simulating physics')), `${label} lower id: ${W.name} shows no "is simulating physics" beside the notice`);
+	} else console.log(`     ${label}: no page has a lower id than A, the lower-id half is not run`);
+}
+
+/** host-away-cards (2): the stepper LEAVES (its away handoff off, so the successor rule picks) while the lower id of the
+ * two players is HIDDEN. Before, pickSuccessor read no `away`: the hidden page was the pick, started a run its stopped
+ * frames never stepped, and the game stood still for the visible player. Now the visible one takes it over. */
+async function awayLeaveCase(label, A, others, matrix) {
+	await A.page.evaluate(() => window.__tp.test.v1.physics.setSimHandoffEnabled(false));
+	await A.page.waitForTimeout(3000);
+	const [low, high] = [...others].sort((x, y) => (x.id < y.id ? -1 : 1));
+	await low.page.evaluate(() => /** @type {any} */ (window).__away.hide());
+	// every page has heard the hidden page's `linkaway` (one message on an open link)
+	for (const P of [A, high])
+		await h.eventually(() => P.page.evaluate((id) => { /** @type {any} */ let p; window.__tp.test.v1.peers.subscribe((v) => (p = v))(); return !!p?.awayPeers?.has(id); }, low.id), (x) => x === true, `${label} premise: ${P.name} hears ${low.name} is away`, 8000);
+	const t0 = await now(high);
+	await A.page.close({ runBeforeUnload: true });
+	await h.eventually(() => state(high), (r) => r.sim === true, `${label}: ${high.name} (visible, the higher id) takes the run over, not the hidden ${low.name}`, 15000).catch(() => {});
+	await high.page.waitForTimeout(4000);
+	const [hs, ls] = [await state(high), await state(low)];
+	const hDbg = await high.page.evaluate(() => window.__tp.test.v1.physics.successionDebug?.()?.last ?? null).catch(() => null);
+	const rs = await rows(high);
+	const last = rs[rs.length - 1];
+	const st = story(rs, t0, A.id);
+	console.log(`  [${label}] ${high.name} (visible): ${JSON.stringify(hs)}; ${low.name} (hidden): ${JSON.stringify(ls)}; ${high.name}'s succession ${JSON.stringify(hDbg)}; ${st.text}`);
+	matrix[`${label}`] = `hidden ${low.name} (lower id), visible ${high.name}: ${high.name} steps ${hs.sim}, ${low.name} steps ${ls.sim}; ${st.text}`;
+	h.check(hs.sim === true && ls.sim === false, `${label}: the visible ${high.name} runs the game and the hidden ${low.name} does not (${high.name} ${hs.sim}, ${low.name} ${ls.sim})`);
+	h.check(hDbg?.pick === high.id, `${label}: the successor rule passed the away page over (pick ${hDbg?.pick === high.id ? high.name : hDbg?.pick === low.id ? low.name : hDbg?.pick})`);
+	h.check(movingAt(rs, last?.t ?? 0) === true && last?.count > (st.countBefore ?? Infinity), `${label}: the game runs on ${high.name} after A left (moving ${movingAt(rs, last?.t ?? 0)}, counter ${st.countBefore} -> ${last?.count})`);
+	// the hidden page comes back: it watches the run and the game runs there too
+	await low.page.evaluate(() => /** @type {any} */ (window).__away.show());
+	await low.page.waitForTimeout(5000);
+	const lb = await state(low);
+	const lrs = await rows(low);
+	console.log(`  [${label}] ${low.name} back: ${JSON.stringify(lb)}`);
+	h.check(!lb.sim && lb.remote === high.id, `${label}: ${low.name} back watches ${high.name}'s run (steps ${lb.sim}, believes ${lb.remote === high.id ? high.name : lb.remote})`);
+	h.check(movingAt(lrs, lrs[lrs.length - 1]?.t ?? 0) === true, `${label}: the game runs on ${low.name} once it is back`);
+}
+
+/** host-away-followups (a): NO RUN ON. The kit authority's page goes away (hidden, or frozen after its freeze event):
+ * the other pages agree on a visible authority within KIT_AWAY_MS (and the hidden one agrees it is not it); back, the
+ * whole room agrees on one authority again. */
+async function kitAwayCase(label, pages, frozen, matrix) {
+	for (const P of pages) await h.eventually(() => state(P), (r) => (r.open?.length ?? 0) === pages.length - 1, `${label} premise: ${P.name} is linked to both others`, 30000);
+	const sim = await Promise.all(pages.map(state));
+	h.check(sim.every((r) => !r.sim && !r.remote), `${label} premise: no physics run on (${JSON.stringify(sim.map((r) => [r.sim, r.remote]))})`);
+	const before = await Promise.all(pages.map(kitAuth));
+	h.check(before.every((x) => x === before[0]) && !!before[0], `${label} premise: the three pages agree on the kit authority (${before.join(', ')})`);
+	const X = pages.find((P) => P.id === before[0]) ?? null;
+	h.check(X != null, `${label} premise: the authority is one of the three pages`);
+	if (!X) return;
+	const rest = pages.filter((P) => P !== X);
+	/** @type {any} */ let cdp = null;
+	if (frozen) {
+		cdp = await X.ctx.newCDPSession(X.page);
+		await cdp.send('Debugger.enable');
+	}
+	const t0 = Date.now();
+	if (frozen) {
+		await X.page.evaluate(() => document.dispatchEvent(new Event('freeze')));
+		await cdp.send('Debugger.pause');
+	} else await X.page.evaluate(() => /** @type {any} */ (window).__away.hide());
+	const agreed = await h
+		.eventually(() => Promise.all(rest.map(kitAuth)), (ys) => ys.every((y) => y === ys[0]) && !!ys[0] && ys[0] !== X.id, `${label}: the others agree on a new authority`, KIT_AWAY_MS + 3000)
+		.catch(() => null);
+	const took = Date.now() - t0;
+	const after = await Promise.all(rest.map(kitAuth));
+	const Y = pages.find((P) => P.id === after[0]);
+	console.log(`  [${label}] authority ${X.name} away: the others say ${after.map((y) => pages.find((P) => P.id === y)?.name ?? y).join(', ')} after ${(took / 1000).toFixed(1)} s`);
+	matrix[`${label}`] = `authority ${X.name} away -> ${after.map((y) => pages.find((P) => P.id === y)?.name ?? y).join('/')} in ${(took / 1000).toFixed(1)} s`;
+	void agreed;
+	h.check(after.every((y) => y === after[0]) && after[0] !== X.id && rest.includes(/** @type {any} */ (Y)), `${label}: with ${X.name} away the others agree on a visible authority (${after.join(', ')})`);
+	h.check(took <= KIT_AWAY_MS + 500, `${label}: the stand-aside lands within ${KIT_AWAY_MS / 1000} s (${(took / 1000).toFixed(1)} s)`);
+	if (!frozen) {
+		const self = await kitAuth(X);
+		h.check(self === after[0], `${label}: the hidden page agrees it stands aside (${X.name} says ${pages.find((P) => P.id === self)?.name ?? self})`);
+		// a kit write through the stand-in reaches the room (the stand-in decides, nobody waits on the hidden page)
+	}
+	await X.page.waitForTimeout(3000);
+	const held = await Promise.all(rest.map(kitAuth));
+	h.check(held.every((y) => y === after[0]), `${label}: the stand-in holds while ${X.name} stays away (${held.join(', ')})`);
+	// BACK
+	if (frozen) {
+		await cdp.send('Debugger.resume').catch(() => {});
+		await cdp.send('Debugger.disable').catch(() => {});
+		await X.page.evaluate(() => document.dispatchEvent(new Event('resume'))).catch(() => {});
+	} else await X.page.evaluate(() => /** @type {any} */ (window).__away.show());
+	const back = await h
+		.eventually(() => Promise.all(pages.map(kitAuth)), (ys) => ys.every((y) => y === ys[0]) && !!ys[0], `${label}: back, the room agrees on one authority`, 8000)
+		.catch(() => null);
+	const end = await Promise.all(pages.map(kitAuth));
+	console.log(`  [${label}] ${X.name} back: ${pages.map((P, k) => P.name + '->' + (pages.find((Q) => Q.id === end[k])?.name ?? end[k])).join(' ')}`);
+	matrix[`${label} back`] = pages.map((P, k) => P.name + '->' + (pages.find((Q) => Q.id === end[k])?.name ?? end[k])).join(' ');
+	void back;
+	h.check(end.every((y) => y === end[0]) && pages.some((P) => P.id === end[0]), `${label}: ${X.name} back, the three pages agree on one authority (${end.join(', ')})`);
+	for (const P of [...pages].reverse()) {
+		h.check(h.pageErrors(P).length === 0, `${label}: no page error on ${P.name}`);
+		await P.ctx.close().catch(() => {});
+	}
+}
+
 /** the room is up: A steps, every other page watches A, and the bodies move on all of them */
 async function premise(label, A, others) {
 	await h.eventually(() => state(A), (r) => r.sim, `${label} premise: A steps the world`, 20000);
@@ -510,10 +781,10 @@ h.run(async () => {
 		if (kase === 'playlink' || kase === 'askinplay' || kase === 'gatedjoin') continue;
 		// #814 rule (191-int): a missing fixture is RED. play-sim-successor-starter runs this case alone, so without the
 		// scene it proved nothing; in a whole-matrix run by hand it stops there too, saying what to set
-		if (kase === 'starter' && !STARTER) h.fixtureMissing('starter: the physics-playground scene (STARTER_TPSCENE or SCENES_DIR)');
+		if (kase === 'starter' && !STARTER) h.fixtureMissing('starter: the topple-tower scene (STARTER_TPSCENE or SCENES_DIR)');
 		const label = kase;
 		console.log(`\n--- ${label}  [suite +${Math.round((Date.now() - SUITE_T0) / 1000)} s]`);
-		const A = await h.setupPage(browser, 'A', kase === 'offline' ? { ...view, init: offShim } : view);
+		const A = await h.setupPage(browser, 'A', kase === 'offline' ? { ...view, init: offShim } : kase.startsWith('away') || KIT_CASES.includes(kase) ? { ...view, init: awayShim } : view);
 		A.name = 'A';
 		let ids;
 		if (kase === 'starter') {
@@ -521,6 +792,9 @@ h.run(async () => {
 				async (arr) => {
 					const s = window.__tp?.test.v1;
 					const payload = await s.sessions.readSessionZip(new Uint8Array(arr).buffer);
+					// the scene starts its simulation when it opens, a moment later on a slow machine: A's P below then
+					// STOPPED that run, or started one, whichever came first. This case is about the run a person starts
+					delete payload.physics.simOnLoad;
 					await s.sessions.applySession(payload, { backup: false });
 				},
 				Array.from(fs.readFileSync(STARTER))
@@ -531,15 +805,20 @@ h.run(async () => {
 			await A.page.evaluate(() => window.__tp.test.v1.scenePhysics.setScenePhysics({ play: { simOnPlay: false } }));
 		} else ids = await buildArena(A.page);
 		await A.page.waitForTimeout(800);
-		const B = await h.setupPage(browser, 'B', view);
+		const shimmed = KIT_CASES.includes(kase) || kase === 'awayleave'; // the pages that may be hidden
+		const B = await h.setupPage(browser, 'B', shimmed ? { ...view, init: awayShim } : view);
 		B.name = 'B';
 		await h.connect(B, A);
-		const C = kase === 'three' ? await h.setupPage(browser, 'C', view) : null;
+		const C = kase === 'three' || kase === 'awayleave' || kase === 'olderfrozen' || AWAY_CASES.includes(kase) || KIT_CASES.includes(kase) ? await h.setupPage(browser, 'C', shimmed ? { ...view, init: awayShim } : view) : null;
 		if (C) {
 			C.name = 'C';
 			await h.connect(C, A);
 		}
 		const others = [B, C].filter(Boolean);
+		if (KIT_CASES.includes(kase)) {
+			await kitAwayCase(label, [A, ...others], kase === 'frozenkit', matrix);
+			continue;
+		}
 		for (const P of others) await throttle(P);
 		if (process.env.SS_THROTTLE_HOST === '1') await throttle(A); // the leaver slow too, as on the Deck (all pages headless)
 		for (const P of [A, ...others]) await record(P, ids);
@@ -553,6 +832,22 @@ h.run(async () => {
 		for (const P of others) await play(P);
 		await premise(label, A, others);
 		const aId = A.id;
+
+		if (kase === 'leavepaused') {
+			await leavePausedCase(label, A, others, matrix);
+			for (const P of others) await P.ctx.close().catch(() => {});
+			continue;
+		}
+		if (kase === 'olderfrozen') {
+			await olderFrozenCase(label, A, others);
+			for (const P of [A, ...others]) await P.ctx.close().catch(() => {});
+			continue;
+		}
+		if (kase === 'awayleave') {
+			await awayLeaveCase(label, A, others, matrix);
+			for (const P of others) await P.ctx.close().catch(() => {});
+			continue;
+		}
 
 		if (kase === 'takeover') {
 			// A is here and steps: B asks for the world (Play again, P) — refused; A keeps it, one stepper
@@ -591,7 +886,33 @@ h.run(async () => {
 						}
 					}, { capture: true });
 			}, process.env.SS_LOSE_GOODBYE === 'all');
+		/** @type {any} */ let cdp = null;
+		if (AWAY_CASES.includes(kase)) {
+			// the votes A picks its target from: every other peer has voted (a vote round is 1.5 s)
+			await A.page.waitForTimeout(4000);
+			if (kase.includes('silent')) await A.page.evaluate(() => window.__tp.test.v1.physics.setSimHandoffEnabled(false));
+			if (kase.endsWith('paused')) {
+				await A.page.evaluate(() => window.__tp.test.v1.physics.pauseSimulation(true));
+				for (const P of others) await h.eventually(() => pausedState(P), (r) => r.remotePaused === true, `${label} premise: ${P.name} sees A's run paused`, 10000);
+				await A.page.waitForTimeout(2000); // the votes go on while paused (a round is 1.5 s)
+			}
+			if (kase.startsWith('frozen')) {
+				cdp = await A.ctx.newCDPSession(A.page);
+				// enabled BEFORE t0: on a dev server the enable alone took ~6 s (it lists every parsed script), and A stepped
+				// on through it, so the takeover read 12 s where the page had been silent for 6
+				await cdp.send('Debugger.enable');
+			}
+		}
 		const t0 = await now(B);
+		if (kase.startsWith('away')) await A.page.evaluate(() => /** @type {any} */ (window).__away.hide());
+		else if (cdp) {
+			// A FROZEN PAGE: its JS stops, its links stay up (the browser process keeps them). CDP's
+			// Page.setWebLifecycleState 'frozen' did nothing to these pages on the 4090 (measured: no freeze event, A
+			// stepped on; a page with live peer connections is not frozen that way), so the stop is the debugger's pause,
+			// and the `freeze` event a browser fires first is dispatched by hand in the case that has the handler
+			if (kase === 'frozen' || kase === 'frozenpaused') await A.page.evaluate(() => document.dispatchEvent(new Event('freeze')));
+			await cdp.send('Debugger.pause');
+		}
 		if (kase === 'close' || kase === 'three' || kase === 'starter') await A.page.close({ runBeforeUnload: true });
 		else if (kase === 'crash') await A.ctx.close();
 		else if (kase === 'offline') await A.page.evaluate(() => /** @type {any} */ (window).__off.cut());
@@ -717,6 +1038,88 @@ h.run(async () => {
 					`${label}: after A is back the game runs on ${P.name} (moving ${movingAt(rs, last?.t ?? 0)}, counter ${c0[P.name]} -> ${last?.count})`
 				);
 			}
+		} else if (kase.endsWith('paused')) {
+			await pausedAwayJudge(label, A, others, t0, cdp, matrix, kase.includes('silent') ? AWAY_SILENT_MS : AWAY_HANDOFF_MS + 2000);
+		} else if (AWAY_CASES.includes(kase)) {
+			const silent = kase.endsWith('silent');
+			const bound = silent ? AWAY_SILENT_MS : AWAY_HANDOFF_MS;
+			const AWAY_FOR = silent ? 18000 : 12000; // past the link-silence watch (7 s) for a frozen page, on purpose
+			await B.page.waitForTimeout(AWAY_FOR);
+			const stories = [];
+			for (const P of others) {
+				const st = story(await rows(P), t0, aId);
+				stories.push(st);
+				matrix[`${label} ${P.name}`] = st.text;
+				console.log(`  [${label}] ${P.name} while A is away: ${st.text}`);
+				// the peer that TOOK the world never "notices" by the story's rule (it watches nobody): it noticed when it began to step
+				st.notice = st.notice ?? st.stepsFrom;
+				const back = st.frozen == null ? st.notice : (st.resumed ?? null);
+				const sec = (t) => (t == null ? '-' : ((t - t0) / 1000).toFixed(1));
+				TIMES.push({ label, peer: P.name, notice: sec(st.notice), resume: sec(back), steps: sec(st.stepsFrom), ok: back != null && back - t0 <= bound });
+				h.check(st.notice != null && back != null && back - t0 <= bound, `${label}: while A is away the bodies move again on ${P.name} within ${bound / 1000} s (noticed ${sec(st.notice)} s, moving ${sec(back)} s)`);
+				h.check(st.movingAtEnd === true, `${label}: the game runs on ${P.name} while A is away`);
+				h.check(st.countEnd > st.countBefore, `${label}: the flow counter keeps counting on ${P.name} while A is away (${st.countBefore} -> ${st.countEnd})`);
+				if (!silent) h.check(st.frozen == null || (st.resumed != null && st.resumed - st.frozen <= 2500), `${label}: no standstill on ${P.name} (stopped ${sec(st.frozen)} s, moving ${sec(st.resumed)} s)`);
+			}
+			// the bodies can read "moving" from the last eased moves: the real end of the standstill is the new owner's first step
+			const took = Math.min(...stories.map((x) => x.stepsFrom ?? Infinity));
+			h.check(took - t0 <= bound, `${label}: a peer steps the world within ${bound / 1000} s of A going away (${Number.isFinite(took) ? ((took - t0) / 1000).toFixed(1) : '-'} s)`);
+			const steppers = stories.filter((x) => x.stepsAtEnd).length;
+			h.check(steppers === 1, `${label}: exactly one of B and C steps the world while A is away (${steppers})`);
+			const owner = others.find((P, i) => stories[i].stepsAtEnd) ?? null;
+			for (const [i, P] of others.entries())
+				if (owner && P !== owner) h.check(stories[i].believes === owner.id, `${label}: ${P.name} believes ${owner.name} steps the world (${stories[i].believes})`);
+			const oDbg = owner ? await awayDbg(owner) : null;
+			for (const P of others) console.log(`  [${label}] ${P.name} away state: ${JSON.stringify(await awayDbg(P))}`);
+			for (const P of others) console.log(`  [${label}] ${P.name} succession: ${JSON.stringify(await P.page.evaluate(() => { const d = window.__tp.test.v1.physics.successionDebug?.(); return d ? { last: d.last, takenOverAt: d.takenOverAt, stepperSeenAt: d.stepperSeenAt, runMoveAt: d.runMoveAt } : null; }).catch(() => null))}`);
+			if (silent) h.check(others.some((P, i) => stories[i].stepsAtEnd) && (await Promise.all(others.map(awayDbg))).some((d) => d?.silent >= 1), `${label}: B or C judged A silent (its link was up, its beat stopped)`);
+			// A COMES BACK
+			const tBack = await now(B);
+			const cBack = Object.fromEntries(await Promise.all(others.map(async (P) => [P.name, (await rows(P)).pop()?.count ?? 0])));
+			if (cdp) {
+				await cdp.send('Debugger.resume').catch(() => {});
+				await cdp.send('Debugger.disable').catch(() => {});
+			}
+			else await A.page.evaluate(() => /** @type {any} */ (window).__away.show());
+			await B.page.waitForTimeout(10000);
+			const a = await state(A);
+			const aDbg = await awayDbg(A);
+			const after = await Promise.all(others.map((P) => state(P)));
+			console.log(`  [${label}] A back 10 s: ${JSON.stringify(a)}; away state ${JSON.stringify(aDbg)}`);
+			for (const [i, P] of others.entries()) console.log(`  [${label}] ${P.name} after A is back: ${JSON.stringify(after[i])}`);
+			matrix[`${label} A after it is back`] = `steps ${a.sim}, believes ${a.remote ? (a.remote === owner?.id ? owner.name : a.remote.slice(0, 6)) : 'nobody'}, links ${a.open?.length ?? '?'}, away ${JSON.stringify(aDbg)}`;
+			h.check(a.sim === false, `${label}: A back from away does not step a second world`);
+			h.check([a, ...after].filter((r) => r.sim).length === 1, `${label}: one world in the room after A is back (${[a, ...after].filter((r) => r.sim).length})`);
+			if (owner) h.check(after[others.indexOf(owner)].sim === true, `${label}: ${owner.name} still runs the game after A is back (no take-back)`);
+			if (silent) {
+				h.check((aDbg?.epochYields ?? 0) >= 1, `${label}: A gave its stale run up to the higher epoch (epochYields ${aDbg?.epochYields})`);
+				// the successor's claim can be read before A's first frame (then A yields with no step to hold) or after it
+				// (then the hold covers it): either way no stale step goes out; the rows below prove nothing was rewound
+				if (cdp) console.log(`  [${label}] A on waking: resumeHolds ${aDbg?.resumeHolds}, epochYields ${aDbg?.epochYields}`);
+			} else h.check((aDbg?.handoffs ?? 0) === 1, `${label}: A handed the world over in its handler (${aDbg?.last?.why} -> ${aDbg?.last?.to === B.id ? 'B' : aDbg?.last?.to === C?.id ? 'C' : aDbg?.last?.to}; handoffs ${aDbg?.handoffs})`);
+			if (oDbg && aDbg) h.check(oDbg.myEpoch > 1 && aDbg.seenEpoch >= oDbg.myEpoch, `${label}: the claims are ordered (the new owner's epoch ${oDbg.myEpoch}, A has seen ${aDbg.seenEpoch})`);
+			// NOTHING REWOUND, on anyone: the counter only ever grows from the cut on, and the game runs on all three
+			for (const P of others) {
+				const rs = (await rows(P)).filter((r) => r.t >= t0);
+				let dips = 0;
+				for (let i = 1; i < rs.length; i++) if (rs[i].count < rs[i - 1].count) dips++;
+				const last = rs[rs.length - 1];
+				h.check(dips === 0, `${label}: the counter never went back on ${P.name} (${dips} dips over ${rs.length} samples)`);
+				h.check(movingAt(rs, last?.t ?? 0) === true && last?.count > cBack[P.name], `${label}: after A is back the game runs on ${P.name} (counter ${cBack[P.name]} -> ${last?.count})`);
+			}
+			const linkedBack = owner ? (a.open ?? []).includes(owner.id) : false;
+			if (linkedBack) {
+				const rs = await rows(A);
+				const last = rs[rs.length - 1];
+				h.check(a.remote === owner.id, `${label}: A watches ${owner.name}'s run (${a.remote})`);
+				h.check(movingAt(rs, last?.t ?? 0) === true, `${label}: after A is back the game runs on A too`);
+			} else {
+				// a page frozen past the link-silence watch lost its links: coming back is the ordinary reconnect (the
+				// offline case's path), not this lane's; what must hold is above (no second world reaches the room)
+				console.log(`  INFO [${label}] A is not linked to the owner 10 s after it woke (its links ran out while frozen: ${JSON.stringify(a.open)})`);
+				matrix[`${label} A relink`] = 'not relinked 10 s after waking (links ran out while frozen)';
+			}
+			void tBack;
 		} else if (kase === 'reload') {
 			await A.page
 				.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, null, { timeout: 90000 })

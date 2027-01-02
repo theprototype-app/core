@@ -133,8 +133,10 @@ export const RETRY_DELAYS = [1000, 3000, 9000];
  * @typedef {{
  *   url: string, phase: 'fetching'|'waiting'|'parsing'|'failed',
  *   attempt: number, loaded: number, total: number, lastByteAt: number,
- *   retryAt: number, error: LoadError | null
+ *   retryAt: number, error: LoadError | null,
+ *   gaveUp: boolean
  * }} FileLoad
+ * gaveUp = no try was left once; it stays true while a scene change asks for the file again
  */
 
 /** url -> its load, present from the first attempt until it is parsed (then removed)
@@ -165,7 +167,8 @@ export function loadOf(url) {
 
 /** @param {string} url @param {number} attempt */
 export function noteAttempt(url, attempt) {
-	loads.set(url, { url, phase: 'fetching', attempt, loaded: 0, total: 0, lastByteAt: clock(), retryAt: 0, error: loads.get(url)?.error ?? null });
+	const was = loads.get(url);
+	loads.set(url, { url, phase: 'fetching', attempt, loaded: 0, total: 0, lastByteAt: clock(), retryAt: 0, error: was?.error ?? null, gaveUp: was?.gaveUp ?? false });
 	bump();
 }
 
@@ -191,7 +194,7 @@ export function noteParsing(url) {
 
 /** @param {string} url @param {LoadError} error @param {number} delayMs */
 export function noteRetryWait(url, error, delayMs) {
-	const load = loads.get(url) ?? { url, phase: 'waiting', attempt: 0, loaded: 0, total: 0, lastByteAt: clock(), retryAt: 0, error: null };
+	const load = loads.get(url) ?? { url, phase: 'waiting', attempt: 0, loaded: 0, total: 0, lastByteAt: clock(), retryAt: 0, error: null, gaveUp: false };
 	load.phase = 'waiting';
 	load.error = error;
 	load.retryAt = clock() + delayMs;
@@ -201,8 +204,9 @@ export function noteRetryWait(url, error, delayMs) {
 
 /** @param {string} url @param {LoadError} error */
 export function noteFailed(url, error) {
-	const load = loads.get(url) ?? { url, phase: 'failed', attempt: 0, loaded: 0, total: 0, lastByteAt: clock(), retryAt: 0, error: null };
+	const load = loads.get(url) ?? { url, phase: 'failed', attempt: 0, loaded: 0, total: 0, lastByteAt: clock(), retryAt: 0, error: null, gaveUp: true };
 	load.phase = 'failed';
+	load.gaveUp = true;
 	load.error = error;
 	loads.set(url, load);
 	bump();
@@ -311,7 +315,7 @@ export function describeLoadError(error) {
 	}
 	if (error instanceof StallError || error?.name === 'StallError') return { status: 0, reason: 'the download stalled (' + error.message + ')', retryable: true };
 	if (error?.name === 'TypeError' || /failed to fetch|networkerror|load failed/i.test(String(error?.message))) {
-		return { status: 0, reason: 'network error — offline, or blocked by CORS', retryable: true };
+		return { status: 0, reason: 'network error: offline, or blocked by CORS', retryable: true };
 	}
 	if (error?.name === 'AbortError') return { status: 0, reason: 'the download was cancelled', retryable: true };
 	return { status: 0, reason: 'the file could not be read (' + String(error?.message || error || 'unknown').slice(0, 80) + ')', retryable: false };
@@ -323,7 +327,7 @@ export function describeLoad(load) {
 	if (load.phase === 'failed' && load.error)
 		return 'Failed: ' + load.error.reason + (load.error.status ? ' (HTTP ' + load.error.status + ')' : '') + ' — ' + load.url;
 	if (load.phase === 'waiting' && load.error)
-		return 'Retrying (' + load.error.reason + ') — attempt ' + (load.attempt + 2) + ' of ' + (RETRY_DELAYS.length + 1);
+		return 'Retrying (' + load.error.reason + '), attempt ' + (load.attempt + 2) + ' of ' + (RETRY_DELAYS.length + 1);
 	if (load.phase === 'parsing') return 'Preparing…';
 	const pct = progressOf(load);
 	return 'Loading ' + (pct >= 0 ? Math.round(pct * 100) + '%' : formatBytes(load.loaded)) + ' — ' + load.url;

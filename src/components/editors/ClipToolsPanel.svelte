@@ -1,4 +1,5 @@
 <script>
+	import Lazy from '../shared/Lazy.svelte';
 	// 57 M3 + M8 — the CLIP TOOLS under the Animation window's clip list, for a model with clip
 	// assets (.tpanim) and/or clips of its own:
 	//  · per clip (a ref setting, no new file): In place / Moving, loop or play once, speed, rename,
@@ -113,14 +114,11 @@
 	let keysWhy = $state(/** @type {{text: string, retarget?: boolean, clip: string} | null} */ (null));
 	/** what the last Edit as keys made (how many keys came out), kept under the button until the clip changes */
 	let keysSaid = $state('');
-	/** 107b-int-3 (#698): the line for a session with people on an older version, or '' */
-	let keysOlder = $state('');
 	$effect(() => {
 		active;
 		untrack(() => {
 			keysWhy = null;
 			keysSaid = '';
-			keysOlder = '';
 		});
 	});
 	/** @param {boolean} [retarget] */
@@ -132,7 +130,6 @@
 			const r = retarget ? await m.retargetAndEditAsKeys(uuid, name) : await m.editClipAsKeys(uuid, name);
 			keysWhy = r?.error ? { text: r.error, retarget: !!r.retarget, clip: name } : null;
 			keysSaid = r?.ok ? 'Opened "' + name + '" as keys: ' + r.summary + '. They are the clip "' + r.name + '" below; the file stays as it is.' : '';
-			keysOlder = r?.ok && r.olderLine ? r.olderLine : '';
 		});
 	}
 	const modelName = $derived.by(() => {
@@ -177,9 +174,6 @@
 		{#if keysSaid}
 			<p id="clip-keys-said" class="text-[10px] leading-snug text-text-muted" role="status">{keysSaid}</p>
 		{/if}
-		{#if keysOlder}
-			<p id="clip-keys-older" class="text-[10px] leading-snug text-ink-warn" role="status">{keysOlder}</p>
-		{/if}
 		{#if keysWhy}
 			<p id="clip-keys-why" class="text-[10px] leading-snug text-ink-warn" role="status">
 				{keysWhy.text}
@@ -202,7 +196,7 @@
 				<span
 					id="clip-seam"
 					class={fact.seam.ok ? 'text-ink-good' : 'text-ink-warn'}
-					title={fact.seam.ok ? 'The last frame meets the first: it loops without a jump' : 'The loop jumps ' + fact.seam.angle.toFixed(1) + '° at ' + fact.seam.node + ' — Loop it blends the end into the start'}
+					title={fact.seam.ok ? 'The last frame meets the first: it loops without a jump' : 'The loop jumps ' + fact.seam.angle.toFixed(1) + '° at ' + fact.seam.node + '. Loop it blends the end into the start'}
 				>
 					{fact.seam.ok ? 'seamless loop' : 'loop seam ' + fact.seam.angle.toFixed(1) + '°'}
 				</span>
@@ -218,7 +212,7 @@
 					id="clip-mode-inplace"
 					class="tp-seg-btn"
 					aria-pressed={(activeRef.mode ?? fact?.rootMotion) === 'inplace'}
-					title="In place: the clip keeps its height but not its travel — the controller moves the character"
+					title="In place: the clip keeps its height but not its travel. The controller moves the character"
 					onclick={() => update({ mode: 'inplace' })}>In place</button
 				>
 				<button
@@ -366,15 +360,13 @@
 		<button
 			id="anim-states-open"
 			class="ui-button-quiet text-accent-text"
-			title="States, transitions and parameters for this character — or the one-click Locomotion preset"
+			title="States, transitions and parameters for this character, or the one-click Locomotion preset"
 			onclick={() => (statesOpen = !statesOpen)}>{statesOpen ? 'Close animation states' : 'Animation states…'}</button
 		>
 	</div>
 	{#if statesOpen}
 		<!-- a lazy chunk: the states editor (and its graph module) loads only when opened -->
-		{#await import('./AnimStatesWindow.svelte') then m}
-			<m.default {uuid} onclose={() => (statesOpen = false)} />
-		{/await}
+		<Lazy load={() => import('./AnimStatesWindow.svelte')} {uuid} onclose={() => (statesOpen = false)} />
 	{/if}
 
 	<!-- join: pick two or more clip files, in order -->

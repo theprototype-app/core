@@ -89,7 +89,8 @@ h.run(async () => {
 	await P.waitForSelector('#settings-main', { timeout: 15000 });
 	await P.waitForTimeout(400);
 	const oss = await navLabels();
-	h.check((await P.locator('#settings-account').count()) === 0 && !oss.some((l) => /^Account$|^Connected apps$/.test(l)), `no plugin, no provider: no Account and no Connected apps page (${oss.join('|').slice(0, 300)})`);
+	// settings-export-import (1.96): Account is always there now (Your settings), but without a Connected apps row
+	h.check((await P.locator('#settings-account #row-account-connected-apps').count()) === 0 && !oss.some((l) => /^Connected apps$/.test(l)), `no plugin, no provider: no Connected apps page or row (${oss.join('|').slice(0, 300)})`);
 	await closeSettings();
 
 	// ---- 2. a provider alone: Account holds a link; Connected apps lives in Settings ▸ AI (89 I2) ---------------

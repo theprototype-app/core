@@ -1,10 +1,10 @@
 import { get } from 'svelte/store';
-import { HELPER_LAYER } from './helperLayer'; // 60 Q5
 import { showToast, apiToast, appNotice, peers, cloudIdentity, userdata, waitingForApproval } from '../stores/appStore';
-import { globalScene, globalCamera, globalRenderer, orbitControls, cameraClaim, isLocked, isVRMode } from '../stores/sceneStore';
+import { globalCamera, orbitControls, cameraClaim, isLocked, isVRMode } from '../stores/sceneStore';
 import { requestConnect } from './peerApproval';
 import { removePeer } from './peerModeration'; // 71 TR7
 import { sessionHost } from './connectionState';
+import { VIEWER_FLOOR } from './testPlayers/roles.js'; // NET-22: the viewer floor is one list
 // 55 A4: invite grants for the roles plugin (store-only)
 import { inviteGrantFor, onInvitesChange, isAgentPeer, joinedVia } from './inviteStore';
 import {
@@ -25,6 +25,7 @@ import {
 	cloudPluginInfo,
 	sidebarSlot,
 	setCommunityProvider,
+	setLibraryProvider,
 	settleRoles
 } from './cloudHooks';
 import { notifyOn } from './notifyPrefs';
@@ -39,7 +40,7 @@ import { safeStorage, storageIsolated } from './safeStorage'; // 61 G3: storageI
 import { setLockMode, lockMode } from './lockMode'; // 80a K15
 // v3.1 (roadmap 29 G-3): the hosted-AI preset seam. Both provider modules are LEAVES
 // (svelte/store + safeStorage), so a static edge from here closes nothing.
-import { meshJobStatus, onExportBuilt, onTemplateOpen, onFunnelEvent, onPlayStats, setSceneHeart, problemReporter, setWhatsNewCloud, setConnectBadge, setPeerMenuItems, setConnectorProvider, connectorSignInSlot, setRoomAccess } from './cloudHooks';
+import { meshJobStatus, onExportBuilt, onTemplateOpen, onFunnelEvent, onPlayStats, setSceneHeart, problemReporter, setWhatsNewCloud, setConnectBadge, setPeerMenuItems, setConnectorProvider, connectorSignInSlot, setRoomAccess, setMyNodesProvider } from './cloudHooks';
 // 36-community (C4): a leaf (svelte/store only) — safe as a static edge
 import { gameIdentity, ensureGameId, forkGameId } from './gameIdentity.js';
 import { exportMode } from './export/exportBoot.js';
@@ -48,7 +49,6 @@ import { playEntry } from './play/playEntry.js';
 import { publishSlot, publishedLink, openPublishExport, publishDraft } from './export/exportStores.js';
 // CL-5 (37-continuity): a zero-import leaf — the scene-change feed over autosave's dirtyPulse
 import { sceneChangeFeed } from './sceneChangeFeed.js';
-import { holdCapture } from './captureHold.js'; // 1.92 int: room thumbnails draw the saved shape mid-play
 
 // 28-A (roadmap #28, publish · play · remix): the seams below reach cycle-sensitive
 // modules — sessions is history-family, cameraBookmarks imports objectActions, playMode is
@@ -121,12 +121,12 @@ export async function startCloudPlugin() {
 		// inert); only old-app + new-plugin refuses to register.
 		const needs = Number(mod.compatibleHooks ?? (mod.default && mod.default.compatibleHooks));
 		if (Number.isFinite(needs) && needs > CLOUD_HOOKS_VERSION) {
-			withoutRoles('Cloud plugin requires a newer app version — running in local mode, guests are view-only.');
+			withoutRoles('Cloud plugin requires a newer app version. Running in local mode, guests are view-only.');
 			return;
 		}
 		const register = mod.register || (mod.default && (mod.default.register || mod.default));
 		if (typeof register !== 'function') {
-			withoutRoles('Cloud plugin loaded but exports no register() — ignoring, guests are view-only.');
+			withoutRoles('Cloud plugin loaded but exports no register(). Ignoring, guests are view-only.');
 			return;
 		}
 		await primeSeams();
@@ -135,7 +135,7 @@ export async function startCloudPlugin() {
 		settleRoles();
 	} catch (e) {
 		console.error('cloud plugin failed to load:', e);
-		withoutRoles('Cloud plugin failed to load — running in local mode, guests are view-only.');
+		withoutRoles('Cloud plugin failed to load. Running in local mode, guests are view-only.');
 	} finally {
 		clearTimeout(tooLong);
 	}
@@ -159,7 +159,7 @@ const PLUGIN_WAIT_MS = 30000;
 
 /** What a peer may still do when a build meant to have roles has none: what a viewer may (the plugin's
  * own list), so people still see and hear each other. */
-const NO_ROLES_ALLOWED = new Set(['sent', 'info', 'ping', 'camera', 'specator', 'agentview']);
+const NO_ROLES_ALLOWED = new Set(VIEWER_FLOOR);
 
 /**
  * This build has roles and the plugin did not come: nobody's role is known, so nobody gets more than a
@@ -259,6 +259,7 @@ const aiPresets = {
  * @returns {string}
  */
 function seedOne(tag, cfg, mayActivate, s) {
+	s.list.sync(); // another tab may have seeded it already
 	const existing = get(s.list).find((/** @type {any} */ p) => p.managedBy === tag) || null;
 	if (!cfg || typeof cfg !== 'object') {
 		if (existing) s.remove(existing.id);
@@ -426,43 +427,16 @@ export function makeCloudApi() {
 		/** the display roster `[[peerId, name], …]` (self first, the userdata shape) —
 		 *  what a room's heartbeat publishes as its members' names */
 		peerRoster: () => (/** @type {any[]} */ (get(userdata)) ?? []).map((u) => [u[0], u[1] || '']),
-		/** capture a downscaled JPEG Blob of the current viewport (room thumbnails) —
-		 *  renders a fresh frame then reads the canvas synchronously so it works without
-		 *  preserveDrawingBuffer. Returns null in VR / before the renderer exists. v2.2 */
+		/** capture a downscaled JPEG Blob of the current viewport (room and publish pictures): the
+		 *  scene as saved, without the editor or people in it. Null in VR / before the renderer exists. v2.2 */
 		captureThumbnail: async (/** @type {number} */ maxW = 480) => {
-			const r = /** @type {any} */ (get(globalRenderer));
-			const scene = get(globalScene);
-			const cam = get(globalCamera);
-			if (!r || !scene || !cam || r.xr?.isPresenting) return null;
-			// 60 Q5: no editor scaffolding (light helpers, reference images) in a room/publish picture
-			const mask = /** @type {any} */ (cam).layers?.mask;
-			// 1.92 int (device-lab-192 r1920-01 r2): a room/publish picture taken mid-play draws the saved shape, not the tween
-			const releaseCapture = holdCapture();
 			try {
-				/** @type {any} */ (cam).layers?.disable(HELPER_LAYER);
-				r.render(scene, cam);
-				const src = r.domElement;
-				const sw = src.width || maxW;
-				const scale = Math.min(1, maxW / sw);
-				const w = Math.max(1, Math.round(sw * scale));
-				const h = Math.max(1, Math.round((src.height || maxW) * scale));
-				const c = document.createElement('canvas');
-				c.width = w;
-				c.height = h;
-				const ctx = c.getContext('2d');
-				if (!ctx) return null;
-				ctx.drawImage(src, 0, 0, w, h);
-				releaseCapture();
-				// fix-autosave-stamp-2: the editor camera gets its helper layer back BEFORE the encode
-				// await (the picture is already in `c`), so no frame drawn meanwhile loses the helpers
-				if (/** @type {any} */ (cam).layers && mask != null) /** @type {any} */ (cam).layers.mask = mask;
-				return await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.6));
+				const { viewPicture } = await import('./render/cover.js');
+				const c = await viewPicture({ maxW, lights: true, clean: true, local: false }); // it leaves the device: no drafts
+				return c && (await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.6)));
 			} catch (e) {
 				console.warn('thumbnail capture failed', e);
 				return null;
-			} finally {
-				releaseCapture();
-				if (/** @type {any} */ (cam).layers && mask != null) /** @type {any} */ (cam).layers.mask = mask;
 			}
 		},
 
@@ -507,6 +481,8 @@ export function makeCloudApi() {
 				buildSessionPayload(String(name || get(currentLevel)?.name || 'Untitled'))
 			);
 			noteLocalObjectsExcluded(excluded);
+			// 67 S5 R2: a published copy carries no scene panels (scripts, typed values); a room keeper's own save does
+			if (chats !== 'all' && payload) delete payload.scenePanels;
 			// 56 C10 (fork F5): a PUBLISHED file carries only the chats switched to "Include when publishing";
 			// a room keeper's save (continuity) asks for `chats: 'all'` — the room's own save keeps them
 			const zip = await exportSessionZip(payload, { assets: assets !== false, flow: flow !== false, packs: false, chats: chats === 'all' ? 'all' : 'published' });
@@ -525,10 +501,10 @@ export function makeCloudApi() {
 		 * "Open in ThePrototype" and "Remix": a remix is a LOCAL load, nothing new on the
 		 * wire. Resolves true when the scene was applied, false when refused/declined/failed
 		 * (the user already saw why, as a toast or a confirm).
-		 * @param {{sceneUrl: string, title?: string, slug?: string, modules?: {id: string, version: string}[], keepGameId?: boolean}} entry
+		 * @param {{sceneUrl: string, title?: string, slug?: string, modules?: {id: string, version: string}[], keepGameId?: boolean, picture?: string}} entry
 		 * @returns {Promise<boolean>}
 		 */
-		loadRemoteScene: async ({ sceneUrl, title = '', slug = '', modules = [], keepGameId = false } = /** @type {any} */ ({})) => {
+		loadRemoteScene: async ({ sceneUrl, title = '', slug = '', modules = [], keepGameId = false, picture = '' } = /** @type {any} */ ({})) => {
 			if (!sceneUrl) return false;
 			const { loadRemoteScene } = await import('./sceneTemplates');
 			// 36-community (C4): a published scene opened by someone else is a REMIX (it forks its game
@@ -538,7 +514,8 @@ export function makeCloudApi() {
 					sceneUrl: String(sceneUrl),
 					title: String(title || slug || 'Scene'),
 					slug: String(slug || title || 'scene'),
-					modules: Array.isArray(modules) ? modules : []
+					modules: Array.isArray(modules) ? modules : [],
+					picture: typeof picture === 'string' ? picture : ''
 				},
 				{ origin: 'community', keepGameId: keepGameId === true }
 			);
@@ -668,6 +645,10 @@ export function makeCloudApi() {
 		 *  and OPEN-CORE.md for the exact shape) — or null to restore the GitHub gallery
 		 *  (logout). Core never learns what is behind the provider. */
 		setCommunityProvider: (/** @type {any} */ provider) => setCommunityProvider(provider),
+		/** 116: the community library (kits). Pass `{ search, get, versions, fetchBundle, publish?, report?, mine?,
+		 *  canPublish? }` (cloudHooks.libraryProvider, OPEN-CORE.md) or null (logout, switch off). ADDITIVE and
+		 *  typeof-probed, no bump: an older engine has no library and the plugin simply does not offer one. */
+		setLibraryProvider: (/** @type {any} */ provider) => setLibraryProvider(provider),
 
 		// --- v3.1 (roadmap 29 G-3): hosted AI ---
 		/** ONE plugin-managed provider preset in Settings ▸ AI — `userHas(tag)` +
@@ -733,6 +714,8 @@ export function makeCloudApi() {
 		 *  revokeAll(), account()}` (see cloudHooks.connectorProvider) or null. Core shows Connect Claude
 		 *  and Settings ▸ Account ▸ Connected apps only while one is installed. Probe with typeof. */
 		setConnectorProvider: (/** @type {any} */ provider) => setConnectorProvider(provider),
+		/** LIB-04: the person's My nodes (list + save a new version; null on sign-out). See cloudHooks.myNodesProvider. */
+		setMyNodesProvider: (/** @type {any} */ provider) => setMyNodesProvider(provider),
 		/** 86-fix N1: a `(el) => cleanup` "Sign in to connect" for the AI window's welcome while the connector is
 		 *  built in and nobody is signed in; null removes it. Probe with typeof. */
 		mountConnectorSignIn: (/** @type {any} */ mountFn) => connectorSignInSlot.set(typeof mountFn === 'function' ? mountFn : null),
@@ -785,7 +768,7 @@ export function makeCloudApi() {
 			if (!url) return null;
 			const { isViewer, warnViewerReadOnly } = await import('./objectPermissions');
 			if (isViewer()) {
-				warnViewerReadOnly('View-only — ask an editor to open a project.');
+				warnViewerReadOnly('View-only. Ask an editor to open a project.');
 				return null;
 			}
 			try {
@@ -797,7 +780,7 @@ export function makeCloudApi() {
 				const { openProject } = await import('./projectFile');
 				return await openProject(await res.arrayBuffer());
 			} catch {
-				showToast(`Could not open "${title || 'the project'}" — check your connection`);
+				showToast(`Could not open "${title || 'the project'}". Check your connection`);
 				return null;
 			}
 		},

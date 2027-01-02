@@ -14,16 +14,17 @@
 //     roughnessMap, metalnessMap, emissiveMap, aoMap: dataURL (72 LK1, absent on an older save),
 //     procedural: 'wood'|'stone'|'scales' }   ← built-ins only: the maps are generated on the device
 //   40 F16 adds the THIN-FILM fields (MeshPhysicalMaterial): iridescence, iridescenceIOR,
-//     iridescenceThicknessMin/Max (nm — three's iridescenceThicknessRange), thickness (the
+//     iridescenceThicknessMin/Max (nm — three's iridescenceThicknessMinimum/Maximum), thickness (the
 //     transmission volume). A device may draw fewer of them than the look asks for: the look
 //     TIER (materialTiers.js) drops transmission on a phone and the whole thin-film set in a
 //     headset — the preset, the save and the wire always carry the authored numbers.
 //
-// Applying one goes through the EXISTING `objectParameters / materials` message (UV4's slot
+// Applying one goes through the EXISTING `objectparams / materials` message (UV4's slot
 // payload), so the wire gains only the library broadcast (`matpresets`, the `envpresets`
 // shape) — an applied preset is an ordinary material replace every peer already understands.
 
 import { normalizeSource } from './cc0/cc0Core.js';
+import { normalizeRelief } from './materialParamRules.js';
 
 export const PRESET_VERSION = 1;
 
@@ -311,7 +312,7 @@ const RANGES = {
 };
 
 /** 72 LK1: the map slots a preset carries beside `map` and `normalMap` */
-export const EXTRA_MAP_FIELDS = ['roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap'];
+export const EXTRA_MAP_FIELDS = ['roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'bumpMap'];
 
 /** a data:image URL or null — presets never carry a remote URL (a library would fetch it) @param {any} v */
 function imageUrlOrNull(v) {
@@ -353,6 +354,13 @@ export function normalizePreset(input) {
 		const url = imageUrlOrNull(input[key]);
 		if (url) out[key] = url;
 	}
+	// fx-relief: how deep the height map is (metres), and whether it is drawn as real depth
+	if (out.bumpMap) {
+		const depth = num(input.bumpScale, -10, 10);
+		if (depth !== undefined) out.bumpScale = depth;
+		const relief = normalizeRelief(input.relief);
+		if (relief) out.relief = relief;
+	}
 	const normalScale = num(input.normalScale, 0, 4);
 	if (normalScale !== undefined) out.normalScale = normalScale;
 	if (Array.isArray(input.repeat) && input.repeat.length === 2) {
@@ -390,12 +398,9 @@ export function snapshotLook(material, label, maps = {}) {
 	for (const key of NUMERIC_FIELDS) {
 		if (typeof material?.[key] === 'number') raw[key] = r4(material[key]);
 	}
-	// 40 F16: three keeps the film thickness as a [min, max] pair
-	const range = material?.iridescenceThicknessRange;
-	if (Array.isArray(range) && range.length === 2) {
-		raw.iridescenceThicknessMin = r4(range[0]);
-		raw.iridescenceThicknessMax = r4(range[1]);
-	}
+	// 40 F16: three names the film thickness ...Minimum / ...Maximum
+	if (typeof material?.iridescenceThicknessMinimum === 'number') raw.iridescenceThicknessMin = r4(material.iridescenceThicknessMinimum);
+	if (typeof material?.iridescenceThicknessMaximum === 'number') raw.iridescenceThicknessMax = r4(material.iridescenceThicknessMaximum);
 	// …and a device drawing a lower look TIER holds the authored numbers beside the material
 	const authored = material?.userData?.lookTierAuthored;
 	if (authored && typeof authored === 'object')
@@ -410,6 +415,10 @@ export function snapshotLook(material, label, maps = {}) {
 		if (maps.mapUrl) raw.map = maps.mapUrl;
 		if (maps.normalMapUrl) raw.normalMap = maps.normalMapUrl;
 		for (const key of EXTRA_MAP_FIELDS) if (maps.slotUrls?.[key]) raw[key] = maps.slotUrls[key];
+	}
+	if (raw.bumpMap) {
+		if (typeof material.bumpScale === 'number') raw.bumpScale = r4(material.bumpScale);
+		if (material.userData?.relief) raw.relief = material.userData.relief;
 	}
 	if (material?.normalMap && material?.normalScale && typeof material.normalScale.x === 'number')
 		raw.normalScale = r4(material.normalScale.x);
@@ -430,6 +439,8 @@ const LOOK_FIELDS = [
 	'map',
 	'normalMap',
 	...EXTRA_MAP_FIELDS,
+	'bumpScale',
+	'relief',
 	'repeat'
 ];
 
@@ -446,7 +457,7 @@ export function sameLook(a, b) {
 	for (const key of LOOK_FIELDS) {
 		const x = withDefault(a, key);
 		const y = withDefault(b, key);
-		if (Array.isArray(x) || Array.isArray(y)) {
+		if (typeof x === 'object' || typeof y === 'object') {
 			if (JSON.stringify(x ?? null) !== JSON.stringify(y ?? null)) return false;
 		} else if (typeof x === 'number' && typeof y === 'number') {
 			if (Math.abs(x - y) > 1e-3) return false;

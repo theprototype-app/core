@@ -87,7 +87,7 @@ const chatRows = derived([aiProviders, aiActiveProvider, aiEnabled], ([list, act
 				if (r.ok && r.modelOk === false)
 					return {
 						ok: false,
-						detail: r.detail + ' — but the model “' + p.model + '” did not answer'
+						detail: r.detail + ', but the model “' + p.model + '” did not answer'
 					};
 				return { ok: r.ok, detail: r.detail };
 			},
@@ -125,7 +125,7 @@ const voiceRow = derived(sttConfig, (cfg) => {
 				const { transcribe, describeSttError, silentWav } = await import('../ai/stt.js');
 				try {
 					await transcribe(silentWav());
-					return { ok: true, detail: 'Connected — the server accepted a recording' };
+					return { ok: true, detail: 'Connected: the server accepted a recording' };
 				} catch (error) {
 					return { ok: false, detail: describeSttError(error) };
 				}
@@ -215,8 +215,8 @@ const desktopRows = derived(blenderEnabled, (on) => [
 		test: async () => ({
 			ok: true,
 			detail: canWatchFiles()
-				? 'Ready — this browser can also watch the saved file and offer Reload'
-				: 'Ready — drop the saved file back onto the object (this browser cannot watch files)'
+				? 'Ready: this browser can also watch the saved file and offer Reload'
+				: 'Ready: drop the saved file back onto the object (this browser cannot watch files)'
 		}),
 		form: { kind: 'desktop' },
 		docs: EDIT_IN_BLENDER_DOCS

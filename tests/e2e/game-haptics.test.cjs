@@ -18,7 +18,7 @@ h.run(async () => {
 	await page.evaluate(async () => {
 		const s = window.__tp?.test.v1;
 		await s.moduleSDK.initModules([
-			{ id: 'haptic30b', name: 'Haptic test', version: '1.0.0', description: 'the 30b haptic seams', register(api) { window.__api = api; } }
+			{ id: 'haptic30b', name: 'Haptic test', version: '1.0.0', description: 'the 30b haptic seams', sdk: 2, register(api) { window.__api = api; } }
 		]);
 		let renderer;
 		s.globalRenderer.subscribe((r) => (renderer = r))();

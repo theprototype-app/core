@@ -6,9 +6,9 @@
 	import { Text } from '@threlte/extras'
 	import { vrChatPanelOpen, vrMenuHand } from '../../stores/sceneStore'
 	import { peers, messages, username } from '../../stores/appStore'
-	import { vrHovered, vrChatGroup, controllerIndexFor } from '$lib/vrControls'
-	import { applyWindowPose } from '$lib/vrWindowPoses'
-	import { menuPoseFromController } from '$lib/vrRadialMenu'
+	import { vrHovered, vrChatGroup, controllerIndexFor } from '$lib/vr/vrControls'
+	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
+	import { menuPoseFromController } from '$lib/vr/vrRadialMenu'
 	import { nameOf, peerColor } from '$lib/lockControl'
 
 	// VR chat panel (117): the last ~8 messages with sender-colored chips, live
@@ -61,7 +61,7 @@
 		<!-- backdrop -->
 		<T.Mesh position={[0, 0, -0.004]}>
 			<T.PlaneGeometry args={[WIDTH + 0.02, panelH + 0.02]} />
-			<T.MeshBasicMaterial color="#11151c" transparent opacity={0.9} side={THREE.DoubleSide} />
+			<T.MeshBasicMaterial color="#11151c" transparent forceSinglePass opacity={0.9} side={THREE.DoubleSide} />
 		</T.Mesh>
 		<!-- header + close -->
 		<Text

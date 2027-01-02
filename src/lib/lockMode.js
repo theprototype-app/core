@@ -11,6 +11,7 @@ import { writable, get } from 'svelte/store';
 import { sessionHost } from './connectionState';
 import { rolesInfo } from './cloudHooks';
 import { myLocks, heldByOther, lockMessage, dropMyLocks } from './lockHeld';
+import { isAgentPinned } from './agentLocks.js';
 
 /** @typedef {'select' | 'edit'} LockMode */
 export const LOCK_MODES = /** @type {const} */ (['select', 'edit']);
@@ -126,6 +127,23 @@ export function claimForEdit(uuid, release) {
 	return had ? null : lockMessage([...get(myLocks).keys(), uuid]);
 }
 
+/**
+ * Claims of ours that LOST (a crossed claim's tie, the holder's reject) and are already out of `myLocks`.
+ * A lost object in the selection is told by the selection's new lock set; one outside it (an edit claim,
+ * an Edit Mesh session) has nothing that says so: its row would stay on every peer, and hold the object
+ * once the winner lets go. Returns those: each needs an `unlock`. Their release timers end here.
+ * @param {string[]} lost @param {string[]} selection @returns {string[]}
+ */
+export function lostClaimsToAnnounce(lost, selection) {
+	const selected = new Set(selection);
+	const out = lost.filter((u) => typeof u === 'string' && u && !selected.has(u));
+	for (const u of out) {
+		clearTimeout(releaseTimers.get(u));
+		releaseTimers.delete(u);
+	}
+	return out;
+}
+
 /** forget the timers (a mode change, a reset) */
 export function clearEditTimers() {
 	for (const t of releaseTimers.values()) clearTimeout(t);
@@ -135,7 +153,7 @@ export function clearEditTimers() {
 /** in edit mode a new selection lets go of edit locks on objects it no longer has @param {string[]} selection */
 export function editLocksToDrop(selection) {
 	const keep = new Set(selection);
-	return [...get(myLocks).keys()].filter((u) => !keep.has(u));
+	return [...get(myLocks).keys()].filter((u) => !keep.has(u) && !isAgentPinned(u)); // 113-consent row 6: not an agent's
 }
 
 export { dropMyLocks };

@@ -7,16 +7,13 @@
 //   4  "campfire with sound": fire + fireflies particles; place_sound from an https WAV (host page's own executor,
 //      the route is the test's) — the host's library holds the sound and a sound node targets the fire
 //   5  G9 / G6b: create_mesh {subdivide: 1} and update_mesh {patch} — the host's mesh is rounded, then moved
-//   6  undo_last takes each back on the host (one step per call), and the host's A8 log has a line per tool
+//   6  history takes each back on the host (one step per call), and the host's A8 log has a line per tool
 //   7  a viewer's page refuses the writing tools; search_assets stays open
 // Run: e2e-slot --dev <tree> 5873 -- node tests/e2e/agent-world.test.cjs
 const path = require('path');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 const TOOLS = ['search_assets', 'place_asset', 'prefab', 'create_particles', 'scatter', 'terrain', 'water', 'place_sound', 'set_music', 'update_mesh'];
 
@@ -62,23 +59,6 @@ const inLibrary = (page, hash) =>
 		hash
 	);
 
-async function startBridge(args, onChanged) {
-	const { Client } = await sdk('client/index.js');
-	const { StdioClientTransport } = await sdk('client/stdio.js');
-	const { ToolListChangedNotificationSchema } = await sdk('types.js');
-	const transport = new StdioClientTransport({
-		command: process.execPath,
-		args: [path.join(agentDir, 'src/cli.js'), 'mcp', ...args, '--verbose'],
-		env: { ...process.env },
-		stderr: 'pipe'
-	});
-	const client = new Client({ name: 'claude-code', version: 'e2e' });
-	client.setNotificationHandler(ToolListChangedNotificationSchema, () => onChanged && onChanged());
-	await client.connect(transport);
-	return { client, transport };
-}
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 const short = (v) => JSON.stringify(v ?? null).slice(0, 220);
 
 const CAP_MS = 15 * 60 * 1000;
@@ -86,7 +66,6 @@ setTimeout(() => {
 	console.error('SCRIPT FAILED: agent-world passed its ' + CAP_MS / 60000 + ' min cap');
 	process.exit(2);
 }, CAP_MS).unref();
-const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms).unref())]);
 
 /** a short silent WAV (44-byte header + 0.1 s of 8 kHz mono 16-bit) */
 function wavBytes() {
@@ -112,7 +91,9 @@ h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'host');
 	let changed = 0;
-	const B = await startBridge([BASE + '/#' + A.id], () => changed++);
+	// 1.92.2: what an agent imports waits for the person by default (agent-diorama2 section 6 asserts that);
+	// this suite reads the files on the host, so the person running the bridge opts in to sharing them
+	const B = await startBridge([BASE + '/#' + A.id, '--share-imports'], () => changed++);
 	const ids = {};
 	try {
 		await h.approveButton(A.page).click({ timeout: 120000 });
@@ -199,15 +180,15 @@ h.run(async () => {
 		h.check(up.updated?.[0]?.ok === true, 'update_mesh {patch}: ' + short(up));
 		await h.eventually(() => onHost(A.page, ids.wedge), (o) => Math.abs((o?.maxY ?? 0) - 2) < 1e-3, '5. the host\'s mesh has the moved corners', 30000);
 
-		console.log('\n=== 6. undo_last, one step per call, and the A8 log ===');
-		const u1 = json(await call(B.client, 'undo_last', {}));
-		h.check(u1.undone?.length === 1, 'undo_last: ' + short(u1));
+		console.log('\n=== 6. history, one step per call, and the A8 log ===');
+		const u1 = json(await call(B.client, 'history', { action: 'undo' }));
+		h.check(u1.undone?.length === 1, 'history: ' + short(u1));
 		await h.eventually(() => onHost(A.page, ids.wedge), (o) => Math.abs((o?.maxY ?? 0) - 0.5) < 1e-3, '6. the patch is taken back on the host (one step)', 30000);
 		h.check(!!(await onHost(A.page, ids.wedge)), '6. and the mesh itself stays (the create is its own step)');
-		await call(B.client, 'undo_last', { count: 2 }); // the wedge, the pebble
+		await call(B.client, 'history', { action: 'undo', count: 2 }); // the wedge, the pebble
 		await h.eventually(() => onHost(A.page, ids.pebble), (o) => o === null, '6. the pebble is gone from the host', 30000);
 		// the fireflies, then the fire (the host's own place_sound sits on the HOST's stack, not the agent's)
-		await call(B.client, 'undo_last', {});
+		await call(B.client, 'history', { action: 'undo' });
 		await h.eventually(() => onHost(A.page, ids.flies), (o) => o === null, '6. the fireflies are gone from the host', 30000);
 		await h.eventually(
 			() => read(A.page, 'agentLog.agentLog'),

@@ -1,5 +1,5 @@
 // Roadmap 85 R1-R4 + R8 (85b, lane 85-runtime) — SEE WHAT THE GAME DOES. The connector groups them as
-// `run {inspect, validate, logs, playtest}`; local agents keep the fine names.
+// `inspect {inspect, validate, logs, playtest}`; local agents keep the fine names.
 //
 //   inspect_runtime  the sanctioned, read-only, agent-scoped version of the debugStores hook: FIXED read
 //                    projections (the trigger log, the game shell, the kit's document + authority, behaviour
@@ -15,28 +15,32 @@
 // and playMode are history-family; this module sits in the assistant's static graph and the catalog's SSR load).
 import { isManySelector, resolveSelector } from '../selectorCore.js'; // 102b-flows
 import { get } from 'svelte/store';
+import * as THREE from 'three';
+import { refProblem, sceneRef } from './objectRefScene.js';
 import { objectsGroup, isLocked, globalCamera } from '../../stores/sceneStore.js';
 import { notifications } from '../../stores/appStore.js';
 import { allNodes, allEdges, flowTriggers, scriptErrors } from '../../stores/flowStore.js';
-import { hudDocs, hudRuntime } from '$lib/hudDocs.js';
+import { hudDocs, hudRuntime, roundCard } from '$lib/hudDocs.js';
 import { gameState } from '$lib/gameState.js';
 import { entries as diagnosticEntries, redactSecrets } from '$lib/diagnostics.js';
 import { sessionNow } from '$lib/sessionClock.js';
 import { behaviourHost } from './aiExtensions.js';
+import { sayTool, sayCall } from '../agent/toolFamilies.js'; // result-hints-profile
 import {
 	validateScene,
 	explainNode,
 	nodeRuntime,
 	normalizePlaytest,
 	walkSeconds,
+	approachPoint,
 	firedBetween,
-	PLAYTEST_MAX_STEPS,
 	PLAYTEST_MAX_SECONDS
 } from './runtimeCore.js';
 import { watchMotion } from './motionInspect.js'; // 96 R4: feet, steps and slide
+import { aiTool } from '../agent/catalog/index.js';
 
 /** the tool names this module answers */
-export const RUNTIME_TOOL_NAMES = ['inspect_runtime', 'validate_scene', 'logs', 'playtest', 'take_photo'];
+export const RUNTIME_TOOL_NAMES = ['inspect_runtime', 'validate_scene', 'logs', 'playtest'];
 /** the read-only ones (viewers may run them; the connector's read scope allows them) */
 export const RUNTIME_READ_TOOLS = ['inspect_runtime', 'validate_scene', 'logs'];
 
@@ -45,7 +49,7 @@ const LOGS_MAX = 100;
 /** the eye above the floor while walking (m) */
 const EYE = 1.6;
 /** node types an action runs from only when their trigger fires (the rest also run with nothing wired) */
-const TRIGGERED_ACTIONS = new Set(['setgamestate', 'travel', 'spawn', 'impulse', 'setvelocity', 'hudscreen', 'hudset', 'setcamera', 'attachsocket', 'joint']);
+const TRIGGERED_ACTIONS = new Set(['setgamestate', 'travel', 'spawn', 'impulse', 'setvelocity', 'resetphysics', 'hudscreen', 'hudset', 'setcamera', 'attachsocket', 'joint']);
 
 /** the trigger clock: synced seconds of the day (flowRuntime's syncedNow) */
 const triggerNow = () => (sessionNow() % 86400000) / 1000;
@@ -54,10 +58,10 @@ const triggerNow = () => (sessionNow() % 86400000) / 1000;
 const objectOf = (uuid) => /** @type {any} */ (get(objectsGroup))?.getObjectByProperty?.('uuid', uuid);
 
 /** the socket tables, loaded once (flowSockets is a leaf; the kit's action set needs the kit catalog) */
-/** @type {Promise<{isSource: (t: string) => boolean, isAction: (t: string) => boolean, isObjectEffect: (t: string) => boolean, inputsOf: (t: string) => {name: string, type: string}[]}> | null} */
+/** @type {Promise<{isSource: (t: string) => boolean, isAction: (t: string) => boolean, isObjectEffect: (t: string) => boolean, isScriptValue: (data: any) => boolean, inputsOf: (t: string) => {name: string, type: string}[]}> | null} */
 let typeInfoP = null;
 function typeInfo() {
-	typeInfoP ??= Promise.all([import('$lib/flowSockets'), import('$lib/kit/nodes.js').catch(() => null), import('./edgeHandles.js'), import('$lib/nodeCatalog'), import('$lib/moduleSDK')]).then(([s, kit, eh, cat, sdk]) => {
+	typeInfoP ??= Promise.all([import('$lib/flowSockets'), import('$lib/kit/nodes.js').catch(() => null), import('./edgeHandles.js'), import('$lib/nodeCatalog'), import('$lib/moduleSDK'), import('$lib/scriptIO')]).then(([s, kit, eh, cat, sdk, sio]) => {
 		/** @param {string} t */
 		const inputsOf = (t) => s.inputHandles(t).map((name) => ({ name, type: s.inputType(t, name) }));
 		/** @param {string} t */
@@ -68,8 +72,8 @@ function typeInfo() {
 		// 2.0-n3b step 2: the same edge checks create_flow_nodes runs, over the graph as it stands
 		// 102b-papercuts: the per-frame effects that act only through an Object Selector (or their own graph's object)
 		/** @param {string} t */
-		const isObjectEffect = (t) => cat.animationTypes.includes(t) || !!sdk.moduleEffects[t] || t === 'script' || t === 'customnode';
-		return { isSource, isAction, inputsOf, isObjectEffect, edgeTypeProblem: eh.edgeTypeProblem, edgeHandleProblems: eh.edgeHandleProblems };
+		const isObjectEffect = (t) => cat.animationTypes.includes(t) || !!sdk.moduleEffects[t] || t === 'script';
+		return { isSource, isAction, inputsOf, isObjectEffect, isScriptValue: sio.isScriptValue, knownType: (/** @type {string} */ t) => !!cat.findNodeSpec(t), edgeTypeProblem: eh.edgeTypeProblem, edgeHandleProblems: eh.edgeHandleProblems };
 	});
 	return typeInfoP;
 }
@@ -158,8 +162,9 @@ async function world() {
 /** the shared game shell, as read-only numbers */
 function gameView() {
 	const g = /** @type {any} */ (get(gameState));
+	const result = get(roundCard)?.facts; // time, score and this device's best of the round that ended
 	const vars = Object.fromEntries(Object.entries(g.vars ?? {}).slice(0, 40));
-	return { state: g.state, round: g.round, ...(g.outcome ? { outcome: g.outcome } : {}), vars };
+	return { state: g.state, round: g.round, ...(g.outcome ? { outcome: g.outcome } : {}), ...(result ? { result } : {}), vars };
 }
 
 /** who steps the physics, who decides the kit */
@@ -225,7 +230,7 @@ async function inspectRuntime(args) {
 		const ref = String(args.motion.object ?? args.motion.uuid ?? '').trim();
 		if (!ref) return { error: 'motion: name the character (motion.object, its uuid or exact name)' };
 		const o = objectOf(ref) ?? (get(objectsGroup)?.children ?? []).find((/** @type {any} */ c) => c.name === ref);
-		if (!o) return { error: 'motion: no object "' + ref.slice(0, 64) + '" (list_scene gives the uuid)' };
+		if (!o) return { error: 'motion: ' + refProblem(ref) };
 		const motion = await watchMotion(o, { seconds: args.motion.seconds, feet: Array.isArray(args.motion.feet) ? args.motion.feet : undefined });
 		if ('error' in motion) return { error: motion.error };
 		return { playingHere: base.playingHere, motion };
@@ -300,7 +305,15 @@ export function recentLogs(count = 5) {
 	try {
 		const all = logsTool({ level: 'warn', limit: count }).lines;
 		const toasts = logsTool({ limit: 50 }).lines.filter((l) => l.level === 'toast').slice(-count);
-		return [...all, ...toasts].sort((a, b) => a.at - b.at).slice(-count);
+		// fw-mcp-enhance M6: a toast is in both reads; each line once
+		const seen = new Set();
+		return [...all, ...toasts]
+			.filter((l) => {
+				const k = l.at + '|' + l.level + '|' + l.text;
+				return seen.has(k) ? false : (seen.add(k), true);
+			})
+			.sort((a, b) => a.at - b.at)
+			.slice(-count);
 	} catch {
 		return [];
 	}
@@ -316,7 +329,7 @@ async function playtest(args) {
 	const { agentRequested } = await import('$lib/agent/agentMode.js');
 	if (!agentRequested())
 		return {
-			error: 'playtest runs only on an agent page (the agent\'s own Play), never on a person\'s tab. Use validate_scene and inspect_runtime here, or ask the person to press Play.',
+			error: 'playtest runs only on an agent page (the agent\'s own Play), never on a person\'s tab. Here ' + sayCall('play_mode', ' {do: "check"}') + ' runs a Play check (it asks the person first); validate_scene and inspect_runtime read without Play.',
 			refused: true
 		};
 	const plan = normalizePlaytest(args?.steps);
@@ -324,6 +337,39 @@ async function playtest(args) {
 	const camera = /** @type {any} */ (get(globalCamera));
 	if (!camera) return { error: 'The 3D view is not ready yet.' };
 	const [flow, playMode, diag] = await Promise.all([import('$lib/flowRuntime'), import('$lib/playMode'), Promise.resolve(diagnosticEntries)]);
+	// gaps-play-3: a walk to an object ends `stop` m short of it (coming from the point before), on the floor there
+	{
+		let at = camera.position.toArray();
+		for (const s of plan.steps) {
+			if (!s.walk) continue;
+			for (let i = 0; i < s.walk.length; i++) {
+				const p = s.walk[i];
+				if (!Array.isArray(p)) {
+					const r = sceneRef(p.object);
+					if ('error' in r) return { error: 'walk: ' + r.error };
+					const c = new THREE.Box3().setFromObject(r.node).getCenter(new THREE.Vector3());
+					s.walk[i] = approachPoint(at, c.toArray(), s.stop ?? 1);
+					(s.targets ??= {})[i] = r.node.name || r.node.uuid;
+				}
+				at = [s.walk[i][0], at[1], s.walk[i][2]];
+			}
+		}
+	}
+	// gaps-hud-play (G1): a floor point [x, z] stands on the first surface under it (looked for from 2 m over the
+	// walker's own feet, else from high above; nothing there = the walker's own height)
+	if (plan.steps.some((s) => s.walk?.some((/** @type {any} */ p) => p[1] === null))) {
+		const { surfaceBelow } = await import('$lib/playHere');
+		let feet = camera.position.y - EYE;
+		for (const s of plan.steps) {
+			if (!s.walk) continue;
+			s.walk = s.walk.map((/** @type {any} */ p) => {
+				if (p[1] !== null) return ((feet = p[1]), p);
+				const y = surfaceBelow([p[0], feet + 2, p[2]]) ?? surfaceBelow([p[0], 1e4, p[2]]) ?? feet;
+				feet = y;
+				return [p[0], y, p[2]];
+			});
+		}
+	}
 	// budget: the walks at their speeds plus the waits
 	let from = camera.position.toArray();
 	let seconds = plan.seconds;
@@ -343,33 +389,58 @@ async function playtest(args) {
 		playMode.requestPlay({ flat: true });
 		for (let i = 0; i < 20 && get(isLocked) !== true; i++) await sleep(50);
 	}
+	// gaps-play-4: Play looks through its OWN camera (the player's), which can arrive a moment after Play began: every
+	// step moves the camera Play reads NOW, or the pads, the talk and every area check would see a walker standing still
+	const walkerNow = () => /** @type {any} */ (get(globalCamera)) ?? camera;
 	/** @type {any[]} */
 	const log = [];
+	// gaps-play-3: what the walk reached that is not a flow node: Checkpoint pads (this player's respawn point
+	// moved) and the dialogue lines that showed
+	const [cps, talk] = await Promise.all([import('$lib/gameLevels/checkpoints.js'), import('$lib/dialogue/view.js')]);
+	/** @type {string[]} */
+	const checkpoints = [];
+	/** @type {{speaker: string, text: string, choices?: string[]}[]} */
+	const dialogue = [];
+	let cpSeen = get(cps.checkpointPoint);
+	const offCp = cps.checkpointPoint.subscribe((v) => {
+		if (v && v !== cpSeen && v.kind === 'checkpoint') checkpoints.push(v.name);
+		cpSeen = v;
+	});
+	let lineSeen = '';
+	const offTalk = talk.dialogueView.subscribe((v) => {
+		if (!v || v.key === lineSeen || dialogue.length >= 20) return;
+		lineSeen = v.key;
+		dialogue.push({ speaker: v.speaker, text: String(v.text).slice(0, 160), ...(v.choices?.length ? { choices: v.choices.slice(0, 6) } : {}) });
+	});
 	try {
 		for (const s of plan.steps) {
 			if (s.walk) {
 				for (const p of s.walk) {
 					const to = [p[0], p[1] + EYE, p[2]];
-					const start = camera.position.toArray();
+					let walker = walkerNow();
+					const start = walker.position.toArray();
 					const dist = Math.hypot(to[0] - start[0], to[1] - start[1], to[2] - start[2]);
 					const steps = Math.max(1, Math.ceil(dist / s.speed / 0.1));
 					for (let i = 1; i <= steps; i++) {
 						const t = i / steps;
-						camera.position.set(start[0] + (to[0] - start[0]) * t, start[1] + (to[1] - start[1]) * t, start[2] + (to[2] - start[2]) * t);
-						camera.updateMatrixWorld?.();
+						walker = walkerNow();
+						walker.position.set(start[0] + (to[0] - start[0]) * t, start[1] + (to[1] - start[1]) * t, start[2] + (to[2] - start[2]) * t);
+						walker.updateMatrixWorld?.();
 						await sleep(100);
 					}
 				}
-				log.push({ did: 'walked to', at: s.walk[s.walk.length - 1] });
+				const last = s.walk.length - 1;
+				log.push({ did: 'walked to', at: s.walk[last].map((/** @type {number} */ v) => Math.round(v * 100) / 100), ...(s.targets?.[last] ? { near: s.targets[last] } : {}) });
 			} else if (s.look) {
-				camera.lookAt(s.look[0], s.look[1], s.look[2]);
-				camera.updateMatrixWorld?.();
+				const walker = walkerNow();
+				walker.lookAt(s.look[0], s.look[1], s.look[2]);
+				walker.updateMatrixWorld?.();
 				log.push({ did: 'looked at', at: s.look });
 			} else if (s.click || s.grab) {
 				const uuid = s.click ?? s.grab;
 				const o = objectOf(uuid);
 				if (!o) {
-					log.push({ did: s.click ? 'click' : 'grab', error: 'no object with that uuid' });
+					log.push({ did: s.click ? 'click' : 'grab', error: refProblem(uuid) });
 					continue;
 				}
 				const reached = s.click ? flow.fireObjectClick(uuid) : flow.fireObjectGrab(uuid);
@@ -391,6 +462,8 @@ async function playtest(args) {
 		}
 		await sleep(300); // a pulse made by the last step reaches its consumers on the next ticks
 	} finally {
+		offCp();
+		offTalk();
 		if (!wasPlaying && args?.stayInPlay !== true) playMode.exitPlay();
 	}
 	const nodesNow = allNodes();
@@ -408,9 +481,11 @@ async function playtest(args) {
 		...(fired.length > 60 ? { moreFired: fired.length - 60 } : {}),
 		game: { before: gameBefore, after: gameView() },
 		hud: hudValues(),
+		...(checkpoints.length ? { checkpoints } : {}),
+		...(dialogue.length ? { dialogue } : {}),
 		...(errors.length || behaviourErrs.length ? { errors: [...errors, ...behaviourErrs] } : {}),
 		seconds: Math.round((Date.now() - startedAt) / 100) / 10,
-		note: fired.length ? undefined : 'Nothing fired. inspect_runtime {node} says why a node did not.'
+		note: fired.length || checkpoints.length || dialogue.length ? undefined : 'Nothing fired. ' + sayCall('inspect_runtime', ' {node}') + ' says why a node did not.'
 	};
 }
 
@@ -429,17 +504,24 @@ export async function runtimeTool(name, args, opts) {
 			return logsTool(args ?? {});
 		case 'playtest':
 			return playtest(args ?? {});
-		case 'take_photo':
-			// 110-tour: video = a sequence filmed frame by frame into the Library
-			if (args?.video !== undefined) return takeVideoTool(args ?? {}, opts);
-			return takePhotoTool(args ?? {});
 		default:
 			return { error: 'unknown tool ' + name };
 	}
 }
 
 /**
- * 98 P2 (98-photo): a path-traced still of the person's CURRENT view (connector `run {action: 'photo'}`).
+ * 2.0 (AGEN-15): screenshot {mode: "photo"}, the old take_photo. Not a tool of its own: tpAgent.screenshot calls it
+ * for a photo-mode call (contract.js isPhotoShot), so the connector's tab and an agent page share the one path.
+ * video = a sequence filmed frame by frame into the Library (110-tour).
+ * @param {any} args @param {any} [opts]
+ */
+export function photoTool(args, opts) {
+	if (args?.video !== undefined) return takeVideoTool(args ?? {}, opts);
+	return takePhotoTool(args ?? {});
+}
+
+/**
+ * 98 P2 (98-photo): a path-traced still of the person's CURRENT view (`screenshot {mode: "photo"}`).
  * Runs in this tab (or a PC peer's when this is a Quest / weak phone; else a plain raster still), never
  * moves anybody's view; `save` files the PNG in the Library under Scene shots/<scene>.
  * @param {any} args
@@ -481,16 +563,18 @@ const VIDEO_WAIT_MS = 100000;
 let videoJob = null;
 
 /**
- * 110-tour: take_photo {video: {sequence, format?, resolution?, fps?}} — the sequence filmed FRAME BY FRAME (the
+ * 110-tour: screenshot {mode: "photo", video: {sequence, format?, resolution?, fps?}} — the sequence filmed FRAME BY FRAME (the
  * Recording dialog's Timeline mode: offlineRender.js) into Library ▸ Recordings, shared with the session. The
  * download stays the person's own press. On an agent page it films there (nobody's view moves); in the person's
  * tab the film takes over their view while it renders, so it asks first (show's camera question).
- * @param {any} args @param {{person?: boolean, by?: string, owner?: string}} [opts]
+ * @param {any} args @param {{person?: boolean, personTab?: boolean, by?: string, owner?: string}} [opts] `person` = the in-app
+ *   assistant, `personTab` = a connected app's call answered in the person's tab: both film on the person's screen
  */
 async function takeVideoTool(args, opts) {
+	const onPersonsScreen = !!(opts?.person || opts?.personTab);
 	const v = args.video && typeof args.video === 'object' ? args.video : {};
 	const ref = typeof v.sequence === 'string' ? v.sequence.trim() : '';
-	if (!ref) return { error: 'video: {sequence (id or name), format?: mp4 | webm | gif | webp, resolution?, fps?}' };
+	if (!ref) return { error: 'video: {sequence (id or name), name?, format?: mp4 | webm | gif | webp, resolution?, fps?}' };
 	const { get } = await import('svelte/store');
 	const { sequences } = await import('../sequences');
 	const all = /** @type {Record<string, any>} */ (get(sequences));
@@ -505,10 +589,14 @@ async function takeVideoTool(args, opts) {
 		const rec = await import('$lib/recording/offlineRender.js');
 		const { recordingState } = await import('$lib/recording/recordingStores.js');
 		// the agent page draws in software: a small film unless the AI asked for a size
-		const resolution = v.resolution !== undefined ? v.resolution : opts?.person ? undefined : '480p';
+		const resolution = v.resolution !== undefined ? v.resolution : onPersonsScreen ? undefined : '480p';
 		// the film's length is the sequence's (the Recording dialog does the same when a sequence is picked)
 		const duration = Math.min(core.MAX_DURATION, Math.max(core.MIN_DURATION, Number(seq.duration) || core.MIN_DURATION));
-		const override = { mode: /** @type {'timeline'} */ ('timeline'), sequence: seq.id, format, duration, ...(resolution !== undefined ? { resolution } : {}), ...(v.fps !== undefined ? { fps: Number(v.fps) } : {}) };
+		// 77 K6: captions burned into the frames, as a .vtt file beside the video, both or none (default: the person's dialog choice)
+		const cap = v.captions === undefined ? null : String(v.captions).toLowerCase();
+		if (cap !== null && !['burn', 'file', 'both', 'none'].includes(cap)) return { error: 'video.captions: burn, file (a .vtt beside the video), both or none' };
+		const capPrefs = cap === null ? {} : { captions: cap === 'burn' || cap === 'both', captionsFile: cap === 'file' || cap === 'both' };
+		const override = { ...capPrefs, mode: /** @type {'timeline'} */ ('timeline'), sequence: seq.id, format, duration, ...(typeof v.name === 'string' ? { name: v.name } : {}), ...(resolution !== undefined ? { resolution } : {}), ...(v.fps !== undefined ? { fps: Number(v.fps) } : {}) };
 		if (videoJob && videoJob.seq !== seq.id) return { error: 'video: another sequence is being filmed (' + Math.round(videoJob.progress() * 100) + ' %); ask again when it is done' };
 		if (!videoJob) {
 			const started = await rec.startExport(override);
@@ -551,7 +639,7 @@ async function takeVideoTool(args, opts) {
 		if (!end) {
 			const pct = Math.round(job.progress() * 100);
 			const dbg = /** @type {any} */ (rec.exportDebug?.() ?? {});
-			return { filming: { sequence: seq.name, progress: pct, ...(Number.isFinite(dbg.frame) ? { frame: dbg.frame, frames: dbg.frames } : {}) }, debug: dbg, say: 'Still filming "' + seq.name + '" (' + pct + ' %).', note: 'ask again with the same take_photo {video: {sequence}} for the result; it keeps filming meanwhile' };
+			return { filming: { sequence: seq.name, progress: pct, ...(Number.isFinite(dbg.frame) ? { frame: dbg.frame, frames: dbg.frames } : {}) }, debug: dbg, say: 'Still filming "' + seq.name + '" (' + pct + ' %).', note: 'ask again with the same screenshot {mode: "photo", video: {sequence}} for the result; it keeps filming meanwhile' };
 		}
 		videoJob = null;
 		if (end.status === 'timeout') return { error: end.error, ...(end.debug ? { debug: end.debug } : {}) };
@@ -570,129 +658,25 @@ async function takeVideoTool(args, opts) {
 		}
 		return {
 			say: 'Filmed "' + seq.name + '": ' + r.width + ' x ' + r.height + ', ' + Math.round(r.durationMs / 100) / 10 + ' s' + (library ? ', in the Library under Recordings.' : '.'),
-			video: { name: r.name, format: r.format, seconds: Math.round(r.durationMs / 100) / 10, width: r.width, height: r.height, fps: r.fps, frames: r.frames, bytes: r.bytes, exact: !!r.exact },
+			video: { name: r.name, format: r.format, seconds: Math.round(r.durationMs / 100) / 10, width: r.width, height: r.height, fps: r.fps, frames: r.frames, written: r.written ?? r.frames, bytes: r.bytes, exact: !!r.exact, ...(r.held ? { heldForClips: r.held } : {}) },
+			...(r.vtt ? { captionsFile: { name: r.vtt.name, cues: r.vtt.cues } } : {}),
 			...(library ? { library } : {}),
 			...(r.savedNote ? { note: r.savedNote } : {}),
 			download: 'the person downloads it from the Library (Recordings) or the Recording panel: the last press is theirs'
 		};
 	};
-	if (!opts?.person) return film();
+	if (!onPersonsScreen) return film();
 	// the person's tab: the film looks through the sequence's shots on THEIR screen while it renders
 	const { gateShowKind } = await import('./showTool.js');
-	return gateShowKind('camera', args, String(opts.by || 'The assistant'), film, opts.owner);
+	return gateShowKind('camera', args, String(opts?.by || 'The assistant'), film, opts?.owner);
 }
 
 /** the assistant's OpenAI-format schemas */
 export const RUNTIME_AI_TOOLS = [
-	{
-		type: 'function',
-		function: {
-			name: 'inspect_runtime',
-			description:
-				'Read what the game is doing right now, without changing anything: when each event and action node last fired, the game state and variables, who runs the physics and the game rules, behaviour and script errors, and what the HUD shows. ' +
-				'Pass node (a flow node id) or object (a uuid) to ask "why didn\'t it fire?": it names the missing link (no source upstream, a selector wired the wrong way, nothing clicked it yet). Action nodes run only when an upstream source fires; firing one directly does nothing. Pass motion {object} to watch a rigged character walk: steps and foot slide per foot.',
-			parameters: {
-				type: 'object',
-				properties: {
-					node: { type: 'string', description: 'a flow node id: explain this node' },
-					object: { type: 'string', description: 'an object uuid: its nodes and why they did or did not fire' },
-					limit: { type: 'integer', minimum: 1, maximum: 80, description: 'overview: how many nodes (default 40)' },
-					motion: {
-						type: 'object',
-						description:
-							'how a rigged character moves: watches its feet for a few seconds of this screen (a clip playing, or Play) and answers per foot its steps and its slide (metres it travels while planted: skating), with the body\'s travel. Only this; node / object are not read with it',
-						properties: {
-							object: { type: 'string', description: 'uuid or exact name' },
-							seconds: { type: 'number', minimum: 0.5, maximum: 8, description: 'default 2' },
-							feet: { type: 'array', items: { type: 'string' }, maxItems: 4, description: 'Foot bones or parts. Only when their names do not say foot / ankle / toe and a side (rig list names the bones)' }
-						},
-						required: ['object']
-					}
-				}
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'validate_scene',
-			description:
-				'Check the scene for what would not work when someone presses Play: actions nothing fires, effects that act on no object, an Object Selector wired the wrong way round, a scene-graph On Click that reaches no object, Game Start wired as an event, HUD nodes pointing at elements that do not exist, walk mode with no spawn, a scene with no light, behaviour code problems. Each issue says what to fix. Run it after building a game, then playtest.',
-			parameters: { type: 'object', properties: {} }
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'logs',
-			description:
-				'The page\'s recent log: errors, warnings, console lines, Announce lines (scope announce: in Edit an Announce node draws no banner, its line lands here with the node that said it) and the toasts people saw, oldest first. Pass since (the "now" of the previous answer) for only what is new. status shows the newest few.',
-			parameters: {
-				type: 'object',
-				properties: {
-					since: { type: 'number', description: 'only lines after this time (ms since 1970, the "now" a previous logs answer gave)' },
-					level: { type: 'string', enum: ['debug', 'info', 'warn', 'error'], description: 'the lowest level to include (default info)' },
-					limit: { type: 'integer', minimum: 1, maximum: LOGS_MAX, description: 'most lines (default 40)' }
-				}
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'playtest',
-			description:
-				'Play the game as a virtual player in YOUR OWN Play (agent page only; it never moves a person): walk a path, look at a point, click or grab an object, press a key or a HUD button, wait. Then it reports which nodes fired, the game state before and after, what the HUD shows and any errors. ' +
-				'It fires SOURCES the way a player does (a click reaches On Click nodes); a step on an action node does nothing. Walk points are on the floor; your eye is ' +
-				EYE +
-				' m above them. Clicks and pickups count for real in the shared game, like a person playing.',
-			parameters: {
-				type: 'object',
-				properties: {
-					steps: {
-						type: 'array',
-						maxItems: PLAYTEST_MAX_STEPS,
-						description: 'in order, each ONE of: {walk: [[x,y,z], …], speed?} · {look: [x,y,z]} · {click: uuid} · {grab: uuid} · {key: "KeyE", hold?} · {hud: elementId} · {wait: seconds}',
-						items: {
-							type: 'object',
-							properties: {
-								walk: { type: 'array', items: { type: 'array', items: { type: 'number' } }, description: 'floor points to walk through' },
-								speed: { type: 'number', description: 'walking speed m/s (default 3)' },
-								look: { type: 'array', items: { type: 'number' }, description: '[x,y,z] to face' },
-								click: { type: 'string', description: 'object uuid' },
-								grab: { type: 'string', description: 'object uuid' },
-								key: { type: 'string', description: 'a key code: KeyE, Space, ArrowUp …' },
-								hold: { type: 'number', description: 'seconds to hold the key (default 0.2)' },
-								hud: { type: 'string', description: 'a HUD button element id' },
-								wait: { type: 'number', description: 'seconds' }
-							}
-						}
-					},
-					stayInPlay: { type: 'boolean', description: 'keep this page in Play afterwards (default: leave Play if the playtest entered it)' }
-				},
-				required: ['steps']
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'take_photo',
-			description:
-				"A PHOTO of the person's current view: a path-traced still (soft shadows, real reflections and glass), rendered in their tab while they keep working; their view never moves. It takes seconds to a minute: samples (1-2048, default 256) or seconds (2-600, default 60), whichever comes first. " +
-				'On a Quest or a weak phone a PC in the session renders it; with no PC it is a normal still and the answer says why. Post effects, flat text, particles and your own GLSL are not in a photo (notShown lists what was left out). save: true also files the PNG in the Library under Scene shots. Use it when the person asks for a photo, a render or a nice picture of the scene; for checking your work use screenshot.',
-			parameters: {
-				type: 'object',
-				properties: {
-					samples: { type: 'integer', minimum: 1, maximum: 2048, description: 'path-tracing samples (more = cleaner, slower; default 256)' },
-					seconds: { type: 'number', minimum: 2, maximum: 600, description: 'time limit in seconds (default 60)' },
-					denoise: { type: 'boolean', description: 'smooth the remaining noise (default true)' },
-					save: { type: 'boolean', description: 'also save the PNG to the Library under Scene shots/<scene> (default false)' },
-					video: { type: 'object', description: 'instead of a photo: film a sequence {sequence, format?, resolution?, fps?} into the Library' }
-				}
-			}
-		}
-	}
+	aiTool('inspect_runtime'),
+	aiTool('validate_scene'),
+	aiTool('logs'),
+	aiTool('playtest')
 ];
 
 /** the system-prompt line */

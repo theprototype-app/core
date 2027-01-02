@@ -367,6 +367,17 @@ export function embeddingForbidden(fsType) {
 	return (fsType & 0x000f) === 0x0002 || (fsType & 0x0200) === 0x0200;
 }
 
+/**
+ * One name from a font's name table, per language. opentype.js 2 keys the records by platform
+ * (`names.windows.license`); they are merged here, Windows winning a language over Macintosh over
+ * Unicode — what opentype.js 1 did by reading them in that order into one record.
+ * @param {any} names @param {string} key
+ */
+const nameRecord = (names, key) => {
+	if (!names?.unicode && !names?.macintosh && !names?.windows) return names?.[key];
+	return { ...names.unicode?.[key], ...names.macintosh?.[key], ...names.windows?.[key] };
+};
+
 /** first value of an opentype.js localised name record @param {any} rec */
 const nameText = (rec) => {
 	if (!rec || typeof rec !== 'object') return '';
@@ -384,12 +395,37 @@ const nameText = (rec) => {
 export function fontLicence(font) {
 	const names = font?.names ?? {};
 	const clean = (/** @type {string} */ s, /** @type {number} */ n) => s.replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
-	const family = clean(nameText(names.preferredFamily) || nameText(names.fontFamily), 80);
-	const licence = clean(nameText(names.license), 400);
-	let url = clean(nameText(names.licenseURL), 300);
+	const family = clean(nameText(nameRecord(names, 'preferredFamily')) || nameText(nameRecord(names, 'fontFamily')), 80);
+	const licence = clean(nameText(nameRecord(names, 'license')), 400);
+	let url = clean(nameText(nameRecord(names, 'licenseURL')), 300);
 	if (url && !/^https?:\/\//i.test(url)) url = '';
 	const fsType = typeof font?.tables?.os2?.fsType === 'number' ? font.tables.os2.fsType : null;
 	return { family, licence, url, fsType, noEmbed: embeddingForbidden(fsType) };
+}
+
+/**
+ * A copy of font bytes (sfnt or WOFF) with the colour tables (CPAL, COLR) hidden from the parser,
+ * or null when there are none. Only outlines are read here, and opentype.js 2.0.0 throws on a
+ * palette of more than 32767 colours (it reads the counts as signed): Segoe UI Emoji is one.
+ * @param {ArrayBuffer} buffer @returns {ArrayBuffer | null}
+ */
+export function withoutColourTables(buffer) {
+	if (buffer.byteLength < 12) return null;
+	const copy = buffer.slice(0);
+	const view = new DataView(copy);
+	const woff = view.getUint32(0) === 0x774f4646; // 'wOFF'
+	const count = view.getUint16(woff ? 12 : 4);
+	const first = woff ? 44 : 12;
+	const size = woff ? 20 : 16;
+	let found = false;
+	for (let i = 0; i < count && first + (i + 1) * size <= copy.byteLength; i++) {
+		const at = first + i * size;
+		const tag = view.getUint32(at);
+		if (tag !== 0x4350414c && tag !== 0x434f4c52) continue; // 'CPAL' / 'COLR'
+		view.setUint8(at, 0x78); // a tag no parser knows
+		found = true;
+	}
+	return found ? copy : null;
 }
 
 /** a short licence label for the Inspector line @param {string} licence @param {string} url */

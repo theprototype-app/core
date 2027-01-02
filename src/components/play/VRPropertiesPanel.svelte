@@ -5,11 +5,11 @@
 	// @ts-ignore - the Text typing re-exports a const enum that clashes with verbatimModuleSyntax
 	import { Text } from '@threlte/extras'
 	import { vrPropsPanelOpen, vrMenuHand, selectedObject } from '../../stores/sceneStore'
-	import { vrHovered, vrPropsGroup, vrPropsCursor, PROPS_ROWS, controllerIndexFor, lodReadout } from '$lib/vrControls'
-	import { applyWindowPose } from '$lib/vrWindowPoses'
+	import { vrHovered, vrPropsGroup, vrPropsCursor, PROPS_ROWS, controllerIndexFor, lodReadout } from '$lib/vr/vrControls'
+	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
 	import { vrPropsRows } from '$lib/vr/panels'
 	import { waterRowsFor, waterRowLabel, waterRowValue, waterRowIsButton } from '$lib/water/waterVR.js'
-	import { menuPoseFromController } from '$lib/vrRadialMenu'
+	import { menuPoseFromController } from '$lib/vr/vrRadialMenu'
 
 	// VR properties panel (112, quiz: core editable set): name + transform
 	// nudges + opacity + color + visibility/duplicate/delete for the current
@@ -127,7 +127,7 @@
 		<!-- backdrop -->
 		<T.Mesh position={[0, 0, -0.004]}>
 			<T.PlaneGeometry args={[WIDTH + 0.02, panelH + 0.02]} />
-			<T.MeshBasicMaterial color="#11151c" transparent opacity={0.9} side={THREE.DoubleSide} />
+			<T.MeshBasicMaterial color="#11151c" transparent forceSinglePass opacity={0.9} side={THREE.DoubleSide} />
 		</T.Mesh>
 		<!-- title + close -->
 		<Text
@@ -154,7 +154,7 @@
 				<T.PlaneGeometry args={[WIDTH, ROW_H - 0.003]} />
 				<T.MeshBasicMaterial
 					color={['color', 'visible', 'duplicate', 'delete'].includes(row) && $vrHovered === 'props:' + row ? '#5a2a12' : rowBg(i)}
-					transparent
+					transparent forceSinglePass
 					opacity={0.92}
 					side={THREE.DoubleSide}
 				/>
@@ -176,7 +176,7 @@
 				<!-- 36-water: a press row (Make it water / Remove water) -->
 				<T.Mesh name={`vrprops-${row}:1`} position={[0, rowY(i), 0.0005]}>
 					<T.PlaneGeometry args={[WIDTH - 0.01, ROW_H - 0.006]} />
-					<T.MeshBasicMaterial color={$vrHovered === `props:${row}:1` ? '#5a2a12' : rowBg(i)} transparent opacity={0.92} side={THREE.DoubleSide} />
+					<T.MeshBasicMaterial color={$vrHovered === `props:${row}:1` ? '#5a2a12' : rowBg(i)} transparent forceSinglePass opacity={0.92} side={THREE.DoubleSide} />
 				</T.Mesh>
 				<Text text={waterRowLabel(row)} color={row === 'water:remove' ? '#e8a0a0' : '#9fd8ff'} fontSize={0.009} anchorX="left" anchorY="middle"
 					position={[-WIDTH / 2 + 0.008, rowY(i), 0.002]} />

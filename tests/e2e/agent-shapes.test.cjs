@@ -5,17 +5,15 @@
 //   2  create_shapes: three shapes in one call — uuids in order, a mesh coloured per vertex, one with a material
 //      per face; ONE A8 line, and its Undo takes all three back on the host
 //   3  list_scene: the mesh's local pose and its mesh {vertexCount, faceCount, bounds}
-//   4  create_pivot local (in the group's space)
+//   4  set_pivot local (in the group's space)
 //   5  create_objects from: copies in a row; lookAt; castShadow off reaches the host
 //   6  status carries sceneBudget; set_material names the presets
 // Run: e2e-slot --dev <tree> 5968 -- node tests/e2e/agent-shapes.test.cjs
 const path = require('path');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
 const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 
 const read = (page, expr) =>
@@ -51,23 +49,6 @@ const onHost = (page, uuid) =>
 		};
 	}, uuid);
 
-async function startBridge(args, onChanged) {
-	const { Client } = await sdk('client/index.js');
-	const { StdioClientTransport } = await sdk('client/stdio.js');
-	const { ToolListChangedNotificationSchema } = await sdk('types.js');
-	const transport = new StdioClientTransport({
-		command: process.execPath,
-		args: [path.join(agentDir, 'src/cli.js'), 'mcp', ...args, '--verbose'],
-		env: { ...process.env },
-		stderr: 'pipe'
-	});
-	const client = new Client({ name: 'claude-code', version: 'e2e' });
-	client.setNotificationHandler(ToolListChangedNotificationSchema, () => onChanged && onChanged());
-	await client.connect(transport);
-	return { client, transport };
-}
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 const short = (v) => JSON.stringify(v ?? null).slice(0, 240);
 const near = (a, b, eps = 0.01) => Array.isArray(a) && a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < eps);
 
@@ -76,7 +57,6 @@ setTimeout(() => {
 	console.error('SCRIPT FAILED: agent-shapes passed its ' + CAP_MS / 60000 + ' min cap');
 	process.exit(2);
 }, CAP_MS).unref();
-const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms).unref())]);
 
 const CUBE = {
 	vertices: [[-0.2, 0, -0.2], [0.2, 0, -0.2], [0.2, 0.4, -0.2], [-0.2, 0.4, -0.2], [-0.2, 0, 0.2], [0.2, 0, 0.2], [0.2, 0.4, 0.2], [-0.2, 0.4, 0.2]],
@@ -147,10 +127,10 @@ h.run(async () => {
 		h.check(row && near(row.position, [1, 0, 0]) && row.parentUuid === foxId, '3. list_scene: Tail at local [1, 0, 0] in Fox: ' + short(row?.position));
 		h.check(row?.mesh?.vertexCount === 36 && row.mesh.faceCount === 12 && near(row.mesh.bounds.local[1], [0.2, 0.4, 0.2]) && near(row.mesh.bounds.world[0], [-0.1, 0, 0.7]), '3. list_scene: mesh {vertexCount 36, faceCount 12, bounds local + world}: ' + short(row?.mesh));
 
-		console.log('\n=== 4. create_pivot local ===');
+		console.log('\n=== 4. set_pivot local ===');
 		json(await call(B.client, 'update_objects', { updates: [{ uuid: foxId, rotation: [0, -1.5708, 0] }] }));
-		const piv = json(await call(B.client, 'create_pivot', { objects: [tailId], local: [0.8, 0, 0], name: 'TailRoot' }));
-		h.check(!!piv.groupUuid && near(piv.local, [0.8, 0, 0]) && near(piv.at, [-0.9, 0, 1.7]), '4. create_pivot local [0.8, 0, 0] in Fox = world [-0.9, 0, 1.7]: ' + short(piv));
+		const piv = json(await call(B.client, 'set_pivot', { objects: [tailId], local: [0.8, 0, 0], name: 'TailRoot' }));
+		h.check(!!piv.groupUuid && near(piv.local, [0.8, 0, 0]) && near(piv.at, [-0.9, 0, 1.7]), '4. set_pivot local [0.8, 0, 0] in Fox = world [-0.9, 0, 1.7]: ' + short(piv));
 		await h.eventually(() => onHost(A.page, tailId), (o) => o?.parent === piv.groupUuid && near(o.world, [-0.9, 0, 1.9]), '4. the host: Tail inside TailRoot, where it was', 20000);
 
 		console.log('\n=== 5. copies, lookAt, shadows ===');

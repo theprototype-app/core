@@ -1,6 +1,7 @@
 import { writable, get } from 'svelte/store';
 import { safeStorage, storageIsolated } from './safeStorage';
 import { exportMode } from './export/exportBoot.js';
+import { playEntry } from './play/playEntry.js';
 
 /**
  * Open-core extension points (roadmap #13 batch M1). These seams are INERT in the
@@ -28,10 +29,13 @@ const ALWAYS_ALLOWED = new Set([
 	'ratelimited', // 71 TR7: "some of yours were dropped" — a notice, no content; a viewer can still be the one saying it
 	// late-joiner full-state REQUESTS (answering them is how a peer ever syncs)
 	'getobjects',
+	'getmissed', // the same ask, for what one other person made while we were joining
+	// the `getstate` feature: one ask that stands for the requests below. On the floor because it only asks; each
+	// kind is then checked on its own (peerHandler APPLY.getstate), and every reply stays gateable
+	'getstate',
 	'getnodes',
 	'getannotations',
 	'getmodulestate',
-	'getnodedefs',
 	'getjoints',
 	'getchat', // 37 R15: the chat-history REQUEST (its reply stays gateable, the getnodes rule)
 	// 60 Q2: "I opened the fast movement channel on this connection" — transport, no content. A
@@ -46,6 +50,10 @@ const ALWAYS_ALLOWED = new Set([
 	// everything), i.e. it would relax the gate by tightening one message. It is presence
 	// besides, which is this floor's own family.
 	'atscene',
+	// 77 C3: live-subtitle consent ("caption my voice") is presence about the SENDER, like atscene;
+	// a plugin that gated it for a viewer would silently never caption that viewer. Lines ride it too
+	// and every receiver re-checks them (consenting speaker + the elected transcriber or the speaker).
+	'livecap',
 	// 25-E: the session clock's round trip. Protocol, not content — a plugin that gated it
 	// for a viewer would leave that viewer stamping on its own machine's clock, so every
 	// latest-wins write it made would sort wrongly against the room's.
@@ -127,7 +135,9 @@ let capabilityProvider = null;
 export function cloudPluginExpected() {
 	// 61 G3: a "Test with players" bot never loads the hosted tier (it would sign in as the host's account)
 	if (exportMode || storageIsolated) return false;
-	return !!(import.meta.env?.VITE_CLOUD_PLUGIN || safeStorage.getItem('cloudPluginUrl'));
+	if (import.meta.env?.VITE_CLOUD_PLUGIN || safeStorage.getItem('cloudPluginUrl')) return true;
+	// the play entry may name its own build (cloudPlugin.pluginUrl): that alone is a plugin to wait for
+	return !!(playEntry && (import.meta.env?.VITE_CLOUD_PLAY_PLUGIN || safeStorage.getItem('cloudPlayPluginUrl')));
 }
 
 let rolesSettled = false;
@@ -136,6 +146,21 @@ let rolesSettled = false;
 export function rolesPending() {
 	return !rolesSettled && cloudPluginExpected();
 }
+
+/** who waits for the plugin to speak (whenRolesSettled) @type {(() => void)[]} */
+let settleWaiters = [];
+
+/** Resolves once the plugin has spoken: at once when it already has, or when none is to come. @returns {Promise<void>} */
+export function whenRolesSettled() {
+	return rolesPending() ? new Promise((resolve) => settleWaiters.push(resolve)) : Promise.resolve();
+}
+
+/** tests only */
+export const rolesDebug = {
+	reset() {
+		rolesSettled = false;
+	}
+};
 
 /** @param {string} msgType @returns {boolean} on the floor: applied whatever anybody's role is */
 export function isFloorMessage(msgType) {
@@ -186,6 +211,9 @@ export function holdUntilRoles(peerId, data, run) {
 export function settleRoles() {
 	if (rolesSettled) return;
 	rolesSettled = true;
+	const waiters = settleWaiters;
+	settleWaiters = [];
+	for (const resolve of waiters) resolve();
 	const due = held;
 	held = [];
 	heldBy.clear();
@@ -516,6 +544,66 @@ export function setCommunityProvider(provider) {
 	communityProvider.set(
 		provider && typeof provider === 'object' && typeof provider.list === 'function' ? provider : null
 	);
+}
+
+/**
+ * LIB-04: "My nodes", a person's own node({...}) modules kept in their account. Set by the cloud plugin while someone
+ * is signed in (cloudApi.setMyNodesProvider); NULL is the OSS state and a signed-out tab (the palette then has no My
+ * nodes and the agent is told nobody is signed in). Core never learns where the rows live.
+ *
+ * Shape (core reads defensively, and re-checks every row: a row's text is parsed and hashed here, never trusted):
+ *   { list() -> Promise<{ lib: string, version: string, code: string }[]>   // the account's rows, every version or the newest
+ *     save(row: { lib, version, name, code, hash }) -> Promise<{ ok: true } | { ok: false, error: string }>
+ *                                                                          // one NEW version; never overwrites a saved one
+ *     remove?(lib: string) -> Promise<void> }                              // the person's own Delete (never the AI)
+ * @type {import('svelte/store').Writable<any>} */
+export const myNodesProvider = writable(null);
+
+/** Plugin seam for the above. Anything without `list` and `save` reads as null. @param {any} provider */
+export function setMyNodesProvider(provider) {
+	myNodesProvider.set(
+		provider && typeof provider === 'object' && typeof provider.list === 'function' && typeof provider.save === 'function' ? provider : null
+	);
+}
+
+/**
+ * 116: THE COMMUNITY LIBRARY (kits: a node, a system, a scene), as a provider the cloud plugin installs
+ * (cloudApi.setLibraryProvider). NULL is the OSS state: core alone has no library, so no kind chips, no palette
+ * group and no listing view show. Core never learns where the rows live, and it trusts nothing a row says: every
+ * field is shown as text, picture addresses must be https, and kit bytes are checked against the version's digest
+ * by the install path before anything is written (OPEN-CORE.md has the row shapes).
+ *
+ * Shape:
+ *   { search({q, kind, sort, page}) -> Promise<{ items: row[], more?: boolean }>   // kind: 'node' | 'system' | 'scene'
+ *     get(itemId) -> Promise<listing | null>
+ *     versions(itemId) -> Promise<version[]>                  // newest first
+ *     fetchBundle(versionId) -> Promise<Uint8Array>           // the .tpkit bytes; only the install path calls it
+ *     publish?(draft), report?(itemId, reason, text), mine?(), canPublish?(),
+ *     denylist?() -> Promise<{digests: string[], pieces: string[]}> }   // read at scene open, join and on play pages
+ * @type {import('svelte/store').Writable<any>} */
+export const libraryProvider = writable(null);
+
+/** Plugin seam for the above. Anything without `search`, `get`, `versions` and `fetchBundle` reads as null: a
+ * half-built provider must not put an empty library in the app. @param {any} provider */
+export function setLibraryProvider(provider) {
+	const ok = provider && typeof provider === 'object' && ['search', 'get', 'versions', 'fetchBundle'].every((k) => typeof provider[k] === 'function');
+	libraryProvider.set(ok ? provider : null);
+}
+
+/**
+ * Plan 116: the install path's own entry for a proposal (communityInstall.js registers it when it loads). It takes
+ * ids only, shows the person's install card and resolves with what THEY pressed. NULL = this build has no install
+ * path, and a proposal is refused. `refused` is a CODE (mismatch, removed, newer, modules, full), never words: no text
+ * of a kit comes back through this seam.
+ * @typedef {(p: {item: string, version: string, by: string}) => Promise<'added' | 'declined' | 'busy' | {refused: string}>} KitProposer */
+/** @type {KitProposer | null} */
+let kitProposer = null;
+/** @param {KitProposer | null} fn */
+export function setKitProposer(fn) {
+	kitProposer = typeof fn === 'function' ? fn : null;
+}
+export function getKitProposer() {
+	return kitProposer;
 }
 
 /**

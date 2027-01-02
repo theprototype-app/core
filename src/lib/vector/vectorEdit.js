@@ -14,6 +14,7 @@
 // previews by swapping the local geometry only and commits on release, so the recorded `before`
 // is the record as it was when the drag began. Peers are told with the usual lock/unlock pair.
 import * as THREE from 'three';
+import { isAgentPinned } from '../agentLocks.js'; // 113-consent row 6
 import { writable, get } from 'svelte/store';
 import { objectsGroup, globalScene, globalCamera, globalRenderer, TControls, sceneRevision, selectedObjects } from '../../stores/sceneStore';
 import { peers, showToast } from '../../stores/appStore';
@@ -146,7 +147,7 @@ export function exitVectorEdit() {
 	}
 	/** @type {any} */
 	const peer = get(peers);
-	if (peer) peer.send({ type: 'unlock', uuid, peerId: peer.peer.id });
+	if (peer && !isAgentPinned(uuid)) peer.send({ type: 'unlock', uuid }); // 113-consent row 6: an agent's lock stays
 	edited = null;
 	working = [];
 	setPicks([]);
@@ -454,7 +455,7 @@ export function deletePickedPoint() {
 		next[si] = cur;
 	}
 	if (dropSubs.length >= next.length) {
-		showToast('A path needs at least two points — delete the shape instead');
+		showToast('A path needs at least two points. Delete the shape instead');
 		return false;
 	}
 	working = next.filter((_, si) => !dropSubs.includes(si));

@@ -32,6 +32,10 @@
 	import { softPeerCap, HARD_PEER_CAP, SOFT_PEER_CAP_DEFAULT, sessionHost } from '$lib/connectionState';
 	// 80a K15: the room's lock mode, the host's to set (an admin's too under a roles plugin)
 	import { lockMode, setLockMode, maySetLockMode } from '$lib/lockMode';
+	// the room's "Files added to a scene:", the host's to set like the lock mode
+	import { sceneFilesScope, setSceneFilesScope } from '$lib/sceneFilesScope';
+	// this device's "My files in a scene:" (hosting people you do not know)
+	import { sceneRefs, setSceneRefs } from '$lib/sceneRefTrust';
 	import { rolesInfo } from '$lib/cloudHooks';
 	import { nameOf } from '$lib/lockHeld';
 	import { agentsAsGuests } from '$lib/inviteStore'; // 55 A4
@@ -54,7 +58,7 @@
 		applyingServer = true;
 		const ok = await p.switchServer(null);
 		applyingServer = false;
-		if (ok) showToast('Connected to ' + ($peerServerStatus?.label ?? 'the peer server') + ' — your session id is unchanged.');
+		if (ok) showToast('Connected to ' + ($peerServerStatus?.label ?? 'the peer server') + '. Your session id is unchanged.');
 	}
 	/** @param {any} v */
 	function setPeerMode(v) {
@@ -70,6 +74,14 @@
 	const LOCK_MODE_OPTIONS = [
 		{ value: 'select', label: 'While selected', title: 'Lock while selected (default)' },
 		{ value: 'edit', label: 'Only while editing', title: 'Lock only while editing: free 3 seconds after the last change' }
+	];
+	const SCENE_FILES_OPTIONS = [
+		{ value: 'session', label: 'Whole session', title: 'Everyone in the session can get them (default)' },
+		{ value: 'scene', label: 'Only people in that scene', title: 'Only people standing in that scene get them' }
+	];
+	const SCENE_REFS_OPTIONS = [
+		{ value: 'any', label: 'Any the scene uses', title: 'A file of yours goes to the session when the scene uses it, whoever added it (default)' },
+		{ value: 'mine', label: 'Only ones I added or shared', title: 'For a file an Editor made the scene use, you are asked first' }
 	];
 	const canSetLocks = $derived.by(() => {
 		void $sessionHost;
@@ -147,6 +159,25 @@
 					}}
 				/>
 			</SettingRow>
+			<SettingRow
+				id="row-scene-files"
+				label="Files added to a scene:"
+				description={(canSetLocks ? '' : 'The host sets this' + ($sessionHost ? ' (' + nameOf($sessionHost) + ')' : '') + '. ') +
+					'Textures, sounds and other files a scene uses. Whole session: anyone in the session can get them. Only people in that scene: people in other scenes do not get them. Files you share in the Explorer reach the whole session either way.'}
+				keywords="share files scene room assets"
+				wide
+			>
+				<Segmented
+					id="scene-files"
+					label="Files added to a scene:"
+					options={SCENE_FILES_OPTIONS}
+					value={$sceneFilesScope.scope}
+					disabled={!canSetLocks}
+					onchange={(v) => {
+						if (!setSceneFilesScope(v === 'scene' ? 'scene' : 'session')) showToast('Only the host can change where scene files go');
+					}}
+				/>
+			</SettingRow>
 		</Section>
 		<Section variant="card" label="Session" badge="This device">
 			<SettingRow id="row-session-size" label="Session size" description={'How many people you expect. Past this an approval warns; the hard limit is ' + HARD_PEER_CAP + '.'}>
@@ -171,6 +202,15 @@
 			<!-- 71 AS3: this session only — every automatic join (invite links too) becomes the approval card -->
 			<SettingRow id="row-require-approval" label="Require approval to join" description="This session: nobody joins by themselves, not even with an invite link. Each person waits for your approval. Off again when you leave." keywords="block guest invite approve">
 				<Toggle id="require-approval" label="Require approval to join" checked={$requireApproval} onchange={(on) => setRequireApproval(on, { quiet: true })} />
+			</SettingRow>
+			<SettingRow
+				id="row-scene-refs"
+				label="My files in a scene:"
+				description="Which of your files people in the session get because the open scene uses them. Any the scene uses: an Editor can make the scene use any file of yours. Only ones I added or shared: files in the scene before guests joined and files you share are sent, and you are asked about any other. Use it when you host people you do not know."
+				keywords="editor strangers class public private files reference host"
+				wide
+			>
+				<Segmented id="scene-refs" label="My files in a scene:" options={SCENE_REFS_OPTIONS} value={$sceneRefs} onchange={(v) => setSceneRefs(v)} />
 			</SettingRow>
 			<!-- 55 A4: an AI agent's dial gets the approval card even where guests join automatically -->
 			<SettingRow id="row-agents-as-guests" label="Let AI agents join as guests" description="Off: an AI agent asks first even when your room lets guests join automatically. An invite link always lets it in.">

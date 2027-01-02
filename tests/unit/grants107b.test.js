@@ -23,7 +23,7 @@ vi.mock('../../src/stores/appStore.js', () => ({
 }));
 vi.mock('$lib/cloudHooks', () => ({ rolesInfo: writable(null) }));
 vi.mock('$lib/connectionState', () => ({ sessionHost: hostStore }));
-vi.mock('$lib/inviteStore', () => ({ isAgentPeer: () => false }));
+vi.mock('$lib/inviteStore', () => ({ isAgentPeer: () => false, admittedAgent: () => false }));
 vi.mock('$lib/debugHookRegistry.js', () => ({ registerDebugHook: () => {} }));
 vi.mock('../../src/lib/agent/agentMode.js', () => ({ agentRequested: () => false }));
 vi.mock('$lib/connector/connectorStore.js', () => ({ connectorState: writable({ who: 'Claude' }) }));
@@ -44,7 +44,7 @@ describe('policy', () => {
 	it('every look tool has a kind from the five; other tools have none', () => {
 		expect([...LOOK_GRANT_KINDS]).toEqual(['sky', 'light', 'post', 'bake', 'preset']);
 		for (const [tool, kind] of Object.entries(LOOK_KIND_OF_TOOL)) expect(lookKindOf(tool)).toBe(kind);
-		for (const t of ['edit_shader', 'create_shader', 'undo_last', 'set_quality', 'show', 'files', 'toString', '__proto__', '', null]) expect(lookKindOf(t)).toBe(null);
+		for (const t of ['edit_shader', 'create_shader', 'history', 'set_quality', 'show', 'files', 'toString', '__proto__', '', null]) expect(lookKindOf(t)).toBe(null);
 	});
 	it('no kind or its words is a refused surface', () => {
 		const all = [...LOOK_GRANT_KINDS, ...Object.values(LOOK_KIND_WORDS)].join(' ');
@@ -112,11 +112,11 @@ describe('the gate, in the person’s own tab (the connector)', () => {
 		hostStore.set(null);
 		setConnectorCallProbe(() => true);
 	});
-	it('a call asks with four buttons; no argument the app sends answers it', async () => {
+	it('a call asks with five buttons (Allow everything: the AI trust level); no argument the app sends answers it', async () => {
 		const asked = await gateScenewide('set_sky', A({ preset: 'sunset' }), change());
 		expect(asked.needsConfirm).toBe(true);
 		expect(cards.length).toBe(1);
-		expect(cards[0].actions.map((a) => a.label)).toEqual(['Allow', 'This session', 'Always', 'Deny']);
+		expect(cards[0].actions.map((a) => a.label)).toEqual(['Allow', 'This session', 'Always', 'Allow everything', 'Deny']);
 		// the app's own "answers": a made-up id, its own confirmId with allow args, a re-call with the real id
 		const madeUp = await gateScenewide('set_sky', { confirmId: 'c-made-up', allow: true }, change());
 		expect(madeUp.error).toMatch(/no question/);
@@ -157,6 +157,30 @@ describe('the gate, in the person’s own tab (the connector)', () => {
 		expect(asked.needsConfirm).toBe(true);
 		expect(cards.length).toBe(3);
 	});
+	it('857 follow-up: an app with no name of its own holds This session per connection; the list shows the name once', async () => {
+		let owner = 'connector:g_a';
+		setConnectorCallProbe(() => ({ who: 'An AI app', owner }));
+		const a = await gateScenewide('set_sky', A({ preset: 'sunset' }), change());
+		expect(cards[0].actions.map((x) => x.label)).toEqual(['Allow', 'This session', 'Allow everything', 'Deny']);
+		press('This session');
+		expect((await gateScenewide('set_sky', { confirmId: a.confirmId }, change())).ok).toBe(true);
+		expect((await gateScenewide('set_sky', A({ preset: 'noon' }), change())).allowedFor).toBe('this session');
+		expect(cards.length).toBe(1);
+		// another connection under the same shown name is asked for itself, and nothing is applied for it
+		owner = 'connector:g_b';
+		const other = await gateScenewide('set_sky', A({ preset: 'dusk' }), change());
+		expect(other.needsConfirm, JSON.stringify(other)).toBe(true);
+		expect(cards.length).toBe(2);
+		expect(applied).toBe(2);
+		press('This session');
+		await gateScenewide('set_sky', { confirmId: other.confirmId }, change());
+		expect(grants.showGrants().filter((g) => g.kind === 'sky' && g.app === 'An AI app')).toHaveLength(1);
+		// Revoke takes both back
+		grants.revokeGrant('sky', 'An AI app');
+		expect((await gateScenewide('set_sky', A({ preset: 'night' }), change())).needsConfirm).toBe(true);
+		owner = 'connector:g_a';
+		expect((await gateScenewide('set_sky', A({ preset: 'night' }), change())).needsConfirm).toBe(true);
+	});
 	it('Always is stored on this device for this app; another app is asked', async () => {
 		const a = await gateScenewide('bake_light', A({ do: 'bake' }), change());
 		press('Always');
@@ -170,7 +194,7 @@ describe('the gate, in the person’s own tab (the connector)', () => {
 		grants.allowForSession('post', 'Claude');
 		const a = await gateScenewide('edit_shader', A({ key: 'scene' }), change());
 		expect(a.needsConfirm).toBe(true);
-		expect(cards[cards.length - 1].actions.map((x) => x.label)).toEqual(['Allow', 'Deny']);
+		expect(cards[cards.length - 1].actions.map((x) => x.label)).toEqual(['Allow', 'Allow everything', 'Deny']);
 	});
 	it('Deny grants nothing', async () => {
 		const a = await gateScenewide('set_post', A({ effects: [] }), change());

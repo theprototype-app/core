@@ -8,15 +8,15 @@
 const h = require('./helpers.cjs');
 
 const N6 = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.6, hasTouch: true, isMobile: true, userAgent: h.N6_UA };
-const undoDepth = (page) => page.evaluate(() => new Promise((r) => window.__stores.history.undoStack.subscribe((s) => r(s.length))()));
-const pen = (page) => page.evaluate(() => window.__stores.vectorTool.vectorToolDebug().pen ?? []);
-const camPos = (page) => page.evaluate(() => new Promise((r) => window.__stores.globalCamera.subscribe((c) => r(c.position.toArray()))()));
+const undoDepth = (page) => page.evaluate(() => new Promise((r) => window.__tp.test.v1.history.undoStack.subscribe((s) => r(s.length))()));
+const pen = (page) => page.evaluate(() => window.__tp.test.v1.vectorTool.vectorToolDebug().pen ?? []);
+const camPos = (page) => page.evaluate(() => new Promise((r) => window.__tp.test.v1.globalCamera.subscribe((c) => r(c.position.toArray()))()));
 const moved = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const vectorParams = (page) =>
 	page.evaluate(
 		() =>
 			new Promise((r) =>
-				window.__stores.objectsGroup.subscribe((g) => {
+				window.__tp.test.v1.objectsGroup.subscribe((g) => {
 					const out = {};
 					g.traverse((o) => {
 						if (o.userData?.geometryParams?.gtype === 'Vector') out[o.uuid] = JSON.parse(JSON.stringify(o.userData.geometryParams.params));
@@ -73,8 +73,8 @@ h.run(async () => {
 		await settle();
 	};
 
-	await A.page.evaluate(() => window.__stores.vectorTool.armVectorTool('pen'));
-	h.check(await A.page.evaluate(() => window.__stores.vectorTool.vectorToolDebug().armed), 'the pen is armed on the phone page');
+	await A.page.evaluate(() => window.__tp.test.v1.vectorTool.armVectorTool('pen'));
+	h.check(await A.page.evaluate(() => window.__tp.test.v1.vectorTool.vectorToolDebug().armed), 'the pen is armed on the phone page');
 
 	// ---- 1 tap = corner, drag = smooth -------------------------------------------------------------
 	const w = [[-0.8, 0, 0.4], [0, 0, -0.4], [0.8, 0, 0.4]];
@@ -110,7 +110,7 @@ h.run(async () => {
 	const depth = await undoDepth(A.page);
 	// the first point where it really is on screen now: the pinch zoomed in and may have pushed it off the
 	// edge, so a two-finger pan brings it back (and, again, places nothing)
-	const firstOnScreen = async () => (await A.page.evaluate(() => window.__stores.vectorTool.vectorToolDebug().screen))?.[0];
+	const firstOnScreen = async () => (await A.page.evaluate(() => window.__tp.test.v1.vectorTool.vectorToolDebug().screen))?.[0];
 	const inside = (q) => !!q && q[0] > 60 && q[0] < 352 && q[1] > 160 && q[1] < 760;
 	let fs = await firstOnScreen();
 	for (let i = 0; i < 3 && fs && !inside(fs); i++) {
@@ -136,21 +136,21 @@ h.run(async () => {
 	}
 	const made = Object.keys(now).find((u) => !before.includes(u));
 	if (!made)
-		console.log('  close diag: ' + JSON.stringify({ tap: [fs[0] + 6, fs[1] - 5], tool: await A.page.evaluate(() => { const d = window.__stores.vectorTool.vectorToolDebug(); return { armed: d.armed, points: d.pen?.length ?? null, screen: d.screen }; }), events: await A.page.evaluate(() => window.__tapLog) }));
+		console.log('  close diag: ' + JSON.stringify({ tap: [fs[0] + 6, fs[1] - 5], tool: await A.page.evaluate(() => { const d = window.__tp.test.v1.vectorTool.vectorToolDebug(); return { armed: d.armed, points: d.pen?.length ?? null, screen: d.screen }; }), events: await A.page.evaluate(() => window.__tapLog) }));
 	h.check(!!made && now[made].paths[0].closed && now[made].paths[0].nodes.length === 3, 'a tap on the first point closes the path into a shape');
 	h.check((await undoDepth(A.page)) === depth + 1, 'the finished path is ONE create entry');
 	await h.eventually(() => vectorParams(B.page), (m) => m[made]?.paths?.[0]?.closed === true, 'B sees the finger-drawn shape');
-	await A.page.evaluate(() => window.__stores.vectorTool.disarmVectorTool());
+	await A.page.evaluate(() => window.__tp.test.v1.vectorTool.disarmVectorTool());
 
 	// ---- 4 Edit points by finger --------------------------------------------------------------------
-	await A.page.evaluate((u) => window.__stores.vectorEdit.enterVectorEdit(u), made);
+	await A.page.evaluate((u) => window.__tp.test.v1.vectorEdit.enterVectorEdit(u), made);
 	await A.page.waitForTimeout(400);
-	let d = await A.page.evaluate(() => window.__stores.vectorEdit.vectorEditDebug());
+	let d = await A.page.evaluate(() => window.__tp.test.v1.vectorEdit.vectorEditDebug());
 	const a0 = d.paths[0].nodes[0];
 	const at = d.screen[0][0];
 	const editDepth = await undoDepth(A.page);
 	await finger({ x: at[0] + 8, y: at[1] + 6 }, { x: at[0] + 70, y: at[1] - 40 }); // 22 px finger reach: 10 px off still picks
-	d = await A.page.evaluate(() => window.__stores.vectorEdit.vectorEditDebug());
+	d = await A.page.evaluate(() => window.__tp.test.v1.vectorEdit.vectorEditDebug());
 	h.check(Math.hypot(d.paths[0].nodes[0].x - a0.x, d.paths[0].nodes[0].y - a0.y) > 0.05, 'a finger drag moves the anchor it lands near');
 	h.check((await undoDepth(A.page)) === editDepth + 1, '...one undo entry');
 	await h.eventually(() => vectorParams(B.page), (m) => Math.abs(m[made].paths[0].nodes[0].x - d.paths[0].nodes[0].x) < 1e-6, 'B sees the moved anchor');

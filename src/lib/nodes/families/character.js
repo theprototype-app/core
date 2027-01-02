@@ -3,8 +3,13 @@
 // used to live elsewhere: `sockets` (flowSockets OUTPUT / INPUT / OUTPUT_HANDLES), `card` (the
 // Nodes.svelte component key) and `eval` (evalNodeBody's case; runtime helpers come in as `rt`).
 // A LEAF: nothing here imports the runtime. Adding a node = one entry in this file.
+// NODE-01 part A: the three ACTION nodes carry `trigger.act`, updateCharNodes' per-type bodies moved verbatim
+// (registry.ActLocals: resolved data, `fired(handle)`, clock, ctx). The Character Controller stays a declaration
+// the runtime reads (it is not triggered and acts on no object).
 
 import { PLAY_VIEWS, PLAY_VIEW_DEFAULTS } from '../../playViewSettings.js'; // 92-input GC4 (a leaf)
+import { KART_DEFAULTS } from '../../kartDrive.js'; // a leaf
+import { FLIGHT_DEFAULTS, FLIGHT_STYLE_NAMES } from '../../flight/flightSettings.js'; // a leaf
 /** the rows every non-first view shows */
 const TSZ = { camera: ['third', 'side', 'top'] };
 
@@ -20,14 +25,27 @@ export default {
 			type: 'charcontroller',
 			label: 'Character Controller',
 			defaults: { mode: 'fly', speed: 0.1, jumpHeight: 1.2, eyeHeight: 1.7, gravity: true, camera: 'first' },
-			// `inputs: []` is not an oversight: an EMPTY list still opts this card into
+			// an `inputs` list (even an empty one) opts this card into
 			// the B6 labelled-row socket layout, so each range param owns the handle in
 			// its own row. With `inputs` absent the sockets are placed by pixel offset
 			// instead, which drifts away from its labels the moment a select or a
 			// toggle sits between two ranges — and this card has both.
-			inputs: [],
+			inputs: ['target'],
+			inputLabels: { target: 'glide: the player looks like' },
 			params: [
-				{ key: 'mode', kind: 'select', options: ['fly', 'walk'] },
+				{ key: 'mode', kind: 'select', options: ['fly', 'walk', 'drive', 'glide'], doc: 'drive = a kart: forward / back is gas and brake, left / right steers, it follows the ground like a walker; glide = a bird: height is speed' },
+				// drive only, metres per second: the kart's own speed (the walk speed row is not used while driving)
+				{ key: 'topSpeed', kind: 'range', min: 1, max: 60, step: 1, showIf: { mode: ['drive'] } },
+				{ key: 'accel', kind: 'range', min: 1, max: 60, step: 1, showIf: { mode: ['drive'] } },
+				{ key: 'turnRate', kind: 'range', min: 0.3, max: 6, step: 0.1, showIf: { mode: ['drive', 'glide'] } },
+				// glide only: how it flies, its own speed (m/s), the steering help, the tricks
+				{ key: 'style', kind: 'select', options: [...FLIGHT_STYLE_NAMES], showIf: { mode: ['glide'] } },
+				{ key: 'cruise', kind: 'range', min: 8, max: 60, step: 1, showIf: { mode: ['glide'] } },
+				{ key: 'help', kind: 'toggle', showIf: { mode: ['glide'] } },
+				{ key: 'tricks', kind: 'toggle', showIf: { mode: ['glide'] } },
+				{ key: 'lean', kind: 'range', min: 0, max: 1, step: 0.02, showIf: { mode: ['glide'] }, doc: 'how much of the bird\'s lean the camera takes in a turn' },
+				{ key: 'widen', kind: 'range', min: 0, max: 30, step: 1, showIf: { mode: ['glide'] }, doc: 'degrees the view widens at top speed' },
+				{ key: 'calm', kind: 'toggle', showIf: { mode: ['glide'] }, doc: 'calm camera: no lean, no widening, no shake' },
 				// per-FRAME units: this IS PointerLockControls' own moveSpeed, the number
 				// the scroll wheel has always adjusted, and 0.1 is what parity pins it to
 				{ key: 'speed', kind: 'range', min: 0.01, max: 1, step: 0.01 },
@@ -49,12 +67,14 @@ export default {
 				{ key: 'collide', kind: 'toggle', showIf: { camera: ['third'] } }
 			],
 			// 92-input GC4: the number an unset view row shows IS the one in force (playViewSettings)
-			defaultsBy: { camera: PLAY_VIEW_DEFAULTS },
+			defaultsBy: { camera: PLAY_VIEW_DEFAULTS, mode: { drive: { ...KART_DEFAULTS }, glide: { ...FLIGHT_DEFAULTS } } },
 			// 21-E6 the character controller. `target` is the alternative to wiring the node
 			// into an Object Selector (velocity's precedent), and every range param keeps the
 			// numeric fallback, so only the EVENT and OBJECT handles need declaring here — an
 			// undeclared handle types as 'number', which would refuse an Object Selector.
-			sockets: { out: 'effect', in: { speed: 'number' } },
+			// glide: the object the player looks like (its clips Glide / Beat / Dive / Fold / Flare follow the flight)
+			sockets: { out: 'effect', in: { speed: 'number', target: 'object' } },
+			flags: ['directTarget'],
 			// 21-E6: the character controller. All spec-driven except Move Input, which is
 			// the only one with several OUTPUTS and so needs its own labelled rows.
 			card: 'AnimationNode'
@@ -82,6 +102,16 @@ export default {
 				return { __handles: { x, y } };
 			}
 		},
+		// the gliding player's own numbers (Character Controller mode glide), for meters. LOCAL, as Move Input
+		{
+			type: 'readflight', label: 'Read Flight', defaults: {},
+			sockets: { out: 'number', outHandles: { strength: 'number', flow: 'number', height: 'number' } },
+			card: 'AnimationNode',
+			eval(_node, _x, rt) {
+				const f = rt.flightNow();
+				return { __default: f?.speed ?? 0, __handles: { strength: f?.strength ?? 0, flow: f?.flow ?? 0, height: f?.at[1] ?? 0 } };
+			}
+		},
 		// possess.js as a node pair on one card. `release` is its own event input
 		// rather than a second node, because a release with no matching possession is
 		// harmless and one card keeps the pairing visible.
@@ -105,7 +135,24 @@ export default {
 				{ key: 'jumpHeight', kind: 'range', min: 0, max: 5, step: 0.1 }
 			],
 			sockets: { out: 'effect', in: { trigger: 'event', release: 'event', target: 'object' } },
-			card: 'AnimationNode'
+			card: 'AnimationNode',
+			trigger: {
+				act(node, { data: d, fired }, rt) {
+					const uuid = rt.charTargetOf(node, d);
+					// release FIRST: a graph that pulses both in one frame means "hand it back",
+					// and possess() itself releases any current ride before taking a new one
+					if (fired('release')) rt.possessRef?.release?.();
+					if (fired('trigger') && uuid)
+						rt.possessRef?.possess?.(uuid, {
+							camera: ['chase', 'orbit', 'first', 'none'].includes(d.camera) ? d.camera : 'chase',
+							speed: rt.num(d.speed ?? 4),
+							turnSpeed: rt.num(d.turnSpeed ?? 2.5),
+							eyeHeight: rt.num(d.eyeHeight ?? 1.7),
+							mouseLook: d.mouseLook === true,
+							jumpHeight: rt.num(d.jumpHeight ?? 1.2)
+						});
+				}
+			}
 		},
 		// the camera half of possess WITHOUT the movement half — something else owns
 		// the object's transform (the sim, a clip, a peer) and we only fly behind it.
@@ -122,7 +169,14 @@ export default {
 				target: 'target object'
 			},
 			sockets: { out: 'effect', in: { trigger: 'event', stop: 'event', target: 'object' } },
-			card: 'AnimationNode'
+			card: 'AnimationNode',
+			trigger: {
+				act(node, { data, fired }, rt) {
+					const uuid = rt.charTargetOf(node, data);
+					if (fired('stop')) rt.possessRef?.stopFollowCam?.();
+					if (fired('trigger') && uuid) rt.possessRef?.startFollowCam?.(uuid);
+				}
+			}
 		},
 		// read AND write the movement speed, which is what closes the user's named
 		// ask: keypress -> movespeed(set) is "buttons adjust flying speed", and the
@@ -141,6 +195,13 @@ export default {
 			// fallback would have handed them anyway — listed so the table says so out loud.
 			sockets: { out: 'number', in: { set: 'event', value: 'number' } },
 			card: 'AnimationNode',
+			trigger: {
+				// the value rides a number socket, so a keypress -> Number -> Move Speed(set)
+				// chain is "a button that changes my flying speed"
+				act(_node, { data, fired }, rt) {
+					if (fired('set')) rt.setPlayMoveSpeed(rt.num(data.value ?? rt.DEFAULT_FLY_SPEED));
+				}
+			},
 			eval(node, { d }, rt) {
 				// the speed that is ACTUALLY in force, by the same precedence
 				// PointerLockControls uses: the live override, else the Character Controller's

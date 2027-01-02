@@ -15,7 +15,7 @@
 //   });
 
 /** editor-only node kinds: not logic, never in the code (nodeGroups GROUP_TYPE / NOTE_TYPE) */
-export const NOT_LOGIC = new Set(['group', 'note']);
+const NOT_LOGIC = new Set(['group', 'note']);
 
 /** the wires key an edge with no target handle reads as */
 export const UNNAMED_IN = 'in';
@@ -58,7 +58,7 @@ export function printLiteral(v) {
 
 /** what of `data` the code shows: no `type` (the callee says it), no default label, no value at its default
  * @param {any} n @param {CodeOptions} opts */
-export function codeParams(n, opts) {
+function codeParams(n, opts) {
 	const data = n.data ?? {};
 	const defaults = opts.defaults?.(n.type);
 	/** @type {Record<string, any>} */

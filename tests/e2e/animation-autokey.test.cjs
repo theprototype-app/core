@@ -156,7 +156,11 @@ h.run(async () => {
 		const second = ap.captureAutoKey(id, 1);
 		const keys = ap.activeClip(id).tracks[0].keys;
 		ap.setAutoKey(null);
+		// a key is stored from where the object rests (the REC-off drag above moved that), so look at the picture
+		ap.scrub(id, 0);
+		ap.scrub(id, 1);
 		return {
+			shown: obj.position.y,
 			countBefore,
 			countAfter: keys.length,
 			value: keys.find((/** @type {any} */ k) => Math.abs(k.t - 1) < 0.02)?.v,
@@ -167,7 +171,7 @@ h.run(async () => {
 		replaced.countAfter === replaced.countBefore,
 		`re-posing the same time replaces that key (${replaced.countBefore} -> ${replaced.countAfter})`
 	);
-	h.check(Math.abs(replaced.value - 3.5) < 1e-6, `with the new value (${replaced.value})`);
+	h.check(Math.abs(replaced.shown - 3.5) < 1e-6, `and the object stands at the new height there (${replaced.shown}, key ${replaced.value})`);
 	h.check(replaced.second === 0, 'and an unchanged pose records nothing at all');
 
 	// ---------- REC creates the channels you pose, not just the ones you listed ----

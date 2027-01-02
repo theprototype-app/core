@@ -17,7 +17,9 @@
 // 56 C7 — TALK TO AN AGENT WITH THE HEADSET ON: the panel follows the desktop window's target. With an AI
 // agent picked there (agentChat.chatTarget), the rows are that agent's conversation (its A8 steps as ⚙
 // rows), the keyboard and the mic SEND to the agent (`agentchat`, like the window's composer), Stop cancels
-// its running request, and the header names it. Text only back (no TTS in roadmap 56). agentChat.js is
+// its running request, and the header names it. SPOKEN back since fw-voice-replies: the header's speaker button is
+// the same "Speak replies" switch as the desktop window's (ai/tts.js; the reply streams feed ai/ttsPlayback.js), and
+// in a headset a speech SERVER is usually what speaks (the Quest browser has no usable voice of its own). agentChat.js is
 // store-only (the agentLog shape), so a static edge from here closes no loop.
 //
 // IMPORT-CYCLE GUARD (plan F): ai/assistant reaches ai/tools → the scene/flow family, and shortcuts already
@@ -40,8 +42,9 @@ import {
 import { aiReady, aiEnabled, aiProviders, aiActiveProvider } from '../ai/providers.js';
 import { sttConfig, sttReady } from '../ai/stt.js';
 import { dictation, startDictation, stopDictation, cancelDictation } from '../ai/sttCapture.js';
-import { openVRKeyboard, vrKeyboardTarget } from '../vrKeyboard';
-import { registerVRMenuEntry, unregisterVRMenuEntry } from '../vrRadialMenu';
+import { replySpeech, speakReplies, ttsHint } from '../ai/aiState.js'; // fw-voice-replies: a leaf (this module is on the play page's boot: no speech code here)
+import { openVRKeyboard, vrKeyboardTarget } from './vrKeyboard';
+import { registerVRMenuEntry, unregisterVRMenuEntry } from './vrRadialMenu';
 import { registerPanelGroupProvider, registerVRTriggerHooks } from './hooks.js';
 import { hapticPulse } from './haptics.js';
 import { controllerRay } from './pointer.js';
@@ -87,6 +90,12 @@ aiActiveProvider.subscribe(refreshReady);
 export const vrSttReady = writable(false);
 sttConfig.subscribe((config) => vrSttReady.set(sttReady(config)));
 
+/** voice-hf-vr-phones: hands-free's VR side lives in VRAiPanel (a lazy chunk; nothing of it on a boot), which sets
+ * these on mount: `toggle` = the header button, `talk` = a talk-binding press (true when it cut the voice) @type {{toggle?: () => void, talk?: () => boolean}} */
+export const vrHf = {};
+/** the agent the panel talks to (null = the app's own assistant): hands-free's chat target is built in the panel */
+export const vrAiAgent = () => agentMode;
+
 /** a one-line note the panel shows for a few seconds (a refused press, a failed transcription) */
 export const vrAiNotice = writable('');
 /** @type {any} */ let noticeTimer = null;
@@ -96,6 +105,8 @@ function notice(text) {
 	vrAiNotice.set(text);
 	noticeTimer = setTimeout(() => vrAiNotice.set(''), 5000);
 }
+// fw-voice-replies: why a reply stayed silent (no voice for its language, a server error), said where the headset reads
+ttsHint.subscribe((hint) => hint && get(vrAiPanelOpen) && notice(hint));
 
 // troika rebuilds a Text's glyphs on every change, and a streamed answer changes per token: while the last
 // message streams, the mirror passes at most ~5 updates a second (plan F1); every other change goes straight through
@@ -158,7 +169,7 @@ export function agentRows(chat, log) {
 		const m = it.m;
 		if (m.kind === 'cli') return { role: 'user', content: '(terminal) ' + m.text };
 		if (m.kind === 'request')
-			return { role: 'user', content: (samePeer(m.from, me) ? '' : (m.name || peerLabel(m.from)) + ': ') + m.text + (m.cancelled ? ' — stopped' : '') };
+			return { role: 'user', content: (samePeer(m.from, me) ? '' : (m.name || peerLabel(m.from)) + ': ') + m.text + (m.cancelled ? ', stopped' : '') };
 		if (m.kind === 'ask') return { role: 'assistant', content: m.ask.question + (m.ask.options.length && !m.answered ? ' [' + m.ask.options.join(' / ') + ']' : '') };
 		return { role: 'assistant', content: m.text, streaming: !!m.partial };
 	});
@@ -249,7 +260,18 @@ export function handleAiAction(action) {
 		vrAiPanelOpen.set(false);
 		return;
 	}
+	if (action === 'speak') {
+		// "Speak replies", this device's switch (the desktop window's own); off also cuts the voice
+		const on = !get(speakReplies);
+		speakReplies.set(on);
+		hapticPulse(0.4, 40);
+		notice(on ? 'Replies are spoken now (the voice is set in Settings ▸ AI ▸ Voice on desktop)' : 'Replies are text only now');
+		return;
+	}
+	if (action === 'handsfree') return void vrHf.toggle?.();
+	if (action === 'hfline') return void vrHf.talk?.(); // a press on the Speaking line cuts the voice
 	if (action === 'stop') {
+		replySpeech.stop();
 		if (agentMode) stopAgentRequest(get(activeChatId) ?? '');
 		else assistantRef?.stopAi();
 		return;
@@ -303,6 +325,8 @@ export function talkBindingLabel() {
 
 /** set while the TALK binding (not the mic button) is dictating */
 let talkClaimed = false;
+/** set while the talk binding's press cut hands-free's voice: its release is ours too, and sends nothing */
+let hfTalk = false;
 /**
  * The talk binding's edge while the AI panel is up (frame.js asks before push-to-talk / jump): a press
  * starts dictating when voice typing can run, its release sends. Returns true when the edge was ours.
@@ -310,10 +334,13 @@ let talkClaimed = false;
  */
 export function aiTalkHold(pressed) {
 	if (pressed) {
+		// hands-free is speaking: the press cuts the voice and it listens at once (the binding never switches the mode)
+		if (get(vrAiPanelOpen) && vrHf.talk?.()) return (hfTalk = true);
 		if (!get(vrAiPanelOpen) || !get(vrSttReady) || !get(vrAiReady)) return false;
 		talkClaimed = beginVoice('vr-ptt');
 		return talkClaimed;
 	}
+	if (hfTalk) return !(hfTalk = false);
 	if (!talkClaimed) return false;
 	talkClaimed = false;
 	finishVoice();

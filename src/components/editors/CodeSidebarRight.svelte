@@ -151,11 +151,11 @@
 			{:else if !outline.items.length}
 				<p class="rs-empty">Nothing to list in {active.title}.</p>
 			{:else}
-				{#if outline.partial}<p class="rs-note">The code does not parse — this outline is a best guess.</p>{/if}
+				{#if outline.partial}<p class="rs-note">The code does not parse. This outline is a best guess.</p>{/if}
 				<ul id="code-ws-outline" class="rs-list" use:minimalScroll use:arrowNav={{ item: '.rs-row' }}>
 					{#each outline.items as item, i (i + ':' + item.kind + ':' + item.name + ':' + item.line)}
 						<li>
-							<button class="rs-row" style:padding-left="{6 + item.depth * 12}px" data-outline={item.kind} data-line={item.line} title="{item.kind} — line {item.line}" onclick={() => revealInTab(active.id, item.line)}>
+							<button class="rs-row" style:padding-left="{6 + item.depth * 12}px" data-outline={item.kind} data-line={item.line} title="{item.kind}: line {item.line}" onclick={() => revealInTab(active.id, item.line)}>
 								<span class="rs-mark" data-kind={item.kind}>{KIND_MARK[item.kind] ?? '·'}</span>
 								<span class="rs-name">{item.name}</span>
 								{#if item.detail}<span class="rs-detail">{item.detail}</span>{/if}

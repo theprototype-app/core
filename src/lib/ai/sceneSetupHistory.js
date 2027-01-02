@@ -4,7 +4,8 @@
 // This file's BODY calls registerHistoryKind, so nothing in history's import subtree may reach it: only the
 // scene-setup tools load it, dynamically (the simOnLoadHistory / hudSync rule).
 import { get } from 'svelte/store';
-import { recordEntry, registerHistoryKind, registerHistoryMerge, registerPendingSeal, historyApplying, historyBatchOpen, onHistoryRecord, sameJson } from '../history';
+import { recordEntry, registerPendingSeal, historyApplying, historyBatchOpen, onHistoryRecord, sameJson } from '../history';
+import { registerHistoryKind, registerHistoryMerge } from '../historyKinds';
 import { environment, commitEnvironment, watchEnvironmentWrites } from '../environment';
 import { setScenePhysics, normalizeScenePhysics, scenePhysicsState_, watchScenePhysicsWrites } from '../scenePhysics';
 import { sessionNow } from '../sessionClock';
@@ -35,14 +36,15 @@ export function setScenePhysicsKeys(keys) {
 export function environmentNow() {
 	const s = get(environment);
 	return JSON.parse(
-		JSON.stringify({ preset: s.preset ?? 'studio', exposure: s.exposure ?? 1, customPreset: s.customPreset ?? null, lights: s.lights ?? [], ...(s.lodBias ? { lodBias: s.lodBias } : {}), ...(s.shadowLevel ? { shadowLevel: s.shadowLevel } : {}) })
+		JSON.stringify({ preset: s.preset ?? 'studio', exposure: s.exposure ?? 1, customPreset: s.customPreset ?? null, lights: s.lights ?? [], ...(s.lodBias ? { lodBias: s.lodBias } : {}), ...(s.shadowLevel ? { shadowLevel: s.shadowLevel } : {}), looks: s.looks ?? {}, wind: s.wind ?? null, rain: s.rain ?? null, storm: s.storm ?? null })
 	);
 }
 
 /** the play fields an agent sets: spawn + opening view */
 export function scenePlayNow() {
 	const s = get(scenePhysicsState_);
-	return JSON.parse(JSON.stringify({ spawn: s.play?.spawn ?? null, startView: s.startView ?? null }));
+	// roadmap 112: the start rule rides the same step (an entry from before it has no `starts` and leaves it alone)
+	return JSON.parse(JSON.stringify({ spawn: s.play?.spawn ?? null, startView: s.startView ?? null, starts: /** @type {any} */ (s.play)?.starts ?? null }));
 }
 
 registerHistoryKind('environment', (/** @type {any} */ entry, /** @type {any} */ state) => {
@@ -52,7 +54,7 @@ registerHistoryKind('environment', (/** @type {any} */ entry, /** @type {any} */
 
 registerHistoryKind('sceneplay', (/** @type {any} */ entry, /** @type {any} */ state) => {
 	const v = state === entry.before ? entry.before : entry.after;
-	setScenePhysics({ play: { spawn: v?.spawn ?? null }, startView: v?.startView ?? null });
+	setScenePhysics({ play: { spawn: v?.spawn ?? null, ...(v && 'starts' in v ? { starts: v.starts } : {}) }, startView: v?.startView ?? null });
 	return true;
 });
 

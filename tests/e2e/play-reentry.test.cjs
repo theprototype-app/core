@@ -72,8 +72,8 @@ async function xrDeniedPage(browser) {
 	});
 	await page.goto(h.URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
 	await page.waitForTimeout(4000);
-	await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, {
-		timeout: 30000
+	await h.waitForBoot(page, 'play page', {
+		atLeast: 30000
 	});
 	return page;
 }

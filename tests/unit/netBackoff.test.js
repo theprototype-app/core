@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { backoffDelay, backoffSchedule } from '../../src/lib/netBackoff.js';
+import { describe, it, expect, vi } from 'vitest';
+import { backoffDelay, backoffSchedule, retryUntilOpen } from '../../src/lib/netBackoff.js';
 
 // 27-I (audit L9). netBackoff's own header calls itself "pure and deterministic … so it
 // unit-tests cleanly", and until now there was no unit layer to test it in — only an e2e
@@ -57,5 +57,30 @@ describe('27-F: an unbounded retry', () => {
 		// length — because the loop bound was the unbounded max itself.
 		expect(backoffSchedule(unbounded)).toHaveLength(10);
 		expect(backoffSchedule({ ...unbounded, limit: 3 })).toHaveLength(3);
+	});
+});
+
+describe('retryUntilOpen (the shared late-join reply loop)', () => {
+	it('re-runs the sender every ms with the next attempt, and stops at max', () => {
+		vi.useFakeTimers();
+		/** @type {number[]} */
+		const seen = [];
+		/** @param {number} n */
+		const again = (n) => {
+			seen.push(n);
+			retryUntilOpen(n, 3, 250, again);
+		};
+		retryUntilOpen(0, 3, 250, again);
+		vi.advanceTimersByTime(10000);
+		expect(seen).toEqual([1, 2, 3]);
+		vi.useRealTimers();
+	});
+	it('does nothing when attempts are already used up', () => {
+		vi.useFakeTimers();
+		const again = vi.fn();
+		retryUntilOpen(20, 20, 500, again);
+		vi.advanceTimersByTime(10000);
+		expect(again).not.toHaveBeenCalled();
+		vi.useRealTimers();
 	});
 });

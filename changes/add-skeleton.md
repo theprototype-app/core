@@ -1,0 +1,3 @@
+- **Add skeleton: make a still animal move, on the phone too.** Open the object menu of a four-legged model without bones, then Edit & add › Add skeleton. The app guesses the joints and marks in orange the ones it is not sure of; you drag those to the right place, with a magnifier under your finger. Then look at the bones, try a walk or a sprint, and press Keep. One undo takes all of it back.
+- **A connected AI can ask where the joints are** (`edit_shape` bones with `guess: true`): it gets the points and which are unsure, and nothing changes until it makes the bones.
+- **Fixed:** undoing one step that had added both bones and movements could leave the Animation states behind on your own screen.

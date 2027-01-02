@@ -44,14 +44,15 @@ const typesOf = (list) => [...new Set(list.map(typeOf))].sort();
 const rtc = (peer, peerId) =>
 	peer.page.evaluate(async (remoteId) => {
 		let p;
-		window.__stores.peers.subscribe((v) => (p = v))();
+		window.__tp.test.v1.peers.subscribe((v) => (p = v))();
 		const pc = p?.connections?.[remoteId]?.peerConnection;
 		let pair = null;
 		if (pc) {
 			const stats = await pc.getStats();
 			stats.forEach((r) => {
 				if (r.type === 'candidate-pair' && r.state === 'succeeded' && r.nominated) {
-					pair = { local: stats.get(r.localCandidateId)?.candidateType, remote: stats.get(r.remoteCandidateId)?.candidateType };
+					const lc = stats.get(r.localCandidateId);
+					pair = { local: lc?.candidateType, remote: stats.get(r.remoteCandidateId)?.candidateType, via: { address: lc?.address, port: lc?.port, relatedAddress: lc?.relatedAddress, relatedPort: lc?.relatedPort, relayProtocol: lc?.relayProtocol, url: lc?.url } };
 				}
 			});
 		}
@@ -106,17 +107,24 @@ h.run(async () => {
 		const fromA = b.remote.filter((c) => c.includes(turn.host));
 		h.check(b.remote.length > 0 && typesOf(b.remote).join() === 'relay', `2.5 the peer is told relay candidates and nothing else (${typesOf(b.remote)})`);
 		h.check(fromA.length === b.remote.length, '2.6 and they name the relay, not the dialler');
-		h.check(a.pair?.local === 'relay', `2.7 the dialler's selected pair is relayed (${JSON.stringify(a.pair)})`);
+		// relayed = its local end is the relay candidate, or that candidate as the peer SAW it: when the relay and the
+		// browsers are on different machines with a NAT between (a remote slot: the relay in WSL, Chromium on the Windows
+		// host) the check's answer names the NAT's address, and Chromium re-labels the selected relay candidate prflx. It is
+		// still the relay's: it keeps the TURN url and protocol, and its related address is the relay's own (measured:
+		// prflx 192.0.2.10 related 198.51.100.20, url turn:198.51.100.20). A direct path has no TURN url.
+		const via = a.pair?.via ?? {};
+		const relayedSeenThroughNat = a.pair?.local === 'prflx' && !!via.relayProtocol && String(via.url ?? '').startsWith(`turn:${turn.host}:`) && via.relatedAddress === turn.host;
+		h.check(a.pair?.local === 'relay' || relayedSeenThroughNat, `2.7 the dialler's selected pair is relayed (${JSON.stringify(a.pair)})`);
 		h.check(turn.stats.relayedOut > before, `2.8 the relay really carried the traffic (+${turn.stats.relayedOut - before} bytes)`);
 		// an edit still gets through
 		const scene = (peer) => peer.page.evaluate(() => {
 			let g;
-			window.__stores.objectsGroup.subscribe((v) => (g = v))();
+			window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 			return g.children.map((c) => c.uuid);
 		});
 		const before2 = (await scene(B)).length;
 		await A.page.evaluate(() => {
-			window.__stores.commandsHandler.sceneCommand('/create box');
+			window.__tp.test.v1.commandsHandler.sceneCommand('/create box');
 		});
 		await A.page.keyboard.press('Escape');
 		await h.eventually(() => scene(B), (u) => u.length > before2, '2.9 an edit made behind the relay reaches the peer', 15000);
@@ -144,12 +152,12 @@ h.run(async () => {
 		const policy = () =>
 			E.page.evaluate(() => {
 				let p;
-				window.__stores.peers.subscribe((v) => (p = v))();
+				window.__tp.test.v1.peers.subscribe((v) => (p = v))();
 				return p.peer.options.config?.iceTransportPolicy ?? 'all';
 			});
 		await E.page.evaluate(() => {
-			window.__stores.settingsSection.set('privacy');
-			window.__stores.settingsOpen.set(true);
+			window.__tp.test.v1.settingsSection.set('privacy');
+			window.__tp.test.v1.settingsOpen.set(true);
 		});
 		const row = E.page.locator('#row-hide-my-ip');
 		await row.waitFor({ state: 'visible', timeout: 15000 });
@@ -174,15 +182,15 @@ h.run(async () => {
 		const F = await page('F', noRelay, true);
 		const G = await page('G', noRelay, false);
 		await F.page.evaluate(() => {
-			window.__stores.settingsSection.set('privacy');
-			window.__stores.settingsOpen.set(true);
+			window.__tp.test.v1.settingsSection.set('privacy');
+			window.__tp.test.v1.settingsOpen.set(true);
 		});
 		await h.eventually(
 			() => F.page.locator('#hide-my-ip-status').getAttribute('data-relay').catch(() => null),
 			(v) => v === 'no-relay',
 			'5.1 the row says there is no relay'
 		);
-		await F.page.evaluate(() => window.__stores.settingsOpen.set(false));
+		await F.page.evaluate(() => window.__tp.test.v1.settingsOpen.set(false));
 		// 1.74's Invite-first pill shows the field after Join… (helpers.openDial knows every shape of it)
 		await (await h.openDial(F.page)).fill(G.id);
 		await F.page.getByRole('button', { name: 'Connect', exact: true }).click();

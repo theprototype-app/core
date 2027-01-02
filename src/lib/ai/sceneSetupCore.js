@@ -1,3 +1,8 @@
+import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
+import { stormFrom, STORM_PRESETS } from '../storm/stormPresets.js';
+import { resolveLook, stateFromLook, lookFromState, lookNameOf, sanitizeLooks, MAX_LOOKS } from '../tpenvCore.js'; // tpenv-v1
+import { windOf, MAX_WIND } from '../wind/windOf.js';
+import { FLIGHT_LIMITS, FLIGHT_STYLE_NAMES } from '../flight/flightSettings.js'; // a leaf
 // Roadmap 85 H3-H7 — the PURE half of the scene-setup tools (imports nothing; the unit layer runs it).
 //
 //   set_sky          a look preset, an HDRI sky by name (+ rotation, strength, blur, Sky quality, minimum), the
@@ -47,6 +52,30 @@ export const SKY_QUALITY_WORDS = ['auto', 'standard', 'high', 'max'];
 /** a FogExp2 density is turned into the linear fog the scene renders: ~98% fogged at 2 / density */
 export const DENSITY_FAR = 2;
 
+/** set_sky {storm}: a preset name, fields over a preset, or null = none
+ * @param {any} ask @returns {{storm: any, words: string[]} | {error: string}} */
+export function planStorm(ask) {
+	const keys = ['style', 'intensity', 'rate', 'near', 'far', 'bolts', 'thunder', 'clouds', 'color'];
+	const odd = ask && typeof ask === 'object' && !Array.isArray(ask) ? Object.keys(ask).find((k) => !keys.includes(k)) : undefined;
+	if (odd !== undefined) return { error: 'storm.' + odd.slice(0, 40) + ': one of ' + keys.join(', ') };
+	const storm = stormFrom(ask && typeof ask === 'object' && 'style' in ask ? { ...ask, style: undefined, preset: ask.style } : ask);
+	if (storm === undefined) return { error: 'storm: off, ' + Object.keys(STORM_PRESETS).join(', ') + ', or {style, intensity 0-1, rate (strikes a minute), near, far (m), bolts, thunder, clouds 0-1, color}' };
+	if (!storm) return { storm, words: ['no storm'] };
+	// a style's name says how it is only while nothing else in it was changed (the rate is told anyway); otherwise the numbers do
+	const own = typeof ask === 'string' || Object.keys(ask).every((k) => k === 'style' || k === 'rate' || k === 'color');
+	const how = own ? 'a ' + (typeof ask === 'string' ? ask : (ask.style ?? 'rolling')) + ' storm with lightning' : 'a custom storm with lightning from ' + Math.round(storm.near) + ' m, strength ' + Math.round(storm.intensity * 100) + ' %';
+	return { storm, words: [how + ', ' + storm.rate + ' strikes a minute' + (storm.thunder ? ', thunder' : '')] };
+}
+
+/** set_sky's question, in the order it is read: it is cut at a length, so what moves or flashes for everyone comes
+ * first and a look's name, which the caller chose, comes after. @param {{storm?: string[], wind?: string[], named?: string[], sky?: string[], rain?: boolean}} w */
+export function skyWords({ storm = [], wind = [], named = [], sky = [], rain = false }) {
+	const r = rain ? 1 : 0; // planSky names the rain first
+	return [...storm, ...wind, ...sky.slice(0, r), ...named, ...sky.slice(r)];
+}
+/** a look's name in a question @param {string} name */
+const shortName = (name) => (name.length > 24 ? name.slice(0, 23) + '…' : name);
+
 /**
  * Plan a set_sky call.
  * @param {any} args
@@ -56,12 +85,18 @@ export const DENSITY_FAR = 2;
  */
 export function planSky(args, now) {
 	const a = args ?? {};
-	const keys = ['preset', 'hdri', 'sky', 'background', 'gradient', 'fog', 'exposure'];
-	if (!keys.some((k) => a[k] !== undefined)) return { error: 'nothing to set: give preset, hdri, background, fog or exposure' };
+	const keys = ['preset', 'hdri', 'sky', 'background', 'gradient', 'fog', 'exposure', 'rain'];
+	if (!keys.some((k) => a[k] !== undefined)) return { error: 'nothing to set: give preset, hdri, background, fog, exposure, rain or wind' };
 	/** @type {string[]} */
 	const words = [];
 	/** @type {string[]} */
 	const warnings = [];
+	if (a.rain !== undefined && a.rain !== null) {
+		if (typeof a.rain !== 'object' || Array.isArray(a.rain)) return { error: 'rain: {level 0-1, puddles 0-1, seconds} or null for none' };
+		for (const k of ['level', 'puddles', 'dry', 'seconds']) if (a.rain[k] !== undefined && !finite(a.rain[k])) return { error: 'rain.' + k + ' is a number' };
+	}
+	// how hard it rains is said when the call sets it (level 0 dries everything, whatever the puddles say)
+	if (a.rain !== undefined) words.push(a.rain === null || a.rain.level <= 0 ? 'no rain' : a.rain.level === undefined ? 'the rain' : 'rain at ' + Math.round(Math.min(1, a.rain.level) * 100) + ' %');
 	let presetKey = now.preset;
 	let payload = JSON.parse(JSON.stringify(now.payload ?? {}));
 	if (a.preset !== undefined) {
@@ -245,6 +280,8 @@ function lightPatch(spec, where, named) {
 /** 106: the scene Shadow quality levels set_light takes (shadowLevelCore's SHADOW_LEVELS, kept here as data so this
  * core stays import-free) */
 export const SHADOW_QUALITIES = ['off', 'basic', 'soft', 'far'];
+/** a light object's own words (create_objects: low / medium / high), read as the scene's @type {Record<string, string>} */
+const SHADOW_ALIASES = { low: 'basic', medium: 'soft', high: 'far' };
 
 /**
  * Plan a set_light call.
@@ -254,8 +291,11 @@ export const SHADOW_QUALITIES = ['off', 'basic', 'soft', 'far'];
  * @returns {{state: {preset: string, exposure: number, customPreset: any, lights: any[], shadowLevel?: string}, added: string[], words: string[]} | {error: string}}
  */
 export function planLight(args, now) {
+	if (SHADOW_ALIASES[args?.shadowQuality]) args = { ...args, shadowQuality: SHADOW_ALIASES[args.shadowQuality] };
+	// 2.0 AGEN-12: one path makes a light, one changes it; a call that came here for a lamp is told where
+	const lampIsObject = () => 'a lamp or spot in the scene is an object: ' + sayTool('create_objects') + ' kind light makes it, ' + sayTool('update_objects') + ' changes it';
 	const a = args ?? {};
-	if (!['sun', 'ambient', 'add', 'update', 'remove', 'shadowQuality'].some((k) => a[k] !== undefined)) return { error: 'nothing to set: give sun, ambient, add, update, remove or shadowQuality' };
+	if (!['sun', 'ambient', 'add', 'update', 'remove', 'shadowQuality'].some((k) => a[k] !== undefined)) return { error: 'nothing to set: give sun, ambient, add, update, remove or shadowQuality (' + lampIsObject() + ')' };
 	// 106: the scene's Shadow quality (Configure Scene ▸ Lights); basic = stored as absent, like the row
 	if (a.shadowQuality !== undefined && !SHADOW_QUALITIES.includes(a.shadowQuality)) return { error: 'shadowQuality: one of ' + SHADOW_QUALITIES.join(', ') };
 	const payload = JSON.parse(JSON.stringify(now.payload ?? {}));
@@ -312,7 +352,7 @@ export function planLight(args, now) {
 	}
 	for (const [i, spec] of (Array.isArray(a.add) ? a.add : []).entries()) {
 		const kind = String(spec?.kind ?? 'point').toLowerCase();
-		if (!ENV_LIGHT_KINDS.includes(kind)) return { error: 'add[' + i + '].kind: one of ' + ENV_LIGHT_KINDS.join(', ') + ' (spot / area lights are objects: create_objects kind light)' };
+		if (!ENV_LIGHT_KINDS.includes(kind)) return { error: 'add[' + i + '].kind: one of ' + ENV_LIGHT_KINDS.join(', ') + ' (spot / area lights are objects: ' + sayTool('create_objects') + ' kind light)' };
 		const p = lightPatch(spec, 'add[' + i + ']', now.named);
 		if ('error' in p) return p;
 		const id = now.newId();
@@ -322,7 +362,7 @@ export function planLight(args, now) {
 	if (added.length) words.push('add ' + added.length + ' environment light' + (added.length === 1 ? '' : 's'));
 	for (const [i, spec] of (Array.isArray(a.update) ? a.update : []).entries()) {
 		const at = lights.findIndex((/** @type {any} */ l) => l.id === spec?.id);
-		if (at < 0) return { error: 'update[' + i + ']: no environment light "' + String(spec?.id ?? '').slice(0, 20) + '" (get_environment lists them)' };
+		if (at < 0) return { error: 'update[' + i + ']: no environment light "' + String(spec?.id ?? '').slice(0, 20) + '" (' + sayTool('get_environment') + ' lists them; ' + lampIsObject() + ')' };
 		const p = lightPatch(spec, 'update[' + i + ']', now.named);
 		if ('error' in p) return p;
 		lights[at] = { ...lights[at], ...p.patch };
@@ -335,7 +375,7 @@ export function planLight(args, now) {
 		lights = lights.filter((/** @type {any} */ l) => !drop.has(l.id));
 		words.push('remove ' + drop.size + ' environment light' + (drop.size === 1 ? '' : 's'));
 	}
-	if (lights.length > MAX_ENV_LIGHTS) return { error: 'at most ' + MAX_ENV_LIGHTS + ' environment lights (more lights = objects: create_objects kind light)' };
+	if (lights.length > MAX_ENV_LIGHTS) return { error: 'at most ' + MAX_ENV_LIGHTS + ' environment lights (more lights = objects: ' + sayTool('create_objects') + ' kind light)' };
 	if (custom) payload.label = 'Custom';
 	if (a.shadowQuality !== undefined) words.push(a.shadowQuality + ' shadows');
 	const shadow = a.shadowQuality !== undefined ? { shadowLevel: a.shadowQuality === 'basic' ? undefined : a.shadowQuality } : {};
@@ -379,6 +419,65 @@ export function planSpawn(args) {
 	return { spawn: { position: pos.map(r3), yaw: r3(yaw) } };
 }
 
+/** the start rules (startSettings.START_RULES; restated: this file imports nothing, the unit layer holds them equal) */
+export const START_RULE_WORDS = ['ring', 'slots', 'random', 'team'];
+/** the most start points one place_spawn call marks */
+export const MAX_START_POINT_ROWS = 64;
+
+/**
+ * roadmap 112: plan the START RULE half of a place_spawn call: `points` (objects to mark as start points, or to
+ * unmark) and `rule` / `teams` / `fall` (the scene's play.starts). Absent keys plan nothing.
+ * @param {any} args {points?: [{object, team?, order?, remove?}], rule?, teams?, fall?}
+ * @param {{rule: string, teams: number, fall: number | null}} now the scene's start settings as they are
+ * @returns {{points: {object: string, mark: true | {team?: number, order?: number} | null}[],
+ *   starts: {rule: string, teams: number, fall: number | null} | undefined} | {error: string}}
+ */
+export function planStarts(args, now) {
+	const a = args ?? {};
+	/** @type {{object: string, mark: any}[]} */
+	const points = [];
+	if (a.points !== undefined) {
+		if (!Array.isArray(a.points) || a.points.length > MAX_START_POINT_ROWS) return { error: 'points: a list of up to ' + MAX_START_POINT_ROWS + ' {object: uuid, team?: 1-8, order?: number, remove?: true}' };
+		for (const row of a.points) {
+			const object = typeof row === 'string' ? row : row?.object;
+			if (typeof object !== 'string' || !object) return { error: 'points: each row needs object (a uuid from list_scene)' };
+			if (row?.remove === true) {
+				points.push({ object, mark: null });
+				continue;
+			}
+			/** @type {any} */
+			const mark = {};
+			if (row?.team !== undefined && row.team !== 0 && row.team !== null) {
+				if (!Number.isInteger(row.team) || row.team < 1 || row.team > 8) return { error: 'points: team is 1 to 8 (0 or absent = any team)' };
+				mark.team = row.team;
+			}
+			if (row?.order !== undefined && row.order !== null) {
+				if (!finite(row.order)) return { error: 'points: order is a number (lowest first)' };
+				mark.order = row.order;
+			}
+			points.push({ object, mark: Object.keys(mark).length ? mark : true });
+		}
+	}
+	/** @type {any} */
+	let starts;
+	if (a.rule !== undefined || a.teams !== undefined || a.fall !== undefined) {
+		starts = { ...now };
+		if (a.rule !== undefined) {
+			if (!START_RULE_WORDS.includes(a.rule)) return { error: 'rule: ' + START_RULE_WORDS.join(' | ') };
+			starts.rule = a.rule;
+		}
+		if (a.teams !== undefined) {
+			if (!Number.isInteger(a.teams) || a.teams < 2 || a.teams > 8) return { error: 'teams: 2 to 8' };
+			starts.teams = a.teams;
+		}
+		if (a.fall !== undefined) {
+			if (a.fall !== null && !(finite(a.fall) && a.fall < 0 && a.fall >= -10000)) return { error: 'fall: a height below 0 (metres; the default is -50), or null for no fall respawn' };
+			starts.fall = a.fall;
+		}
+	}
+	return { points, starts };
+}
+
 /** the eye height above a spawn's feet (playSpawn.SPAWN_EYE) */
 export const SPAWN_EYE = 1.7;
 
@@ -416,46 +515,159 @@ export function planOpeningView(raw, ctx) {
 	return { error: 'openingView: {"position": [x,y,z], "target": [x,y,z]}, "spawn", "frame", or null to forget it' };
 }
 
-export const PLAY_CAMERA_MODES = ['first', 'third', 'side', 'top', 'orbit', 'fixed', 'none'];
+export const PLAY_CAMERA_MODES = ['first', 'third', 'side', 'top', 'kart', 'glide', 'orbit', 'fixed', 'none'];
 /** 92-input GC4: the words an agent (or a person) uses for the views */
-const PLAY_CAMERA_ALIASES = { 'third-person': 'third', thirdperson: 'third', 'side-scroller': 'side', sidescroller: 'side', platformer: 'side', '2d': 'side', 'top-down': 'top', topdown: 'top', overhead: 'top', 'first-person': 'first' };
+const PLAY_CAMERA_ALIASES = { 'third-person': 'third', thirdperson: 'third', 'side-scroller': 'side', sidescroller: 'side', platformer: 'side', '2d': 'side', 'top-down': 'top', topdown: 'top', overhead: 'top', 'first-person': 'first', car: 'kart', drive: 'kart', driving: 'kart', racing: 'kart', vehicle: 'kart', bird: 'glide', eagle: 'glide', gliding: 'glide', flight: 'glide' };
 /** each view's tunables an agent may set, with their limits (the node card's ranges) */
+/** the kart's own numbers (metres per second, m/s^2, radians per second): the Character Controller card's drive rows */
+const KART_FIELDS = /** @type {[string, number, number][]} */ ([['topSpeed', 1, 60], ['accel', 1, 60], ['turnRate', 0.3, 6]]);
+/** the glide's own numbers (metres per second, radians per second): the card's glide rows */
+const GLIDE_FIELDS = /** @type {[string, number, number][]} */ ([['cruise', ...FLIGHT_LIMITS.cruise], ['turnRate', ...FLIGHT_LIMITS.turnRate], ['lean', ...FLIGHT_LIMITS.lean], ['widen', ...FLIGHT_LIMITS.widen]]);
 const PLAY_VIEW_FIELDS = /** @type {[string, number, number][]} */ ([['distance', 0.5, 60], ['height', -2, 10], ['lookAhead', 0, 10], ['angle', 15, 90], ['minZoom', 0.5, 60], ['maxZoom', 0.5, 120]]);
 
 /** what the app cannot do yet, said so an agent can take the route that works today */
 export const PLAY_CAMERA_LATER =
-	'is not a Play camera this build has. Play cameras: first (the player\'s own eyes), third (behind the player), side (a side-scroller) and top (top-down). For a vehicle, a Possess Object node (camera chase / orbit) on an On Play start or a key drives it; for a fixed shot, put a camera object in the scene and a Start camera node look through it.';
+	'is not a Play camera this build has. Play cameras: first (the player\'s own eyes), third (behind the player), side (a side-scroller), top (top-down), kart (the player drives, seen from behind) and glide (the player is a gliding bird). To drive an object of the scene, a Possess Object node (camera chase / orbit) on an On Play start or a key does it; for a fixed shot, put a camera object in the scene and a Start camera node look through it.';
 
 /**
  * Plan the Character Controller a play camera is.
  * @param {any} args {mode, walk?: boolean (default true), speed?, jumpHeight?, eyeHeight?, gravity?,
- *   distance?, height?, lookAhead?, angle?, minZoom?, maxZoom?, collide?}
- * @returns {{controller: Record<string, any> | null, words: string} | {later: string} | {error: string}}
+ *   distance?, height?, lookAhead?, angle?, minZoom?, maxZoom?, collide?, bird? (glide: an object's uuid)}
+ * @returns {{controller: Record<string, any> | null, words: string, warnings?: string[]} | {later: string} | {error: string}}
  */
 export function planPlayCamera(args) {
 	const raw = String(args?.mode ?? '').toLowerCase();
 	const mode = /** @type {Record<string, string>} */ (PLAY_CAMERA_ALIASES)[raw] ?? raw;
-	if (!PLAY_CAMERA_MODES.includes(mode)) return { error: 'mode: one of first, third, side, top, none' };
+	if (!PLAY_CAMERA_MODES.includes(mode)) return { error: 'mode: one of first, third, side, top, kart, glide, none' };
 	if (mode === 'none') return { controller: null, words: 'the default Play camera' };
 	if (mode === 'orbit' || mode === 'fixed') return { later: '"' + mode + '" ' + PLAY_CAMERA_LATER };
+	// a kart is the player driving, seen from behind: a third view on a Character Controller in drive mode
+	const kart = mode === 'kart';
+	// a bird: the third view, with the flight's own camera, on a Character Controller in glide mode
+	const glide = mode === 'glide';
+	const camera = kart || glide ? 'third' : mode;
 	// a side-scroller or a top-down game walks: flying past the plane or the view makes no game
-	const fly = mode !== 'side' && mode !== 'top' && (args?.fly === true || args?.walk === false);
+	const fly = !kart && !glide && mode !== 'side' && mode !== 'top' && (args?.fly === true || args?.walk === false);
 	/** @type {Record<string, any>} */
-	const controller = { mode: fly ? 'fly' : 'walk', speed: 0.1, jumpHeight: 1.2, eyeHeight: 1.7, gravity: true, camera: mode };
-	for (const [k, lo, hi] of /** @type {[string, number, number][]} */ ([['speed', 0.01, 1], ['jumpHeight', 0, 5], ['eyeHeight', 0.2, 3]])) {
-		if (args?.[k] === undefined) continue;
+	const controller = { mode: glide ? 'glide' : kart ? 'drive' : fly ? 'fly' : 'walk', speed: 0.1, jumpHeight: kart ? 0 : 1.2, eyeHeight: 1.7, gravity: true, camera, ...(kart ? { distance: 6, height: 1 } : glide ? { distance: 5.5, height: 1.6 } : {}) };
+	/** what was asked outside its range, said back so the caller knows the number in force @type {string[]} */
+	const warnings = [];
+	const take = (/** @type {string} */ k, /** @type {number} */ lo, /** @type {number} */ hi) => {
+		if (args?.[k] === undefined) return null;
 		if (!finite(args[k])) return { error: k + ' is a number' };
 		controller[k] = r3(clamp(args[k], lo, hi));
+		if (controller[k] !== r3(args[k])) warnings.push(k + ' ' + args[k] + ' is outside ' + lo + ' to ' + hi + (k === 'speed' ? ' (metres per 1/60 s: 0.1 = 6 m/s)' : k === 'jumpHeight' || k === 'eyeHeight' ? ' m' : '') + ', so ' + controller[k] + ' was used');
+		return null;
+	};
+	for (const [k, lo, hi] of /** @type {[string, number, number][]} */ ([['speed', 0.01, 1], ['jumpHeight', 0, 5], ['eyeHeight', 0.2, 3]])) {
+		const bad = take(k, lo, hi);
+		if (bad) return bad;
+	}
+	if (kart)
+		for (const [k, lo, hi] of KART_FIELDS) {
+			const bad = take(k, lo, hi);
+			if (bad) return bad;
+		}
+	if (glide) {
+		for (const [k, lo, hi] of GLIDE_FIELDS) {
+			const bad = take(k, lo, hi);
+			if (bad) return bad;
+		}
+		if (args?.style !== undefined) {
+			if (!FLIGHT_STYLE_NAMES.includes(args.style)) return { error: 'style: one of ' + FLIGHT_STYLE_NAMES.join(', ') };
+			controller.style = args.style;
+		}
+		// the object the player looks like: an id (the caller looked it up), '' = the avatar again
+		if (args?.bird !== undefined) controller.target = String(args.bird ?? '');
+		for (const k of ['help', 'tricks']) if (args?.[k] !== undefined) controller[k] = args[k] !== false;
+		if (args?.calm !== undefined) controller.calm = args.calm === true;
 	}
 	if (args?.gravity !== undefined) controller.gravity = args.gravity !== false;
-	if (mode !== 'first') {
+	if (camera !== 'first') {
 		for (const [k, lo, hi] of PLAY_VIEW_FIELDS) {
-			if (args?.[k] === undefined) continue;
-			if (!finite(args[k])) return { error: k + ' is a number' };
-			controller[k] = r3(clamp(args[k], lo, hi));
+			const bad = take(k, lo, hi);
+			if (bad) return bad;
 		}
 		if (args?.collide !== undefined) controller.collide = args.collide !== false;
 	}
+	if (glide) return { controller, words: 'a gliding bird (height is speed), seen from behind', ...(warnings.length ? { warnings } : {}) };
+	if (kart) return { controller, words: 'a kart (the player drives, seen from behind)', ...(warnings.length ? { warnings } : {}) };
 	const words = { first: 'first person', third: 'third person (behind the player)', side: 'a side-scroller', top: 'top-down' }[mode];
-	return { controller, words: words + ', ' + controller.mode + 'ing' };
+	return { controller, words: words + ', ' + controller.mode + 'ing', ...(warnings.length ? { warnings } : {}) };
+}
+
+/**
+ * set_sky's `wind`: a preset name, {strength, direction, gust} over the wind now, or null for still air. Out of range
+ * is refused with the range, never clamped.
+ * @param {any} v @param {any} now the scene's wind @param {Record<string, any>} presets WIND_PRESETS (in the wind's lazy file)
+ * @returns {{wind: any, words: string} | {error: string}}
+ */
+export function planWind(v, now, presets) {
+	const cur = windOf(now);
+	/** @type {any} */
+	let wind = null;
+	if (typeof v === 'string') {
+		const key = v.trim().toLowerCase();
+		if (!Object.hasOwn(presets, key)) return { error: 'wind "' + v.slice(0, 40) + '": one of ' + Object.keys(presets).join(', ') + ', or {strength, direction, gust}' };
+		const p = presets[key];
+		wind = p && { ...p, direction: cur?.direction ?? p.direction };
+	} else if (v !== null) {
+		if (typeof v !== 'object' || Array.isArray(v)) return { error: 'wind: a preset name, {strength, direction, gust} or null for still air' };
+		const range = /** @type {Record<string, [number, number, string]>} */ ({ strength: [0, MAX_WIND, 'm/s'], direction: [-180, 180, 'degrees it blows toward (0 = +x, 90 = -z)'], gust: [0, 1, ''] });
+		for (const k of Object.keys(v)) {
+			if (!Object.hasOwn(range, k)) return { error: 'wind.' + k.slice(0, 40) + ': not a wind field (strength, direction, gust)' };
+			const [lo, hi, unit] = range[k];
+			if (typeof v[k] !== 'number' || !(v[k] >= lo && v[k] <= hi)) return { error: ('wind.' + k + ': ' + lo + ' to ' + hi + ' ' + unit).trim() };
+		}
+		wind = windOf({ ...(cur ?? presets.breeze), ...v });
+	}
+	return { wind, words: wind ? 'wind ' + wind.strength + ' m/s toward ' + wind.direction + '°, gusts ' + Math.round(wind.gust * 100) + ' %' : 'no wind' };
+}
+
+/**
+ * tpenv-v1: set_sky's named looks. `preset` may name a scene or project look (scene > project > built-in; a
+ * built-in stays planSky's own), `saveLook` saves the result as a scene look. Returns the look's state to plan
+ * from (null = the current one), the args left for planSky, and the scene's next looks (when saving).
+ * @param {any} args
+ * @param {{scene?: Record<string, any> | null, project?: Record<string, any> | null, builtins: Record<string, any>}} layers
+ * @returns {{base: any, rest: any, words: string[], saveAs: string | null, more: boolean} | {error: string}}
+ */
+export function planNamedLook(args, layers) {
+	const a = { ...(args ?? {}) };
+	/** @type {string[]} */
+	const words = [];
+	/** @type {string | null} */
+	let saveAs = null;
+	if (a.saveLook !== undefined) {
+		saveAs = lookNameOf(a.saveLook);
+		if (!saveAs) return { error: 'saveLook: a look name (1-60 characters)' };
+		const held = Object.keys(layers.scene ?? {});
+		if (!held.some((k) => k.toLowerCase() === saveAs?.toLowerCase()) && held.length >= MAX_LOOKS) return { error: 'saveLook: the scene already holds ' + MAX_LOOKS + ' looks' };
+		delete a.saveLook;
+		words.push('save it as the look "' + shortName(saveAs) + '"');
+	}
+	let base = null;
+	if (typeof a.preset === 'string') {
+		const hit = resolveLook(a.preset, layers);
+		if (hit && hit.from !== 'builtin') {
+			base = stateFromLook(hit.look, layers.builtins);
+			delete a.preset;
+			words.unshift('the ' + hit.from + ' look "' + shortName(hit.name) + '"');
+		}
+	}
+	// planSky runs when there is more to set, or when nothing named was asked (it then says what to give)
+	const more = ['preset', 'hdri', 'sky', 'background', 'gradient', 'fog', 'exposure', 'rain'].some((k) => a[k] !== undefined) || (!base && !saveAs && a.storm === undefined);
+	return { rest: a, base, words, saveAs, more };
+}
+
+/**
+ * tpenv-v1: the scene's looks after saving `state` as `name` (an existing name, case ignored, is replaced).
+ * @param {Record<string, any> | null | undefined} looks @param {string} name @param {any} state
+ */
+export function looksWithSaved(looks, name, state) {
+	/** @type {Record<string, any>} */
+	const next = {};
+	for (const [k, v] of Object.entries(looks ?? {})) if (k.toLowerCase() !== name.toLowerCase()) next[k] = v;
+	next[name] = lookFromState(state);
+	return sanitizeLooks(next);
 }

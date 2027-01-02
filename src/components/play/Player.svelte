@@ -1,7 +1,9 @@
 <script lang="ts">
+    import Lazy from '../shared/Lazy.svelte'
     import { T, useTask } from '@threlte/core'
     import { Vector3 } from 'three'
-    import VRControls from './VRControls.svelte'
+    // play-diet-195: VRControls (controller rays, grips) is lazy: it mounts once the VR controls are loaded
+    import { vrControlsModule } from '$lib/vr/vrControlsLazy.js'
     import PointerLockControls from './PointerLockControls.svelte'
     import AvatarRig from './AvatarRig.svelte'
     import CharacterStudio from './CharacterStudio.svelte'
@@ -15,7 +17,7 @@
     // R22 round 36 (rooms): the session host, which is what the unnamed world resolves to
     import { sessionHost } from '$lib/connectionState'
     import { currentLevel } from '$lib/levels'
-    import { handBoneSegments, handModelSegments } from '$lib/vrControls'
+    import { handBoneSegments, handModelSegments } from '$lib/vr/core.js' // play-diet-195: the boot half
     import { peerHandModels, handModelCache } from '$lib/handModels'
     import { colocatedPeers, colocatedGhostHands, GHOST_HAND_OPACITY } from '$lib/colocationPresence'
     import { Text } from '@threlte/extras'
@@ -25,8 +27,12 @@
     // 55 A7: an AI agent is presence, not a person — no body, no hands; a small "AI" camera
     // marker where its last screenshot looked instead (Settings, default on)
     import { kindOfRow } from '$lib/inviteStore'
-    import { agentViews, showAgentMarkers } from '$lib/agentLog'
+    import { agentViews, showAgentMarkers, agentMarkerShown } from '$lib/agentLog'
     import AgentMarker from './AgentMarker.svelte'
+    // 1.93 B7 (owner): a VIEWER does not see the agents' camera frustums ("AI" cones in the scene) unless they turn
+    // the helpers on (Show helpers in Play); editors keep Settings' "Show where AI agents look"
+    import { rolesInfo } from '$lib/cloudHooks'
+    import { helpersInPlay } from '$lib/helperLayer'
     // 92-input GC4: YOUR body, drawn where you stand while a third / side / top view is in force
     import { selfBody } from '$lib/playViewSeam'
 
@@ -94,7 +100,7 @@
     })
   </script>
     
-  <VRControls />
+  {#if $vrControlsModule}<Lazy load={() => import('./VRControls.svelte')} />{/if}
   <T.Group position.y={0.9}>
     <T.PerspectiveCamera
       fov={90}
@@ -131,7 +137,7 @@
         {#if !colocated && !agent}
           <AvatarRig {user} />
         {/if}
-        {#if agent && $showAgentMarkers && $agentViews[user[0]]}
+        {#if agent && agentMarkerShown($showAgentMarkers, ($rolesInfo as any)?.myRole, $helpersInPlay) && $agentViews[user[0]]}
           <AgentMarker view={$agentViews[user[0]]} peerId={user[0]} />
         {/if}
 

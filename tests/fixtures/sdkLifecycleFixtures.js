@@ -132,24 +132,6 @@
 				present: (t) => M.engines.enginesDebug().some((p) => p.piece === 'lc' + String(t.id).replace(/[^a-z0-9]/gi, '').toLowerCase())
 			},
 			// ---- nodes ---------------------------------------------------------------------
-			registerNodeGroup: {
-				call: (api, t) => api.registerNodeGroup({ group: 'LC ' + t.id, items: [{ type: 'lc-node-' + t.id, label: 'x' }] }),
-				present: (t) => get(R.moduleNodeGroups).some((g) => g.items.some((i) => i.type === 'lc-node-' + t.id))
-			},
-			registerEffect: {
-				call: (api, t) => api.registerEffect('lc-eff-' + t.id, () => {}, { inputs: { target: 'object' } }),
-				present: (t) => !!R.moduleEffects['lc-eff-' + t.id]
-			},
-			registerValueNode: {
-				needs: ['moduleNodeIO'],
-				call: (api, t) => api.registerValueNode('lc-val-' + t.id, () => 1),
-				present: (t) => !!M.moduleNodeIO.moduleValueNodes['lc-val-' + t.id]
-			},
-			registerNodeDefs: {
-				needs: ['customNodes'],
-				call: (api, t) => api.registerNodeDefs([{ key: 'k', name: 'LC', params: [], code: '' }]),
-				present: (t) => !!M.customNodes.findNodeDef('mod-' + t.id + '-k')
-			},
 			// ---- scene ---------------------------------------------------------------------
 			registerPrimitive: {
 				needs: ['customGeometries'],
@@ -336,32 +318,6 @@
 				cleanup: dropScratch
 			},
 			// ---- 37: the pointer seam, the click miss, the play-mode signal -----------------------
-			registerPointerHandler: {
-				needs: ['modulePointer'],
-				call(api, t) {
-					t.data.before = M.modulePointer.modulePointerDebug().handlers;
-					api.registerPointerHandler({ down: () => false }, { modes: ['play'] });
-				},
-				present: (t) => M.modulePointer.modulePointerDebug().handlers === t.data.before + 1,
-				absent: (t) => M.modulePointer.modulePointerDebug().handlers === t.data.before
-			},
-			onClickMiss: {
-				needs: ['sdkRegistries'],
-				call(api, t) {
-					t.data.before = M.sdkRegistries.moduleClickMissHandlers.length;
-					api.onClickMiss(() => {});
-				},
-				present: (t) => M.sdkRegistries.moduleClickMissHandlers.length === t.data.before + 1,
-				absent: (t) => M.sdkRegistries.moduleClickMissHandlers.length === t.data.before
-			},
-			onPlayMode: {
-				needs: ['pointerSeam'],
-				call(api, t) {
-					t.data.fn = () => {};
-					api.onPlayMode(t.data.fn);
-				},
-				present: (t) => M.pointerSeam.playModeWatchers.has(t.data.fn)
-			},
 			vrSeat: {
 				// 37: reached through the primed vrControls ref, which only the app's boot primes
 				needs: ['vrSeat', 'objects', 'browser'],
@@ -422,14 +378,6 @@
 				present: () => M.gameShell.gameShellDebug().forcedGame === true
 			},
 			// ---- storage / lod / quality / peerVars / flow ---------------------------------
-			lod: {
-				needs: ['lod', 'browser'],
-				call(api, t) {
-					t.data.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.MeshBasicMaterial());
-					api.lod(t.data.mesh, { minTriangles: 100 });
-				},
-				present: (t) => M.lod.lodStats().meshes.some((m) => m.uuid === t.data.mesh.uuid)
-			},
 			'quality.onChange': {
 				needs: ['qualityGovernor'],
 				call(api, t) {
@@ -464,6 +412,16 @@
 					return t.data.calls > before;
 				}
 			},
+			// a batch of the sandbox is freed with its module, also when it arrives after the unload
+			'sandbox.batch': {
+				needs: ['sandboxBatch'],
+				call(api, t) {
+					t.data.before = M.sandboxBatch.openBatches();
+					return api.sandbox.batch({ code: 'out.x = 1;', items: 2, output: { x: 0 } });
+				},
+				present: (t) => M.sandboxBatch.openBatches() === t.data.before + 1,
+				absent: (t) => M.sandboxBatch.openBatches() === t.data.before
+			},
 			// 102b-hud: a published value is cleared with its module
 			'values.set': {
 				needs: ['gameValues'],
@@ -496,25 +454,24 @@
 				call: (api) => api.registerUnwrapBackend('lc', 'LC', () => ({ uvs: [], islands: 0 })),
 				present: (t) => M.uvUnwrap.unwrapBackends().some((b) => b.key === 'mod-' + t.id + '-lc')
 			},
-			registerShaderBackend: {
-				needs: ['shaderBackends'],
-				call: (api) => api.registerShaderBackend('lc', 'LC', () => null),
-				present: (t) => M.shaderBackends.shaderBackendList().some((b) => b.key === 'mod-' + t.id + '-lc')
+			// 99 K7: the Boolean tool's engine (the Mesh booleans module's Manifold)
+			registerBooleanBackend: {
+				// the env reaches the boolean core through meshBoolean.js (no chunk of its own): an engine is there while
+				// the module holds it, and none once it is unloaded (no other engine registers in the test page)
+				needs: ['meshBoolean'],
+				call: (api) => api.registerBooleanBackend('lc', 'LC', async () => () => null),
+				present: () => M.meshBoolean.hasBooleanEngine()
+			},
+			// 77 C2: a speech-to-text engine (the Captions module's Moonshine)
+			'captions.registerEngine': {
+				needs: ['captionEngines'],
+				call: (api) => api.captions.registerEngine({ id: 'lc', label: 'LC', local: true, languages: ['en'], transcribe: async () => ({ segments: [] }) }),
+				present: (t) => get(M.captionEngines.captionEngines).some((e) => e.id === 'mod-' + t.id + '-lc')
 			},
 			registerAudioDevice: {
 				needs: ['audioDevices'],
 				call: (api) => api.registerAudioDevice({ kind: 'lc', label: 'LC', build: () => ({}) }),
 				present: (t) => !!M.audioDevices.deviceSpec('mod-' + t.id + '-lc')
-			},
-			registerPostEffect: {
-				needs: ['scenePost'],
-				call: (api) => api.registerPostEffect('lc', { label: 'LC', make: () => null }),
-				present: (t) => M.scenePost.postEffectKinds().some((k) => k.kind === 'mod-' + t.id + '-lc')
-			},
-			registerPostBackend: {
-				needs: ['postBackends'],
-				call: (api) => api.registerPostBackend('lc', 'LC', () => null),
-				present: (t) => M.postBackends.postBackendList().some((b) => b.key === 'mod-' + t.id + '-lc')
 			},
 			// ---- audio ---------------------------------------------------------------------
 			'audio.voice': {
@@ -560,6 +517,37 @@
 					M.micCapture.releaseMicStream();
 				}
 			},
+			// 75 MU1: a MIDI listener (the import settles a tick after the call)
+			'audio.onMidi': {
+				needs: ['midiInput'],
+				async call(api, t) {
+					t.data.before = M.midiInput.midiDebug().listeners;
+					api.audio.onMidi(() => {});
+					await new Promise((r) => setTimeout(r, 20));
+				},
+				present: (t) => M.midiInput.midiDebug().listeners === t.data.before + 1,
+				absent: (t) => M.midiInput.midiDebug().listeners === t.data.before
+			},
+			// 75 MU3: a transport listener (the import settles a tick after the call); probed by a
+			// tempo change, which calls it synchronously while it is subscribed
+			'audio.onTransport': {
+				needs: ['musicClock'],
+				async call(api, t) {
+					t.data.n = 0;
+					api.audio.onTransport(() => t.data.n++);
+					await new Promise((r) => setTimeout(r, 20));
+				},
+				present: (t) => {
+					const before = t.data.n;
+					M.musicClock.setBpm(M.musicClock.transportState().bpm === 121 ? 122 : 121);
+					return t.data.n === before + 1;
+				},
+				absent: (t) => {
+					const before = t.data.n;
+					M.musicClock.setBpm(M.musicClock.transportState().bpm === 121 ? 122 : 121);
+					return t.data.n === before;
+				}
+			},
 			// ---- hud -----------------------------------------------------------------------
 			'hud.rows': {
 				needs: ['flowRuntime'],
@@ -591,6 +579,27 @@
 				needs: ['moduleWorldItems'],
 				call: (api) => api.registerObjectAction({ id: 'lc', label: 'LC', open: () => {} }),
 				present: (t) => env.get(M.moduleWorldItems.moduleObjectActions).some((a) => a.moduleId === t.id)
+			},
+			registerAddItem: {
+				needs: ['moduleWorldItems'],
+				call: (api) => api.registerAddItem({ id: 'lc', label: 'LC', place: () => {} }),
+				present: (t) => env.get(M.moduleWorldItems.moduleAddItems).some((a) => a.moduleId === t.id)
+			},
+			registerRecipeMaker: {
+				needs: ['moduleWorldItems'],
+				call: (api) => api.registerRecipeMaker({ create: async () => ({}), edit: async () => ({}) }),
+				present: (t) => env.get(M.moduleWorldItems.moduleRecipeMakers).some((m) => m.moduleId === t.id)
+			},
+			registerObjectControls: {
+				needs: ['moduleWorldItems'],
+				call: (api) => api.registerObjectControls({ id: 'lc', rows: () => [], commit: () => {} }),
+				present: (t) => env.get(M.moduleWorldItems.moduleObjectControls).some((c) => c.moduleId === t.id)
+			},
+			// ---- ui: a module's own document in the Code tab --------------------------------
+			openDocument: {
+				needs: ['codeWorkspace'],
+				call: (api) => api.openDocument({ key: 'lc', title: 'LC', text: 'x', apply: () => null }),
+				present: (t) => env.get(M.codeWorkspace.codeTabs).some((/** @type {any} */ c) => c.kind === 'moduledoc' && c.moduleId === t.id)
 			},
 			// ---- own (34 R6) ---------------------------------------------------------------
 			onUnload: {
@@ -669,6 +678,28 @@
 					t.data.handle = await api.loadModel('/library/default/ThePrototypeLogo/glTF-Binary/ThePrototype-Logo.glb', { lod: false });
 				},
 				present: (t) => (M.modelLoader.modelStats().owners[t.id] ?? []).length > 0
+			},
+			// 2.9: a face shown on this screen only is gone with the module
+			holdFace: {
+				needs: ['animatedImports', 'objects', 'browser'],
+				async call(api, t) {
+					const geometry = new THREE.BoxGeometry();
+					geometry.morphAttributes.position = [new THREE.Float32BufferAttribute(new Array(72).fill(0.1), 3)];
+					geometry.morphTargetsRelative = true;
+					const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial());
+					mesh.morphTargetDictionary = { blink: 0 };
+					mesh.morphTargetInfluences = [0];
+					t.data.mesh = mesh;
+					t.data.root = new THREE.Group().add(mesh);
+					t.env.get(M.sceneStore.objectsGroup).add(t.data.root);
+					M.animatedImports.registerAnimatedImport(t.data.root, [], new ArrayBuffer(8));
+					await api.holdFace(t.data.root.uuid, { blink: 1 });
+				},
+				present: (t) => t.data.mesh.morphTargetInfluences[0] === 1,
+				cleanup(t) {
+					M.animatedImports.dropAnimatedImport(t.data.root.uuid);
+					t.data.root.removeFromParent();
+				}
 			},
 			own: {
 				call(api, t) {
@@ -752,6 +783,7 @@
 					id,
 					name: 'Lifecycle ' + path,
 					version: '0.0.0',
+					sdk: 2,
 					register(api) {
 						t.api = api;
 						t.ret = fx.call(api, t);

@@ -109,7 +109,7 @@
 
 <div id="profiler-live" class="live-surface min-h-0 flex-1 overflow-y-auto px-2 py-1.5 text-xs" use:minimalScroll>
 	<p class="live-muted mb-1.5 text-[11px]">
-		Watch a peer in your room — a headset, usually — and see its frame time and draw calls here as it plays.
+		Watch a peer in your room (a headset, usually) and see its frame time and draw calls here as it plays.
 		They see that you are watching. <strong>Detailed</strong> also asks for CPU phases and per-object captures: they are asked first, and it costs that device frame time.
 	</p>
 
@@ -165,10 +165,10 @@
 			{/if}
 			{#if s.lastCapture}
 				<div class="live-capture">
-					<p class="live-ink-2">Capture at {(s.lastCapture.t / 1000).toFixed(1)} s — {s.lastCapture.objects} objects, who draws most:</p>
+					<p class="live-ink-2">Capture at {(s.lastCapture.t / 1000).toFixed(1)} s: {s.lastCapture.objects} objects, who draws most:</p>
 					<ol>
 						{#each s.lastCapture.top as o, i (i)}
-							<li class="font-mono text-[11px]" title={o.path}>{o.name} — {num(o.calls)} calls · {num(o.tris)} tris</li>
+							<li class="font-mono text-[11px]" title={o.path}>{o.name}: {num(o.calls)} calls · {num(o.tris)} tris</li>
 						{/each}
 					</ol>
 				</div>

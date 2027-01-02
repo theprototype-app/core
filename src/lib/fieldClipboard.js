@@ -321,19 +321,19 @@ export function coerce(clip, target) {
 	if (clip.kind === 'section' && target.kind !== 'section') {
 		const names = [target.name ?? '', target.label ?? '', ...(/** @type {any} */ (target).aliases ?? [])];
 		const hit = entryFor(clip.value, names);
-		if (!hit) return no(`The clipboard holds ${holds(clip)} — paste it on a section header`);
+		if (!hit) return no(`The clipboard holds ${holds(clip)}. Paste it on a section header`);
 		return coerce({ ...classifyJson(hit.value), name: hit.key }, target);
 	}
 	switch (target.kind) {
 		case 'number': {
 			if (clip.kind === 'number') return { ok: true, value: clip.value, raw: clip.raw };
 			if (clip.kind === 'bool') return { ok: true, value: clip.value ? 1 : 0 };
-			return no(`Expected one number — the clipboard holds ${holds(clip)}`);
+			return no(`Expected one number. The clipboard holds ${holds(clip)}`);
 		}
 		case 'vector': {
 			if (clip.kind === 'vector') return { ok: true, value: clip.value.slice(0, 3), raw: clip.raw };
 			if (clip.kind === 'list') return no(`Expected 3 values (x, y, z), got ${clip.value.length}`);
-			return no(`Expected x, y, z — the clipboard holds ${holds(clip)}`);
+			return no(`Expected x, y, z. The clipboard holds ${holds(clip)}`);
 		}
 		case 'color': {
 			if (clip.kind === 'color') return { ok: true, value: clip.value };
@@ -345,17 +345,17 @@ export function coerce(clip, target) {
 				const h = normalizeHex(clip.value);
 				if (h) return { ok: true, value: h };
 			}
-			return no(`Expected a colour (#rrggbb) — the clipboard holds ${holds(clip)}`);
+			return no(`Expected a colour (#rrggbb). The clipboard holds ${holds(clip)}`);
 		}
 		case 'bool': {
 			if (clip.kind === 'bool') return { ok: true, value: clip.value };
 			if (clip.kind === 'number' && (clip.value === 0 || clip.value === 1)) return { ok: true, value: clip.value === 1 };
-			return no(`Expected on/off — the clipboard holds ${holds(clip)}`);
+			return no(`Expected on/off. The clipboard holds ${holds(clip)}`);
 		}
 		case 'enum': {
 			const options = target.options ?? [];
 			if (clip.kind === 'section' || clip.kind === 'vector' || clip.kind === 'list')
-				return no(`Expected one choice — the clipboard holds ${holds(clip)}`);
+				return no(`Expected one choice. The clipboard holds ${holds(clip)}`);
 			const want = String(clip.value).trim().toLowerCase();
 			const hit =
 				options.find((o) => String(o.value).toLowerCase() === want) ??
@@ -385,7 +385,7 @@ export function coerceSection(clip, target) {
 	let source;
 	if (clip.kind === 'section') source = clip.value;
 	else if (clip.name) source = { [clip.name]: clip.value };
-	else return { ok: false, reason: `The clipboard holds ${holds(clip)} — paste it on a row, not the ${label} header` };
+	else return { ok: false, reason: `The clipboard holds ${holds(clip)}. Paste it on a row, not the ${label} header` };
 	/** @type {Record<string, any>} */
 	const value = {};
 	/** @type {Record<string, any>} */

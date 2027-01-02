@@ -71,12 +71,12 @@ const sceneDoc = () => get(hudDocs.hudDocs).scene;
 
 describe('registration', () => {
 	it('every new tool is wired, reads are open to viewers, writes are refused', () => {
-		expect(HUD_TOOL_NAMES.length + SCENE_SETUP_TOOL_NAMES.length).toBe(9);
+		expect(HUD_TOOL_NAMES.length + SCENE_SETUP_TOOL_NAMES.length).toBe(10);
 		for (const n of [...HUD_READ_TOOLS, ...SCENE_SETUP_READ_TOOLS]) {
 			expect(viewerToolRefusal(n, true), n).toBe(null);
 			expect(READ_ONLY_TOOLS.has ? READ_ONLY_TOOLS.has(n) : READ_ONLY_TOOLS.includes(n), n).toBe(true);
 		}
-		for (const n of ['create_hud', 'edit_hud', 'hud_panel', 'set_sky', 'set_light', 'place_spawn', 'set_play_camera']) expect(viewerToolRefusal(n, true)?.viewOnly, n).toBe(true);
+		for (const n of ['create_hud', 'edit_hud', 'hud_panel', 'scene_panel', 'set_sky', 'set_light', 'place_spawn', 'set_play_camera']) expect(viewerToolRefusal(n, true)?.viewOnly, n).toBe(true);
 	});
 });
 
@@ -151,6 +151,16 @@ describe('night scene with fog', () => {
 		const applied = await setupCall('set_sky', { confirmId: asked.confirmId });
 		expect(applied.error).toBeUndefined();
 		expect(stack().length).toBe(1);
+	});
+});
+
+describe('a wind alone', () => {
+	it('is set whatever else the call carries, and leaves the sky as it was', async () => {
+		const before = get(env.environment).preset;
+		const r = await setupCall('set_sky', { object: 'some-uuid', wind: 'windy' });
+		expect(r.error).toBeUndefined();
+		expect(get(env.environment).wind).toMatchObject({ strength: 8, gust: 0.5 });
+		expect(get(env.environment).preset).toBe(before);
 	});
 });
 

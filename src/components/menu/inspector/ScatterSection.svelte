@@ -4,6 +4,7 @@
 	// VERBATIM so ANY mesh can carry a Scatter section (the "Add scatter" row); the terrain
 	// renders it in the same place it always did.
 	// Every edit is ONE undo entry + ONE message (terrainPaint.editScatterSet).
+	import { needWind } from '$lib/wind/windField.js';
 	import Section from '../../ui/Section.svelte';
 	import DragRow from '../../ui/DragRow.svelte';
 	import UiButton from '../../ui/Button.svelte';
@@ -106,9 +107,10 @@
 		if (ts.enterSculpt(uuid, { scatter: !terrain })) ts.sculptOp.set('scatter');
 	}
 	/** 51-surface: a new FILL set — the brush's current source over the whole surface */
-	function addFill() {
+	async function addFill() {
 		const source = sourceOf($scatterSource) ?? { kind: 'primitive', type: 'Cone' };
-		addScatterSet(uuid, { source, gen: { count: 200, scaleMin: 0.8, scaleMax: 1.2, rot: true } });
+		const wind = (await needWind())?.plantWind({ source });
+		addScatterSet(uuid, { ...wind, source, gen: { count: 200, scaleMin: 0.8, scaleMax: 1.2, rot: true } });
 	}
 	const COLLIDER_ITEMS = [
 		{ value: 'none', name: 'None' },
@@ -177,7 +179,7 @@
 					<ThemedSelect
 						id={`terrain-scatter-add-${s.id}`}
 						class="min-w-0"
-						title="Mix another model into this set — a primitive, a Library model, a pack item, a prefab (its look) or the brush's current source"
+						title="Mix another model into this set: a primitive, a Library model, a pack item, a prefab (its look) or the brush's current source"
 						placeholder={preparing === s.id ? 'Preparing…' : 'Add a model to the mix…'}
 						clip={false}
 						items={notInSet(s)}
@@ -218,6 +220,19 @@
 							/>
 						</div>
 					</div>
+					<DragRow
+						id={`terrain-scatter-wind-${s.id}`}
+						label="Wind"
+						title="How much it leans in the scene wind (0 = stands still)"
+						value={s.wind ?? 0}
+						min={0}
+						max={1}
+						step={0.005}
+						decimals={2}
+						onscrubstart={() => (setBefore = scatterBlockNow(uuid))}
+						onchange={(/** @type {number} */ v) => setField(s, { wind: v })}
+						onscrubend={endField}
+					/>
 					<!-- 48 B1: what a simulation gives each instance (static, built on every peer from this field) -->
 					<div class="flex items-center gap-2">
 						<span class="w-14 shrink-0 text-text-muted">Collider</span>
@@ -237,7 +252,7 @@
 		<p id="terrain-scatter-total" class="text-[length:var(--fs-badge)] text-text-muted">{total} of {MAX_INSTANCES} instances</p>
 	{:else}
 		<p class="text-[length:var(--fs-badge)] text-text-muted">
-			{terrain ? 'No scattered models yet.' : 'Scatter models over this object’s surface — they move, turn and scale with it.'}
+			{terrain ? 'No scattered models yet.' : 'Scatter models over this object’s surface. They move, turn and scale with it.'}
 		</p>
 	{/if}
 	<div class="flex flex-wrap gap-2">

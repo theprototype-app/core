@@ -7,6 +7,7 @@
 	import { playInteractState } from '$lib/playInteract';
 	import { playCursorFree } from '$lib/playCursor';
 	import { safeStorage } from '$lib/safeStorage';
+	import { touchPrefs } from '$lib/touchActions'; // play-hud-options: "Show the centre dot" (this device)
 
 	// the scroll hint is worth exactly one showing, so it is a LOCAL pref and
 	// never touches the wire
@@ -20,6 +21,9 @@
 	// and playCursorFree reads its stores through get()).
 	const visible = $derived($isLocked && !$isVRMode && reticle.mode !== 'off' && !playCursorFree());
 	const carrying = $derived(reticle.mode === 'carrying');
+	// play-hud-options: the person's own choice hides the dot and its ring; the words under it (distance, too far,
+	// held by) still show, because they say why a press did nothing
+	const dot = $derived($touchPrefs.showDot);
 
 	$effect(() => {
 		if (!carrying || hintSeen) return;
@@ -32,13 +36,13 @@
 
 {#if visible}
 	<div class="reticle-wrap" aria-hidden="true">
-		<div
+		{#if dot}<div
 			id="play-reticle"
 			class="reticle"
 			class:aiming={reticle.mode === 'aiming'}
 			class:toofar={reticle.mode === 'toofar'}
 			class:carrying
-		></div>
+		></div>{/if}
 		{#if carrying}
 			<div class="reticle-note">
 				{reticle.distance.toFixed(1)} m
@@ -47,7 +51,7 @@
 		{:else if reticle.mode === 'toofar'}
 			<!-- 31-towers P1: the scene limits grab reach — say why the press will do nothing -->
 			<!-- 34 R2: or a game's kit.rules veto, which names its own reason -->
-			<div id="play-reticle-toofar" class="reticle-note">{reticle.reason ?? 'Too far — get closer'}</div>
+			<div id="play-reticle-toofar" class="reticle-note">{reticle.reason ?? 'Too far. Get closer'}</div>
 		{:else if reticle.blocked}
 			<div class="reticle-note">held by {reticle.blocked}</div>
 		{/if}

@@ -53,33 +53,33 @@ describe('a person question is its owner\'s', () => {
 			choices: [{ label: 'This time', value: 'session' }, { label: 'No', value: 'no', cancel: true }],
 			apply: () => (applied.push(owner), { undone: ['x'] })
 		});
-		const asked = await askPerson('undo_last', { press: 'undo' }, q(A));
+		const asked = await askPerson('history', { action: 'undo', person: true }, q(A));
 		expect(asked.needsConfirm).toBe(true);
 		const id = asked.confirmId;
-		const madeUp = await askPerson('undo_last', { press: 'undo', confirmId: 'p0123456789abcdef0123456789abcdef' }, q(B));
+		const madeUp = await askPerson('history', { action: 'undo', person: true, confirmId: 'p0123456789abcdef0123456789abcdef' }, q(B));
 		// before the person answers
-		const before = await askPerson('undo_last', { press: 'undo', confirmId: id, wait: 0 }, q(B));
+		const before = await askPerson('history', { action: 'undo', person: true, confirmId: id, wait: 0 }, q(B));
 		expect(before.needsConfirm).toBeUndefined();
 		expect(refusal(before, id)).toBe(refusal(madeUp, 'p0123456789abcdef0123456789abcdef'));
-		expect(askKnown('undo_last', id, B)).toBe(false);
-		expect(askKnown('undo_last', id, A)).toBe(true);
+		expect(askKnown('history', id, B)).toBe(false);
+		expect(askKnown('history', id, A)).toBe(true);
 		// B's list never shows A's question; A's does
 		expect(openPersonQuestions(B).map((x) => x.confirmId)).not.toContain(id);
 		expect(openPersonQuestions(A).map((x) => x.confirmId)).toContain(id);
 		// the same call from B is B's own new question, never A's id handed back
-		const bSame = await askPerson('undo_last', { press: 'undo' }, q(B));
+		const bSame = await askPerson('history', { action: 'undo', person: true }, q(B));
 		expect(bSame.confirmId).not.toBe(id);
 		expect(bSame.reused).toBeUndefined();
 		// the person answers A's card (the first one)
 		cards.splice(1);
 		press('This time');
-		const after = await askPerson('undo_last', { press: 'undo', confirmId: id, wait: 0 }, q(B));
+		const after = await askPerson('history', { action: 'undo', person: true, confirmId: id, wait: 0 }, q(B));
 		expect(refusal(after, id)).toBe(refusal(madeUp, 'p0123456789abcdef0123456789abcdef'));
 		expect(applied).toEqual([]);
-		const mine = await askPerson('undo_last', { press: 'undo', confirmId: id, wait: 0 }, q(A));
+		const mine = await askPerson('history', { action: 'undo', person: true, confirmId: id, wait: 0 }, q(A));
 		expect(mine.undone).toEqual(['x']);
 		expect(applied).toEqual([A]);
-		const again = await askPerson('undo_last', { press: 'undo', confirmId: id, wait: 0 }, q(B));
+		const again = await askPerson('history', { action: 'undo', person: true, confirmId: id, wait: 0 }, q(B));
 		expect(refusal(again, id)).toBe(refusal(madeUp, 'p0123456789abcdef0123456789abcdef'));
 		expect(applied).toEqual([A]);
 	});
@@ -189,22 +189,22 @@ describe('a confirmId is checked where the call comes in, before any standing an
 		grants.revokeAllGrants();
 	});
 	it('another app\'s id (a person question or a scene-wide one) reads exactly as a made-up one; the owner\'s own passes', async () => {
-		const p = (await askPerson('undo_last', { press: 'undo' }, { owner: A, summary: 's', prompt: 'p', choices: [{ label: 'This time', value: 'session' }], apply: () => ({}) })).confirmId;
+		const p = (await askPerson('history', { action: 'undo', person: true }, { owner: A, summary: 's', prompt: 'p', choices: [{ label: 'This time', value: 'session' }], apply: () => ({}) })).confirmId;
 		setConnectorCallProbe(() => ({ who: 'Claude', owner: A }));
 		const c = (await gateScenewide('set_post', { effects: [{ kind: 'vignette' }] }, { summary: 'a vignette', apply: () => ({}) })).confirmId;
 		setConnectorCallProbe(() => false);
 		const made = 'p0123456789abcdef0123456789abcdef';
-		const madeUp = await foreignConfirm('undo_last', { press: 'undo', confirmId: made }, { owner: B, by: 'ChatGPT' });
+		const madeUp = await foreignConfirm('history', { action: 'undo', person: true, confirmId: made }, { owner: B, by: 'ChatGPT' });
 		expect(madeUp?.error).toMatch(/^no question /);
 		for (const id of [p, c]) {
-			const r = await foreignConfirm('undo_last', { press: 'undo', confirmId: id }, { owner: B, by: 'ChatGPT' });
+			const r = await foreignConfirm('history', { action: 'undo', person: true, confirmId: id }, { owner: B, by: 'ChatGPT' });
 			expect(refusal(r, id)).toBe(refusal(madeUp, made));
 			// the person's own assistant cannot read an app's question either
-			expect(refusal(await foreignConfirm('undo_last', { confirmId: id }, { person: true }), id)).toBe(refusal(madeUp, made));
-			expect(await foreignConfirm('undo_last', { press: 'undo', confirmId: id }, { owner: A, by: 'Claude' })).toBeNull();
+			expect(refusal(await foreignConfirm('history', { action: 'undo', confirmId: id }, { person: true }), id)).toBe(refusal(madeUp, made));
+			expect(await foreignConfirm('history', { action: 'undo', person: true, confirmId: id }, { owner: A, by: 'Claude' })).toBeNull();
 		}
 		// no confirmId, or a caller that does not say who it is (an agent page: its tools keep their own checks)
-		expect(await foreignConfirm('undo_last', { press: 'undo' }, { owner: B, by: 'ChatGPT' })).toBeNull();
-		expect(await foreignConfirm('undo_last', { confirmId: p }, /** @type {any} */ ({ physics: true }))).toBeNull();
+		expect(await foreignConfirm('history', { action: 'undo', person: true }, { owner: B, by: 'ChatGPT' })).toBeNull();
+		expect(await foreignConfirm('history', { action: 'undo', confirmId: p }, /** @type {any} */ ({ physics: true }))).toBeNull();
 	});
 });

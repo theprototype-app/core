@@ -19,10 +19,13 @@ import { APP_VERSION } from './version.js';
 import { log } from './diagnostics';
 import { safeStorage } from './safeStorage';
 import { makeApi } from './sdk/index.js';
+import { readProvides, moduleSdkProblem, REMOVED_NODE_CALLS } from './sdk/nodes.js';
 import { loadedModules, messageHandlers, stateSyncs, moduleAssets } from './sdk/registries.js';
 import { disposeRegistrations, track } from './sdk/lifecycle.js';
 import { moduleScopeOf } from './sdk/moduleScope.js';
 import { registerPerfContext } from './perf/perfMarks.js';
+import { retryUntilOpen } from './netBackoff.js';
+import { sendToPeer } from './wire/send.js';
 export {
 	moduleNodeGroups,
 	modulePrimitiveGroups,
@@ -48,7 +51,7 @@ export {
 } from './sdk/registries.js';
 /** exported for tests (__stores.moduleSDK.pointerRayNow) */
 export { pointerRayNow } from './sdk/pointer.js';
-export { runtimeNow } from './sdk/core.js';
+export { runtimeNow, runtimeClock, stampOnClock } from './sdk/core.js';
 export { moduleContentDebug } from './moduleContent';
 export { SDK_TABLE } from './sdk/index.js';
 export { registrationsOf, allRegistrations, registrationCount } from './sdk/lifecycle.js';
@@ -72,15 +75,25 @@ export function initModules(modules) {
 			// T2: an installed module's timers + window/document listeners (sdk/moduleScope.js)
 			// join its registry now — at REGISTRATION, so a live update's new entry, evaluated
 			// before the old one unloads, never has its timers taken down with the old one's
+			// NODE-15: a 1.x module (no `sdk: 2`) is refused whole, with words its author can act on
+			const problem = moduleSdkProblem(mod);
+			if (problem) {
+				log('warn', 'module', mod.id + ' ' + problem);
+				showToast('Module "' + (mod.name || mod.id) + '" needs updating for this version', undefined, { play: 'triangle-alert' });
+				return;
+			}
 			moduleScopeOf(mod)?.adopt((kind, undo) => track(mod.id, kind, undo));
-			mod.register(makeApi(mod.id, mod.name || mod.id));
+			// the manifest first: its nodes exist before register() runs, and register() cannot add any
+			readProvides(mod);
+			mod.register?.(makeApi(mod.id, mod.name || mod.id));
 			loadedModules.push({ id: mod.id, name: mod.name, version: mod.version, description: mod.description });
 			log('info', 'module', 'loaded ' + mod.id + ' v' + mod.version);
 		} catch (error) {
 			// T2: whatever register() managed before it threw is still registered — take it
 			// down, or a half-registered module keeps its handlers with no way to unload them
 			disposeRegistrations(mod.id);
-			log('warn', 'module', mod.id + ' failed to register', String(error));
+			const removed = REMOVED_NODE_CALLS.find((name) => String(error).includes(name));
+			log('warn', 'module', mod.id + ' failed to register' + (removed ? ' (it calls ' + removed + ', removed in 2.0: list nodes under provides.nodes)' : ''), String(error));
 			showToast('Module "' + mod.id + '" failed to load', undefined, { play: 'triangle-alert' });
 		}
 	});
@@ -206,7 +219,7 @@ export function checkModuleVersions(remote, peerId) {
 	remote.forEach((r) => {
 		const local = loadedModules.find((m) => m.id === r.id);
 		if (!local)
-			showToast('Peer uses module "' + r.id + '" you do not have — things may look different', openManager);
+			showToast('Peer uses module "' + r.id + '" you do not have. Things may look different', openManager);
 		else if (local.version !== r.version)
 			showToast(
 				'Module "' + r.id + '" version differs (you ' + local.version + ', peer ' + r.version + ')',
@@ -215,7 +228,7 @@ export function checkModuleVersions(remote, peerId) {
 	});
 	loadedModules.forEach((m) => {
 		if (!remote.find((r) => r.id === m.id))
-			showToast('Peer does not have module "' + m.id + '" — things may look different', openManager);
+			showToast('Peer does not have module "' + m.id + '". Things may look different', openManager);
 	});
 }
 
@@ -228,7 +241,7 @@ export function checkPeerAppVersion(remote) {
 	if (!remote || typeof remote !== 'string') return; // pre-1.0 peers omit the field
 	if (remote === APP_VERSION || warnedAppVersions.has(remote)) return;
 	warnedAppVersions.add(remote);
-	showToast('Peer runs app ' + remote + ' (you have ' + APP_VERSION + ') — features may behave differently.');
+	showToast('Peer runs app ' + remote + ' (you have ' + APP_VERSION + '). Features may behave differently.');
 }
 
 /** Send all module states to a peer (handshake reply) @param {string} peerId */
@@ -248,10 +261,10 @@ export function sendModuleStates(peerId, attempt = 0) {
 	if (Object.keys(states).length === 0) return;
 	const conn = peer.connections[peerId];
 	if (!conn || !conn.open) {
-		if (attempt < 20) setTimeout(() => sendModuleStates(peerId, attempt + 1), 500);
+		retryUntilOpen(attempt, 20, 500, (n) => sendModuleStates(peerId, n));
 		return;
 	}
-	conn.send({ type: 'modulestate', states: states });
+	sendToPeer(conn, { type: 'modulestate', states: states });
 }
 
 /** @param {Record<string, any>} states */

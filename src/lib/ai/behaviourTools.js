@@ -13,9 +13,9 @@
 //
 // Imports only leaves (scriptLint, aiExtensions), so it runs under vitest with a fake host.
 
-import { lintScript } from '../scriptLint.js';
 import { behaviourHost } from './aiExtensions.js';
 import { sessionNow } from '../sessionClock.js';
+import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 
 const NAME = /^[A-Za-z_][\w-]{0,63}$/;
 const MAX_SOURCE = 40_000;
@@ -43,7 +43,7 @@ export function behaviourToolSchemas() {
 				name: 'create_behaviour',
 				description:
 					description ||
-					'Create a code behaviour: game logic (rules, waves, scoring, reach limits) written as JavaScript, run on the session authority and replicated. Prefer this over large node graphs for game rules. It is linted before it is applied; errors come back with line numbers.',
+					'Write game LOGIC as code, a behaviour: rules, waves, scoring, reach limits written as JavaScript, run on the session authority and replicated. Prefer this over large node graphs for game rules. It is linted before it is applied; errors come back with line numbers.',
 				parameters: {
 					type: 'object',
 					properties: {
@@ -76,6 +76,8 @@ export function behaviourToolSchemas() {
  * @param {string} source @returns {Promise<{line: number, message: string, rule?: string}[]>}
  */
 export async function lintBehaviour(source) {
+	// loaded here, not imported at the top: the lint carries acorn, and the AI tools load in every editor
+	const { lintScript } = await import('../scriptLint.js');
 	/** @type {{line: number, message: string, rule?: string}[]} */
 	const issues = lintScript(source).map((i) => ({ line: i.line, message: i.message, rule: i.rule }));
 	const host = behaviourHost();
@@ -127,7 +129,7 @@ async function settleErrors(host, name, since) {
  */
 export async function behaviourTool(tool, args) {
 	const host = behaviourHost();
-	if (!host) return { error: 'code behaviours are not available in this build — use create_flow_nodes' };
+	if (!host) return { error: 'code behaviours are not available in this build — use ' + sayTool('create_flow_nodes') };
 	const read = readArgs(args);
 	if ('error' in read) return read;
 	const issues = await lintBehaviour(read.source);
@@ -151,7 +153,7 @@ export async function behaviourTool(tool, args) {
 		// (its start/load handlers run then, on whichever peer is the authority) and report what failed.
 		const errors = await settleErrors(host, read.name, since);
 		return errors.length
-			? { ...done, errors, warning: 'the behaviour was applied but its handlers threw (' + errors.length + ') — fix what errors[] names with edit_behaviour' }
+			? { ...done, errors, warning: 'the behaviour was applied but its handlers threw (' + errors.length + ') — fix what errors[] names with ' + sayTool('edit_behaviour') }
 			: done;
 	} catch (error) {
 		return { error: error instanceof Error ? error.message : String(error) };

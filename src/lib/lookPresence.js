@@ -32,6 +32,8 @@ import { viewMode } from '../stores/sceneStore';
 import { viewportOverrides } from './viewportOverrides';
 import { lookOverride } from './scenePost';
 import { cameraPreview } from './cameraPreview';
+import { flashGuard } from './storm/flashGuard.js';
+import { reducedFlash } from './motion';
 
 /**
  * @typedef {{camera: string|null, mode: string, overrides: Record<string, boolean>, look: Record<string, boolean>}} LookState
@@ -80,7 +82,7 @@ function broadcast(state) {
 	/** @type {any} */
 	const peer = get(peers);
 	if (!peer?.peer?.id) return;
-	peer.send({ type: 'lookstate', peerId: peer.peer.id, ...state });
+	peer.send({ type: 'lookstate', ...state });
 }
 
 /** Publish our state when it CHANGES. @param {boolean} [force] send even if unchanged */
@@ -128,6 +130,35 @@ export function lookOf(peerId) {
 	return get(peerLooks)[peerId] ?? null;
 }
 
+// PHOTOSENSITIVITY: the row of the person being watched decides which look is drawn here (camera, mode, the two
+// switches, their look switches), and they can send a new one at message rate. So the row is DRAWN from here: a
+// change of it asks the shared flash guard first; a refused one waits and the newest is taken as soon as the guard
+// allows. Starting to watch someone else is this device's own doing and shows their row at once.
+const WATCH_RETRY_MS = 100;
+/** @type {{id: string, key: string, row: LookState | null}} the row last handed out for drawing */
+let watched = { id: '', key: '', row: null };
+/** @type {any} */
+let watchedTimer = null;
+
+/** The row to DRAW from while watching `peerId` (lookOf, held to the flash limit).
+ * @param {string} peerId @returns {LookState|null} */
+export function watchedLookOf(peerId) {
+	const row = lookOf(peerId);
+	// the fields a look is drawn from; a field this build does not know draws nothing here
+	const key = row ? JSON.stringify([row.camera, row.mode, row.overrides, row.look]) : '';
+	const nowMs = typeof performance === 'undefined' ? Date.now() : performance.now();
+	if (peerId !== watched.id || key === watched.key || flashGuard.allow(nowMs, get(reducedFlash))) {
+		watched = { id: peerId, key, row };
+		return row;
+	}
+	// ask again soon: the poke re-runs whoever draws from the rows
+	watchedTimer ??= setTimeout(() => {
+		watchedTimer = null;
+		peerLooks.update((map) => ({ ...map }));
+	}, WATCH_RETRY_MS);
+	return watched.row;
+}
+
 /**
  * One line for the watch banner, or '' when there is nothing to say. The P1 rule —
  * a scoped feature must say on its own surface when it cannot take effect — applied to
@@ -137,7 +168,7 @@ export function lookOf(peerId) {
  */
 export function watchLookNote(peerId) {
 	const row = lookOf(peerId);
-	if (!row) return 'showing your own look — they have not shared theirs';
+	if (!row) return 'showing your own look: they have not shared theirs';
 	if (row.overrides.post === false) return 'they have the scene look switched off';
 	return '';
 }

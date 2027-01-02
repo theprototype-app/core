@@ -21,7 +21,7 @@ h.run(async () => {
 
 	await page.evaluate(async () => {
 		const s = window.__tp?.test.v1;
-		await s.moduleSDK.initModules([{ id: 'ann78', name: 'Announce test', version: '1.0.0', description: 'api.announce in Edit', register(api) { window.__api = api; } }]);
+		await s.moduleSDK.initModules([{ id: 'ann78', name: 'Announce test', version: '1.0.0', description: 'api.announce in Edit', sdk: 2, register(api) { window.__api = api; } }]);
 		const N = (id, type, data) => ({ id, type, position: { x: 0, y: 0 }, data: { label: id, ...data } });
 		const nodes = [
 			N('aKey', 'keypress', { code: 'KeyJ', edge: 'down', pulse: 0.3 }),

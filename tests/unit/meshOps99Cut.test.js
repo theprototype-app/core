@@ -12,7 +12,7 @@ import {
 	trisToUVs,
 	pairQuads
 } from '$lib/faceEdit.js';
-import { composeFaces } from '$lib/meshTopology.js';
+import { composeFaces } from '$lib/meshTopologyEdit.js';
 import { storedPartition } from '$lib/meshKernel/index.js';
 import * as ops from '$lib/meshOps/index.js';
 import * as soup from './fixtures/soupOps99.js';

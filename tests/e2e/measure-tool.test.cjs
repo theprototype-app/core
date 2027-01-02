@@ -20,7 +20,7 @@ const CORNER_FR = [1, 1, 0.5]; // top front-right
 const CORNER_BR = [1, 1, -0.5]; // top back-right
 const TOP_CENTRE = [0, 1, 0];
 const VIEW = { pos: [3, 3.5, 4.5], target: [0, 0.5, 0] };
-const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep: nap } = require('./helpers.cjs');
 
 const state = (page) =>
 	page.evaluate(() => {

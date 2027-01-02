@@ -62,8 +62,16 @@ h.run(async () => {
 	h.check(ones?.matched === 111, 'a glob is case-insensitive and anchored ("bulk 1*" = Bulk 1, 10-19, 100-199): ' + ones?.matched);
 	const nearby = await exec('list_scene', { brief: true, near: { position: [-12, 0.08, 6], radius: 0.2 } });
 	h.check(nearby?.matched === 1 && nearby.objects?.[0]?.name === 'Bulk 0', 'list_scene {near}: the one object within the radius: ' + short(nearby?.objects));
-	const del = await exec('delete_objects', { uuids: big.created.map((/** @type {any} */ c) => c.uuid) });
-	h.check(del?.deleted === 300, '300 deleted in one call');
+	const bulk = big.created.map((/** @type {any} */ c) => c.uuid);
+	// 102b (#866, roadmap 110 tier): an agent's delete of more than 10 waits for the person's press -- on an agent page the host's
+	let del = await exec('delete_objects', { uuids: bulk });
+	if (del?.needsConfirm) {
+		const toast = A.page.locator('.tp-toast').filter({ hasText: /delete 300 objects/ }).last();
+		await toast.waitFor({ timeout: 30000 });
+		await toast.getByRole('button', { name: 'Allow', exact: true }).click({ timeout: 30000 });
+		del = await exec('delete_objects', { uuids: bulk, confirmId: del.confirmId, wait: 20 });
+	}
+	h.check(del?.deleted === 300, '300 deleted in one call (the host pressed Allow): ' + short(del));
 
 	// ---- R6.4 materials: each applied key is TRUE on the host; a key that cannot apply is an error, never ok
 	const ball = (await exec('create_objects', { objects: [{ kind: 'primitive', primitive: 'Sphere', name: 'Mat test', position: [-6, 0.5, -6], color: '#ff4060', physics: 'static' }] }))?.created?.[0]?.uuid;
@@ -90,8 +98,11 @@ h.run(async () => {
 	h.check(/no object/.test(badUuid?.updated?.[0]?.error ?? ''), 'an unknown uuid is an error on its row: ' + short(badUuid));
 	const banana = await exec('create_objects', { objects: [{ kind: 'primitive', primitive: 'Banana', name: 'x' }] });
 	h.check(typeof banana?.error === 'string', 'an unknown primitive: a top-level error (nothing was created): ' + short(banana));
-	const negative = await exec('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Neg box', params: [-1, 0, 'a'] }] });
+	const negative = await exec('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Neg box', params: [-1, 0, 1] }] });
 	h.check(/params\[0\]/.test(negative?.error ?? ''), 'a negative size is refused with the bad index: ' + short(negative));
+	// 1.93 (113 coercion, argsSchema.js): a string where a number goes is refused by the schema first, naming its own index
+	const wordSize = await exec('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Word box', params: [1, 1, 'a'] }] });
+	h.check(/params\[2\]/.test(wordSize?.error ?? '') && !wordSize?.created, 'a word for a size is refused with the bad index, nothing made: ' + short(wordSize));
 	const unknownTool = await exec('make_coffee', {});
 	h.check(typeof unknownTool?.error === 'string', 'an unknown tool is an error: ' + short(unknownTool));
 
@@ -137,7 +148,7 @@ h.run(async () => {
 	h.check(!!made?.id && (made.inputs || []).some((/** @type {any} */ i) => (i.name ?? i) === 'hit'), 'create_behaviour returns its node id and sockets: ' + short(bhv));
 	const hook = await exec('create_behaviour', { name: 'Ticker', source: "export default behaviour({ name: 'Ticker', state: {}, onTick() {} });" });
 	h.check(typeof hook?.error === 'string' && /onTick/.test(JSON.stringify(hook.issues)) && /per-frame/.test(JSON.stringify(hook.issues)), 'a per-frame hook is refused, saying there is none: ' + short(hook));
-	const wire = await exec('create_flow_nodes', { graph: 'scene', nodes: [{ ref: 'c', type: 'onclick' }], edges: [{ from: 'c', to: made?.id, toHandle: 'nope' }] });
+	const wire = await exec('create_flow_nodes', { graph: 'scene', text: `c = onclick\nc -> ${made?.id}.nope` });
 	const wireText = JSON.stringify(wire);
 	h.check(/nope/.test(wireText) && /hit/.test(wireText), 'a toHandle the node does not declare is an error naming the real inputs: ' + short(wire));
 

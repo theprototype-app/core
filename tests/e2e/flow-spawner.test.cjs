@@ -715,7 +715,6 @@ h.run(async () => {
 		const spec = window.__tp.test.v1.nodeCatalog.findNodeSpec('spawn');
 		return {
 			inCatalog: !!spec,
-			note: spec?.note ?? null,
 			inputs: spec?.inputs ?? [],
 			renderable: (window.__flowNodeTypes?.live?.() ?? []).includes('spawn'),
 			outputType: window.__tp.test.v1.flowSockets.outputType
@@ -733,8 +732,10 @@ h.run(async () => {
 		JSON.stringify(registries.inputs) === JSON.stringify(['trigger', 'at', 'source', 'position']),
 		'7.10 its named sockets are trigger/at/source/position (' + JSON.stringify(registries.inputs) + ')'
 	);
-	h.check(
-		!!registries.note && /only while the simulation runs/i.test(registries.note),
+	// read off the card itself: its note loads with the node manual, a moment after the first card is drawn
+	await h.eventually(
+		() => page.locator('.svelte-flow__node-spawn .node-note').first().textContent({ timeout: 400 }).catch(() => null),
+		(/** @type {string | null} */ t) => /only while the simulation runs.*never saved.*host spawns/i.test(t ?? ''),
 		'7.11 the card SAYS the copies are not saved and who spawns them'
 	);
 

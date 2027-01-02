@@ -1,59 +1,53 @@
-import { parseCheckedObject, embeddedOnlyManager } from './loadGuard.js';
 // @ts-ignore - no bundled three type declarations (project-wide)
-import { groupUuidsOf, regroup } from './groupRestore.js';
+import { groupUuidsOf } from './groupRestore.js';
 import { rejoinOutcome } from './rejoin'; // fix-agenttest 6
 import { get, writable } from 'svelte/store';
-import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { objectsGroup, globalCamera, globalScene, orbitControls, pokeScene, beginSceneBatch, endSceneBatch } from '../stores/sceneStore';
-import { adoptLoadedDrafts } from './objectPermissions'; // 80a migration
-import { flowGraphs, restoreGraphs, SCENE_GRAPH, customNodeDefs } from '../stores/flowStore';
-import { serializeGraphs } from './flowGraphs';
-import { customNodeDefsSnapshot, customNodeDefsRestore } from './customNodes'; // 2.0-n3c
-import { stampNodeVersions } from './nodes/index.js'; // 2.0-n3c
-import { flowViewsSnapshot } from './flowView';
-import { serializeNode, serializeEdge } from './nodesHandler';
-import { parkAnimatedAtBase } from './flowRuntime';
-import { shaderGraphsSnapshot, shaderGraphsRestore } from './shaderGraph';
-import { stripEditOverlays } from './editOverlays';
-import { withTwins, attachTwinsFromGltf } from './ktx2Twins';
-import { restoreGltfNames } from './gltfNames';
+import { loadGltfWriter, newGltfExporter, gltfWriterReady } from './gltfWriter.js'; // fetched with the first change
+import { objectsGroup, globalCamera, orbitControls, isLocked } from '../stores/sceneStore';
+import { flowGraphs } from '../stores/flowStore';
+import { captureGraphs, captureSceneFields, holdsAnyWork, sceneView } from './sceneCapture.js';
+import { writeSceneFields } from './format/sceneFields.js';
+import { nodeLibrary } from './nodes/library/libraryState.js'; // LIB-01
+import { parkAnimatedAtBase, parkedPoseObjects } from './flowRuntime';
+import { scriptBonesPosed } from './sandbox/scripts.js';
+import { shaderGraphs } from './shaderGraph';
+import { withTwins } from './ktx2Twins';
 // B7: a spawner's copies must never reach a snapshot — a crash mid-run would otherwise
 // restore them as permanent scene content
-import { isTransient, transientObjects } from './transientObjects';
-import { packStubPatches, fillPackRef, isPristinePackRef, stubElementOf, warmPrograms } from './packRefs';
-import { beginLoad, endLoad, progress, slice, updateLoad, onCancel, isLive, LoadCancelled, throttledPoke, holdFrames, releaseFrames, nextFrames, within, WARM_WAIT_MS, warmComposer, loading as sceneLoading, loadSettled } from './sceneLoader';
-// 36 L2: the saved view is applied at the START of a restore (startView.js)
-import { beginStartView, settleStartView, sceneHoldsCamera } from './startView';
-import { startSimOnLoad } from './sim/simOnLoad.js';
-import { animatedImportsSnapshot, animatedImportsRestore } from './animatedImports';
-import { animations, animationsSnapshot, animationsRestore } from './animationPreview';
-import { scenePost, scenePostSnapshot, scenePostRestore } from './scenePost';
-import { bakeRecord, sceneBakeSnapshot, sceneBakeRestore } from './sceneBake'; // 98 P1
-import { environment, environmentSnapshot, environmentRestore } from './environment';
-import { scenePhysicsState_, scenePhysicsSnapshot, scenePhysicsRestore } from './scenePhysics';
-import { transport, transportSnapshot, transportRestore } from './musicClock';
-import { patch, patchSnapshot, patchRestore } from './audioPatch';
-import { hudDocs, hudDocsSnapshot, hudDocsRestore } from './hudDocs';
-import { sequences, sequencesSnapshot, sequencesRestore } from './sequences'; // 48 S2
-import { sceneJoints, jointsSnapshot, jointsRestore } from './joints'; // 102b: joints survive a reload
-import { chats, chatRefs, chatsSnapshot, chatRefsSnapshot, chatsRestore } from './chat/tpchatStore.js'; // 56 C10
-import { gameState, gameStateSnapshot, gameStateRestore } from './gameState';
-import { peers, showToast, showInfoToast, dismissToastById } from '../stores/appStore';
+import { inTransient, isTransient, transientObjects, rebindSceneRoot } from './transientObjects';
+import { packStubPatches } from './packRefs';
+import { beginLoad, endLoad, onCancel, isLive, loading as sceneLoading, loadSettled, sceneLoad } from './sceneLoader';
+import { hasAnimatedImport, smallerCopiesPending } from './animatedImports';
+import { animations } from './animationPreview';
+import { scenePost } from './scenePost';
+import { bakeRecord } from './sceneBake'; // 98 P1
+import { environment } from './environment';
+import { scenePhysicsState_ } from './scenePhysics';
+import { soundEdits } from './soundEdits';
+import { scenePanels } from './scenePanels.js'; // 67 S2
+import { transport } from './musicClock';
+import { patch } from './audioPatch';
+import { hudDocs } from './hudDocs';
+import { sequences } from './sequences'; // 48 S2
+import { sceneJoints } from './joints'; // 102b: joints survive a reload
+import { chats, chatRefs } from './chat/tpchatStore.js'; // 56 C10
+import { gameState } from './gameState';
+import { showToast, showInfoToast, dismissToastById } from '../stores/appStore';
 import { isMultiMaterial, serializeMeshWithGroups } from './materialsHandler';
-import { lightsSnapshot, restoreLights, withoutPunctualLights } from './lightSnapshot';
+import { lightsSnapshot, withoutPunctualLights } from './lightSnapshot';
 import { idbGet, idbPut, idbDelete } from './idb';
+import { privateSceneNow } from './privateHold.js'; // a leaf
+import { SESSION_FORMAT, SESSION_FORMAT_MINOR } from './format/upgrades.js';
+import { APP_VERSION } from './version.js';
 // 27-B: recovery paths report through the diagnostics ring instead of console.log,
 // so a user can hand over what happened (hardening audit H4). A zero-import leaf.
 import { log, registerDiagnosticsSection } from './diagnostics';
-// #20 P5: selection + edit session + panel layout, restored only on an EXPLICIT restore
-import { captureEditResume, applyEditResume } from './editResume';
-import { disposeTree, keepSet } from './disposeTree';
 import { safeStorage, storageIsolated } from './safeStorage';
 import { registerMetricSource } from './sceneBudget';
-import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
 import { withUuidExtras, withoutScratchUserData } from './userDataKeys.js'; // fix-autosave-stamp
-import { exportView } from './exportView.js'; // fix-autosave-stamp-2
+import { heldPoseNodes, parkForSave } from './parkHooks.js';
+import { withOwnMeshes } from './gltfTruth.js'; // a leaf
+import { exportView, withPoses, freezeHeld, withLooks, putMatrices } from './exportView.js'; // fix-autosave-stamp-2
 
 // Crash safety: snapshots of the scene (GLTF json), the node graph and the
 // camera go to IndexedDB — debounced 30s after any change plus a 3-minute
@@ -74,6 +68,42 @@ const MAX_SNAPSHOT_BYTES = 50 * 1024 * 1024;
  */
 const SLOW_EXPORT_MS = 150;
 const MAX_DEBOUNCE_MS = 300_000;
+/**
+ * A NEW object in the scene (an import, a drop, a prefab placed, a paste) is saved this soon,
+ * whatever the cadence above says. The cadence is for edits that keep coming (a drag, a slider);
+ * a new object is one act, and a reload or a crash inside a 30 s to 5 min wait lost a
+ * just-imported model with no restore offer. A gizmo drag right after the drop does not push
+ * the save out: the deadline holds once set (`soonAt`).
+ */
+const NEW_OBJECT_SAVE_MS = 2000;
+/**
+ * dataloss-restore: while the page is HIDDEN a change is saved this soon, whatever the cadence
+ * says. A hidden tab is the one about to be closed or killed (a phone put away, the person in
+ * the AI app while it builds here), its timers may never run again, and nobody is drawing frames
+ * the export could stutter. The 30 s to 5 min cadence there meant a close after an AI save left
+ * an older snapshot behind.
+ */
+const HIDDEN_SAVE_MS = 1500;
+/**
+ * dataloss-restore: THE CHANGE STAMP. When the last real change happened, in localStorage (a
+ * synchronous write that survives a close, unlike an IndexedDB put still in flight). Each
+ * snapshot records the last change it covers (`changedAt`); a boot that finds the stamp newer
+ * than the snapshot knows the snapshot is OLDER than what the person last saw (a put that timed
+ * out, a close mid-export) and the restore says so instead of looking current.
+ */
+const CHANGE_STAMP_KEY = 'autosaveChangedAt';
+/**
+ * THE EARLIER COPY. 'latest' is one key, so the first write of a page replaced the only copy there
+ * was: a single edit made while the restore question was still open, or one bad snapshot, and the
+ * work of the last session was gone. Before a page's first write the copy it is about to replace
+ * is kept here, and the restore question offers it beside the newest one.
+ */
+export const EARLIER_KEY = 'latest-previous';
+/** a smaller copy does not push out a larger earlier one for this long (see `keepsEarlier`) */
+const EARLIER_KEEP_MS = 7 * 24 * 3600_000;
+/** the `ts` of the earlier copy the person has been shown and passed over (a restore question that
+ * named it, answered with the newest copy or dismissed): that one rotates like any other */
+const EARLIER_SEEN_KEY = 'autosaveEarlierSeen';
 
 /**
  * What autosave is doing and what it last cost. Rendered by the Storage panel, because
@@ -141,7 +171,7 @@ export function estimateSnapshotBytes(snapshot) {
 		for (const image of entry?.element?.images ?? []) bytes += image?.url?.length ?? 0;
 	// structure: node/mesh/accessor metadata, and the graph documents beside it
 	bytes += (scene?.nodes?.length ?? 0) * 400;
-	bytes += (snapshot?.nodes?.length ?? 0) * 300;
+	for (const g of Object.values(snapshot?.graphs ?? {})) bytes += (g?.nodes?.length ?? 0) * 300;
 	return bytes;
 }
 
@@ -173,7 +203,55 @@ export const dirtyPulse = writable(0);
 
 let started = false;
 let dirty = false;
+/** dataloss-restore: when the last real change happened (0 = none in this page) */
+let lastChangeAt = 0;
+/** subscriptions firing their current value, a load's own pokes: not changes the person made */
+let stampQuietUntil = 0;
+let stampQuiet = false;
+/** the stamp as this page found it at boot, before any change of its own */
+let bootChangeStamp = 0;
+/** the last stamp value written (writes are skipped within STAMP_WRITE_MS of it) */
+let stampWritten = 0;
+/** the one immediate re-save a hidden page gets (cleared when it is visible again) */
+let hiddenResaved = false;
+const STAMP_WRITE_MS = 200;
 /** @type {any} */ let debounceTimer = null;
+/** when the pending save for a new object is due (0 = none) */
+let soonAt = 0;
+/** top-level uuids the last snapshot started from: a root not in here is new */
+let savedRoots = new Set();
+/** the cheap gate in front of the walk: a new root changes the count or the last child */
+let seenCount = -1;
+let seenLast = '';
+
+/** A scene load just ended: its objects are the scene now, not new ones, and an early save asked
+ * for before it is dropped (the load replaced what it was for). An opened scene gets a save of its own (startAutosave). */
+function adoptLoadedRoots() {
+	// the pokes a load leaves behind as it settles are the load, not a change
+	stampQuietUntil = Date.now() + 1000;
+	savedRoots = rootUuids();
+	soonAt = 0;
+	seenCount = -1;
+	seenLast = '';
+}
+
+/** the scene's top-level uuids @returns {Set<string>} */
+function rootUuids() {
+	return new Set((get(objectsGroup)?.children ?? []).map((/** @type {any} */ c) => c.uuid));
+}
+
+/** Is there a top-level object the last snapshot did not start from? Walks only when the
+ * children changed shape, so the per-poke cost stays two reads. @returns {boolean} */
+function hasNewRoot() {
+	const kids = get(objectsGroup)?.children;
+	if (!kids?.length) return false;
+	const last = kids[kids.length - 1]?.uuid ?? '';
+	if (kids.length === seenCount && last === seenLast) return false;
+	seenCount = kids.length;
+	seenLast = last;
+	for (const child of kids) if (!savedRoots.has(child.uuid)) return true;
+	return false;
+}
 
 /**
  * Meshes whose MATERIAL ARRAY the GLTF snapshot cannot carry, as toJSON.
@@ -184,20 +262,48 @@ let dirty = false;
  * no longer one mesh with a slot array, so after a reload the UV editor showed one
  * texture and no slots. These ride alongside and REPLACE their GLTF twin on restore,
  * the same shape animated rigs already use for the same reason.
+ * @param {(node: any) => boolean} [skip]
  */
-function multiMaterialSnapshot() {
+function multiMaterialSnapshot(skip = inTransient) {
 	const group = get(objectsGroup);
 	/** @type {any[]} */
 	const out = [];
 	group?.traverse?.((/** @type {any} */ child) => {
 		// B7: a transient object is not in the GLTF snapshot, so a twin for it would be a
 		// replacement with nothing to replace
-		if (child !== group && isMultiMaterial(child) && !isTransient(child))
+		if (child !== group && isMultiMaterial(child) && !skip(child))
 			out.push({ uuid: child.uuid, element: serializeMeshWithGroups(child) });
 	});
 	return out;
 }
 
+/**
+ * The entries taken when the export began, and those of objects added while it ran (the writer may have reached them).
+ * @param {{uuid: string, element: any}[] | undefined} atStart
+ * @param {(skip: (node: any) => boolean) => {uuid: string, element: any}[]} read
+ */
+function withLater(atStart, read) {
+	const had = new Set(atStart?.map((e) => e.uuid));
+	return [...(atStart ?? []), ...read((node) => inTransient(node) || had.has(node.uuid))];
+}
+
+/** The objects somebody hid (a layer, isolation and the camera preview are parked, so they do not count): glTF has no
+ * word for hidden, nor for a draw order, so both ride beside it. Read while parked only. @param {any} group
+ * @param {(node: any) => any} [read] what is noted of an object, undefined = nothing @returns {{uuid: string}[]} */
+function hiddenSnapshot(group, read = (node) => (node.visible === false ? {} : undefined)) {
+	/** @type {{uuid: string}[]} */
+	const out = [];
+	const walk = (/** @type {any} */ node) => {
+		if (isTransient(node)) return;
+		const note = read(node);
+		if (note) out.push({ uuid: node.uuid, ...note });
+		node.children.forEach(walk);
+	};
+	(group?.children ?? []).forEach(walk);
+	return out;
+}
+
+/** @returns {Promise<{scene: any, multiMaterial: any[], lights: any[], hidden: {uuid: string}[], order: {uuid: string}[], places: Map<string, any>} | null>} */
 function exportScene() {
 	return new Promise((resolve) => {
 		const started = performance.now();
@@ -211,8 +317,10 @@ function exportScene() {
 		};
 		const group = get(objectsGroup);
 		if (!group || group.children.length === 0) return resolve(null);
+		if (!gltfWriterReady()) return resolve(null); // its file could not be fetched: said as a failed export, tried again with the next save
 		// snapshots must store animation BASE poses, not the current swing (88)
 		const restore = parkAnimatedAtBase();
+		const atStart = parkForSave(); // while physics runs: where things started from, copied out below
 		// B7: transient objects (a spawner's copies) are LEFT OUT of the export. There is
 		// no per-child filter to hook here — the whole group goes through one GLTF pass —
 		// and hiding them instead would lean on GLTFExporter's onlyVisible default, which
@@ -224,7 +332,28 @@ function exportScene() {
 		// back after the async node walk, so a sync in that window missed the copies, a delete
 		// of one was undone, and a userData write to a hollowed kit root was lost. The view
 		// also means a frame drawn mid-export can no longer show a hollow castle.
-		const view = exportView(group, { skip: transientObjects(group), patch: packStubPatches(group) });
+		// The moving objects' base poses go into the view too, and the live ones move on at once: held for the
+		// whole export they stood still at their authored place, and the physics threw what touched them.
+		const stubs = packStubPatches(group);
+		// A script that poses bones runs again as soon as its object moves on, and a bone cannot go into the view:
+		// the file would get the skeleton mid-step, as its rest. Such a scene is held for the whole export.
+		const posed = scriptBonesPosed() ? null : withPoses(group, parkedPoseObjects(), stubs);
+		// What a clip, the Timeline or a constraint moves is copied out either way: their ticks do not wait for a save, so
+		// the file used to get the pose of whatever frame the writer reached.
+		const { patch, matrices, looks } = freezeHeld(group, [...heldPoseNodes(), ...atStart.nodes], posed ?? stubs);
+		const view = exportView(group, { skip: transientObjects(group), patch });
+		// these two read the live scene, so they are taken now, while it stands as authored
+		const multiMaterial = multiMaterialSnapshot();
+		const lights = lightsSnapshot(group, inTransient);
+		const hidden = hiddenSnapshot(group);
+		const order = hiddenSnapshot(group, (node) => (node.renderOrder ? { order: node.renderOrder } : undefined));
+		// an animated import is restored from its own file and the place in its entry, which is read at the end
+		/** @type {Map<string, any>} */
+		const places = new Map();
+		for (const o of [...parkedPoseObjects(), ...heldPoseNodes(), ...atStart.nodes])
+			if (hasAnimatedImport(o.uuid)) places.set(o.uuid, { pos: o.position.toArray(), rot: [o.rotation.x, o.rotation.y, o.rotation.z], scale: o.scale.toArray() });
+		atStart(); // physics writes on with the next frame
+		if (posed) restore.poses();
 		// H1 fix: GLTFLoader assigns NEW uuids on parse, which orphans everything
 		// keyed by object uuid (object flows, annotations). Each node carries its
 		// object's uuid as `extras.__uuid` so restoreSnapshot can re-assign the
@@ -236,21 +365,24 @@ function exportScene() {
 		// 46: KTX2 twins are kept across a reload (KHR_texture_basisu beside the plain image)
 		// fix-agenttest 1: lights ride the `lights` sidecar instead (lightSnapshot.js)
 		// scratch `__` keys never reach the file (userDataKeys.js); the uuid plugin goes after it
-		const exporter = withUuidExtras(withoutScratchUserData(withoutPunctualLights(withTwins(new GLTFExporter()))), view);
+		const exporter = withLooks(withUuidExtras(withoutScratchUserData(withoutPunctualLights(withTwins(withOwnMeshes(newGltfExporter(), looks)))), view), looks);
 		exporter.parse(
 			view,
 			(result) => {
 				// 102 M7: GLTFExporter keeps a REFERENCE to each node's live `matrix.elements`; copy them
 				// before anything unparks, or the snapshot stores the re-posed (animated/constrained) pose
 				for (const n of /** @type {any} */ (result)?.nodes ?? []) if (n.matrix) n.matrix = Array.from(n.matrix);
+				putMatrices(result, matrices);
 				restore();
-				done(result);
+				done({ scene: result, multiMaterial, lights, hidden, order, places });
 			},
 			(error) => {
 				restore();
 				log('warn', 'autosave', 'export failed', String(error));
 				done(null);
-			}
+			},
+			// the exporter leaves hidden objects out unless told otherwise
+			{ onlyVisible: false }
 		);
 	});
 }
@@ -285,7 +417,13 @@ function saveSnapshot() {
 			savingPromise = null;
 			if (queuedWhileSaving) {
 				queuedWhileSaving = false;
-				schedule();
+				// dataloss-restore: a change asked for while a write ran, on a HIDDEN page, is written now:
+				// a debounce there may never fire before the close, and the page would keep the older copy
+				// once per hide: a stream of edits on a hidden tab must not run full exports back to back
+				if (pageHidden() && !hiddenResaved) {
+					hiddenResaved = true;
+					saveUnlessLoading();
+				} else schedule();
 			}
 		}
 	})();
@@ -306,111 +444,150 @@ export function debugRequestSave() {
 	return saveSnapshot();
 }
 
+/** How many objects a snapshot of `group` would hold (a spawner's copies are left out of it).
+ * @param {any} group @returns {number} */
+function unsavedObjects(group) {
+	return (group?.children ?? []).filter((/** @type {any} */ c) => !isTransient(c)).length;
+}
+
+/**
+ * A7: a snapshot over its limit, without the biggest rigged models' own files: largest first, and only when leaving
+ * them out makes it fit. One is left out only while its still shape is in `scene`. A crash
+ * copy short of a skeleton is worth more than none; it is said now, and again at the restore (`leftOut`). A scene the
+ * person saves is never cut.
+ * @param {any} snapshot @param {number} [max]
+ * @returns {any | null} the smaller snapshot; null = nothing to do, or it would not help
+ */
+export function snapshotWithoutBiggest(snapshot, max = MAX_SNAPSHOT_BYTES) {
+	let over = estimateSnapshotBytes(snapshot) - max;
+	if (over <= 0) return null;
+	const shapes = new Set((snapshot.scene?.nodes ?? []).map((/** @type {any} */ n) => n?.extras?.__uuid));
+	/** @type {any[]} */
+	const left = [];
+	for (const e of (snapshot.animated ?? [])
+		.filter((/** @type {any} */ e) => e?.bytes && shapes.has(e.uuid))
+		.sort((/** @type {any} */ a, /** @type {any} */ b) => b.bytes.length - a.bytes.length)) {
+		if (over <= 0) break;
+		left.push(e);
+		over -= e.bytes.length;
+	}
+	if (over > 0) return null;
+	return { ...snapshot, animated: snapshot.animated.filter((/** @type {any} */ e) => !left.includes(e)), leftOut: left.map((e) => String(e.name || 'Model')) };
+}
+
+/** @param {any} names a snapshot's `leftOut` */
+export const namesOf = (names) => names.slice(0, 5).map((/** @type {any} */ n) => '"' + String(n).slice(0, 80) + '"').join(', ') + (names.length > 5 ? ' and ' + (names.length - 5) + ' more' : '');
+/** the models a person was told about, as said */
+let saidLeftOut = '';
+/** how often the saved session was cleared by the person (clearSavedSession) */
+let clearedCount = 0;
+/** @param {string[]} names */
+function sayLeftOut(names) {
+	const list = namesOf(names);
+	if (list === saidLeftOut) return;
+	saidLeftOut = list;
+	showInfoToast('autosave-partial', 'This scene is too large to autosave whole. After a crash these would come back as still shapes, without bones and clips: ' + list + '. Save the scene yourself to keep everything.');
+}
+
 async function writeSnapshot() {
+	// the store reads the root the renderer draws, before anything is counted or exported: a store
+	// left on an emptier root would export nothing while the scene shows objects (the scene-file
+	// save does the same). First, so the change it signals is one this write covers.
+	// (the move is not the person's change: the change stamp stays where their last change left it)
+	const quiet = stampQuiet;
+	stampQuiet = true;
+	try {
+		rebindSceneRoot();
+	} finally {
+		stampQuiet = quiet;
+	}
+	// before anything is read or parked, so what is written is the scene of one moment
+	if (!gltfWriterReady() && get(objectsGroup)?.children.length) await loadGltfWriter();
 	// What has changed BEFORE any of this runs. It has to be read HERE rather than
 	// beside the write: the GLTF export below is the slow part, so a change made
 	// during it is precisely the one that is NOT in the bytes we are about to store,
 	// and clearing `dirty` unconditionally at the end would mark it saved.
 	const markAtStart = get(dirtyPulse);
+	// private when the write starts or when it ends: the copy says so, and comes back private (applyRestore)
+	const privateAtStart = privateSceneNow();
+	// dataloss-restore: the last change these bytes cover (a change during the export is not in them)
+	// no change since boot (a load, a restore): it covers up to when this write STARTED, not when it
+	// ended (a change during the export is not in it)
+	const covers = lastChangeAt || Date.now();
+	// this write covers every root there is now; a root added during the export is new again
+	soonAt = 0;
+	savedRoots = rootUuids();
+	seenCount = -1; // measured against THIS snapshot from now on: an undone object that comes back is new to it
 	// H1: persist EVERY graph document; orphan object graphs (owner object gone)
-	// are pruned from the OUTPUT only. Legacy nodes/edges fields keep carrying the
-	// scene graph so an old build can still restore this snapshot.
+	// are pruned from the OUTPUT only.
 	const group = get(objectsGroup);
-	const graphs = stampNodeVersions(serializeGraphs(serializeNode, serializeEdge, {
-		pruneMissing: (uuid) => !group?.getObjectByProperty?.('uuid', uuid)
-	}));
-	const nodes = graphs[SCENE_GRAPH]?.nodes ?? [];
-	const edges = graphs[SCENE_GRAPH]?.edges ?? [];
-	const scene = await exportScene();
-	// never overwrite a good snapshot with emptiness
-	if (!scene && nodes.length === 0 && Object.keys(graphs).length <= 1) return;
+	const graphs = captureGraphs(group);
 	/** @type {any} */
-	const camera = get(globalCamera);
+	let scene = null;
+	/** @type {Awaited<ReturnType<typeof exportScene>>} */
+	let written = null;
+	try {
+		written = await exportScene();
+		scene = written?.scene ?? null;
+	} catch (error) {
+		log('warn', 'autosave', 'export failed', String(error));
+	}
+	// AN EXPORT THAT FAILED IS NOT AN EMPTY SCENE. With objects on screen and no export, a scene that
+	// has flow nodes used to be written as `scene: null` over the copy that held the objects, with the
+	// change marked saved and nothing said. The copy on disk stays, the change stays unsaved (so the
+	// next tick tries again) and the failure is said out loud.
+	if (!scene && unsavedObjects(get(objectsGroup)) > 0) {
+		reportSaveFailure('export-failed', 'Autosave could not write this scene, so crash recovery is off for now. Save it yourself.');
+		return;
+	}
+	const fields = captureSceneFields('autosave', group, { graphs, annotations: annotationsSnapshot() });
+	// never overwrite a good snapshot with emptiness (a menu, notes or a panel with no object is not empty)
+	if (!scene && !holdsAnyWork(fields)) return;
+	const copies = smallerCopiesPending(); // A7: read now, they may be done before the write is
+	const clearedAtStart = clearedCount;
+	fields.animated = fields.animated?.map((/** @type {any} */ e) => ({ ...e, ...written?.places.get(e.uuid) }));
 	/** @type {any} */
-	const controls = get(orbitControls);
-	const snapshot = {
+	let snapshot = {
 		ts: Date.now(),
+		// dataloss-restore: the last change this copy holds (0 = none since boot: it holds the loaded scene)
+		changedAt: covers,
 		// B7: the count has to agree with what `scene` actually holds, or the restore
 		// prompt offers "42 objects" and hands back 2
 		objects: (get(objectsGroup)?.children ?? []).filter((/** @type {any} */ c) => !isTransient(c)).length,
 		scene,
-		// the GLTF export carries no AnimationClip and mangles rigs, and authored
-		// tracks live outside the scene graph entirely — both are saved beside it so
-		// a restore does not hand back dead, static models (17-D follow-up)
-		animated: animatedImportsSnapshot(group),
-		// same reason, different loss: a MATERIAL ARRAY cannot cross the GLTF round
-		// trip either (it comes back as a Group of single-material children)
-		multiMaterial: multiMaterialSnapshot(),
-		// mcp-diorama2: and a GROUP comes back as a plain Object3D (groupRestore.js) — its uuids, to rebuild it
+		// a MATERIAL ARRAY cannot cross the GLTF round trip (it comes back as a Group of
+		// single-material children)
+		multiMaterial: withLater(written?.multiMaterial, multiMaterialSnapshot),
+		// mcp-diorama2: and a GROUP comes back as a plain Object3D (groupRestore.js): its uuids, to rebuild it
 		groups: groupUuidsOf(group),
-		// fix-agenttest 1: and no LIGHT survives it whole — Hemisphere/Ambient/RectArea came
+		// fix-agenttest 1: and no LIGHT survives it whole: Hemisphere/Ambient/RectArea came
 		// back as empty nodes, the rest without shadows, decay or direction (lightSnapshot.js)
-		lights: lightsSnapshot(group, isTransient),
-		// SH4: a GLTF export cannot carry a custom shader at all, so the GRAPH rides
-		// beside the snapshot and is recompiled on restore (the same twin-replacement
-		// reasoning as the two fields above). Orphans are pruned from the OUTPUT only.
-		shaderGraphs: shaderGraphsSnapshot({
-			pruneMissing: (uuid) => !group?.getObjectByProperty?.('uuid', uuid)
+		lights: withLater(written?.lights, (skip) => lightsSnapshot(group, skip)),
+		hidden: written?.hidden ?? [],
+		...(written?.order?.length ? { order: written.order } : {}),
+		// FORM-07b: THE SIDE FIELDS ARE THE SCENE FILE'S OWN, from the one capture the session builder
+		// uses (sceneCapture.js), written through the field table (format/sceneFields.js): same keys,
+		// same values, an unset optional field left out. The stamp (format, formatMinor, appVersion) is
+		// the file's too, so a snapshot left by an older build is upgraded like its file would be (a
+		// snapshot without it is from before 1.98 = formatMinor 0). What a snapshot does NOT carry, and
+		// why, is the table's `autosave` column: no music (it would start sound on a reload), no game
+		// identity, no module list; the camera is where it was, not the authored start view.
+		// NOTE the GLTF re-uuid trap: everything keyed by an object uuid (graphs, shader graphs, joints,
+		// the patch, sequences, an object's HUD document) relies on the userData.__uuid stamp that
+		// brings each object back under its saved id.
+		...writeSceneFields('autosave', {
+			format: SESSION_FORMAT,
+			formatMinor: SESSION_FORMAT_MINOR,
+			appVersion: APP_VERSION,
+			...fields
 		}),
-		animations: animationsSnapshot(),
-		nodes,
-		edges,
-		graphs,
-		// 2.0-n3c: the custom node definitions the graphs run (the .tpscene's `nodeDefs`); null when none is used
-		nodeDefs: customNodeDefsSnapshot(graphs),
-		// 36 F10: where each graph was left in the node editor (null when never moved)
-		flowViews: flowViewsSnapshot((id) => id === SCENE_GRAPH || !!group?.getObjectByProperty?.('uuid', id)),
-		annotations: annotationsProvider ? annotationsProvider() : [],
-		// L2: the post stack is screen-space scene data with nowhere in a GLTF to
-		// live, so it rides beside the snapshot — the same shape rigs and material
-		// arrays use, for the same reason
-		post: scenePostSnapshot(),
-		// 98 P1: the baked-light record (hashes + atlas placement), null when unbaked
-		bake: sceneBakeSnapshot(),
-		// A6.1: the sky and the gravity ride here for the same reason. GRAVITY had
-		// nowhere else at all — scenePhysics keeps no localStorage — so an edited
-		// gravity was simply lost on reload. The environment also persists locally,
-		// but carrying it makes the snapshot self-contained (another device, or a
-		// cleared localStorage, still gets the scene's own sky). MUSIC deliberately
-		// does NOT ride: it is the one field that would start audio on reload, and
-		// the module itself documents the shared track as not persisted.
-		environment: environmentSnapshot(),
-		physics: scenePhysicsSnapshot(),
-		// 23-A2: the transport's SETTINGS ride too (tempo, swing, loop length are
-		// authored data with nowhere else to live). Whether it was PLAYING does not
-		// survive the reload — see the restore below and the MUSIC note above.
-		transport: transportSnapshot(),
-		// 23-A4: the cables, keyed by the object uuids the __uuid stamp above restores
-		patch: patchSnapshot(),
-		// A2: a HUD is screen-space scene data with nowhere in a GLTF to live, so it
-		// rides beside the snapshot for the same reason the post stack does. NOTE the
-		// GLTF re-uuid trap: an OBJECT-keyed document would orphan on every reload and
-		// would need re-keying through the userData.__uuid stamp like multiMaterial does.
-		// The v1 UI only creates the 'scene' key, which is unaffected.
-		hud: hudDocsSnapshot(),
-		// 48 S2: the Timeline's sequences — scene data with nowhere in a GLTF to live; the
-		// object uuids their tracks name survive through the __uuid stamp above
-		sequences: sequencesSnapshot(),
-		// 102b: the JOINTS too. They were never here, so a reload brought every object back and
-		// silently dropped every weld, hinge and rope between them (sessions/.tpscene always had
-		// them). Keyed by the object uuids the __uuid stamp restores; only joints whose both ends
-		// still exist are written (a joint to a deleted object would never build anyway).
-		joints: jointsSnapshot().filter(
-			(/** @type {any} */ j) => !!group?.getObjectByProperty?.('uuid', j.a) && !!group?.getObjectByProperty?.('uuid', j.b)
-		),
-		// 56 C10/C8: the scene's AI chats and the pictures kept from them (null when none)
-		chats: chatsSnapshot('all'),
-		chatRefs: chatRefsSnapshot(),
-		// 21-D6: same reasoning - session state with nowhere in a GLTF to live
-		game: gameStateSnapshot(),
-		// #20 P5: the selection, any open edit session, and the panel LAYOUT. This is the
-		// path that makes Restore (and the auto-restore setting) bring your windows back,
-		// while a plain reload stays a clean slate.
-		workspace: captureEditResume(),
-		camera: camera
-			? { position: camera.position.toArray(), target: controls?.target?.toArray() ?? [0, 0, 0] }
-			: null
+		// where the camera was (the table's 'own': a scene file prefers the authored start view)
+		camera: sceneView(get(globalCamera), get(orbitControls))
 	};
+	const secret = privateAtStart ?? privateSceneNow();
+	if (secret !== null) snapshot.keptPrivate = secret || 'Private scene';
+	const cut = snapshotWithoutBiggest(snapshot);
+	if (cut) snapshot = cut;
 	const bytes = estimateSnapshotBytes(snapshot);
 	autosaveStatus.update((state) => ({ ...state, lastBytes: bytes }));
 	try {
@@ -422,10 +599,30 @@ async function writeSnapshot() {
 			);
 			return;
 		}
+		// dataloss-index (two tabs): the change stamp is shared by every tab of the origin. A stamp
+		// NEWER than every change this copy holds, and not written by this tab, is another tab's
+		// later change: its copy is the one recovery should keep, so this older copy is not put over
+		// it, and the stamp is left alone (the "older copy" notice stays true). Still dirty: this
+		// tab's next change is newer again and saves.
+		const shared = Number(safeStorage.getItem(CHANGE_STAMP_KEY)) || 0;
+		if (shared > covers && shared > stampWritten) {
+			log('info', 'autosave', 'another tab changed later, snapshot not written', {});
+			return;
+		}
+		// the earlier copy moves only when this copy is really written (not when another tab's is newer)
+		// ...and again when this copy is the first one with no objects left: the one that has them stays findable
+		if (!snapshot.objects && lastCopyObjects > 0) earlierSettled = false;
+		await keepEarlierCopy();
 		await idbPut('latest', snapshot);
+		lastCopyObjects = snapshot.objects;
 		// a change made DURING the export is not in the bytes just written (the held-body
 		// `lastWritten` rule): clearing unconditionally would mark it saved when it isn't
-		if (get(dirtyPulse) === markAtStart) dirty = false;
+		if (get(dirtyPulse) === markAtStart) {
+			dirty = false;
+			// everything there is to save is on disk: the stamp says so too (this also settles a stamp
+			// left by an older page whose changes never reached a snapshot: the person has moved on)
+			writeChangeStamp(snapshotCovers(snapshot), true);
+		}
 		autosaveStatus.update((state) => ({
 			...state,
 			lastSaveAt: Date.now(),
@@ -433,6 +630,19 @@ async function writeSnapshot() {
 			lastError: null
 		}));
 		dismissToastById('autosave-failed');
+		if (cut) {
+			sayLeftOut(cut.leftOut);
+			// a smaller copy on its way may make it fit: written once more then, not only after the next edit
+			void copies?.then(() => {
+				if (clearedCount !== clearedAtStart) return; // the person cleared the saved session meanwhile
+				dirty = true;
+				schedule();
+			});
+		}
+		else {
+			saidLeftOut = '';
+			dismissToastById('autosave-partial');
+		}
 	} catch (error) {
 		log('warn', 'autosave', 'snapshot save failed', String(error));
 		const full = isQuotaError(error);
@@ -490,9 +700,13 @@ export function onNextDirty(fn) {
 function markDirty() {
 	if (!started) return;
 	dirty = true;
+	noteChange();
 	// 21-G9 + 21-G8 (union): both consumers ride this one funnel — the title's
 	// dirtyPulse counter and the one-shot save-into-project listeners
 	dirtyPulse.update((n) => n + 1);
+	// what a scene LOAD brings (open, restore, a join) is not new: it came from a file or a peer,
+	// and an early full export there is the long task the load just avoided (see adoptLoadedRoots)
+	if (!soonAt && !sceneLoading() && hasNewRoot()) soonAt = Date.now() + NEW_OBJECT_SAVE_MS;
 	if (dirtyOnce.size)
 		for (const fn of [...dirtyOnce]) {
 			dirtyOnce.delete(fn);
@@ -509,7 +723,164 @@ function markDirty() {
  */
 function schedule() {
 	clearTimeout(debounceTimer);
-	debounceTimer = setTimeout(scheduledSave, get(autosaveStatus).debounceMs);
+	const cadence = get(autosaveStatus).debounceMs;
+	let wait = soonAt ? Math.min(cadence, Math.max(0, soonAt - Date.now())) : cadence;
+	// dataloss-restore: hidden = soon, but never faster than twice what an export costs, and not while
+	// the last write failed (the quota or failure backoff stays)
+	const st = get(autosaveStatus);
+	if (pageHidden() && !st.lastError) wait = Math.min(wait, Math.max(HIDDEN_SAVE_MS, 2 * (st.lastExportMs || 0)));
+	debounceTimer = setTimeout(scheduledSave, wait);
+}
+
+/** @returns {boolean} */
+function pageHidden() {
+	return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
+/** dataloss-restore: a real change (not a load, not a subscription's first value) moves the stamp */
+function noteChange() {
+	if (stampQuiet || sceneLoading()) return;
+	const now = Date.now();
+	if (now < stampQuietUntil) return;
+	lastChangeAt = now;
+	// ahead of the write: one that starts as the page closes has no time for a fetch (an empty scene writes no objects)
+	if (get(objectsGroup)?.children.length) void loadGltfWriter();
+	writeChangeStamp(now, false);
+}
+
+/**
+ * @param {number} at @param {boolean} exact write even within STAMP_WRITE_MS (a snapshot settled it)
+ */
+function writeChangeStamp(at, exact) {
+	if (!exact && at - stampWritten < STAMP_WRITE_MS) return;
+	stampWritten = at;
+	try {
+		safeStorage.setItem(CHANGE_STAMP_KEY, String(at));
+	} catch {
+		/* unwritable storage: the restore cannot tell a stale copy, as before */
+	}
+}
+
+/**
+ * The last change a snapshot holds. One from before the stamp existed (no `changedAt`)
+ * covers up to the time it was written. PURE, exported for the unit.
+ * @param {any} snapshot @returns {number}
+ */
+export function snapshotCovers(snapshot) {
+	const at = Number(snapshot?.changedAt);
+	return at > 0 ? at : Number(snapshot?.ts) || 0;
+}
+
+/**
+ * Is this snapshot older than the last change the stamp records? The answer the restore offer
+ * carries: the time of that change, or 0 when the copy is current. PURE, exported for the unit.
+ * @param {any} snapshot @param {number} stamp @returns {number}
+ */
+export function staleSince(snapshot, stamp) {
+	if (!snapshot || !(stamp > 0)) return 0;
+	return stamp > snapshotCovers(snapshot) ? stamp : 0;
+}
+
+/**
+ * Does this snapshot hold anything worth offering? Objects, or nodes in any graph (2.0 writes
+ * `graphs`; an older one holds top-level `nodes`). PURE, exported for the unit.
+ * @param {any} snapshot @returns {boolean}
+ */
+export function holdsWork(snapshot) {
+	if (!snapshot) return false;
+	return !!snapshot.scene || holdsAnyWork(snapshot);
+}
+
+/**
+ * Should the earlier copy on disk STAY when `outgoing` (the copy the next write replaces) could
+ * take its place? It stays when the outgoing copy holds nothing, when both are the same copy, and
+ * when the earlier one holds MORE objects and is not yet old: a small copy written over a big one
+ * (a fresh start made while the restore question was open, a restore that did not finish) is the
+ * case the earlier copy exists for, and a second reload must not rotate the big one away. That
+ * hold ends once the person has SEEN it offered and passed it over (`seenTs`): a scene cut down on
+ * purpose must not pin an old copy, or ask the restore question at every boot.
+ * A copy marked `own` (it holds an own version the person was told about, restoreKept.js) stays whatever its size,
+ * for the same days and until the same passing over.
+ * PURE, exported for the unit.
+ * @param {any} earlier `{ts, objects}` of the copy kept now, or null
+ * @param {any} outgoing the snapshot about to be replaced @param {number} now
+ * @param {number} [seenTs] the `ts` of the earlier copy the person passed over @returns {boolean}
+ */
+export function keepsEarlier(earlier, outgoing, now, seenTs = 0) {
+	if (!holdsWork(outgoing)) return true;
+	if (!earlier) return false;
+	if (Number(earlier.ts) === Number(outgoing.ts)) return true;
+	if (seenTs > 0 && Number(earlier.ts) === seenTs) return false;
+	const more = earlier.own || (Number(earlier.objects) || 0) > (Number(outgoing.objects) || 0);
+	return more && now - (Number(earlier.ts) || 0) < EARLIER_KEEP_MS;
+}
+
+/** `{ts, objects}` of the earlier copy as this page last saw it; null = none; undefined = not read yet
+ * @type {{ts: number, objects: number} | null | undefined} */
+let earlierMeta;
+/** this page has made its first write (the earlier copy is settled for this boot) */
+let earlierSettled = false;
+/** how many objects the copy this page wrote last holds */
+let lastCopyObjects = 0;
+/** the person restored the EARLIER copy: the newest one is kept as the earlier copy, whatever its size */
+let keepNewestAsEarlier = false;
+
+export function earlierSeenTs() {
+	try {
+		return Number(safeStorage.getItem(EARLIER_SEEN_KEY)) || 0;
+	} catch {
+		return 0;
+	}
+}
+
+/** The restore question that named the earlier copy was answered without taking it. @param {any} offer */
+export function noteEarlierPassedOver(offer) {
+	if (!offer?.earlier?.ts) return;
+	try {
+		safeStorage.setItem(EARLIER_SEEN_KEY, String(offer.earlier.ts));
+	} catch {}
+}
+
+/** A restore kept an own version aside as the earlier copy (restoreKept.js): it stays. @param {any} meta */
+export function holdOwnVersion(meta) {
+	earlierMeta = meta;
+	keepNewestAsEarlier = false;
+}
+
+/** @param {any} snapshot */
+export const metaOf = (snapshot) => (holdsWork(snapshot) ? { ts: Number(snapshot.ts) || 0, objects: Number(snapshot.objects) || 0, own: snapshot.own } : null);
+
+/**
+ * Before this page's FIRST write: keep the copy that write replaces. A failure here is logged and
+ * the write goes on (the newest work still needs its copy); it is not tried again this boot, since
+ * 'latest' no longer holds the last session after that write.
+ */
+async function keepEarlierCopy() {
+	if (earlierSettled) return;
+	earlierSettled = true;
+	try {
+		const outgoing = await idbGet('latest');
+		if (earlierMeta === undefined) earlierMeta = metaOf(await idbGet(EARLIER_KEY));
+		if (!(keepNewestAsEarlier && holdsWork(outgoing)) && keepsEarlier(earlierMeta, outgoing, Date.now(), earlierSeenTs())) return;
+		await idbPut(EARLIER_KEY, outgoing);
+		earlierMeta = metaOf(outgoing);
+		// a restore question still open names a copy that is no longer there: it stops offering it
+		restoreAvailable.update((/** @type {any} */ offer) => (offer?.earlier ? { ...offer, earlier: null } : offer));
+	} catch (error) {
+		log('warn', 'autosave', 'earlier copy not kept', String(error));
+	}
+}
+
+/** TEST SEAM: what the safety-net interval and the page-hidden write call. */
+export function debugAutoSave() {
+	saveUnlessLoading();
+}
+
+/** TEST SEAM: the next write is a new page's first one. */
+export function debugNewBoot() {
+	earlierSettled = false;
+	earlierMeta = undefined;
+	keepNewestAsEarlier = false;
 }
 
 /**
@@ -526,10 +897,30 @@ function scheduledSave() {
 	void saveSnapshot();
 }
 
+/**
+ * The same wait for the saves nobody asked for by hand: the safety-net interval, the write when the
+ * page goes hidden and the hidden re-save. A snapshot taken mid-load is a picture of HALF a scene,
+ * and it replaced the full copy the load was reading from: put the app away during a restore and
+ * the next boot offered the half. When the load settles the change is written at once on a page
+ * that is still hidden (a debounce there may never fire), and on the usual cadence otherwise.
+ */
+function saveUnlessLoading() {
+	if (!sceneLoading()) return void saveSnapshot();
+	if (waitingOutLoad) return;
+	waitingOutLoad = true;
+	void loadSettled().then(() => {
+		waitingOutLoad = false;
+		if (!dirty) return;
+		if (pageHidden()) saveUnlessLoading();
+		else schedule();
+	});
+}
+let waitingOutLoad = false;
+
 /** Phase 22 registers its annotations getter/setter here (avoids a hard dependency) */
 /** @type {(() => any[]) | null} */ let annotationsProvider = null;
-/** @type {((annotations: any[]) => void) | null} */ let annotationsRestorer = null;
-/** @param {() => any[]} provider @param {(annotations: any[]) => void} restorer */
+/** @type {((annotations: any[], opts?: {merge?: boolean}) => void) | null} */ let annotationsRestorer = null;
+/** @param {() => any[]} provider @param {(annotations: any[], opts?: {merge?: boolean}) => void} restorer */
 export function registerAnnotationsPersistence(provider, restorer) {
 	annotationsProvider = provider;
 	annotationsRestorer = restorer;
@@ -540,8 +931,8 @@ export function annotationsSnapshot() {
 	return annotationsProvider ? annotationsProvider() : [];
 }
 /** @param {any[]} annotations */
-export function annotationsRestore(annotations) {
-	if (annotations?.length && annotationsRestorer) annotationsRestorer(annotations);
+export function annotationsRestore(annotations, opts = {}) {
+	if (annotations?.length && annotationsRestorer) annotationsRestorer(annotations, opts);
 }
 
 /**
@@ -563,8 +954,24 @@ export function restoreSettled() {
 
 async function checkRestore() {
 	try {
-		const snapshot = await idbGet('latest');
-		if (!snapshot || (!snapshot.scene && !snapshot.nodes?.length)) return settleRestore();
+		let snapshot = await idbGet('latest');
+		// the earlier copy (read once per boot: the first write and the offer both need its date and count)
+		/** @type {any} */
+		let earlierCopy = null;
+		try {
+			earlierCopy = await idbGet(EARLIER_KEY);
+		} catch (error) {
+			log('warn', 'autosave', 'earlier copy unreadable', String(error));
+		}
+		if (earlierMeta === undefined) earlierMeta = metaOf(earlierCopy);
+		// a snapshot of graphs alone is worth offering; with no newest copy the earlier one is the offer
+		if (!holdsWork(snapshot)) {
+			if (!holdsWork(earlierCopy)) return settleRestore();
+			snapshot = earlierCopy;
+		}
+		/** the earlier copy, when it is another one than the copy offered @type {{ts: number, objects: number} | null} */
+		const earlier = snapshot !== earlierCopy && holdsWork(earlierCopy) && earlierCopy.ts !== snapshot.ts ? metaOf(earlierCopy) : null;
+		earlierCopy = null;
 		// fix-agenttest 6: a reload while joined goes back to the session (rejoin.js) — offer our
 		// own copy only when there is no live session to go back to
 		if ((await rejoinOutcome()) === 'joined') return settleRestore();
@@ -579,7 +986,15 @@ async function checkRestore() {
 			} catch {
 				/* unreadable storage reads as "not armed" — the old behaviour */
 			}
-			const offer = { ts: snapshot.ts, objects: snapshot.objects ?? 0, snapshot, risky: armed };
+			// dataloss-restore: `newerChangeAt` = a change after this copy was written (0 = it is current)
+			const offer = {
+				ts: snapshot.ts,
+				objects: snapshot.objects ?? 0,
+				snapshot,
+				risky: armed,
+				newerChangeAt: staleSince(snapshot, bootChangeStamp),
+				earlier
+			};
 			// 18-A: with auto-restore on, restore straight away and REPORT it. The
 			// offer deliberately never reaches `restoreAvailable` — the Toasts mirror
 			// would flash the "Restore previous session?" prompt for a frame before
@@ -587,7 +1002,11 @@ async function checkRestore() {
 			// 27-D: `risky` means the previous restore of this snapshot never reached a clean
 			// flow tick. Auto-restoring it again is how one bad scene becomes a boot loop the
 			// user cannot escape, so it always goes to the PROMPT, which says why.
-			if (get(autoRestoreEnabled) && !armed) autoRestore(offer).finally(settleRestore);
+			// an earlier copy that holds MORE than the newest one is the person's call as well: the
+			// newest copy may be the short one (a fresh start, a restore that did not finish)
+			// (once: a copy the person has been shown and passed over no longer asks)
+			const earlierHoldsMore = !!earlier && earlier.objects > (offer.objects || 0) && earlier.ts !== earlierSeenTs();
+			if (get(autoRestoreEnabled) && !armed && !earlierHoldsMore) autoRestore(offer).finally(settleRestore);
 			else {
 				restoreAvailable.set(offer);
 				// answered = the offer cleared; a Restore clears it BEFORE its load starts, so
@@ -620,254 +1039,73 @@ async function autoRestore(offer) {
 	if (!ok) return showToast('Could not restore the saved session');
 	const count = offer.objects ?? 0;
 	const when = new Date(offer.ts).toLocaleString();
+	const older = offer.newerChangeAt
+		? `. It is older than your last change at ${new Date(offer.newerChangeAt).toLocaleTimeString()}, so the newest changes are not in it.`
+		: '';
 	showInfoToast(
 		'restore-done',
-		`Restored ${count} object${count === 1 ? '' : 's'} from your last session (saved ${when})`
+		`Restored ${count ? `${count} object${count === 1 ? '' : 's'}` : 'what you made'} from your last session (saved ${when})${older}`
 	);
 }
 
 /**
- * Swap each saved multi-material mesh in for the GLTF twin, matching by uuid and
- * keeping the twin's world transform (the GLTF export baked it; the toJSON copy has
- * its own matrix, but the twin is what the rest of the restore already positioned).
- * @param {any[]} entries
- */
-function restoreMultiMaterial(entries) {
-	if (!entries.length) return;
-	const group = get(objectsGroup);
-	if (!group) return;
-	for (const entry of entries) {
-		const twin = group.getObjectByProperty('uuid', entry.uuid);
-		if (!twin) continue;
-		/** @type {any} */
-		let mesh;
-		try {
-			mesh = parseCheckedObject(entry.element, 'device', 'autosave');
-		} catch (error) {
-			log('warn', 'autosave', 'multi-material restore failed', String(error));
-			continue;
-		}
-		stripEditOverlays(mesh);
-		mesh.uuid = entry.uuid;
-		mesh.position.copy(twin.position);
-		mesh.quaternion.copy(twin.quaternion);
-		mesh.scale.copy(twin.scale);
-		const parent = twin.parent ?? group;
-		parent.remove(twin);
-		parent.add(mesh);
-		// 27-G: the twin was parsed from the GLTF snapshot moments ago and is now replaced,
-		// so nothing else refers to its buffers — but compute a keep set anyway, and AFTER
-		// the add, so a resource the two happen to share is protected.
-		//
-		// The root here is the GROUP, where every other disposal site in this batch uses
-		// the whole SCENE. That is deliberate, not an oversight: the scene root matters
-		// when a helper shares a real mesh's resources (an onion-skin ghost shares its
-		// source geometry), and a twin parsed seconds ago inside this function cannot be
-		// the source of one. (autosave imports globalScene since 33 L1, for the program
-		// warm-up; the reasoning above is why this site still keys on the group.)
-		disposeTree(twin, { keep: keepSet(get(objectsGroup), twin) });
-	}
-	pokeScene();
-}
-
-/**
  * Put a snapshot back into the scene. Shared by the prompt and the 18-A
- * auto-restore path, which report the outcome differently.
+ * auto-restore path, which report the outcome differently. The work itself is restoreApply.js,
+ * loaded when a restore is answered: the play page never restores, and did carry it at every start.
  * @param {any} snapshot
  * @param {any} [offer] the prompt's offer, re-armed when the user cancels
  * @returns {Promise<boolean | null>} did it land? null = cancelled or superseded (33 L1)
  */
 async function applyRestore(snapshot, offer = null) {
+	// 33 L1: the Restore button shows progress and keeps the window alive (see sceneLoader).
+	// The total is unknown until the snapshot is parsed, so the bar starts on "Reading".
+	const job = beginLoad('your last session', snapshot?.objects ?? 0, { phase: 'reading', verb: 'Restoring' });
+	// Cancel offers the restore again, from the first moment on: the snapshot is untouched in storage
+	onCancel(() => {
+		if (offer) restoreAvailable.set(offer);
+		showToast('Stopped restoring. Your last session is still saved; press Restore to try again.');
+	});
+	/** @type {typeof import('./restoreApply.js')} */
+	let part;
+	try {
+		part = await import('./restoreApply.js');
+	} catch (error) {
+		// the part did not arrive (chunkReload.js tried twice and says so): the answer is not lost, the question comes back
+		log('warn', 'autosave', 'restore part did not load', String(error));
+		if (isLive(job)) {
+			endLoad(job);
+			if (offer) restoreAvailable.set(offer);
+		}
+		return null;
+	}
+	if (!isLive(job)) return null; // cancelled, or another scene opened, while it loaded
 	// 27-D: arm BEFORE the restore, clear on the first clean flow tick (flowRuntime).
 	// A flag still set at the next boot means this snapshot never reached a working
 	// frame — so the next boot must not silently restore it again. Placed here rather
-	// than at each call site so the explicit Restore button is covered too.
+	// than at each call site so the explicit Restore button is covered too, and after the
+	// part's load: a tick during that wait would clear it, and a reload then is no crash.
 	try {
 		if (typeof localStorage !== 'undefined') safeStorage.setItem('restoreArmed', '1');
 	} catch {
 		/* private mode or a full quota: the guard degrades to the old behaviour */
 	}
-	const group = get(objectsGroup);
-	// 33 L1: the Restore button shows progress and keeps the window alive (see sceneLoader).
-	// The total is unknown until the snapshot is parsed, so the bar starts on "Reading".
-	const job = beginLoad('your last session', snapshot?.objects ?? 0, { phase: 'reading', verb: 'Restoring' });
-	/** @type {Promise<any>[]} */
-	const refills = [];
-	try {
-		// 36 L2: the saved view first, before any object exists (startView.js)
-		beginStartView(job, snapshot.camera, { hold: sceneHoldsCamera(snapshot.physics) });
-		// 33 L1: sky and lights before the objects, so pieces warming as their packs land
-		// compile for THIS scene's lights (see sessions.applySession)
-		environmentRestore(snapshot.environment, true);
-		// the look off-frame, then two near-empty frames for the post stack's own shaders, then
-		// hold for the build (the reasoning is in sessions.applySession)
-		holdFrames();
-		await within(warmPrograms(get(globalScene)), WARM_WAIT_MS);
-		if (!isLive(job)) {
-			releaseFrames();
-			return null;
-		}
-		scenePostRestore(snapshot.post, true);
-		sceneBakeRestore(snapshot.bake, true);
-		await within(warmComposer(), WARM_WAIT_MS);
-		releaseFrames();
-		await nextFrames(2);
+	const kept = snapshot?.keptPrivate;
+	if (typeof kept !== 'string') return part.applyRestoreNow(snapshot, job, true);
+	// the scene was private when this copy was written: it comes back private, over whatever the session put here meanwhile
+	// (that stays with the people in it), and nothing of it is sent
+	const [{ openKeptPrivate }, { clearSceneLocal }] = await Promise.all([import('./levels'), import('./commandsHandler.svelte')]);
+	return openKeptPrivate(kept, () => isLive(job), async () => {
 		if (!isLive(job)) return null;
-		holdFrames();
-		if (snapshot.scene && group) {
-			const loader = new GLTFLoader(embeddedOnlyManager('device', 'autosave'));
-			/** @type {any} */
-			const result = await new Promise((resolve, reject) =>
-				loader.parse(snapshot.scene, '', resolve, reject)
-			);
-			void attachTwinsFromGltf(result, snapshot.scene);
-			restoreGltfNames(result, snapshot.scene); // fix-late-joiners: names as saved, not as sanitized
-			// cancelled or superseded (another scene opened) while the snapshot parsed
-			if (!isLive(job)) {
-				releaseFrames();
-				return null;
-			}
-			const container =
-				result.scene.getObjectByName('AuxScene')?.children?.[0] ??
-				result.scene.children[0] ??
-				result.scene;
-			// H1 fix: restore the ORIGINAL uuids stamped at export time — object
-			// flows/annotations are keyed by them, and the re-broadcast below then
-			// carries the same uuids to peers
-			stripEditOverlays(container); // a wireframe an older build baked into the snapshot
-			container.traverse((/** @type {any} */ child) => {
-				const saved = child.userData?.__uuid;
-				if (saved) {
-					child.uuid = saved;
-					delete child.userData.__uuid;
-				}
-			});
-			// mcp-diorama2: the groups as groups again (GLTFLoader made them plain Object3D nodes)
-			regroup(container, snapshot.groups);
-			// fix-agenttest 1: the lights from their sidecar, BEFORE the build loop so the
-			// copy each peer is sent below is the real light, not the GLTF's empty node (an
-			// older snapshot has no sidecar: its punctual lights stay as GLTFLoader built them)
-			restoreLights(container, snapshot.lights ?? [], (error) =>
-				log('warn', 'autosave', 'light restore failed', String(error))
-			);
-			/** @type {any} */
-			const peer = get(peers);
-			// 33 L1: the wire copy is built only when somebody can receive it — a toJSON
-			// re-encodes every texture as a PNG data URL, per child, and a solo restore paid
-			// that for nobody. A pristine kit piece travels as its stub, as on every other path.
-			const connected = !!peer && (peer.openedPeers?.size ?? Object.keys(peer.connections ?? {}).length) > 0;
-			const children = [...container.children];
-			updateLoad(job, { total: children.length, phase: 'objects' });
-			// Cancel takes back what had been added and offers the restore again — the
-			// snapshot is untouched in storage
-			onCancel(() => {
-				void import('./commandsHandler.svelte').then((m) => m.sceneCommand('/clear all'));
-				if (offer) restoreAvailable.set(offer);
-				showToast('Stopped restoring — your last session is still saved; press Restore to try again.');
-			});
-			const poke = throttledPoke(pokeScene);
-			beginSceneBatch();
-			try {
-				for (const child of children) {
-					await slice(job);
-					// the offer was made on an empty scene, but a session can bring the same objects back while it waits
-					// (a host's guests return after its reload and hand it the session's scene): one copy of each, never two
-					if (group.children.some((/** @type {any} */ c) => c.uuid === child.uuid)) {
-						progress(job);
-						continue;
-					}
-					group.add(child);
-					// 80a: the autosave keeps drafts; restoring them makes them drafts here and sends none
-					const draft = adoptLoadedDrafts(child);
-					if (connected && !draft)
-						peer.send({ type: 'object', element: isPristinePackRef(child) ? stubElementOf(child) : objectToJSON(child) });
-					if (child.userData?.packStub) refills.push(fillPackRef(child).finally(() => progress(job)));
-					else progress(job);
-					poke();
-				}
-			} finally {
-				endSceneBatch();
-			}
-			pokeScene();
-			await within(warmPrograms(group), WARM_WAIT_MS);
-		}
-		releaseFrames();
-		// 36 F20: superseded while the programs warmed — the newer load owns the scene
-		if (!isLive(job)) return null;
-		// multi-material meshes come back from their toJSON, REPLACING the Group of
-		// single-material children the GLTF export left behind (same twin-replacement
-		// shape as rigs below). Keyed by uuid, which the __uuid stamp above restored.
-		restoreMultiMaterial(snapshot.multiMaterial ?? []);
-		// shader graphs come back and recompile onto the restored objects, whose uuids
-		// the __uuid stamp above put back — order does not matter, the objectsGroup
-		// reconcile catches a graph whose target arrives later
-		shaderGraphsRestore(snapshot.shaderGraphs ?? {});
-		// rigs come back from their ORIGINAL bytes — this also replaces the static
-		// twin the GLTF export wrote — and authored tracks from the snapshot
-		await animatedImportsRestore(snapshot.animated ?? [], true, () => isLive(job));
-		if (!isLive(job)) return null; // superseded while the rigs parsed
-		animationsRestore(snapshot.animations ?? {});
-		// 2.0-n3c: definitions before their instances (merged by id; absent in an older snapshot)
-		customNodeDefsRestore(snapshot.nodeDefs, true);
-		if (snapshot.graphs && typeof snapshot.graphs === 'object') {
-			restoreGraphs(snapshot.graphs, { views: snapshot.flowViews }); // H1 format: every graph document
-		} else if (snapshot.nodes?.length || snapshot.edges?.length) {
-			restoreGraphs({ [SCENE_GRAPH]: { nodes: snapshot.nodes ?? [], edges: snapshot.edges ?? [] } });
-		}
-		if (snapshot.annotations?.length && annotationsRestorer) annotationsRestorer(snapshot.annotations);
-		// the restored look replicates alongside the objects this function just
-		// re-broadcast, so a restore into a live room is consistent
-		// (the look was restored before the objects, with the environment)
-		// A6.1: and so do the sky and the gravity (absent = the scene's default, which
-		// is what an older snapshot without these fields means)
-		// (the environment was restored before the objects — see the build loop)
-		scenePhysicsRestore(snapshot.physics, true);
-		// resume:false — a reload must not start the beat lab on its own, the same
-		// reasoning that keeps MUSIC out of this snapshot entirely
-		transportRestore(snapshot.transport, true, { resume: false });
-		patchRestore(snapshot.patch, true);
-		// same reasoning: replicate, so a restore into a live room brings the HUD too
-		hudDocsRestore(snapshot.hud, true, true);
-		sequencesRestore(snapshot.sequences ?? null, true, true); // 48 S2
-		// 102b: joints come back and replicate like every block above (an older snapshot has no
-		// key: leave the list alone). The sessions.js restore shape: local set, then one jointcreate each.
-		if (Array.isArray(snapshot.joints)) {
-			jointsRestore(snapshot.joints);
-			const jointPeer = /** @type {any} */ (get(peers));
-			if (jointPeer) for (const joint of snapshot.joints) jointPeer.send({ type: 'jointcreate', joint });
-		}
-		chatsRestore(snapshot.chats ?? null, snapshot.chatRefs ?? null, true, true); // 56 C10
-		gameStateRestore(snapshot.game, true);
-		// #20 P5: windows, selection and edit mode — the EXPLICIT-restore path. A plain
-		// reload never reaches here, which is exactly the point.
-		if (snapshot.workspace) applyEditResume(snapshot.workspace);
-		// 36 L2: put the view back only if nobody moved the camera since the start
-		settleStartView(job);
-		// the bar stays (still cancellable) while kit pieces arrive from their packs
-		if (refills.length) {
-			updateLoad(job, { phase: 'models' });
-			void Promise.allSettled(refills).then(() => {
-				endLoad(job);
-				void startSimOnLoad(snapshot.physics); // 36-fb-water F14
-			});
-		} else {
-			endLoad(job);
-			void startSimOnLoad(snapshot.physics); // 36-fb-water F14
-		}
-		return true;
-	} catch (error) {
-		releaseFrames();
-		if (error instanceof LoadCancelled) return null;
-		endLoad(job);
-		log('warn', 'autosave', 'restore failed', String(error));
-		return false;
-	}
+		clearSceneLocal();
+		return part.applyRestoreNow(snapshot, job, false);
+	});
 }
 
 export async function restoreSnapshot() {
 	/** @type {any} */
 	const offer = get(restoreAvailable);
 	if (!offer) return;
+	noteEarlierPassedOver(offer);
 	restoreAvailable.set(null);
 	restoreJob = applyRestore(offer.snapshot, offer);
 	const ok = await restoreJob;
@@ -880,7 +1118,35 @@ export async function restoreSnapshot() {
 	);
 }
 
+/**
+ * The restore question's second answer: restore the EARLIER copy instead of the newest one. The
+ * newest copy stays where it is until this page's first write, which then keeps it as the earlier
+ * one: the two swap, nothing is dropped.
+ */
+export async function restoreEarlier() {
+	/** @type {any} */
+	const offer = get(restoreAvailable);
+	if (!offer?.earlier) return;
+	/** @type {any} */
+	let snapshot = null;
+	try {
+		snapshot = await idbGet(EARLIER_KEY);
+	} catch (error) {
+		log('warn', 'autosave', 'earlier copy unreadable', String(error));
+	}
+	if (!holdsWork(snapshot)) return showToast('Could not read the earlier copy');
+	if (get(restoreAvailable) !== offer) return; // answered while the read ran
+	restoreAvailable.set(null);
+	// the newest copy is the one passed over now: this page's first write keeps it as the earlier copy
+	if (!earlierSettled) keepNewestAsEarlier = true;
+	restoreJob = applyRestore(snapshot, offer);
+	const ok = await restoreJob;
+	if (ok === null) return;
+	showToast(ok ? 'Earlier copy restored (' + (snapshot.objects ?? 0) + ' objects)' : 'Could not restore the earlier copy');
+}
+
 export function dismissRestore() {
+	noteEarlierPassedOver(get(restoreAvailable));
 	restoreAvailable.set(null);
 }
 
@@ -911,8 +1177,21 @@ export function isDirty() {
 	return dirty;
 }
 
+/** Storage panel: remove the earlier copy alone (the newest restore point stays). */
+export async function clearEarlierCopy() {
+	await idbDelete(EARLIER_KEY);
+	earlierMeta = null;
+}
+
 export async function clearSavedSession() {
+	clearedCount++;
 	await idbDelete('latest');
+	await idbDelete(EARLIER_KEY);
+	earlierMeta = null;
+	try {
+		safeStorage.removeItem(EARLIER_SEEN_KEY);
+		safeStorage.removeItem(CHANGE_STAMP_KEY);
+	} catch {}
 	dirty = false;
 	showToast('Saved session cleared');
 }
@@ -920,17 +1199,42 @@ export async function clearSavedSession() {
 export function startAutosave() {
 	if (started || typeof window === 'undefined') return;
 	started = true;
+	savedRoots = rootUuids(); // what the page booted with is not new
+	{
+		/** @type {any} */
+		let was = null;
+		sceneLoad.subscribe((job) => {
+			if (was && !job) {
+				adoptLoadedRoots();
+				// OPENED, NOT YET SAVED: the copy on disk is of the scene before it, and a reload in the first 30 s brought
+				// back nothing. The one save the cadence would make anyway comes early. Not after a restore (its copy is on disk
+				// already) and not in Play (a level hop: the cadence saves it)
+				if (dirty && was.verb !== 'Restoring' && get(isLocked) !== true) {
+					soonAt = Date.now() + NEW_OBJECT_SAVE_MS;
+					schedule();
+				}
+			}
+			was = job;
+		});
+	}
 	// 61 G3: a "Test with players" bot keeps no autosave — Stop must leave no save behind (its idb is memory)
 	if (storageIsolated) return;
+	// dataloss-restore: the stamp as the last page left it, read before this page can move it
+	try {
+		bootChangeStamp = Number(safeStorage.getItem(CHANGE_STAMP_KEY)) || 0;
+	} catch {}
+	// each subscribe below hands over its CURRENT value at once: that is the boot, not a change
+	stampQuiet = true;
 	objectsGroup.subscribe(() => markDirty());
 	flowGraphs.subscribe(() => markDirty()); // H1: any graph document change
-	customNodeDefs.subscribe(() => markDirty()); // 2.0-n3c: a definition is saved now
+	nodeLibrary.subscribe(() => markDirty()); // LIB-01
 	// authored animation is its own uuid-keyed store, so building a movement
 	// without touching an object afterwards left nothing to trigger a save (the
 	// H12 annotations bug). This module already imports animationPreview for the
 	// snapshot, so watching the store here adds no import edge — and the edge must
 	// NOT go the other way: autosave <-> animationPreview would be a cycle.
 	animations.subscribe(() => markDirty());
+	shaderGraphs.subscribe(() => markDirty()); // a graph for the whole scene redraws no object
 	// L2: same reasoning one more time — authoring a LOOK touches no object, so
 	// without this a scene's post stack would be in the snapshot and never trigger
 	// one being written ("my grading is gone after a reload")
@@ -943,6 +1247,8 @@ export function startAutosave() {
 	scenePhysicsState_.subscribe(() => markDirty());
 	transport.subscribe(() => markDirty()); // 23-A2
 	patch.subscribe(() => markDirty()); // 23-A4
+	soundEdits.subscribe(() => markDirty()); // FORM-07b: a trim touches no object either
+	scenePanels.subscribe(() => markDirty()); // 67 S2: neither does a panel
 	// A2: and once more — authoring a HUD touches no object, so without this the
 	// document would sit in the snapshot with nothing ever triggering one being
 	// written (the scenePost lesson, and the notes-disappear-on-reload one before it)
@@ -953,17 +1259,29 @@ export function startAutosave() {
 	// and once more: a game's state changes touch no object either
 	gameState.subscribe(() => markDirty());
 	sceneJoints.subscribe(() => markDirty()); // 102b: adding or tuning a joint touches no object
+	stampQuiet = false;
 	setInterval(() => {
 		// M5: the safety-net interval has to respect the adaptive cadence as well, or a
 		// scene that backed off to 5 minutes still pays for a full export every 3
 		// and the backoff buys nothing
 		const state = get(autosaveStatus);
-		if (dirty && Date.now() - state.lastSaveAt >= Math.min(state.debounceMs, INTERVAL_MS)) saveSnapshot();
+		if (dirty && Date.now() - state.lastSaveAt >= Math.min(state.debounceMs, INTERVAL_MS)) saveUnlessLoading();
 	}, INTERVAL_MS);
-	window.addEventListener('beforeunload', () => {
-		// best effort — the async export may not finish, the debounce usually already ran
-		if (dirty) saveSnapshot();
+	// a page that goes hidden (tab or app switch, a phone putting it away, the start of a reload
+	// or close) writes its change NOW: hidden is the last moment a page is sure to run, and a
+	// write that starts there gets the time the page has left. `pagehide` covers a close that
+	// skips the hidden state.
+	const flushOnHide = () => {
+		if (!dirty) return;
+		// dataloss-restore: the stamp's last value is on disk before the page can go
+		if (lastChangeAt > stampWritten) writeChangeStamp(lastChangeAt, true);
+		saveUnlessLoading();
+	};
+	document.addEventListener('visibilitychange', () => {
+		if (document.visibilityState !== 'hidden') hiddenResaved = false;
+		if (document.visibilityState === 'hidden') flushOnHide();
 	});
+	window.addEventListener('pagehide', flushOnHide);
 	autosaveEnabled.subscribe((value) => safeStorage.setItem('autosave', String(value)));
 	autoRestoreEnabled.subscribe((value) => safeStorage.setItem('autoRestore', String(value)));
 	// 27-H: the storage story belongs in the bundle a user hands over. "Autosave last

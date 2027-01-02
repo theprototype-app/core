@@ -43,8 +43,7 @@ h.run(async () => {
 
 	// --- persists across reload ---
 	await A.page.evaluate(() => localStorage.setItem('vrTeleportEnabled', 'false'));
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => !!window.__tp?.test.v1 && !!window.__tp.test.v1.vrControls, { timeout: 30000 });
+	await h.freshReload(A, { ready: () => !!window.__tp?.test.v1 && !!window.__tp.test.v1.vrControls });
 	await A.page.waitForTimeout(400);
 	const persisted = await A.page.evaluate(() => {
 		let v; window.__tp.test.v1.vrTeleportEnabled.subscribe((x) => (v = x))();

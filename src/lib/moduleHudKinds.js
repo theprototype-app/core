@@ -152,12 +152,3 @@ export function registerModuleHudAction(moduleId, entry) {
 export function moduleHudActionList() {
 	return get(moduleHudActions);
 }
-
-/** test/debug view */
-export function moduleHudKindsDebug() {
-	return {
-		kinds: Object.keys(byKind),
-		debugLines: get(moduleDebugLines).length,
-		actions: get(moduleHudActions).map((a) => a.key)
-	};
-}

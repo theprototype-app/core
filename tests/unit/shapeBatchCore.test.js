@@ -79,10 +79,12 @@ describe('create_shapes batch (mcp-shapes item 2)', () => {
 	});
 	it("the actions are the connector's create_shape family", () => {
 		// 64-text: `text` (create_text) is a family action made one per call, not a batch entry
-		// diorama2: import is one model file per call (base64, chunks or a fetch), never a batch entry
-		const { shapes: _batch, text: _text, import: imp, path: _path, vector: _vector, loft: _loft, from_image: _fromImage, ...actions } = CONNECTOR_FAMILIES.create_shape.actions;
+		// 2.0 AGEN-17: the model import left this family (assets {action: "import"})
+		const { shapes: _batch, text: _text, path: _path, vector: _vector, loft: _loft, from_image: _fromImage, part: _part, ...actions } = CONNECTOR_FAMILIES.create_shape.actions;
 		// 110 row 3: `from_image` is create_vector's trace, one shape per call, not a batch entry
 		expect(_fromImage).toBe('create_vector');
+		// parametric-part-12: `part` (create_part) is a module's part, one per call, not a batch entry
+		expect(_part).toBe('create_part');
 		// 108 M3: `loft` (create_loft) is one sweep or loft per call, not a batch entry
 		expect(_loft).toBe('create_loft');
 		// 64-vector: `vector` (create_vector) is one shape (or one SVG) per call, not a batch entry
@@ -90,7 +92,46 @@ describe('create_shapes batch (mcp-shapes item 2)', () => {
 		// 78 F4: `path` (create_path) is one Path object per call, not a batch entry
 		expect(_path).toBe('create_path');
 		expect(_text).toBe('create_text');
-		expect(imp).toBe('import_shape');
+		expect(CONNECTOR_FAMILIES.assets.actions.import).toBe('import_asset');
 		expect(actions).toEqual(SHAPE_ACTIONS);
+	});
+});
+
+// card-maker-2: update_objects fields it does not know are said, not dropped
+import { unknownUpdateFields } from '../../src/lib/ai/shapeBatchCore.js';
+import { aiTool } from '../../src/lib/agent/catalog/index.js';
+
+describe('unknownUpdateFields', () => {
+	const known = new Set(Object.keys(aiTool('update_objects').function.parameters.properties.updates.items.properties));
+	it('passes a row of known fields', () => {
+		expect(unknownUpdateFields({ uuid: 'a', position: [0, 1, 0], color: '#ff0000', set: {} }, known)).toBe(null);
+	});
+	it('names the unknown fields and a close spelling', () => {
+		const r = /** @type {any} */ (unknownUpdateFields({ uuid: 'a', position: [0, 1, 0], Colour: '#f00', Visible: false, wobble: 2 }, known));
+		expect(r.ignored).toEqual(['Colour', 'Visible', 'wobble']);
+		expect(r.note).toContain('Visible (did you mean visible?)');
+		expect(r.note).toContain('nothing was done with them');
+	});
+	it('leaves physics fields to their own refusal and skips undefined values', () => {
+		expect(unknownUpdateFields({ uuid: 'a', mass: 2, mode: 'dynamic', physics: {}, color: undefined, extra: undefined }, known)).toBe(null);
+	});
+	it('caps what it lists', () => {
+		const row = /** @type {Record<string, any>} */ ({ uuid: 'a' });
+		for (let i = 0; i < 12; i++) row['f' + i + 'x'.repeat(60)] = i;
+		const r = /** @type {any} */ (unknownUpdateFields(row, known));
+		expect(r.note).toContain('and 4 more');
+		expect(r.ignored.every((/** @type {string} */ k) => k.length <= 40)).toBe(true);
+	});
+	it('says whether the row holds only unknown fields, in one pass on a huge row', () => {
+		expect(/** @type {any} */ (unknownUpdateFields({ uuid: 'a', wobble: 1 }, known)).onlyUnknown).toBe(true);
+		expect(/** @type {any} */ (unknownUpdateFields({ uuid: 'a', wobble: 1, color: '#f00' }, known)).onlyUnknown).toBe(false);
+		expect(/** @type {any} */ (unknownUpdateFields({ uuid: 'a', wobble: 1, mass: 2 }, known)).onlyUnknown).toBe(false);
+		const row = /** @type {Record<string, any>} */ ({ uuid: 'a' });
+		for (let i = 0; i < 50000; i++) row['j' + i] = i;
+		const t0 = Date.now();
+		const r = /** @type {any} */ (unknownUpdateFields(row, known));
+		expect(Date.now() - t0).toBeLessThan(2000);
+		expect(r.onlyUnknown).toBe(true);
+		expect(r.ignored.length).toBe(64);
 	});
 });

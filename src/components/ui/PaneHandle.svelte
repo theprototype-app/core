@@ -127,7 +127,7 @@
 			label: open ? `Hide ${label}` : `Show ${label}`,
 			icon: open ? (edge === 'left' ? 'panel-left-close' : 'panel-right-close') : edge === 'left' ? 'panel-left-open' : 'panel-right-open',
 			disabled: locked,
-			tooltip: locked ? 'The sidebars are locked — unlock them first' : open ? `Hide ${label}` : `Show ${label}`,
+			tooltip: locked ? 'The sidebars are locked. Unlock them first' : open ? `Hide ${label}` : `Show ${label}`,
 			action: () => onclick()
 		},
 		...extraItems,
@@ -154,8 +154,8 @@
 	aria-expanded={open}
 	aria-hidden={open ? 'true' : undefined}
 	tabindex={open ? -1 : undefined}
-	aria-label={locked ? `${label} — the sidebars are locked` : open ? `Hide ${label}` : `Show ${label}`}
-	title={locked ? `The sidebars are locked — right-click to unlock` : `${open ? 'Hide' : 'Show'} ${label} — right-click for more`}
+	aria-label={locked ? `${label}: the sidebars are locked` : open ? `Hide ${label}` : `Show ${label}`}
+	title={locked ? `The sidebars are locked. Right-click to unlock` : `${open ? 'Hide' : 'Show'} ${label}. Right-click for more`}
 	style={shift && !open ? `${style}; translate: ${shift}px 0` : style}
 	data-ph-shift={shift && !open ? shift : undefined}
 	data-ph-key={pane ? phKey : undefined}

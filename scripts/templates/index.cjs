@@ -13,7 +13,6 @@
 /** the template files, in authoring order (each exports ONE def) */
 const TEMPLATE_FILES = [
 	'level-blockout',
-	'physics-playground',
 	// 33-integrate: the ONLINE 'Architecture shell' is the kit room (architecture-shell.cjs); this
 	// greybox stays the OFFLINE seed's copy (remote: false — never written to --out)
 	'architecture-shell-greybox',
@@ -25,7 +24,6 @@ const TEMPLATE_FILES = [
 	'guard-patrol',
 	// 92 GC7: the starter that feels like a finished game (title, pause, third person, two save slots, a talking NPC)
 	'starter-game',
-	'lighthouse-island',
 	// 23-D3's Jam Room, a game since 30 visuals-core
 	'jam-room',
 	'towers',
@@ -46,6 +44,21 @@ const TEMPLATE_FILES = [
 	'aquarium',
 	'pool-party',
 	'island-ocean',
+	// scene wind: grass, flags, smoke and washing in one wind
+	'windy-hill',
+	// cloth and ropes: a sail, mooring ropes, a crane chain, an awning, a flag and bunting
+	'harbour',
+	// cloth that tears: a gale, a swinging blade, a veil that parts
+	'torn-banners',
+	'castle-siege',
+	// wind zones: a stage fan and an air grate, no weather
+	'fan-stage',
+	// long hair in the wind and under the shower
+	'hair-salon',
+	// fur on animals made of parts, tall grass on a whole hill, one wind and one rain for all of it
+	'highland-meadow',
+	// rain and wet surfaces: neon in the puddles, dry under the awning and by the fire
+	'night-street',
 	// 36-sim: Jiggle + Fluid tank examples
 	'jelly-room',
 	'fluid-tank-toy',
@@ -55,14 +68,23 @@ const TEMPLATE_FILES = [
 	'water-works',
 	// 73 AI6: the 1.55 starter — three objects in your own GLSL
 	'shader-garden',
-	// 85a-int: the 1.56 starter — a plain room for the agent's shape, look and undo tools
-	'agent-workshop',
+	// 2.0 (TEMP-12): the one place to start with the AI (took over from agent-workshop and game-plot)
+	'ai-starter',
 	// 94-int: the 1.57 starter — a tiny game set up for sharing (no module, no pack: its play link starts fast)
 	'topple-tower',
 	// 68-int: the 1.58 starter — a stage that keeps moving and a camera to film it with
 	'film-set',
-	// 85b-int: the 1.60 starter — an empty plot for the agent's world, HUD, sky and game-check tools
-	'game-plot'
+	// deep relief: stone, cobbles and a carving that rises out of a door, on flat boxes
+	'old-courtyard',
+	// 1.61: 3D text
+	'text-sign',
+	// 1.63: the pro look
+	'product-shot',
+	// AA5: the animation starter (keys, eases, a clicked clip), built with the AI's own tools
+	'motion-starter',
+	'storm-at-sea',
+	// 63 PG4: the smallest complete game (the export suites' starter)
+	'starter-dash'
 ];
 
 /** games whose def is OWNED BY ITS MODULE (modules/<id>/<id>.def.json, read by moduleDef) */

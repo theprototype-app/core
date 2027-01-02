@@ -18,6 +18,7 @@
 	//
 	// Kept from 100 C1 untouched: the switch's states (entering / leaving = busy; a fallback = disabled with
 	// the reason on a press), the first-use hint, the "Not shown in Cinematic view" and step-down chips.
+	import { loadPart } from '$lib/chunkReload.js';
 	import { onMount } from 'svelte';
 	import Icon from '../ui/Icon.svelte';
 	import Badge from '../ui/Badge.svelte';
@@ -51,7 +52,7 @@
 		cineOff
 			? 'Cinematic view is off for this session: ' + $cinematicState.disabled
 			: $cinematicState.mode === 'entering'
-				? 'Starting the Cinematic view…'
+				? 'Cinematic view is starting. Press to stop'
 				: cineOn
 					? 'Cinematic view is on: back to the standard view (Shift+Z)'
 					: 'Cinematic view: bounced light and reflections, on this computer only (Shift+Z)'
@@ -89,8 +90,10 @@
 		else whyShown = false;
 		return () => clearTimeout(whyTimer);
 	});
-	function pressWord() {
+	/** @param {MouseEvent} [e] */
+	function pressWord(e) {
 		if (!cine) return void toggleMenu();
+		if (e && e.detail > 1) return; // the second click of a double click: it would stop the start the first one made
 		if (cineOff) showWhy();
 		else void import('$lib/cinematic/cinematicState.js').then((m) => m.toggleCinematic());
 	}
@@ -99,7 +102,10 @@
 	const parts = $derived(
 		judgeParts($judgeFor, hereT).map((p) => {
 			const v = verdictFor($sceneCost, p.target);
-			return { ...p, percent: v.percent, tier: v.tier, label: JUDGE_LABEL[p.id] + (p.id === 'this' ? ' (' + TARGETS[p.target].label + ')' : '') };
+			// gaps-ai-build-tools: the chip names the metric that sets its percent ("Lights 5 of 3")
+			const w = v.worst;
+			const over = w && v.tier !== 'green' ? ', ' + w.label + ' ' + Math.round(w.value) + ' of ' + Math.round(w.limit) : '';
+			return { ...p, percent: v.percent, tier: v.tier, over, label: JUDGE_LABEL[p.id] + (p.id === 'this' ? ' (' + TARGETS[p.target].label + ')' : '') };
 		})
 	);
 	/** @param {{target: any}} p */
@@ -184,7 +190,7 @@
 			if (menuLoading) return;
 			menuLoading = true;
 			try {
-				MenuView = (await import('./PreviewMenu.svelte')).default;
+				MenuView = (await loadPart(() => import('./PreviewMenu.svelte'))).default;
 			} finally {
 				menuLoading = false;
 			}
@@ -274,7 +280,7 @@
 					aria-disabled={cineOff}
 					aria-describedby={cineOff ? 'cinematic-why' : undefined}
 					data-why={cineOff ? $cinematicState.disabled : undefined}
-					disabled={cineBusy}
+					disabled={$cinematicState.mode === 'leaving'}
 					title={cineTitle}
 					aria-label={cineOn ? 'Preview: Cinematic view on' : 'Preview: Cinematic view off'}
 					onclick={pressWord}>Preview</button
@@ -285,12 +291,12 @@
 		{/if}
 		{#if folded}
 			{@const p = parts[folded.worst]}
-			<button type="button" class="pp-part pp-dev" id={'preview-dev-' + p.id} data-tier={p.tier} title={`${p.label}: ${p.percent}% of the budget. Open Statistics ▸ Budget. ${folded.more} more in the menu`} aria-label={`${p.label} budget ${p.percent} percent, ${p.tier}. Open Statistics.`} onclick={() => openFor(p)}>
+			<button type="button" class="pp-part pp-dev" id={'preview-dev-' + p.id} data-tier={p.tier} title={`${p.label}: ${p.percent}% of the budget${p.over}. Open Statistics ▸ Budget. ${folded.more} more in the menu`} aria-label={`${p.label} budget ${p.percent} percent, ${p.tier}${p.over}. Open Statistics.`} onclick={() => openFor(p)}>
 				<Icon name={TARGET_ICON[p.target]} size={16} aria-hidden="true" /><span class="pp-pct">{p.percent}%</span><span class="pp-more" id="preview-dev-more">+{folded.more}</span>
 			</button>
 		{:else}
 			{#each parts as p (p.id)}
-				<button type="button" class="pp-part pp-dev" id={'preview-dev-' + p.id} data-tier={p.tier} title={`${p.label}: ${p.percent}% of the budget (${p.tier}). Open Statistics ▸ Budget`} aria-label={`${p.label} budget ${p.percent} percent, ${p.tier}. Open Statistics.`} onclick={() => openFor(p)}>
+				<button type="button" class="pp-part pp-dev" id={'preview-dev-' + p.id} data-tier={p.tier} title={`${p.label}: ${p.percent}% of the budget (${p.tier}${p.over}). Open Statistics ▸ Budget`} aria-label={`${p.label} budget ${p.percent} percent, ${p.tier}${p.over}. Open Statistics.`} onclick={() => openFor(p)}>
 					<Icon name={TARGET_ICON[p.target]} size={16} aria-hidden="true" /><span class="pp-pct">{$sceneCost ? p.percent + '%' : '…'}</span>
 				</button>
 			{/each}

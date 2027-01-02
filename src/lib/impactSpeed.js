@@ -10,9 +10,6 @@
 export const IMPACT_MIN_DOWN_VY = 1.2; // m/s downward (pre-step) for a landing to count
 export const IMPACT_MIN_SPEED = 1.2; // m/s closing speed along the contact normal (pre-step)
 
-/** the On Impact `direction` a node saved before the key existed has */
-export const LEGACY_IMPACT_DIRECTION = 'down';
-
 /** @typedef {{x: number, y: number, z: number}} V3 */
 
 /**
@@ -36,9 +33,9 @@ export function closingSpeed(va, vb, n) {
  * The strength an On Impact node sees for one registered impact, or null when it does not fire.
  * `down` / `speed` are the two channels physics registered (null = that channel did not count
  * this contact, e.g. a sideways hit has no downward channel).
- * @param {any} direction the node's `direction` ('any' | 'down'; missing = the legacy 'down')
+ * @param {any} direction the node's `direction` ('any' | 'down'; a node from before the key has 'down' written by its upgrade step, nodes/nodeVersions.js)
  * @param {number | null} down @param {number | null} speed
  */
 export function impactStrengthFor(direction, down, speed) {
-	return (direction ?? LEGACY_IMPACT_DIRECTION) === 'down' ? down : speed;
+	return direction === 'down' ? down : speed;
 }

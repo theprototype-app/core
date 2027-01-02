@@ -78,7 +78,8 @@ export function mintVerdict(records, mints, now = Date.now()) {
 export const pruneMints = (mints, now = Date.now()) => (Array.isArray(mints) ? mints : []).filter((t) => Number.isFinite(t) && now - t < INVITE_LIMITS.mintWindowMs && t <= now);
 
 /**
- * @typedef {{ peerId: string, reason: string, kind?: string, at: number }} FailedDial
+ * @typedef {{ id: string, kind: string, uses: number, max: number }} FailedLink the link a failed dial named (1.92.1)
+ * @typedef {{ peerId: string, reason: string, kind?: string, at: number, link?: FailedLink }} FailedDial
  * @typedef {{ count: number, rows: FailedDial[], pausedUntil: number, since: number }} FailedSummary
  */
 
@@ -106,25 +107,28 @@ export function createJoinGate() {
 
 		/**
 		 * One invite dial that did not check out. `justPaused` is true exactly once per pause:
-		 * the dial that tipped it (the host's one toast).
-		 * @param {string} peerId @param {string} reason @param {{ kind?: string }} [who] @param {number} [now]
+		 * the dial that tipped it (the host's one toast). `counted: false` (a dial naming no invite this
+		 * host holds: anyone can send one) shows in the row but never counts toward a pause.
+		 * @param {string} peerId @param {string} reason @param {{ kind?: string, link?: FailedLink, counted?: boolean }} [who] @param {number} [now]
 		 * @returns {{ justPaused: boolean, paused: boolean, inWindow: number }}
 		 */
 		fail(peerId, reason, who = {}, now = Date.now()) {
 			const wasPaused = paused(now);
+			const counts = who.counted !== false;
 			// a dial during a pause was already answered by the pause: it shows in the row but does not count
 			// toward the NEXT window (measured: counting it re-armed the pause the moment it ended, on the first
 			// two ordinary failures after it)
-			if (!wasPaused) {
+			if (!wasPaused && counts) {
 				fails = fails.filter((t) => now - t < L.failWindowMs);
 				fails.push(now);
 			}
 			const id = String(peerId || '').toLowerCase();
 			// one row per peer: a re-dial refreshes its row instead of taking another slot
 			const rows = summary.rows.filter((r) => r.peerId !== id);
-			rows.push({ peerId: id, reason: String(reason || 'unknown'), at: now, ...(who.kind === 'agent' ? { kind: 'agent' } : {}) });
+			const link = who.link && typeof who.link.id === 'string' ? { id: who.link.id, kind: who.link.kind === 'agent' ? 'agent' : 'person', uses: Number(who.link.uses) || 0, max: Number(who.link.max) || 0 } : null;
+			rows.push({ peerId: id, reason: String(reason || 'unknown'), at: now, ...(who.kind === 'agent' ? { kind: 'agent' } : {}), ...(link ? { link } : {}) });
 			while (rows.length > L.failedKeep) rows.shift();
-			const tip = !wasPaused && fails.length > L.failMax;
+			const tip = !wasPaused && counts && fails.length > L.failMax;
 			const inWindow = fails.length;
 			if (tip) fails = []; // a pause starts a fresh window
 			summary = {
@@ -182,6 +186,22 @@ export function createJoinGate() {
 
 /** the collapsed row's line @param {number} n */
 export const failedRowText = (n) => (n === 1 ? '1 failed invite join' : n + ' failed invite joins');
+
+/**
+ * 1.92.1 (owner, 4 Dec): one failed dial in words, inline on the toast — WHICH link (its kind
+ * and short id, as the Users invite list shows it) and WHY.
+ * @param {FailedDial} row
+ */
+export function failedDialText(row) {
+	const l = row?.link;
+	if (!l) return 'A link this device did not make';
+	const why =
+		row.reason === 'used' ? 'already used (' + l.uses + ' of ' + l.max + ')'
+		: row.reason === 'expired' ? 'expired'
+		: row.reason === 'revoked' ? 'revoked'
+		: 'this device cannot confirm it';
+	return (l.kind === 'agent' ? 'AI agent' : 'Person') + ' link ' + String(l.id).slice(0, 4).toUpperCase() + ' · ' + why;
+}
 
 /** the host's one toast when a pause starts @param {number} n failures in the window */
 export const pauseToastText = (n) =>

@@ -7,46 +7,47 @@ export default {
 	name: 'Hello Wave',
 	version: '1.0.0',
 	description: 'Reference module: a Wave animation node that rocks objects.',
-	/** @param {any} api */
-	register(api) {
-		api.registerNodeGroup({
-			group: 'Modules',
-			items: [
-				{
-					type: 'wave',
-					label: 'Wave (hello)',
-					defaults: { amplitude: 0.4, speed: 2 },
-					params: [
+	sdk: 2,
+	// The module's nodes. Core reads this list before register() runs; the api object has no node calls.
+	provides: {
+		nodes: [
+			{
+				type: 'wave',
+				group: 'Modules',
+				label: 'Wave (hello)',
+				def: {
+					doc: 'Rocks the connected object side to side.',
+					params: { amplitude: 0.4, speed: 2 },
+					controls: [
 						{ key: 'amplitude', kind: 'range', min: 0, max: 1.5, step: 0.05 },
 						{ key: 'speed', kind: 'range', min: 0.2, max: 10, step: 0.1 }
-					]
+					],
+					/** @param {Record<string, any>} _inputs @param {Record<string, any>} params @param {{object: import('three').Object3D, base: {pos: number[], rot: number[], scale: number[]}, time: number}} ctx */
+					run(_inputs, params, { object, base, time }) {
+						const amplitude = params.amplitude ?? 0.4;
+						const speed = params.speed ?? 2;
+						object.rotation.z = base.rot[2] + Math.sin(time * speed) * amplitude;
+					}
 				}
-			]
-		});
-
-		api.registerEffect('wave', /** @param {import('three').Object3D} object @param {{pos: number[], rot: number[], scale: number[]}} base @param {Record<string, any>} data @param {number} time */ (object, base, data, time) => {
-			const amplitude = data.amplitude ?? 0.4;
-			const speed = data.speed ?? 2;
-			object.rotation.z = base.rot[2] + Math.sin(time * speed) * amplitude;
-		});
-
-		// H2 (flow v2): the worked example for registerNodeDefs — a CODE-EDITABLE
-		// node (open it in the Node Designer to tweak the formula). Ships as a
-		// regular custom node with the id mod-hello-bobble; user edits persist.
-		api.registerNodeDefs([
+			},
+			// The worked example of a CODE-EDITABLE node: `run` is text, so the Node Designer opens it and a
+			// person can tweak the formula. It ships as a regular custom node with the id mod-hello-bobble;
+			// a person's edits persist.
 			{
-				key: 'bobble',
-				name: 'Bobble (hello)',
-				params: [
-					{ key: 'height', kind: 'range', min: 0, max: 2, step: 0.05 },
-					{ key: 'speed', kind: 'range', min: 0.2, max: 10, step: 0.1 }
-				],
-				code:
-					'// editable module node (H2): bobs the object up and down\n' +
-					'const height = data.height ?? 0.5;\n' +
-					'const speed = data.speed ?? 3;\n' +
-					'object.position.y = base.pos[1] + Math.abs(Math.sin(time * speed)) * height;\n'
+				type: 'bobble',
+				label: 'Bobble (hello)',
+				def: {
+					controls: [
+						{ key: 'height', kind: 'range', min: 0, max: 2, step: 0.05 },
+						{ key: 'speed', kind: 'range', min: 0.2, max: 10, step: 0.1 }
+					],
+					run:
+						'// editable module node: bobs the object up and down\n' +
+						'const height = data.height ?? 0.5;\n' +
+						'const speed = data.speed ?? 3;\n' +
+						'object.position.y = base.pos[1] + Math.abs(Math.sin(time * speed)) * height;\n'
+				}
 			}
-		]);
+		]
 	}
 };

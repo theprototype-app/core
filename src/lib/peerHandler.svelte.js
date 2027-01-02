@@ -1,165 +1,125 @@
 import Peer from 'peerjs';
 import { peerSerializers, setFrameRefusalHandler } from './peerCodec.js';
 import { backoffDelay } from '$lib/netBackoff';
-import { sceneCommand, lockRestore, checkLocks, createObject, sendObjects, healObjectTo, deleteObject, colorObject, createLoader, userData, handleDisconnected, specator, cameraSettings, objectParameters, applyClearScene, ROSTER_GRACE_MS, quietLeaveOnce } from './commandsHandler.svelte';
-import { gateCreationBroadcast, gateDraftsOutbound, gateDraftsInbound } from './objectPermissions';
+import { loadGltfWriter } from './gltfWriter.js';
+import { sceneCommand, checkLocks, sendObjects, healObjectTo, noteLoadFailed, handleDisconnected, ROSTER_GRACE_MS, quietLeaveOnce } from './commandsHandler.svelte';
+import { gateCreationBroadcast, gateDraftsOutbound, isViewer } from './objectPermissions';
 import { scrubOutbound } from './userDataKeys.js'; // fix-autosave-stamp: a leaf
-import { createGeometry, createLight, createGroup, changeName, moveGeometry, moveCamera } from '$lib/geometries.svelte';
-import { sendNodes, applyNodesSnapshot, applyNodeSync, noteNodesSnapshot, noteNodesAsked, noteNodeSyncHandshake, forgetNodeSyncPeer, createFlowNode, moveFlowNode, updateFlowNodeData, deleteFlowNodes, createFlowEdge, deleteFlowEdges, applyFlowCursor } from '$lib/nodesHandler';
-import { preloadSandboxFor } from '$lib/sandbox/preload.js';
-import { applyGraphCreate, applyGraphDelete } from '$lib/flowGraphs';
-import { applyNodeTrigger } from '$lib/flowRuntime';
-import { applyBurst } from '$lib/particleRuntime';
-import { applyNodeDef, applyNodeDefDelete, applyNodeDefsSnapshot, sendNodeDefs } from '$lib/customNodes';
-import { applyRemoteDuplicate } from '$lib/objectActions';
-import { applyVerts } from '$lib/meshEdit';
-import { applyMeshGeo } from '$lib/meshGeoApply';
-import { partsFromWire } from '$lib/meshPartsBase.js'; // 110-named-parts
+import { sendNodes, forgetNodeSyncPeer } from '$lib/nodesHandler';
+import { meshRevHooks, clearMeshRevs } from '$lib/meshGeoApply';
+import { sceneLoad } from '$lib/sceneLoader';
+import { simulating, remoteSimulating } from '$lib/physics';
+import { sessionNow } from '$lib/sessionClock';
+import { noteEditMessage, clearEditStamps as clearStampsOnly, markHealRemoval, goneAt } from '$lib/editStamps'; // reconnect keeps the newest copy
+import { clearViewerWorldWarnings } from '$lib/viewerHeldWorld';
+/** another scene or session: what was known, and warned about, is about the old one */
+const clearEditStamps = () => {
+	clearStampsOnly();
+	clearViewerWorldWarnings();
+};
 // UV3 texture paint: live stroke segments load uvEditor on the first message (boot-diet-191; it registers
 // no history kind at module eval, so loading it late changes nothing else).
-import { applySplineEdit } from '$lib/splineTool';
-import { initVoiceChat, attachVoiceToPeer, voicePeerConnected, releaseMic } from '$lib/voiceChat';
+import { initVoiceChat, attachVoiceToPeer, releaseMic } from '$lib/voiceChat';
 import { resolvePeerOptions, describePeerServer, peerServerStatus, parseInviteHash, decodeInviteServer, applyInviteServerOverride, inviteServerOverride } from '$lib/peerServer';
-import { admitRate, applyRateNotice } from '$lib/peerRateGate';
-import { admitPlayGuest, playGuestPose, playGuestLeave } from '$lib/playGuest';
+import { noteSentEdit } from '$lib/peerRateGate';
+import { sendPacer } from '$lib/peerRateLimit';
+import { playGuestLeave } from '$lib/playGuest';
 import { hideMyIp, applyHideMyIp, whenRelayReady, relayDialWait, RELAY_DIAL_FAILED } from '$lib/hideMyIp';
 // 27-B/27-G integration: the RECOVERY story belongs in the copyable bundle, not in a
 // console nobody reads. diagnostics.js is a zero-dependency leaf, so this closes no cycle.
 import { log } from '$lib/diagnostics';
 // 25-F: the join result (peerApproval is store-only, so a static edge closes no cycle)
-import { isRefusal, noteSnapshotAsked } from '$lib/connectionState';
-import { applyJoinRefusal, cancelOutboundRequest } from '$lib/peerApproval';
+import { isRefusal } from '$lib/connectionState';
+import { cancelOutboundRequest } from '$lib/peerApproval';
 // 101 F1/F4: the session protocol number + capabilities, and the per-peer inbound budget (both leaves)
-import { WIRE_PROTO, PROTO_ABSENT, protoOf, protoVerdict, myCaps, capsOf, refuseMessage, isRefuseMessage, noteOlderPeer, clearOlderPeer, staleNotice, olderPeers, resetWireProto, setWireProtoForTest } from '$lib/wireProto';
+import { WIRE_PROTO, protoOf, protoVerdict, myFeatures, setPeerFeatures, dropPeerFeatures, prunePeerFeatures, peerFeaturesForTest, refuseMessage, isRefuseMessage, noteOlderPeer, clearOlderPeer, staleNotice, olderPeers, resetWireProto, setWireProtoForTest } from '$lib/wireProto';
 import { createInboundBudget, approxSize } from '$lib/wireBudget';
 import { reloadToUpdate } from '$lib/updateCheck';
 // 55 A4: invite links — the host's check and the joiner's proof (store-only, no cycle)
 // 55 A7/A8: the agent action log + where an agent looked (store-only)
-import { applyAgentLog, applyAgentUndo, applyAgentView, dropAgentView, sendAgentLogTo } from '$lib/agentLog';
-import { applyAgentChatMessage, sendAgentChatBacklogTo, agentChatPeerGone } from '$lib/agentChat'; // 56 C1
-import { pauseToastText } from '$lib/inviteLimits';
-import { resumeInviteJoins, resetInviteJoinGate } from '$lib/inviteStore';
-import { captureInviteHash, verifyInviteDial, joinerInviteMeta, dialingWithInvite, myKind, noteDialKind, noteJoinedVia, agentsAsGuests, isAgentSession, isAgentPeer } from '$lib/inviteStore';
-import { applyKick, isBlocked, isHeldOut, resetModeration, blockReplay, requireApproval, peerLabel } from '$lib/peerModeration'; // 55 A9, 71 AS3
-import { notePeerFacts, notePeerActivity, dropPeerFacts, myDevice } from '$lib/peerFacts'; // 55 A9
-import { sessionHost, pendingConnectDecision, markPeerJoined, resetSession, signalingRetry, noteSignalingRetry, clearSignalingRetry, noteApprovalStarted, clearApprovalStarted, approvalStartedAt, APPROVAL_WINDOW_MS, MAX_PENDING_APPROVALS, HARD_PEER_CAP, roomIsFull } from '$lib/connectionState';
-import { canApply, getAuthProvider, dispatchCloudMessage, rolesInfo, rolesPending, isFloorMessage, holdUntilRoles } from '$lib/cloudHooks';
+import { dropAgentView } from '$lib/agentLog';
+import { agentChatPeerGone, chatRelayPeerGone } from '$lib/agentChat'; // 56 C1
+import { resetInviteJoinGate } from '$lib/inviteStore';
+import { captureInviteHash, joinerInviteMeta, myKind, rosterRowsOut, resetRosterKinds } from '$lib/inviteStore';
+import { isHeldOut, resetModeration, peerLabel } from '$lib/peerModeration'; // 55 A9, 71 AS3
+import { dropPeerFacts, myDevice } from '$lib/peerFacts'; // 55 A9
+import { sessionHost, pendingConnectDecision, markPeerJoined, resetSession, signalingRetry, noteSignalingRetry, clearSignalingRetry, HARD_PEER_CAP } from '$lib/connectionState';
+import { rolesInfo } from '$lib/cloudHooks';
 // 27-A (audit H1): shape validation + per-peer failure counters. Both are LEAVES, so the
 // dispatcher can reject a malformed message before any applier sees it.
-import { validateWireMessage, CHAT_TEXT_MAX } from '$lib/wireValidate';
-import { isPlainMessage } from '$lib/wireShape';
-import { acceptedRosterRows, acceptedMeshIds, acceptsGoneReport, asSendersOwn, acceptedChatLines } from '$lib/rosterTrust';
-import { noteRosterRows, confirmRosterRows, shareableRosterRows } from '$lib/rosterOrigin'; // 80a R1
-import { holdForWireBatch, withWireBatch } from '$lib/wireBatch';
+import { CHAT_TEXT_MAX } from '$lib/wireValidate';
+import { confirmRosterRows, shareableRosterRows } from '$lib/rosterOrigin'; // 80a R1
+import { holdForWireBatch, withWireBatch, wireBatchOpen, afterWireBatch, createdNote } from '$lib/wireBatch';
 // 60 Q2: the fast movement channel (an unordered, unreliable second channel for pose streams)
-import { tapAgentEdit } from '$lib/agentPresence';
-import { createFastLinks, createStaleFilter, createKeyframer, stampPose, poseKey, fastChannelEnabled, setPoseTap, tapPose } from '$lib/fastChannel';
+import { createFastLinks, createStaleFilter, createKeyframer, stampPose, poseKey, fastChannelEnabled, setPoseTap } from '$lib/fastChannel';
 import { registerDebugHook } from '$lib/debugHookRegistry.js';
-import { lazyOnce } from '$lib/lazyOnce.js'; // 1.92: the confirm relay, kept once loaded (a leaf)
-import { routePerfLive, perfLivePeerGone } from '$lib/perf/liveWire.js'; // 34 PF: the live perf stream (an import-free leaf)
+import { perfLivePeerGone } from '$lib/perf/liveWire.js'; // 34 PF: the live perf stream (an import-free leaf)
 import { noteWireError, noteWireDrop } from '$lib/wireErrors';
 // a frame the data-channel codec refused (peerCodec) is counted like any other failing message
 setFrameRefusalHandler((peerId, reason) => noteWireError(peerId, 'frame', reason));
 import { composeAdmitNotice, shortPeer } from '$lib/admitNotice';
-import { ICE_DROP_GRACE_MS, LINK_POLL_MS, strikesNeeded, quietPeerError, unavailablePeerId, consentCounters, linkSilence, keepPeerId, silenceCloseAllowed, meshHosts, signalingHold, SIGNALING_RECHECK_MS } from '$lib/peerDrop';
-import { takeRejoin, rememberRejoin, settleRejoin, takeHostRejoin, rememberHostRejoin, REJOIN_WINDOW_MS, REJOIN_DIAL_MS } from '$lib/rejoin'; // fix-agenttest 6
-import { createRelinks, RELINK_MS, HOST_OPEN_MS } from '$lib/rejoinLinks'; // a returning link proves itself
+import { ICE_DROP_GRACE_MS, LINK_POLL_MS, strikesNeeded, quietPeerError, unavailablePeerId, consentCounters, linkSilence, keepPeerId, silenceCloseAllowed, signalingHold, SIGNALING_RECHECK_MS } from '$lib/peerDrop';
+import { takeRejoin, forgetRejoinRecords, rememberRejoin, settleRejoin, takeHostRejoin, rememberHostRejoin, REJOIN_WINDOW_MS, REJOIN_DIAL_MS } from '$lib/rejoin'; // fix-agenttest 6
+import { createRelinks, RELINK_MS } from '$lib/rejoinLinks'; // a returning link proves itself
 import { PROOF_TYPES } from '$lib/rejoinProof';
 import { createDialBackQueue } from '$lib/dialBackQueue'; // scatter-sync: room edits held for an opening approval dial-back
 import { noteWire } from '$lib/sceneBudget';
-import { applyAnnotation, applyAnnotationsSnapshot, sendAnnotations } from '$lib/annotationsHandler';
-import { applyPing } from '$lib/ping';
-import { applyAssetFile, applyAssetThumb, applyAssetStart, applyAssetChunk, applyAssetMissing } from '$lib/assetShare';
-import { applyRemoteCameraPreview, clearPeerPreview, sendCameraPreviewState } from '$lib/cameraPreview';
+import { setPushGate, setThumbRule } from '$lib/assetShare';
+import { clearPeerPreview } from '$lib/cameraPreview';
 // 21-F3: play-mode PRESENCE, the campreview shape — a tiny per-peer message, a reply
 // riding the getmodulestate request, and a drop on disconnect (golden rule 3).
-import { applyRemotePlayMode, dropPeerPlayMode, sendPlayModeState, peerPlayModes } from '$lib/gamePresence';
+import { dropPeerPlayMode, myPlayMode } from '$lib/gamePresence';
 // P2: watch adopts the watched peer's LOOK STATE — the campreview shape, one row per peer
-import { applyRemoteLookState, dropPeerLook, sendLookState } from '$lib/lookPresence';
-import { applyRemoteFilmPose, dropPeerFilm } from '$lib/film/filmPresence'; // 68 V7
+import { dropPeerLook } from '$lib/lookPresence';
+import { dropPeerFilm } from '$lib/film/filmPresence'; // 68 V7
 // P2b: which SCENE each peer is standing in — the gamePresence shape exactly
-import { applyRemotePeerScene, dropPeerScene, sendMySceneState, peerScenes, myScene, mySceneWire, amPrivate, privacySplit, elsewhereThan, sceneOfPeer, ROOM_SCOPED, canApplyByRoom, sameRoomOrUnknown, myRoomLabel, roomLabelOf } from '$lib/peerScenes';
+import { dropPeerScene, peerScenes, myScene, holdsPrivate, HELD_WHILE_PRIVATE, elsewhereThan, ROOM_SCOPED, sameRoomOrUnknown } from '$lib/peerScenes';
 // 21-G2: the project manifest — a latest-wins singleton like environment/scenephysics
-import { applyRemoteManifest, sendProjectManifest } from '$lib/projectManifest';
 // 21-G4: PEER-OWNED variables. The same three obligations as the mode above (dispatch,
 // late-joiner reply, drop on disconnect) and a DIFFERENT lifetime on purpose — a row
 // survives its owner leaving PLAY and is dropped only when they leave the SESSION.
-import { applyRemotePeerVars, dropPeerVars, sendPeerVarsState } from '$lib/peerVars';
-import { applyModuleMessage, moduleVersions, checkModuleVersions, checkPeerAppVersion, sendModuleStates, applyModuleStates } from '$lib/moduleSDK';
+import { dropPeerVars } from '$lib/peerVars';
+import { registerGameModulesAnnounce } from './gameModules';
+import { moduleVersions } from '$lib/moduleSDK';
 import { APP_VERSION, COMMIT_SHA } from '$lib/version.js';
-import { applyLockRequest, applyUnlock, applyLockDenied, applyRemoteLock, applyLockReject, yieldLostLocks, gateLockedEdit, dropPeerLockState, healLinkLocks, startLockLifecycle, releaseEditLock } from '$lib/lockControl';
-import { applyLockMode, lockModeMessage, registerLockModeHooks, claimForEdit } from '$lib/lockMode'; // 80a K15
-import { myLockRows, touchMyLock, noteHeard, nameOf } from '$lib/lockHeld'; // 80a K3 / K6 (+ nameOf: 108 M3's old-peer toast)
+import { dropPeerLockState, startLockLifecycle, releaseEditLock } from '$lib/lockControl';
+import { registerLockModeHooks, claimForEdit } from '$lib/lockMode'; // 80a K15
+import { startSceneFilesScope, sceneFilesScope } from '$lib/sceneFilesScope';
+import { touchAgentLock } from '$lib/agentLocks.js'; // 113-consent row 6
+import { touchMyLock, nameOf, busyHooks } from '$lib/lockHeld'; // 80a K3 / K6 (+ nameOf: 108 M3's old-peer toast)
 import { isLoftObject } from '$lib/vector/vectorGate.js'; // 108 M3 (a boot leaf)
-import { gatedUuid } from '$lib/lockTrust';
-import { applyDrawLive, applyDrawEnd } from '$lib/drawMode';
-import { applySimulate, applySimVote, applySimHandoff, physicsExternalMove, noteRunPose, yieldOrphanedRun, applyThrow, applyHit, simulating, simPaused, remoteSimulating } from '$lib/physics';
-import { noteRemoteMove } from '$lib/moveSmoothing';
-import { noteRemoteHit, endKnockPrediction } from '$lib/knock';
-import { applyJointCreate, applyJointDelete, applyJointsSnapshot, sendJoints } from '$lib/joints';
-import { applyAnimData, applyAnimPlay, applyAnimationsSnapshot, sendAnimations } from '$lib/animationPreview';
-import { applyHandModel, handModelState, dropPeerHandModel } from '$lib/handModels';
-import { applyRemoteEnvironment, environmentState, envPresetsState, applyRemoteEnvPresets, dropPeerEnvPresets, environment as environmentStore } from '$lib/environment';
-import { materialPresetsState, applyRemoteMaterialPresets, dropPeerMaterialPresets, answerMaterialPresetRequest, applyMaterialPresetPart } from '$lib/materialPresets'; // 37 R5, 48 F2
-import { applyRemoteMusic, musicState, music as musicStore } from '$lib/sceneMusic';
-import { applyRemoteSoundEdits, soundEditsState } from '$lib/soundEdits'; // 102b-sound
-import { applyRemoteScenePhysics, scenePhysicsState, scenePhysicsState_ } from '$lib/scenePhysics';
+import { gatedUuid, namedUuids } from '$lib/lockTrust';
+import { dropPeerHandModel } from '$lib/handModels';
+import { dropPeerEnvPresets, environment as environmentStore } from '$lib/environment';
+import { dropPeerMaterialPresets } from '$lib/materialPresets'; // 37 R5, 48 F2
+import { music as musicStore } from '$lib/sceneMusic';
+import { scenePhysicsState_ } from '$lib/scenePhysics';
 // CO1: where the physical room's origin sits in content coords. The scenephysics
 // shape — one latest-wins singleton + a getroomanchor reply. The per-device ALIGNMENT
 // that composes with it is deliberately not on the wire at all.
-import { applyRoomAnchorRemote, sendRoomAnchor } from '$lib/colocation';
 // CO5: which physical ROOM a peer is in, if any — the playmode shape (a tiny per-peer
 // message, a reply riding getmodulestate, a drop at every disconnect site). Everything it
 // drives is LOCAL receive-side filtering; nobody stops broadcasting because of it.
-import { applyRemoteColocation, dropPeerColocation, sendColocationState } from '$lib/colocationPresence';
-import { applyRemoteScenePost, scenePostStates, sendScenePost, scenePost as scenePostStore } from '$lib/scenePost';
+import { dropPeerColocation } from '$lib/colocationPresence';
+import { scenePost as scenePostStore } from '$lib/scenePost';
 // 78-int PL13: "changed by <peer / agent> · time" under the shared Configure Scene sections
-import { trackSceneStore, noteLocalSceneEdit, noteRemoteSceneEdit } from '$lib/sceneEditBy.js';
-import { applyRemoteSceneBake, sceneBakeState, sendSceneBake } from '$lib/sceneBake'; // 98 P1
+import { trackSceneStore, noteLocalSceneEdit } from '$lib/sceneEditBy.js';
+import { dropPeerLiveCaption } from '$lib/liveCaptions'; // 77 C3
 // 23-A2: the musical transport (a latest-wins singleton like scenephysics) and the
 // peer clock-offset estimate it carries alongside
-import { applyRemoteTransport, transportState, sendTransport } from '$lib/musicClock';
 // 25-E: the clock round trip is the SESSION's now, not the music line's (sessionClock.js)
-import { answerClockPing, applyClockPong, startClockSync } from '$lib/clockSync';
-import { sessionNow } from '$lib/sessionClock';
-import { applyRemoteDeviceNote } from '$lib/audioDevices';
 // 23-A4: the patch (cables between device ports), a latest-wins singleton
-import { applyRemotePatch, patchState, sendPatch } from '$lib/audioPatch';
-import { applyRemoteShaderGraph, applyRemoteShaderGraphDelete, applyRemoteShaderGraphs, sendShaderGraphs } from '$lib/shaderSync';
-import {
-	applyRemoteHud,
-	applyRemoteHudDelete,
-	applyRemoteHuds,
-	sendHuds,
-	applyRemoteHudValue,
-	applyRemoteHudValues,
-	sendHudValues
-} from '$lib/hudSync';
-import { applyRemoteGameState, sendGameState, gameStatePayload } from '$lib/gameSync';
-import { applyGameVarOp } from '$lib/gameState';
 // 60 Q5: shared reference images (a leaf: stores + idb)
-import { applyRemoteUnderlay, applyRemoteUnderlayDelete, sendUnderlays, dropPeerUnderlays } from '$lib/underlays';
+import { dropPeerUnderlays } from '$lib/underlays';
 // 48 S2: sequences (Timeline) — scene data, latest-wins per sequence (sequenceSync.js)
-import { applyRemoteSequence, applyRemoteSequenceDelete, applyRemoteSequences, sendSequences } from '$lib/sequenceSync';
 // 50 Y1/Y2: shared text in the Code tab (Yjs, loaded lazily with the editor)
-import { applyRemoteYText, applyRemoteYAwareness, answerYText } from '$lib/sharedText';
 // 56 C10/C8: the scene's AI chats (.tpchat) + the pictures kept from them (store-only leaf)
-import { applyRemoteTpchat, applyRemoteTpchatDelete, applyRemoteTpchats, applyRemoteChatRefs, sendTpchats } from '$lib/chat/tpchatStore.js';
 // 34 R2 (T3): the game kit's document + requests (kit/runtime.js; a leaf-side module)
-import { receiveKitMessage, kitPayload } from '$lib/kit/runtime.js';
-import { kitEntityPayloads } from '$lib/kit/entityApp.js'; // 34 R2 (kit-entities)
 // 34 R3 (D1): behaviours' replicated documents (behaviours/app.js, through the load leaf: 102-boot-diet,
 // app.js and the analyzer load when a scene has a behaviour or a `bhv` message arrives, not at boot)
-import { receiveBehaviourMessage, behaviourPayloads } from '$lib/behaviours/load.js';
-import { applyRemoteTriggers, sendTriggers } from '$lib/triggerSync';
-import { applySessionProposal, applySessionAnswer, noteSceneClearedBy, deferUntilShareChoice, localSceneCount, gateHolds, registerWorldStatePush, connectDecisionApplies, noteHandshakeDeferred } from '$lib/sessions';
-import { applyRemoteGeometry } from '$lib/geometryEdit';
-import { applyLightTarget } from '$lib/lightParams';
-import { applyObjectFile, dropAnimatedImport } from '$lib/animatedImports';
-import { applyRemoteBehavior } from '$lib/packBehavior';
-import { sendArchBehaviorStates } from '$lib/arch/archParts.js';
-import { lockedObjects, selectedObject, peerHands, objectsGroup, pokeScene, isVRMode } from '../stores/sceneStore';
-import { addMessage, peers, userdata, pendingApprovals, waitingForApproval, showToast, showLastingToast, pushNotification, chatHistory, mergeChatHistory } from '../stores/appStore';
+import { gateHolds, forgetAnswered } from '$lib/sessions';
+import { isVRMode, objectsGroup } from '../stores/sceneStore';
+import { addMessage, peers, userdata, pendingApprovals, waitingForApproval, showToast, showLastingToast, pushNotification, agentPanelsLive, openKitLink } from '../stores/appStore';
 // 41 G21: the signaling link's ups and downs are a STATE on the Connect pill's dot, never toasts
 import { GIVE_UP_ATTEMPTS } from '$lib/connectionStatus';
 import { get } from 'svelte/store';
@@ -168,9 +128,15 @@ import { botFrame } from './testPlayers/botFrame.js'; // 61 G3
 import * as testSeams from './testPlayers/seams.js'; // 61 G3: peerWrap / botAdmit (the runner sets them)
 
 /** 55: the full-state requests an AGENT page leaves unanswered — every one whose reply is scene content
- * (see the dispatch gate). Not getasset/getproject/getchat/getmodulestate/getnodedefs: bytes, the manifest,
+ * (see the dispatch gate). Not getasset/getproject/getchat/getmodulestate: bytes, the manifest,
  * chat and module versions are not a world, and a getasset answer is how a scene's files reach the room. */
-export const AGENT_UNANSWERED = new Set(['getobjects', 'getnodes', 'getjoints', 'getanim', 'getscenepost', 'getscenebake', 'gettransport', 'getpatch', 'getshadergraphs', 'gethuds', 'getseqs', 'gethudvalues', 'getgame', 'getunderlays', 'gettriggers', 'getannotations', 'getkitentities', 'getytext']);
+export const AGENT_UNANSWERED = wireSet('agentAnswers', false);
+import { wireSet, STATE_PULLS } from './wire/registry.js';
+import { sendToPeer, sendStats, setPrivateProbe } from './wire/send.js';
+import { agentPanelsLazy, sessionVolumesMod, sessionVolumesNow } from './wire/apply.js'; // NET-14: the appliers
+import * as handshake from './wire/handshake.js'; // NET-14: the handshake and the late-join push list
+import { createReceiver } from './wire/receive.js'; // NET-14: the receive pipeline
+import { handleConnection } from './wire/admit.js';
 
 /**
  * 36-export: the Peer an exported game holds — the same shape the rest of the app reads
@@ -229,8 +195,8 @@ export function createPeer() {
 // 'open' at DIFFERENT times — the stress run caught a peer killing a conn the
 // remote had already adopted as its send channel. Killing young conns is how
 // mesh formation shredded itself above ~5 peers.
-/** 85 rule 7 / 110: the confirm relay (agentconfirmreq / agentconfirmans), loaded at its first message and kept */
-const confirmRelay = lazyOnce(() => import('$lib/agent/confirmGate.js'));
+// a pushed scene file goes only to peers in our scene (assetShare asks this per peer and per slice)
+setPushGate(sameRoomOrUnknown, [peerScenes, sceneFilesScope]);
 const DIAL_GRACE_MS = 10000;
 /** test-health-1: what the reconnect window's FINAL verdict gives a dial still negotiating (either
  * direction). Longer than DIAL_GRACE_MS on purpose: a redial after a 5 s drop starts late (when the
@@ -249,19 +215,29 @@ const RESTORE_RETRY_MS = 4000;
 const HOST_BACK_WAITS = [5000, 5000, 8000, 10000, 15000, 20000, 25000];
 /** how much longer each later dial to a reloading host may take to open than the one before it */
 const HOST_DIAL_STEP_MS = 15000;
-
-//Access locked objects
-let locked = $state();
-lockedObjects.subscribe(value => { locked = value });
-
-//Access selected object
-let selected = $state();
-selectedObject.subscribe(value => { selected = value });
+/** how long after its host proved it is back an agent's page waits for that host's first, empty-handed ask (answersReturnedHost) */
+const HOST_RETURN_MS = 60000;
+/** how long after that first answer the rest of the same ask is still answered */
+const HOST_RETURN_ANSWER_MS = 10000;
+/** a scene load that reaches its apply puts another scene on screen: what was known about each object's last change is
+ * about the old one (a click still fetching, which may yet be declined or fail, has changed nothing) */
+let stampsLoadId = 0;
+sceneLoad.subscribe((job) => {
+	if (!job || job.id === stampsLoadId || job.phase === 'fetching') return;
+	stampsLoadId = job.id;
+	clearEditStamps();
+});
+/** does this page hold an object under this id? @param {string} uuid */
+const holdsObject = (uuid) => !!get(objectsGroup)?.getObjectByProperty('uuid', uuid);
 
 //Access userData
 let users = $state();
 userdata.subscribe(value => { users = value });
 
+/** people-opens-late: the host's roster re-share waits this long, so a peer's name + avatar + rename burst is one message */
+const ROSTER_RESHARE_MS = 120;
+/** people-opens-late: and never sooner than this after the last one (a rename loop stays one message a second) */
+const ROSTER_RESHARE_GAP_MS = 1000;
 /** how long an invite notice waits for the joiner's roster name before it says "A guest" */
 const ADMIT_NAME_WAIT_MS = 2500;
 /**
@@ -291,16 +267,11 @@ trackSceneStore('environment', environmentStore);
 trackSceneStore('scenepost', scenePostStore);
 trackSceneStore('scenephysics', scenePhysicsState_);
 trackSceneStore('music', musicStore);
-/** 78-int PL13: who a scene-singleton edit came from @param {any} data @param {string} peerId */
-function noteSceneEditFrom(data, peerId) {
-	const row = (users ?? []).find((/** @type {any} */ r) => Array.isArray(r) && r[0] === peerId);
-	noteRemoteSceneEdit(data, { peerName: (row && row[1]) || peerId, peerIsAgent: isAgentPeer(peerId) });
-}
 
 
 /** P2b: the only messages `broadcast` will withhold from a peer in another scene.
  * Pure presence, re-sent continuously, useless to somebody in a different world. */
-const STREAM_TYPES = new Set(['camera', 'vrhands']);
+const STREAM_TYPES = wireSet('stream');
 
 /**
  * 25-F: what every dial carries. `jr: 1` says this build understands a join RESULT, which
@@ -314,10 +285,10 @@ const STREAM_TYPES = new Set(['camera', 'vrhands']);
 function dialOptions(result, cloud, extra) {
 	/** @type {Record<string, any>} */
 	const metadata = result ? { jr: 1, joinresult: result } : { jr: 1 };
-	// 101 F1: every dial says which session protocol it speaks and what it can do — read by the far
-	// side BEFORE any data flows (an absent `proto` is protocol 1: every build up to 1.65)
+	// every dial says which session protocol it speaks and its optional features: read by the far
+	// side BEFORE any data flows (an absent `proto` is protocol 1: a 1.x build, refused)
 	metadata.proto = WIRE_PROTO;
-	metadata.caps = myCaps({ fc: fastChannelEnabled() });
+	metadata.features = myFeatures({ fc: fastChannelEnabled() });
 	// 101 F1: a refusal dial for a protocol mismatch carries the refuser's own protocol
 	if (extra?.refuse && result) metadata.refuse = extra.refuse;
 	// 29 (rooms access): a cloud plugin's own dial data — a knock's name, a room-code
@@ -354,45 +325,18 @@ const PEER_PROTO_KEEP = 256;
 /** 101 F1: bytes held on a link whose protocol is not known yet (a newer build only) */
 const HELD_BYTES = 16 * 1024 * 1024;
 
-/**
- * 27-E: keep the pending queue bounded, dropping the EXPIRED first and only then the
- * oldest still-live request. A missed request is worse than a stale card, so nothing is
- * dropped while there is room — this only decides who goes when there is not.
- * @param {any[]} approvals @returns {any[]}
- */
-function boundApprovals(approvals) {
-	if (approvals.length <= MAX_PENDING_APPROVALS) return approvals;
-	const started = get(approvalStartedAt);
-	const age = (/** @type {any} */ a) => Date.now() - (started[a.peerId] ?? 0);
-	const expired = approvals.filter((a) => age(a) > APPROVAL_WINDOW_MS).sort((a, b) => age(b) - age(a));
-	const live = approvals.filter((a) => age(a) <= APPROVAL_WINDOW_MS).sort((a, b) => age(b) - age(a));
-	const drop = new Set();
-	for (const a of [...expired, ...live]) {
-		if (approvals.length - drop.size <= MAX_PENDING_APPROVALS) break;
-		drop.add(a.peerId);
-	}
-	for (const peerId of drop) clearApprovalStarted(peerId);
-	return approvals.filter((a) => !drop.has(a.peerId));
-}
+
+// a picture pushed on share follows the rule its bytes follow (assetShare.sendAssetThumb)
+setThumbRule(() => sessionVolumesNow().then((m) => m.thumbMayGo));
 
 
-/** 56 C13: the session-volume module, loaded the first time a host greets a guest or a `vol*`
- * message arrives — never part of the boot graph. @type {Promise<any> | null} */
-let sessionVolumesMod = null;
-function sessionVolumesNow() {
-	return (sessionVolumesMod ??= import('$lib/sessionVolumes.js'));
-}
-
-/** 85b S5: an agent peer made this object — in a headset it fades in (agentComfort checks the headset) @param {string} uuid */
-function agentMadeObject(uuid) {
-	import('$lib/vr/agentComfort.js').then((m) => m.agentObjectArrived(uuid)).catch(() => {});
-}
 
 export class PeerConnection {
 	constructor(id, updateIdFn) {
 		this.updateIdFn = updateIdFn;
 		startLockLifecycle(); // 80a K6: idle expiry of what we hold (idempotent)
 		registerLockModeHooks({ send: (data) => this.send(data) }); // 80a K15
+		startSceneFilesScope((data) => this.send(data));
 		// fix-agenttest 6: a reload while joined comes back on the SAME id and dials the host
 		// (rejoin.js). A RETURNING LINK PROVES ITSELF (rejoinLinks.js): the host admits it again
 		// without a card only when it answers the challenge with the secret the host gave it, and
@@ -450,6 +394,12 @@ export class PeerConnection {
 
 		/** @type {Record<string, any>} outgoing DataConnections, keyed by peer id */
 		this.connections = {};
+		// Q10 part 2: what the mesh revision check needs from the links (meshGeoApply.meshRevHooks)
+		meshRevHooks.newer = (to, uuid, rev) => {
+			const conn = this.connections[to];
+			if (conn?.open) sendToPeer(conn, { type: 'meshnewer', uuid, rev: rev.n, by: rev.by });
+		};
+		meshRevHooks.heal = (to, uuid) => this.healLockedEdit(to, uuid, false);
 		/** @type {Set<string>} peers whose conn actually opened — so a conn that
 		 * closes without ever opening (a failed connect) doesn't fire a spurious
 		 * 'disconnected' teardown; the error handler already messaged the user */
@@ -470,6 +420,12 @@ export class PeerConnection {
 		/** @type {Set<string>} peers whose link came back through the reconnect check (their reload or ours): the
 		 * same session, so the first-contact question about merging two worlds is never put for them */
 		this.cameBack = new Set();
+		/** @type {Map<string, {at: number, until: number, empty: boolean | null}>} an agent's page: its host proved it is back from a reload (answersReturnedHost) */
+		this.hostReturned = new Map();
+		/** @type {Set<string>} peers this page saw go away and prove themselves back; taken by their first objects ask */
+		this.sawReturn = new Set();
+		/** @type {Map<string, number>} when (session time) each peer proved itself back from a reload (staleRecreate) */
+		this.returnedAt = new Map();
 		/** F-3: when a peer last left or dropped (or we left) — peer-level errors right after
 		 * one are its symptoms, not news (peerDrop.quietPeerError) */
 		this.lastLeaveAt = 0;
@@ -489,6 +445,12 @@ export class PeerConnection {
 		/** F-5: peers the host removed from an automatic admission — their re-dials are
 		 * refused for the rest of this tab's session, guests setting or not @type {Set<string>} */
 		this.removedPeers = new Set();
+		/** agentchat-via-host: the peers whose agent kind this host already re-shared (once per peer) @type {Set<string>} */
+		this.kindReshared = new Set();
+		/** people-opens-late: the pending coalesced roster re-share (reshareRosterSoon) @type {ReturnType<typeof setTimeout> | null} */
+		this.rosterReshareTimer = null;
+		/** people-opens-late: when the last re-share went out (ms) */
+		this.rosterReshareAt = 0;
 		/** @type {Set<string>} peers we mean to exchange FULL STATE with — the
 		 * host we're joining (requestConnect) or a joiner we approved. Mesh-fill
 		 * dials (the `hosts` flow) don't request state, and an adopted inbound
@@ -500,10 +462,8 @@ export class PeerConnection {
 		/** scatter-sync: room broadcasts HELD for a peer whose approval dial-back has not opened
 		 * yet, flushed after its handshake (dialBackQueue.js says why) */
 		this.dialBackQueue = createDialBackQueue();
-		// 37 R1: peers that advertised `wb: 1` (the `modules` handshake) and so understand a
-		// `{type:'batch'}` envelope; everyone else gets the envelope's items one by one
-		/** @type {Set<string>} */
-		this.wireBatchPeers = new Set();
+		/** @type {string[]} wire-info-batch: kinds created inside the open wire batch, for its one note */
+		this.createdKinds = [];
 		/** @type {Map<string, any>} 29 (rooms access): a cloud plugin's dial data per peer we
 		 * are joining — read by every join dial and its restore re-dials (dialOptions) */
 		this.dialCloud = new Map();
@@ -523,20 +483,21 @@ export class PeerConnection {
 		// messages actually dispatched (what the e2e reads as "0 applied on the refused side")
 		/** @type {Map<string, number>} */
 		this.peerProto = new Map();
-		/** @type {Map<string, Record<string, any>>} */
-		this.peerCaps = new Map();
 		/** @type {Map<string, number>} */
 		this.protoRefused = new Map();
 		/** @type {Map<string, number>} */
 		this.appliedFrom = new Map();
 		// 101 F4: the per-peer inbound budget (messages/s, bytes/s, the `object` size cap)
 		this.inboundBudget = createInboundBudget({ onDrop: (peerId, reason) => noteWireDrop(peerId, reason) });
+		// NET-12: the direct-send counters (wire/send.js), and which direct sends `withholdFrom`'s private lines name
+		setPrivateProbe((msg) => (ROOM_SCOPED.has(msg?.type) || HELD_WHILE_PRIVATE.has(msg?.type)) && holdsPrivate());
+		registerDebugHook('wireSend', { stats: sendStats });
 		registerDebugHook('wireProto', {
 			proto: () => WIRE_PROTO,
 			setProto: setWireProtoForTest,
 			refused: () => Object.fromEntries(this.protoRefused),
 			peerProto: () => Object.fromEntries(this.peerProto),
-			peerCaps: () => Object.fromEntries(this.peerCaps),
+			peerFeatures: peerFeaturesForTest,
 			applied: (/** @type {string} */ peerId) => this.appliedFrom.get(peerId) ?? 0,
 			olderPeers,
 			staleNotice,
@@ -561,6 +522,8 @@ export class PeerConnection {
 
 		// 55 A4: an invite link's `&invite=<token>` is read HERE, first, and consumed from the
 		// URL at once (replaceState) — the token lives in inviteStore's memory, never in history.
+		// 116: a `#kit=` link opens the library listing; it never reaches the invite paths below
+		if (typeof location !== 'undefined' && location.hash) openKitLink(location.hash);
 		if (typeof location !== 'undefined' && location.hash) captureInviteHash(location.hash);
 
 		// CN-3: an invite link can name the signaling world (#A1B2C~srv=…). 69 T8: it is
@@ -645,7 +608,7 @@ export class PeerConnection {
 			const wait = Math.max(OPEN_WATCH_MS, backoffDelay(++watchAttempt, RETRY_BACKOFF) ?? 8000);
 			later(() => {
 				if (p !== this.peer || retired.has(p) || p.open || p.destroyed || p.disconnected) return;
-				log('warn', 'net', 'signaling link never opened — rebuilding', { id: p.id, after: wait });
+				log('warn', 'net', 'signaling link never opened, rebuilding', { id: p.id, after: wait });
 				recreatePeer(this.didFallback);
 			}, wait);
 		};
@@ -680,7 +643,7 @@ export class PeerConnection {
 			this.canFallback = false;
 			// 41 G21: a status the user did not ask about — the notification centre, not a toast
 			// (the chevron's warn dot already says it while it lasts)
-			pushNotification('Your peer server is unreachable — switched to the public PeerJS server.');
+			pushNotification('Your peer server is unreachable. Switched to the public PeerJS server.');
 			recreatePeer(true);
 		};
 
@@ -740,9 +703,9 @@ export class PeerConnection {
 					}
 					if (pinned) {
 						rebuild(previous);
-						showToast('Could not reach ' + label + ' — back on your previous peer server.');
+						showToast('Could not reach ' + label + '. Back on your previous peer server.');
 					} else {
-						showToast('Could not reach ' + label + ' — check Settings ▸ Connection, or reload.');
+						showToast('Could not reach ' + label + '. Check Settings ▸ Connection, or reload.');
 					}
 					peers.update((value) => value);
 					resolve(false);
@@ -759,7 +722,7 @@ export class PeerConnection {
 			noteSignalingRetry(attempt);
 			if (attempt >= GIVE_UP_ATTEMPTS && !this.signalingNotified) {
 				this.signalingNotified = true;
-				pushNotification("Can't reach the peer server — still retrying. Peers you are connected to are unaffected; check your connection or Settings ▸ Connection.");
+				pushNotification("Can't reach the peer server. Still retrying. Peers you are connected to are unaffected; check your connection or Settings ▸ Connection.");
 			}
 		};
 
@@ -893,7 +856,7 @@ export class PeerConnection {
 			if (err.type === 'unavailable-id' && ownHeld && this.idRetries < 3) {
 				this.idRetries++;
 				const wait = backoffDelay(this.idRetries, RETRY_BACKOFF) ?? 8000;
-				log('warn', 'net', 'id still held by the old registration — rebuilding', { wait });
+				log('warn', 'net', 'id still held by the old registration, rebuilding', { wait });
 				noteSignalingRetry(this.idRetries);
 				later(() => { if (live() && !p.open) recreatePeer(this.didFallback); }, wait);
 				return;
@@ -904,7 +867,7 @@ export class PeerConnection {
 				this.registeredOn.clear(); // a fresh id is registered nowhere yet
 				this.myId = createPeer();
 				if (this.rejoinHost) { this.rejoinHost = null; settleRejoin('failed'); } // the host would not know a new id
-				log('warn', 'net', 'session id collided — retrying', { id: this.myId });
+				log('warn', 'net', 'session id collided, retrying', { id: this.myId });
 				recreatePeer(this.didFallback);
 				return;
 			}
@@ -947,13 +910,13 @@ export class PeerConnection {
 			} else if (quietPeerError(err.type, { lastLeaveAt: this.lastLeaveAt, reconnecting: this.reconnecting.size, now: Date.now() })) {
 				// F-3: the tail of a leave or a drop (late candidates for a closed link) — the
 				// leave itself is what the user hears about
-				log('info', 'net', 'peer error during a leave — not shown', { type: err.type });
+				log('info', 'net', 'peer error during a leave, not shown', { type: err.type });
 			} else {
 				showToast('Connection error: ' + err.type, undefined, { play: 'wifi-off' });
 			}
 		});
 
-		p.on('connection', handleConnection.bind(this));
+		p.on('connection', (/** @type {any} */ conn) => handleConnection(this, conn));
 		};
 
 		/** 61 G3: set once localLink.js has loaded in a bot frame @type {((id: string) => any) | null} */
@@ -987,9 +950,9 @@ export class PeerConnection {
 				// `unload` tells the host this goodbye may come back on the same id
 				const host = get(sessionHost);
 				const joined = host && this.openedPeers.has(host) ? host : null;
-				rememberRejoin(this.peer?.id, joined, Date.now(), joined ? this.rj.hostSecret(joined) : null);
+				rememberRejoin(this.peer?.id ?? this.myId, joined, Date.now(), joined ? this.rj.hostSecret(joined) : null);
 				// hosting: our id and the secret of every guest still linked, so they can come back to us
-				rememberHostRejoin(this.peer?.id, host ? {} : this.rj.hostRecord(this.openedPeers));
+				rememberHostRejoin(this.peer?.id ?? this.myId, host ? {} : this.rj.hostRecord(this.openedPeers));
 				try { this.broadcast({ type: 'disconnected', peerId: this.peer.id, unload: true }); } catch (e) { /* going down anyway */ }
 			});
 			// 27-F: the two events that mean "there is a point in trying NOW" — a wifi hop
@@ -1008,1652 +971,147 @@ export class PeerConnection {
 				try { this.broadcast({ type: 'linkaway', hidden: document.hidden }); } catch (e) { /* no peers yet */ }
 				if (!document.hidden) retryNow();
 			});
-		}
-
-		// Wire the message dispatcher onto a connection. Historically only INBOUND
-		// conns listened for data; with the adopted-inbound channel (see below) a
-		// peer may send back over OUR outgoing conn, so those wire it too (P-A).
-		this.wireData = handleData.bind(this);
-
-		/** @this {any} @param {any} conn */
-		function handleConnection(conn) {
-
-			// 101 F1: A PROTOCOL REFUSAL DIAL — the far side speaks another session protocol and said so
-			// in the metadata of a short dial (no data channel ever opens on a refused link). Read FIRST:
-			// it also carries `joinresult: 'denied'`, which is what a build before this one understands.
-			const refuseMeta = conn?.metadata?.refuse;
-			if (refuseMeta && typeof refuseMeta === 'object') {
-				const said = { type: 'refuse', reason: refuseMeta.reason, need: refuseMeta.need };
-				// only an answer to a link WE asked for counts (a join request or a dial of ours); anything else is noise
-				if (isRefuseMessage(said) && said.need !== WIRE_PROTO && this.protoAsked(conn.peer)) this.refuseProto(conn.peer, said.need, null, { told: true });
-				else noteWireDrop(conn.peer, 'proto', 'refuse-dial');
-				try { conn.close(); } catch {}
-				return;
-			}
-
-			// 25-F: A REFUSAL DIAL. Its metadata IS the answer, so it is read here, before
-			// anything below can treat an incoming conn from the host as the approval it
-			// used to mean. Never whitelisted, never adopted, never wired — closed at once.
-			if (isRefusal(conn?.metadata?.joinresult)) {
-				const ended = applyJoinRefusal(conn.peer, conn.metadata.joinresult, conn.metadata.why);
-				log('info', 'net', 'join refused', { peer: conn.peer, result: conn.metadata.joinresult, ended });
-				try { conn.close(); } catch {}
-				return;
-			}
-
-			// 101 F1: THE PROTOCOL CHECK, before anything below can whitelist, card or wire this conn.
-			// Same protocol = everything below exactly as before. Different (or unreadable) = refused
-			// here: the dialer hears it through a refusal dial (`jr` dials) and no data channel opens.
-			// The host decides for a joiner; a mesh-fill dial meets the same rule at every peer.
-			const theirProto = protoOf(conn?.metadata?.proto);
-			if (protoVerdict(theirProto) !== 'ok') {
-				log('info', 'net', 'protocol mismatch — refused', { peer: conn.peer, theirs: theirProto, mine: WIRE_PROTO });
-				const hears = !!conn?.metadata?.jr;
-				try { conn.close(); } catch {}
-				// a blocked peer is refused as blocked (below), and a protocol that is not a number is closed quietly
-				if (isBlocked(conn.peer)) {
-					if (hears) this.sendJoinResult(conn.peer, 'removed', undefined, 'auto');
-					return;
-				}
-				if (!Number.isInteger(theirProto)) {
-					noteWireDrop(conn.peer, 'proto', 'dial');
-					return;
-				}
-				this.refuseProto(conn.peer, theirProto, null, { dial: hears, unasked: !this.protoAsked(conn.peer) });
-				return;
-			}
-			/** @type {any} */ (conn).__proto = theirProto;
-			/** @type {any} */ (conn).__protoOk = true;
-			this.peerProto.set(conn.peer, theirProto);
-			this.peerCaps.set(conn.peer, capsOf(conn?.metadata?.caps));
-			this.prunePeerProto();
-			// a peer we refused is back on our protocol (it reloaded): the refusal is history
-			if (this.protoRefused.delete(conn.peer)) clearOlderPeer(conn.peer);
-
-			// 55 A9: a peer REMOVED AND BLOCKED from this session. Refused before anything
-			// below can whitelist it (an auth provider's auto-admit included), and told so when
-			// its dial can hear a join result — "You were removed from this session".
-			if (isBlocked(conn.peer)) {
-				log('info', 'net', 'blocked peer refused', { peer: conn.peer });
-				if (conn?.metadata?.jr) this.sendJoinResult(conn.peer, 'removed', undefined, 'auto');
-				try { conn.close(); } catch {}
-				return;
-			}
-
-			// our host's id while its page is away: between our own dials nothing on that id is let in (a
-			// link from it is only taken while one of our dials is proving itself, and that link proves too)
-			if (this.hostAway?.id === conn.peer && !this.rj.pending(conn.peer)) {
-				/** @type {any} */ (conn).__rjRefused = true;
-				try { conn.close(); } catch (e) { /* not open yet */ }
-				return;
-			}
-
-			// A DIAL THAT SAYS IT COMES BACK (a guest after its reload, or after ours) is let in again
-			// without a card ONLY once it has proven it holds the secret we gave it, on this link, before
-			// anything crosses it either way. The secret is taken once; a dial that cannot prove it is a
-			// stranger and goes the ordinary way below, with nothing different for it to read.
-			if (!conn.__rjDone) {
-				/** @type {any} */ (conn).__rjDone = true;
-				if (conn?.metadata?.rj === 1 && !get(sessionHost)) this.rj.supersede(conn.peer);
-				const back = conn?.metadata?.rj === 1 && !get(sessionHost) && myKind() !== 'agent' && !this.removedPeers.has(conn.peer)
-					? this.rj.takeReturning(conn.peer)
-					: null;
-				if (conn?.metadata?.rj === 1) log('info', 'net', 'a dial says it comes back', { peer: conn.peer, held: !!back, hosting: !get(sessionHost) });
-				if (back && !roomIsFull(this) && !isHeldOut(conn.peer)) {
-					const again = () => handleConnection.call(this, conn);
-					this.rj.begin(conn.peer, 'host', back.s, {
-						onOk: () => {
-							this.rj.putBack(conn.peer, false); // proven: spent (a fresh one is issued on the greeting)
-							/** @type {any} */ (conn).__rjOk = back;
-							again();
-						},
-						onFail: () => {
-							this.rj.putBack(conn.peer);
-							if (conn.open === false) {
-								// never opened (or gone): nothing more is read from it
-								/** @type {any} */ (conn).__rjRefused = true;
-								try { conn.close(); } catch (e) { /* not open */ }
-								return;
-							}
-							again();
-						}
-					}, HOST_OPEN_MS);
-					conn.on('open', () => this.rj.opened(conn, () => {}));
-					conn.on('close', () => this.rj.closed(conn));
-					this.wireData(conn);
-					if (conn.open) this.rj.opened(conn, () => {});
-					return;
-				}
-			}
-
-			// Update approval status on expected connections
-			let waiting = get(waitingForApproval);
-			waiting.forEach(element => {
-				if(element[0] === conn.peer) {
-					// 27-E (audit M10): the row is REMOVED on approval, not mutated in place
-					// with a discarded filter — the old shape grew one dead row per join for
-					// the tab's lifetime, and mutating a store's array in place is how the
-					// next reader gets a value nobody published.
-					clearApprovalStarted(conn.peer);
-					waitingForApproval.set(get(waitingForApproval).filter((/** @type {any} */ w) => w[0] !== conn.peer));
-					element[1] = 'approved';
-
-					// CN: OUR outbound request was approved — that peer is the session
-					// host (first approval wins; null while hosting ourselves).
-					if (!get(sessionHost)) sessionHost.set(conn.peer);
-					this.approvedBy.add(conn.peer);
-					confirmRosterRows(conn.peer); // 80a R1
-					// Our own guests ask that peer too, and it decides: it approved us, not them.
-					this.announceJoinedHost(conn.peer, undefined, conn);
-					settleRejoin('joined'); // fix-agenttest 6: no-op unless this was the reload's dial
-
-					// Show approved toast message
-					// 55 A4: an invite's dial-back says the role it carried — no approval happened
-					const invited = conn?.metadata?.invited;
-					if (invited || dialingWithInvite(conn.peer)) {
-						showToast('Joined ' + String(element[0]).slice(0, 6).toUpperCase() + "'s session by invite" + (invited === 'edit' ? ' — you can edit.' : invited === 'view' ? ' — view-only.' : '.'));
-					} else
-					// with roles active (cloud), joiners default to view-only — say so + link docs
-					if (get(rolesInfo)) {
-						showToast(String(element[0]).slice(0, 6).toUpperCase() + ' approved your request. You joined with view-only access — an admin can grant edit access.', [{ label: 'Read more', action: () => { try { window.open('https://docs.theprototype.app', '_blank'); } catch {} } }]);
-					} else {
-						showToast(String(element[0]).slice(0, 6).toUpperCase() + ' has approved your connection request.');
-					}
-					// waitingForApproval.set(waiting);
-					// waitingForApproval.update((value) => value);
-				}
-			})
-			//Trigger reactivity to hide connnection request toast
-			waitingForApproval.update((value) => value);
-
-			// This block prevents unauthorized peers from accessing data
-			const users = get(userdata);
-			let found = users.some(element => element[0] === conn.peer);
-
-			// M1b (open-core): a cloud auth provider may pre-approve a known /
-			// authenticated peer, skipping the manual Approve. Default — no provider
-			// — keeps the whitelist + approval flow byte-identical.
-			/** 29: the approval card's plugin label ("Ada wants to join Amber Mesa") */
-			let knockLabel = '';
-			// 55 A4: what the dial says it is — self-declared, so it decides intent and what the
-			// host SEES (the robot on the card), never what anybody may do
-			const dialKind = conn?.metadata?.kind === 'agent' ? 'agent' : undefined;
-			if (dialKind) noteDialKind(conn.peer, dialKind);
-			// 55 owner finding 1(a): an AGENT page is never anybody's host — nothing auto-admits through it
-			// (no invite check, no plugin admit). A mesh dial that beat the roster takes the ordinary card
-			// path and is let in when the host's roster names it, as on any page.
-			const agentPage = myKind() === 'agent';
-			if (!found) {
-				const auth = agentPage ? null : getAuthProvider();
-				try {
-					// 55 A4: AN INVITE FIRST. The proof is checked here, by the one peer holding the
-					// key, before any plugin is asked: a valid one admits with the role the link
-					// carries (the cloud roles plugin grants it from `inviteGrantFor`); an invalid one
-					// is NEVER auto-admitted — the normal card, saying why, and the host decides.
-					const inviteMeta = conn?.metadata?.invite;
-					/** @type {any} */
-					let invite = null;
-					if (inviteMeta !== undefined && !agentPage) {
-						invite = verifyInviteDial(conn.peer, inviteMeta, this.peer.id, { kind: dialKind });
-						log('info', 'net', 'invite dial', { peer: conn.peer, ok: invite.ok, reason: invite.ok ? undefined : invite.reason });
-					}
-					// 29 (rooms access): a provider with `decide(peerId, cloudMeta)` answers
-					// 'admit' | 'deny' | {label} (knock). 'deny' refuses with no card — told to a
-					// joiner that can hear it. Without `decide`, `authorize` as before.
-					const cloudMeta = conn?.metadata?.cloud ?? null;
-					// F-5: someone the host removed stays out (the setting would just let them back,
-					// and so would an invite: a removal outranks the link they arrived with)
-					if (this.removedPeers.has(conn.peer)) {
-						if (conn?.metadata?.jr) this.sendJoinResult(conn.peer, 'denied', undefined, 'auto');
-						conn.close();
-						return;
-					}
-					// fix-agenttest 6: a guest that came back (its reload, or ours) and PROVED it on this link
-					// (the relink above) — re-admitted as the auto-approve below does, no new card, with the
-					// role an invite gave it
-					const proven = /** @type {any} */ (conn).__rjOk;
-					/** @type {any} */ (conn).__rjOk = undefined;
-					if (proven && !roomIsFull(this) && !isHeldOut(conn.peer)) {
-						found = true;
-						this.cameBack.add(conn.peer);
-						if (proven.role) this.invitedRoles.set(conn.peer, proven.role);
-						const roster = /** @type {any[]} */ (get(userdata));
-						if (!roster.some((/** @type {any} */ e) => e[0] === conn.peer))
-							// 55 A7: an agent's row keeps saying so (slot 6), so no avatar is built
-							userdata.set(/** @type {any} */ ([...roster, dialKind ? [conn.peer, '', '', null, null, null, { kind: dialKind }] : [conn.peer, '', '']]));
-						// the HOST answers as an approval (roster + dial-back); a fellow guest just takes the
-						// mesh link, as it would with the host's roster already in hand
-						if (!get(sessionHost)) {
-							this.send({ type: 'userdata', userdata: get(userdata) });
-							this.approveDialBack(conn.peer);
-						}
-						log('info', 'net', 'a guest proved it is back — re-admitted', { peer: conn.peer });
-					}
-					// 61 G3: a bot this tab started, over its local link — admitted with no card and no toast
-					const testBot = !found && !!testSeams.botAdmit?.(conn);
-					// 71 AS4: an invite that did not check out is NEVER a card any more — it is counted in the
-					// collapsed "N failed invite joins" row (the 12-card cap is for real requests). Paused or
-					// re-joining too fast: the joiner is told why. The joiner of a failed proof keeps waiting,
-					// and the host may still let them in from the row's Review.
-					if (!found && !testBot && invite && !invite.ok) {
-						const hears = !!conn?.metadata?.jr;
-						if (invite.reason === 'paused' || invite.reason === 'slow') {
-							if (hears) this.sendJoinResult(conn.peer, 'denied', { why: 'invite-' + invite.reason }, 'auto');
-						}
-						if (invite.justPaused) showToast(pauseToastText(invite.inWindow), [{ label: 'Resume now', action: resumeInviteJoins }]);
-						conn.close();
-						return;
-					}
-					const verdict = found
-						? undefined
-						: testBot
-							? 'admit'
-						: invite
-							? invite.ok ? 'admit' : { label: knockLabel }
-							: auth && typeof auth.decide === 'function' ? auth.decide(conn.peer, cloudMeta, { kind: dialKind }) : undefined;
-					if (verdict === 'deny') {
-						if (conn?.metadata?.jr) this.sendJoinResult(conn.peer, 'denied', undefined, 'auto');
-						conn.close();
-						return;
-					}
-					if (verdict && typeof verdict === 'object' && verdict.label) knockLabel = String(verdict.label).slice(0, 120);
-					let authorized =
-						!found &&
-						(verdict !== undefined
-							? verdict === 'admit'
-							: !!auth && typeof auth.authorize === 'function' && auth.authorize(conn.peer));
-					// 55 A4: AGENTS NEVER RIDE THE GUEST AUTO-ADMIT. A plugin's admit (guests join
-					// automatically, a room code) becomes the card for a dial that says it is an agent,
-					// unless the host ticked "Let AI agents join as guests". Only an invite skips it.
-					if (authorized && !invite && dialKind === 'agent' && !get(agentsAsGuests)) {
-						authorized = false;
-						knockLabel = knockLabel || 'An AI agent wants to join (guests join automatically, but AI agents ask first)';
-					}
-					// 71 AS3: "Require approval to join" (this session) — nothing joins by itself, a working invite
-					// included: the card, saying why. A bot this tab started is the tab's own and still admits.
-					if (authorized && !testBot && get(requireApproval)) {
-						authorized = false;
-						knockLabel = invite?.ok ? 'Has a working invite link — you asked to approve everyone who joins' : knockLabel || 'You asked to approve everyone who joins';
-					}
-					if (authorized) {
-						// the OSS build has no roles: an invite simply admits, and everyone edits
-						if (invite?.ok) this.invitedRoles.set(conn.peer, get(rolesInfo) ? invite.role : 'edit');
-						noteJoinedVia(conn.peer, invite?.ok ? 'invite' : 'guest');
-					}
-					if (authorized && roomIsFull(this) && conn?.metadata?.jr) {
-						// 25-F: a plugin would let them in, but the mesh cannot take one more —
-						// say so rather than auto-approving past the hard cap
-						this.sendJoinResult(conn.peer, 'full', undefined, 'auto');
-						conn.close();
-						return;
-					} else if (authorized) {
-						found = true;
-						// AUTO-APPROVE == the manual Approve: whitelist the peer, broadcast the
-						// roster, and DIAL BACK. The joiner only leaves its "waiting for
-						// approval" state on an INCOMING connection from us, so without the
-						// dial-back it waits forever (the autoaccept join bug).
-						const roster = /** @type {any[]} */ (get(userdata));
-						if (!roster.some((/** @type {any} */ e) => e[0] === conn.peer)) {
-							// 55 A7: an agent's row says so from the start (slot 6), so no avatar is built
-							roster.push(dialKind ? [conn.peer, '', '', null, null, null, { kind: dialKind }] : [conn.peer, '', '']);
-							userdata.set(roster);
-						}
-						get(peers).send({ type: 'userdata', userdata: get(userdata) });
-						this.approveDialBack(conn.peer);
-						if (!testBot) this.announceAutoAdmit(conn.peer, auth, cloudMeta, invite?.ok ? invite.role : undefined);
-					}
-				} catch (e) {
-					console.error('cloud auth provider threw:', e);
-				}
-			}
-
-			if (!found) {
-				// If peer is not found, add it to the pending approvals
-				var approvals = get(pendingApprovals);
-				// 25-F: remember whether this dial can HEAR a refusal (see denyPeer). A re-dial
-				// refreshes the answer on the card that is already there.
-				const hearsNo = !!conn?.metadata?.jr;
-				const known = approvals.find(toast => toast.peerId === conn.peer);
-				if (known && (known.hearsNo !== hearsNo || (knockLabel && known.label !== knockLabel) || (dialKind && known.kind !== dialKind))) {
-					pendingApprovals.set(/** @type {any} */ (approvals.map((/** @type {any} */ a) => (a.peerId === conn.peer ? { ...a, hearsNo, ...(knockLabel ? { label: knockLabel } : {}), ...(dialKind ? { kind: dialKind } : {}) } : a))));
-				}
-				if (!known) {
-					// 55 A4: the card carries the dial's kind (the robot badge)
-					/** @type {any} */
-					const card = knockLabel ? { peerId: conn.peer, hearsNo, label: knockLabel } : { peerId: conn.peer, hearsNo };
-					if (dialKind) card.kind = dialKind;
-					approvals.push(card);
-					// 27-E: stamp the SAME clock the joiner's countdown uses, so the card's
-					// age and their pill agree; and BOUND the queue — a host who walked away
-					// used to collect a card per dial with nothing dropping them (audit H3).
-					noteApprovalStarted(conn.peer);
-					pendingApprovals.set(boundApprovals(approvals));
-					log('info', 'net', 'a join request is waiting for an answer', { peer: conn.peer, inRoster: /** @type {any[]} */ (get(userdata)).some((/** @type {any} */ u) => u[0] === conn.peer), linked: !!this.connections[conn.peer]?.open, back: conn?.metadata?.rj === 1 });
-				}
-				conn.close();
-			}
-
-			// test-health-1: an inbound redial from a peer we are waiting for is a heal in progress
-			if (this.reconnecting.has(conn.peer)) {
-				/** @type {any} */ (conn).__dialedAt = Date.now();
-				this.inboundDials.set(conn.peer, conn);
-			}
-
-			// ADOPT an open inbound conn as our send channel when our outgoing one
-			// is dead (P-A find): the host closes the joiner's original conn before
-			// approving, the close is often never signaled, and the fresh reopen can
-			// wedge mid-ICE — leaving the JOINER unable to send ANYTHING to the host.
-			// DataConnections are bidirectional, and this one is provably alive.
-			conn.on('close', () => this.rj.closed(conn));
-			const adoptOpen = () => this.rj.opened(conn, () => {
-				if (conn.open === false) return;
-				const existing = this.connections[conn.peer];
-				if (existing?.open) return; // stable outgoing conn stays preferred
-				log('warn', 'net', 'adopting inbound connection as the send channel', { peer: conn.peer });
-				if (existing) { try { existing.close(); } catch {} }
-				this.connections[conn.peer] = conn;
-				conn.on('close', () => this.onConnClose(conn.peer, conn));
-				this.openedPeers.add(conn.peer);
-				markPeerJoined(conn.peer);
-				peers.update((value) => value);
-				// the adopted conn stands in for OUR dead outgoing dial, so it asks
-				// for full state only when that dial would have: a join/approve
-				// relationship, or a reconnect resyncing what the blip dropped. A
-				// mesh-fill adoption asking a JOINER for its objects was pure
-				// duplication — and could pop a bogus share-or-stash prompt (B5).
-				const healing = this.reconnecting.has(conn.peer);
-				const wantState = this.wantsStateFrom.has(conn.peer) || healing;
-				this.sendHandshake(conn, conn.peer, wantState, this.peer.id, { heal: healing });
+			// host-away-followups: a FROZEN page (the browser stops its JS; a phone after an app switch) is away too, and
+			// says so on its way down (the kit authority stands aside on it); `resume` says where it stands now
+			document.addEventListener('freeze', () => {
+				try { this.broadcast({ type: 'linkaway', hidden: true }); } catch (e) { /* no peers yet */ }
 			});
-			// a relinked dial is admitted only once it proved itself, by which time it is already open
-			if (conn.open) adoptOpen();
-			else conn.on('open', adoptOpen);
-
-			this.wireData(conn);
-		}
-
-		/** @this {any} @param {any} conn */
-		function handleData(conn) {
-			// one dispatcher per conn: a relink wires its link before it is admitted, and the admission
-			// that follows must not wire it twice
-			if (conn.__tpWired) return;
-			conn.__tpWired = true;
-			// 27-A: a conn reports its OWN failures now. eventemitter3 swallows an 'error'
-			// nobody listens for, so a send to a half-open conn and a failed negotiation were
-			// both invisible. This is the one function every creation site already calls —
-			// the four dials and the adopted inbound conn — so one listener pair covers all.
-			conn.on('error', (/** @type {any} */ err) => noteWireError(conn.peer, 'conn-error', err?.type ?? err));
-			// 80a D1: THE per-connection half of the draft gate. Handshake replies and direct answers call
-			// `conn.send` without passing `broadcast`; this one function sees every conn, so nothing that
-			// names a draft reaches any of them whichever path sent it.
-			if (!conn.__tpDraftGate && typeof conn.send === 'function') {
-				conn.__tpDraftGate = true;
-				const rawSend = conn.send.bind(conn);
-				conn.send = (/** @type {any} */ data, /** @type {any[]} */ ...rest) => {
-					// a link still proving itself carries the exchange and nothing else
-					if (this.rj.pending(conn.peer) && !PROOF_TYPES.has(data?.type)) return;
-					const out = gateDraftsOutbound(data);
-					if (out === null) return;
-					// fix-autosave-stamp: an object element never carries runtime scratch `__` keys
-					// (userDataKeys.js) — the belt under every `element: x.toJSON()` send, broadcast or reply
-					return rawSend(scrubOutbound(out), ...rest);
-				};
-			}
-			// F-3: a peer that died without closing its channel (a killed process, a crashed tab)
-			// leaves the conn "open" — a ghost in Users. Two watches close it ourselves, and the
-			// close runs the ordinary reconnect window, which redials a live peer and drops a gone
-			// one: ICE held `disconnected` past the grace (ICE took ~15 s to say so in the crash
-			// probe), and the selected pair's consent checks going unanswered (peerDrop.linkSilence).
-			/** @type {ReturnType<typeof setTimeout> | null} */
-			let iceDropTimer = null;
-			/** @type {ReturnType<typeof setInterval> | null} */
-			let silenceTimer = null;
-			const closeSilent = (/** @type {string} */ why) => {
-				if (!conn.open) return;
-				// fix-agenttest 4: a peer that told us its page went hidden (a phone in the background)
-				// keeps its link through the grace; the poll comes back and closes it after that
-				if (!silenceCloseAllowed(this.awayPeers.get(conn.peer), Date.now())) return;
-				log('warn', 'net', 'link silent — closing it so the peer is redialled or dropped', { peer: conn.peer, why });
-				this.silentDrops.add(conn.peer);
-				try { conn.close(); } catch (e) { /* already dead */ }
-			};
-			conn.on('iceStateChanged', (/** @type {any} */ state) => {
-				if (state === 'failed' || state === 'closed') noteWireError(conn.peer, 'ice-' + state);
-				if (state === 'disconnected') {
-					if (iceDropTimer) clearTimeout(iceDropTimer);
-					iceDropTimer = setTimeout(() => {
-						iceDropTimer = null;
-						if (conn.peerConnection?.iceConnectionState === 'disconnected') closeSilent('ice-disconnected');
-					}, ICE_DROP_GRACE_MS);
-				} else if (iceDropTimer) {
-					clearTimeout(iceDropTimer);
-					iceDropTimer = null;
-				}
+			document.addEventListener('resume', () => {
+				try { this.broadcast({ type: 'linkaway', hidden: document.hidden }); } catch (e) { /* no peers yet */ }
 			});
-			const watchSilence = () => {
-				if (silenceTimer) return;
-				/** @type {any} */
-				let seen = null;
-				silenceTimer = setInterval(async () => {
-					const pc = conn.peerConnection;
-					if (!conn.open || !pc || typeof pc.getStats !== 'function') return;
-					try {
-						const verdict = linkSilence(seen, consentCounters(await pc.getStats()), Date.now());
-						seen = verdict.state;
-						if (verdict.silent) closeSilent('consent-unanswered');
-					} catch (e) { /* stats unavailable: the ICE watch still stands */ }
-				}, LINK_POLL_MS);
+		}
+	}
+
+	// Wire the message dispatcher onto a connection. Historically only INBOUND
+	// conns listened for data; with the adopted-inbound channel (see below) a
+	// peer may send back over OUR outgoing conn, so those wire it too (P-A).
+	/** @this {any} @param {any} conn */
+	wireData(conn) {
+		// one dispatcher per conn: a relink wires its link before it is admitted, and the admission
+		// that follows must not wire it twice
+		if (conn.__tpWired) return;
+		conn.__tpWired = true;
+		// 27-A: a conn reports its OWN failures now. eventemitter3 swallows an 'error'
+		// nobody listens for, so a send to a half-open conn and a failed negotiation were
+		// both invisible. This is the one function every creation site already calls —
+		// the four dials and the adopted inbound conn — so one listener pair covers all.
+		conn.on('error', (/** @type {any} */ err) => noteWireError(conn.peer, 'conn-error', err?.type ?? err));
+		// 80a D1: THE per-connection half of the draft gate. Handshake replies and direct answers call
+		// `conn.send` without passing `broadcast`; this one function sees every conn, so nothing that
+		// names a draft reaches any of them whichever path sent it.
+		if (!conn.__tpDraftGate && typeof conn.send === 'function') {
+			conn.__tpDraftGate = true;
+			const rawSend = conn.send.bind(conn);
+			conn.send = (/** @type {any} */ data, /** @type {any[]} */ ...rest) => {
+				// a link still proving itself carries the exchange and nothing else
+				if (this.rj.pending(conn.peer) && !PROOF_TYPES.has(data?.type)) return;
+				const out = gateDraftsOutbound(data);
+				if (out === null) return;
+				// fix-autosave-stamp: an object element never carries runtime scratch `__` keys
+				// (userDataKeys.js) — the belt under every `element: x.toJSON()` send, broadcast or reply
+				return rawSend(scrubOutbound(out), ...rest);
 			};
-			if (conn.open) watchSilence();
-			conn.on('open', watchSilence);
-			// 101 F4: the wire bytes of the reliable channel, every chunk, for the per-peer bytes budget.
-			// A listener BESIDE peerjs's own (it decodes; this only counts). peerjs also wires any LATER
-			// in-band channel the far side opens on the same connection into this conn's `data`, so every
-			// channel announced on the RTCPeerConnection is metered too (the fast channel is negotiated:
-			// it never fires `datachannel` and is metered by its own receive).
-			/** @type {WeakSet<any>} */
-			const metered = new WeakSet();
-			const meterChannel = (/** @type {any} */ dc) => {
-				if (!dc || metered.has(dc) || typeof dc.addEventListener !== 'function') return;
-				metered.add(dc);
-				dc.addEventListener('message', (/** @type {MessageEvent} */ e) => {
-					const d = /** @type {any} */ (e.data);
-					this.inboundBudget.noteBytes(conn.peer, typeof d === 'string' ? d.length : (d?.byteLength ?? d?.size ?? 0));
-				});
-			};
-			const meterBytes = () => {
-				meterChannel(conn.dataChannel);
-				const pc = conn.peerConnection;
-				if (pc && !conn.__tpMetered && typeof pc.addEventListener === 'function') {
-					conn.__tpMetered = true;
-					pc.addEventListener('datachannel', (/** @type {RTCDataChannelEvent} */ e) => meterChannel(e.channel));
-				}
-			};
-			// now (an outgoing conn already has its channel and RTCPeerConnection) and again on open
-			meterBytes();
-			conn.on('open', meterBytes);
-			conn.on('close', () => {
+		}
+		// F-3: a peer that died without closing its channel (a killed process, a crashed tab)
+		// leaves the conn "open" — a ghost in Users. Two watches close it ourselves, and the
+		// close runs the ordinary reconnect window, which redials a live peer and drops a gone
+		// one: ICE held `disconnected` past the grace (ICE took ~15 s to say so in the crash
+		// probe), and the selected pair's consent checks going unanswered (peerDrop.linkSilence).
+		/** @type {ReturnType<typeof setTimeout> | null} */
+		let iceDropTimer = null;
+		/** @type {ReturnType<typeof setInterval> | null} */
+		let silenceTimer = null;
+		const closeSilent = (/** @type {string} */ why) => {
+			if (!conn.open) return;
+			// fix-agenttest 4: a peer that told us its page went hidden (a phone in the background)
+			// keeps its link through the grace; the poll comes back and closes it after that
+			if (!silenceCloseAllowed(this.awayPeers.get(conn.peer), Date.now())) return;
+			log('warn', 'net', 'link silent, closing it so the peer is redialled or dropped', { peer: conn.peer, why });
+			this.silentDrops.add(conn.peer);
+			try { conn.close(); } catch (e) { /* already dead */ }
+		};
+		conn.on('iceStateChanged', (/** @type {any} */ state) => {
+			if (state === 'failed' || state === 'closed') noteWireError(conn.peer, 'ice-' + state);
+			if (state === 'disconnected') {
 				if (iceDropTimer) clearTimeout(iceDropTimer);
-				if (silenceTimer) clearInterval(silenceTimer);
-				silenceTimer = null;
-			});
-			// The dispatch chain itself, called from the guarded handler below. Naming it is
-			// what lets a try/catch wrap 440 lines without re-indenting any of them.
-			const dispatch = (/** @type {any} */ data) => {
-				// 80a K6: when we last heard this peer (a heal dates its lost claims no further back; lockHeld.raceFloor)
-				if (data?.type !== 'relink') noteHeard(conn.peer);
-				// A build with roles, before its plugin has spoken: nobody can say yet what this peer may
-				// do. The message waits (in order) and comes back through this whole chain, gate included.
-				if (data && rolesPending() && !isFloorMessage(data.type)) {
-					const kept = holdUntilRoles(conn.peer, data, () => {
-						if (conn.open === false) return;
-						try {
-							dispatch(data);
-						} catch (error) {
-							noteWireError(conn.peer, data.type, error);
-						}
-					});
-					if (!kept) noteWireError(conn.peer, 'held-over:' + data.type);
-					return;
-				}
-				// M1a (open-core): the ONE receive-side capability gate. Default allows
-				// everything (byte-identical OSS behavior); a cloud plugin's provider
-				// drops disallowed message types from a peer (e.g. a viewer's mutations).
-				if (data && !canApply(conn.peer, data.type)) {
-					// play-viewer-plays: while WE are in Play, a play guest's refused pickup / zone message gets ONE
-					// second look against our own world (playGuestGate.js). What comes back is a REBUILT message
-					// (allow-listed fields only) and every gate below still runs on it; nothing = dropped, as before.
-					const refused = data;
-					data = admitPlayGuest(conn.peer, refused, () => {
-						if (conn.open !== false) dispatch(refused);
-					});
-					if (!data) return;
-				}
-				// a peer speaks for itself: presence and chat are read as the sender's own (rosterTrust.js)
-				data = asSendersOwn(data, conn.peer);
-				// 71 TR7: per-peer edit and chat limits (peerRateLimit.js)
-				if (data && !admitRate(conn, data.type, data)) return;
-				// A2: the ROOM gate. A message describing the content of a scene is not
-				// applied when its sender is demonstrably standing in a different one.
-				//
-				// The SEND side (`broadcast`) already withholds these, so in a mesh of
-				// current builds this is the backstop rather than the mechanism - and a
-				// backstop is exactly what a destructive message deserves: a `clearscene`
-				// from an older peer, or from one whose row we have not yet seen move,
-				// would otherwise wipe a world its author is not looking at.
-				//
-				// Conservative by construction (`canApplyByRoom` -> `elsewhereThan`): an
-				// absent row, or an empty scene on either side, APPLIES. That is today's
-				// behaviour byte for byte.
-				if (data && !canApplyByRoom(conn.peer, data.type)) return;
-				// 80a D1: our drafts are ours: nothing a peer sends edits, replaces, moves or unflags one
-				data = gateDraftsInbound(data);
-				if (!data) return;
-				// R22 round 32: THE SHARE-OR-STASH ASK IS SYMMETRIC NOW. It only ever gated
-				// what we SEND, so while our own question sat on screen the other side could
-				// answer Share (or arrive with a latched verdict) and pour its world into ours
-				// — the merge happening before the person was asked to consent to it. A peer
-				// queued behind our gate is withheld exactly as `canApplyByRoom` withholds a
-				// peer standing elsewhere. Nothing is lost: answering re-requests full state
-				// from every queued sender (`resolveGate`), and Stay means it never lands.
-				//
-				// The get* REQUESTS are not in ROOM_SCOPED, deliberately — they are the gate's
-				// own queue mechanism, and dropping them would strand both sides in silence.
-				if (data && ROOM_SCOPED.has(data.type) && gateHolds(conn.peer)) return;
-				// 55 (41's P0 on preview-55): AN AGENT PAGE IS NEVER A SOURCE OF WORLD. It works in the host's
-				// scene and takes the host's scene; it answers no full-state request, so a host walking into a
-				// new or another scene cannot be handed the agent's old world (the reported silent merge: the
-				// host opened an empty scene, the agent followed and answered its re-sync with 8 old objects and
-				// their flows). Its live edits still broadcast as they happen; requests are just unanswered —
-				// the Stay shape, which every requester already handles (a later joiner gets the host's reply).
-				if (data && AGENT_UNANSWERED.has(data.type) && myKind() === 'agent') return;
-				// 80a K3: THE LOCK GATE. An edit of an object somebody else holds is not applied here;
-				// when we hold it the sender is told and gets the object back as it is (lockControl).
-				// A running world moves things, so `move` passes while a simulation runs or the sender plays.
-				if (data && gatedUuid(data) && !gateLockedEdit(conn.peer, data, {
-					runtime: get(simulating) || !!get(remoteSimulating) || !!(/** @type {any} */ (get(peerPlayModes)))[conn.peer],
-					replay: () => {
-						if (conn.open === false) return;
-						try {
-							dispatch(data);
-						} catch (error) {
-							noteWireError(conn.peer, data.type, error);
-						}
-					},
-					heal: (peerId, uuid, flow) => this.healLockedEdit(peerId, uuid, flow, conn),
-					conn
-				})) return;
-				// 55 A9: who did what, for the peer menu's "Show their recent changes" (LOCAL,
-				// past every gate — only what was actually applied here is recorded)
-				notePeerActivity(conn.peer, data);
-				// 74 VH3: an applied edit from an AI agent moves its presence marker (nothing new on the wire)
-				tapAgentEdit(conn.peer, data);
-				// console.log(data);
-				if(data.type == 'cloud') {
-					// open-core (M1): the cloud plugin's own replicated channel
-					dispatchCloudMessage(conn.peer, data.payload);
-				} else if(data.type == 'batch') {
-					// 37 R1: ONE multi-object edit (wireBatch.js). Every item goes back through
-					// the WHOLE chain — the shape table, canApply, the room and share-or-stash
-					// gates — exactly as if it had arrived alone, so an envelope can never carry
-					// what its items could not. Envelopes do not nest.
-					for (const item of data.items) {
-						if (!item || typeof item !== 'object' || item.type === 'batch') {
-							noteWireError(conn.peer, 'shape', 'batch-item');
-							continue;
-						}
-						if (!validateWireMessage(item)) {
-							noteWireError(conn.peer, 'invalid:' + item.type);
-							continue;
-						}
-						if (!this.staleFilter.accept(conn.peer, item)) continue; // 60 Q2, as for a bare message
-						try {
-							dispatch(item);
-						} catch (error) {
-							noteWireError(conn.peer, item.type, error);
-						}
-					}
-				} else if(data.type == 'hosts') {
-					console.log('Connecting to received hosts');
-					// our host joined that peer: it speaks for the session we are now part of
-					if (data.joined === true && this.rosterTrustFor(conn.peer).speaksForSession) data.hosts.forEach((/** @type {any} */ id) => { if (typeof id === 'string' && id !== this.peer.id) (this.approvedBy.add(id), this.joinedVia.set(id, conn.peer)); });
-					acceptedMeshIds(data.hosts, this.rosterTrustFor(conn.peer)).forEach( id =>
-					{
-						if (id === this.peer.id) return;
-						// 27-E (audit L7): a joiner must not fill the mesh past the cap the
-						// approving side is enforcing, or the room grows by the back door.
-						// Counted off the OPEN connections, never `userdata` — that roster is
-						// the whitelist, written at dial time, so it counts people who were
-						// invited and never arrived.
-						if (roomIsFull(this)) return;
-						// 55 A9: never fill the mesh back in with a peer just removed / blocked
-						// (a `hosts` list from a peer that had not heard the kick yet);
-						// F-5: nor with someone this host removed from an automatic admission
-						if (isHeldOut(id) || this.removedPeers.has(id)) return;
-						// mesh fill: connect, but DON'T request full state — the scene
-						// is one shared state and we already pull it from the peer we
-						// joined. Requesting it from everyone made a joiner download
-						// N-1 copies of the same scene (measured 3x at N=4), and the
-						// mirror-image requests hit every existing peer too (B5).
-						this.connectToPeer(id, false);
-					}
-					);
-				} else if(data.type == 'ratelimited') {
-					applyRateNotice(data); // 71 TR7: a receiver dropped some of ours
-				} else if(data.type == 'sent') {
-					// 37 R15: `id` + `at` are additive (an older peer sends neither; addMessage mints)
-					addMessage({message: data.message, type: 'received', sender: data.sender, id: data.id, at: data.at});
-				} else if(data.type == 'getchat') {
-					// 37 R15: a joiner's chat history. MESH-WIDE like chat itself (never room-gated)
-					// and answered over the stable channel; empty history = no reply at all.
-					const history = chatHistory();
-					const back = this.connections[conn.peer] ?? conn;
-					if (history.length && back?.open) back.send({type: 'chathistory', messages: history});
-				} else if(data.type == 'chathistory') {
-					// it carries other peers' lines: all of them from the peer that speaks for the session,
-					// only its own from anybody else
-					mergeChatHistory(acceptedChatLines(data.messages, this.rosterTrustFor(conn.peer)));
-				} else if(data.type == 'info') {
-					addMessage({message: data.message, type: data.type, sender: data.sender});
-				} else if(data.type == 'create') {
-					createGeometry(data.command, data.uuid);
-					if (isAgentPeer(conn.peer)) agentMadeObject(data.uuid); // 85b S5: fades in, in a headset
-				} else if(data.type == 'light') {
-					createLight(data.command, data.uuid);
-				} else if(data.type == 'group') {
-					// `override` (R22 round 32) rides an ARRIVAL HEAL only — see sendObject
-					createGroup(data.command, data.uuid, data.group, data.name, data.groupparent, data.pos, data.rot, data.scale, data.override);
-					// 23-C1 fix: the late-joiner group message may carry userData (a device's
-					// document rides there); merge it onto the group just made
-					// fix-late-joiners: a HIDDEN group (a prefab original parked out of sight) arrives hidden — additive,
-					// absent for every visible group, so an older sender's message is read as before
-					if (data.visible === false && data.uuid) {
-						const made = get(objectsGroup)?.getObjectByProperty('uuid', data.uuid);
-						if (made) made.visible = false;
-					}
-					if (data.userData && typeof data.userData === 'object' && data.uuid) {
-						const made = get(objectsGroup)?.getObjectByProperty('uuid', data.uuid);
-						if (made) {
-							const { __localOnly, ...rows } = data.userData; // whether it is a draft is ours to say
-							made.userData = { ...made.userData, ...rows };
-							pokeScene();
-						}
-					}
-				} else if(data.type == 'name') {
-					changeName(data.uuid, data.name);
-				} else if(data.type == 'move') {
-					// the pose BEFORE the write, so a remote physics stream can be eased
-					// across rather than stepped through (moveSmoothing; ~10 Hz on the wire
-					// looked like 10 fps on the watching peer)
-					// 24-A A1: authority has spoken for this body, so a knock prediction of
-					// ours ends HERE — before the pose below is captured, so the ease starts
-					// from where the prediction left the object, not from where the hit found it
-					endKnockPrediction(data.uuid);
-					const movedObject = get(objectsGroup)?.getObjectByProperty('uuid', data.uuid);
-					const movedFrom = movedObject
-						? { pos: movedObject.position.clone(), quat: movedObject.quaternion.clone() }
-						: null;
-					moveGeometry(data.uuid, data.pos, data.rot, data.scale);
-					if (movedFrom) noteRemoteMove(data.uuid, movedObject, movedFrom);
-					// P-A: mid-sim, a peer's move stream on a dynamic body becomes a
-					// kinematic hold (drops back to dynamic after 250ms of silence).
-					// B5: the sending peer is the CLAIM, so two carry streams cannot
-					// fight over one crate.
-					physicsExternalMove(data.uuid, conn.peer);
-					noteRunPose(data.uuid, data.pos, data.rot, conn.peer); // mac-play-sim-successor: a take-over's velocities
-				} else if(data.type == 'throw') {
-					// B5: a peer's EXACT release. Initiator-only, never re-broadcast —
-					// the flight itself replicates through the existing move stream.
-					applyThrow(data);
-				} else if(data.type == 'hit') {
-					// 24-A A1: a peer's hand (or head) KNOCKED a body — the throw's sibling.
-					// The initiator puts the velocity into the body (clamped again, never
-					// re-broadcast: the flight rides the move stream); EVERY peer logs it,
-					// stamped with the connection's peer, never the payload's. CONTENT, so it
-					// is gateable by canApply like `throw` and ROOM_SCOPED like `move`.
-					applyHit(data);
-					noteRemoteHit(data, conn.peer);
-				} else if(data.type == 'simulate') {
-					applySimulate(data);
-				} else if(data.type == 'simvote') {
-					applySimVote(data, conn.peer); // 78 F25: the connection's peer, never the payload's
-				} else if(data.type == 'simhandoff') {
-					applySimHandoff(data, conn.peer);
-				} else if(data.type == 'jointcreate') {
-					applyJointCreate(data);
-				} else if(data.type == 'jointdelete') {
-					applyJointDelete(data);
-				} else if(data.type == 'joints') {
-					applyJointsSnapshot(data.joints);
-				} else if(data.type == 'getjoints') {
-					// A2: a full-state REPLY is scene CONTENT, so it goes only to somebody in
-					// our room. The REQUEST above stays ungated (asking is never the harm) -
-					// the same line `canApply`'s ALWAYS_ALLOWED floor draws.
-					if (sameRoomOrUnknown(conn.peer)) sendJoints(data.sender);
-				} else if(data.type == 'animdata') {
-					// 17-E: authored keyframes, latest-wins per object
-					applyAnimData(data);
-				} else if(data.type == 'animplay') {
-					// transport only — the pose comes from evaluating the keys on the
-					// synced clock, never off the wire
-					applyAnimPlay(data);
-				} else if(data.type == 'animations') {
-					applyAnimationsSnapshot(data);
-				} else if(data.type == 'getanim') {
-					if (sameRoomOrUnknown(conn.peer)) sendAnimations(data.sender);
-					// 37 R3: procedural doors have no objectfile to carry their open/shut state
-					if (sameRoomOrUnknown(conn.peer)) sendArchBehaviorStates(conn);
-				} else if(data.type == 'handmodel') {
-					applyHandModel(data);
-				} else if(data.type == 'environment') {
-					applyRemoteEnvironment(data);
-					noteSceneEditFrom(data, conn.peer);
-				} else if(data.type == 'music') {
-					applyRemoteMusic(data);
-					noteSceneEditFrom(data, conn.peer);
-				} else if(data.type == 'soundedits') {
-					applyRemoteSoundEdits(data); // 102b-sound: a scene's trims and fades
-				} else if(data.type == 'scenephysics') {
-					applyRemoteScenePhysics(data);
-					noteSceneEditFrom(data, conn.peer);
-				} else if(data.type == 'roomanchor') {
-					// CO1: the room anchor, latest-wins on `at`. Applying it never re-poses
-					// the rig here — a peer that is not colocated has no alignment to
-					// compose it with, and one that is re-composes on its own next apply.
-					applyRoomAnchorRemote(data);
-				} else if(data.type == 'getroomanchor') {
-					sendRoomAnchor(data.sender);
-				} else if(data.type == 'manifest') {
-					// 21-G2: the project manifest, latest-wins on changedAt
-					applyRemoteManifest(data);
-				} else if(data.type == 'getproject') {
-					sendProjectManifest(data.sender);
-				} else if(data.type == 'scenepost') {
-					// L1/L2: the authored post stack, latest-wins on changedAt. An effect
-					// KIND we don't know is kept and skipped at render time, never dropped.
-					applyRemoteScenePost(data);
-					noteSceneEditFrom(data, conn.peer);
-				} else if(data.type == 'getscenepost') {
-					if (sameRoomOrUnknown(conn.peer)) sendScenePost(data.sender);
-				} else if(data.type == 'scenebake') {
-					// 98 P1: the baked-light record (two content hashes + where each object sits
-					// in the atlas), latest-wins on changedAt; the pixels pull through getasset
-					applyRemoteSceneBake(data);
-				} else if(data.type == 'getscenebake') {
-					if (sameRoomOrUnknown(conn.peer)) sendSceneBake(data.sender);
-				} else if(data.type == 'transport') {
-					// 23-A2: the musical transport, latest-wins on changedAt (the scenephysics
-					// shape). Every peer then derives the beat LOCALLY from the shared startedAt.
-					applyRemoteTransport(data);
-				} else if(data.type == 'gettransport') {
-					// the room gate every full-state reply here takes: a peer standing in
-					// another scene must not be handed this one's tempo
-					if (sameRoomOrUnknown(conn.peer)) sendTransport(data.sender);
-				} else if(data.type == 'kick') {
-					// 55 A9: remove (and block / allow back) a peer. The SENDER is checked
-					// receive-side (session host, or an admin under roles); every entitled
-					// receiver closes its own connection to that peer — see peerModeration.
-					const verdict = applyKick(data, conn.peer, this);
-					if (verdict === 'ignore') log('warn', 'net', 'kick ignored', { from: conn.peer, peer: data?.peer });
-				} else if(data.type == 'joinresult') {
-					// 25-F: the answer to our join request as a MESSAGE. A refusal normally
-					// arrives as dial metadata and never reaches here; this path is the same
-					// answer from a sender that has an open conn to say it on. 'approved' needs
-					// nothing — the conn it arrived on already approved us (handleConnection).
-					if (isRefusal(data.result)) applyJoinRefusal(conn.peer, data.result);
-				} else if(data.type == 'clockping') {
-					// 23-A2: the peer clock-offset round trip. Answered over the stable OUTGOING
-					// conn to the sender (golden rule 9), this conn only as the fallback. 25-E:
-					// the pong now also says which clock WE keep, so a joiner of a joiner
-					// inherits the session's time (clockSync.js).
-					answerClockPing(data, conn);
-				} else if(data.type == 'clockpong') {
-					applyClockPong(data);
-				} else if(data.type == 'patch') {
-					// 23-A4: the routing document, latest-wins on changedAt. Orphan cables ride
-					// along and simply do not route until their object exists here.
-					applyRemotePatch(data);
-				} else if(data.type == 'getpatch') {
-					if (sameRoomOrUnknown(conn.peer)) sendPatch(data.sender);
-				} else if(data.type == 'devicenote') {
-					// 23-A3: a note on a device object, stamped on the sender's wall clock and
-					// synthesized HERE (the deterministic-events model, golden rule 8)
-					applyRemoteDeviceNote(data);
-				} else if(data.type == 'shadergraph') {
-					applyRemoteShaderGraph(data);
-				} else if(data.type == 'shadergraphdelete') {
-					applyRemoteShaderGraphDelete(data);
-				} else if(data.type == 'shadergraphs') {
-					applyRemoteShaderGraphs(data);
-				} else if(data.type == 'getshadergraphs') {
-					if (sameRoomOrUnknown(conn.peer)) sendShaderGraphs(data.sender);
-				} else if(data.type == 'hud') {
-					// A2: the authored HUD document, latest-wins on changedAt. An element KIND
-					// we don't know is kept and skipped at render, never dropped. The RUNTIME
-					// half is derived from the replicated flow graph and never sent.
-					applyRemoteHud(data);
-				} else if(data.type == 'huddelete') {
-					applyRemoteHudDelete(data);
-				} else if(data.type == 'huds') {
-					preloadSandboxFor(data);
-					applyRemoteHuds(data);
-				} else if(data.type == 'gethuds') {
-					if (sameRoomOrUnknown(conn.peer)) sendHuds(data.sender);
-				} else if(data.type == 'seq') {
-					// 48 S2: one authored sequence, latest-wins on changedAt. Playback sends
-					// nothing: every peer plays from the replicated trigger stamp itself.
-					applyRemoteSequence(data);
-				} else if(data.type == 'seqdelete') {
-					applyRemoteSequenceDelete(data);
-				} else if(data.type == 'seqs') {
-					applyRemoteSequences(data);
-				} else if(data.type == 'getseqs') {
-					if (sameRoomOrUnknown(conn.peer)) sendSequences(data.sender);
-				} else if(data.type == 'ytext') {
-					// 50 Y1: a shared code/text buffer's update (or a `none` answer) — applied only to a
-					// document this peer holds open; the Y.Doc is session state, never saved
-					applyRemoteYText(data, conn.peer);
-				} else if(data.type == 'ytextaw') {
-					applyRemoteYAwareness(data);
-				} else if(data.type == 'getytext') {
-					// answered across rooms too, with `none`, so the asker stops waiting at once
-					answerYText(data, conn.peer, sameRoomOrUnknown(conn.peer));
-				} else if(data.type == 'photoreq' || data.type == 'photores' || data.type == 'photostop') {
-					// 98 P2: Photo mode's hand-off (a Quest / phone asks a PC to path-trace its view); lazy
-					import('$lib/photo/photoMode.js').then((m) => m.onPhotoMessage(data, conn.peer)).catch(() => {});
-				} else if(data.type == 'tpchat') {
-					// 56 C10: one chat, whole-doc latest-wins on changedAt (one writer per session)
-					applyRemoteTpchat(data);
-				} else if(data.type == 'tpchatdel') {
-					applyRemoteTpchatDelete(data);
-				} else if(data.type == 'tpchats') {
-					applyRemoteTpchats(data);
-				} else if(data.type == 'gettpchats') {
-					if (sameRoomOrUnknown(conn.peer)) sendTpchats(data.sender);
-				} else if(data.type == 'tprefs') {
-					applyRemoteChatRefs(data.refs); // 56 C8: the scene's kept chat pictures
-				} else if(data.type == 'hudvalue') {
-					// 21-D4: a SHARED input's value - the one runtime HUD message, because what a
-					// player dragged is the only HUD state a peer cannot derive for itself.
-					// Latest-wins per element on a monotonic stamp.
-					applyRemoteHudValue(data);
-				} else if(data.type == 'hudvalues') {
-					applyRemoteHudValues(data);
-				} else if(data.type == 'gethudvalues') {
-					if (sameRoomOrUnknown(conn.peer)) sendHudValues(data.sender);
-				} else if(data.type == 'game') {
-					// 21-D6: the game state, a latest-wins singleton like scenephysics/music.
-					// Every peer then reacts LOCALLY (screens, the start camera) - the camera
-					// itself is never on the wire.
-					applyRemoteGameState(data);
-				} else if(data.type == 'getgame') {
-					if (sameRoomOrUnknown(conn.peer)) sendGameState(data.sender);
-				} else if(data.type == 'gamevarop') {
-					// fix-agenttest 10: a shared Set Variable's event, sent to us as the authority;
-					// applied once per rid, and the write replicates as `game`
-					applyGameVarOp(data);
-				} else if(data.type == 'underlay') {
-					// 60 Q5: a peer's shared reference image (owner = this conn, never a field)
-					applyRemoteUnderlay(data, conn.peer);
-				} else if(data.type == 'underlaydelete') {
-					applyRemoteUnderlayDelete(data, conn.peer);
-				} else if(data.type == 'getunderlays') {
-					if (sameRoomOrUnknown(conn.peer)) sendUnderlays(conn.peer);
-				} else if(data.type == 'kit' || data.type == 'kitreq') {
-					// 34 R2: the kit document (authority-written, latest-wins) and a request
-					// to the authority; the shapes were checked by wireValidate
-					receiveKitMessage(data, conn.peer);
-				} else if(data.type == 'bhv') {
-					// 34 R3 (D1): a behaviour's document (authority-written, latest-wins; behaviours/app.js)
-					receiveBehaviourMessage(data)
-				} else if(data.type == 'kitentity' || data.type == 'getkitentities') {
-					// 34 R2 (kit-entities): the kit's entities (authority-written; the applier
-					// refuses any other sender) and a joiner's ask for the whole set
-					receiveKitMessage(data, conn.peer);
-				} else if(data.type == 'envpresets') {
-					applyRemoteEnvPresets(data);
-				} else if(data.type == 'matpresets') {
-					applyRemoteMaterialPresets(data); // 37 R5: a person's material library
-				} else if(data.type == 'getmatpreset') {
-					answerMaterialPresetRequest(data, conn.peer); // 48 F2: a peer pulls one of my big presets
-				} else if(data.type == 'matpresetpart') {
-					applyMaterialPresetPart(data); // 48 F2: one part of a big preset
-				} else if(data.type == 'geometry') {
-					applyRemoteGeometry(data);
-				} else if(data.type == 'lighttarget') {
-					applyLightTarget(data);
-				} else if(data.type == 'sessionproposal') {
-					applySessionProposal(data, conn.peer); // 141.186: the link, never the payload's own `from`
-				} else if(data.type == 'sessionanswer') {
-					applySessionAnswer(data, conn.peer);
-				} else if(data.type == 'drawlive') {
-					applyDrawLive(data);
-				} else if(data.type == 'drawend') {
-					applyDrawEnd(data);
-				} else if(data.type == 'lockrequest') {
-					// lock messages act for the CONNECTION (`conn.peer`); the payload's peerId /
-					// from stay on the wire for older peers and are not read (lockTrust.js)
-					applyLockRequest(data, conn.peer);
-				} else if(data.type == 'unlock') {
-					applyUnlock(data, conn.peer);
-				} else if(data.type == 'lockdenied') {
-					applyLockDenied(data, conn.peer);
-				} else if(data.type == 'lock') {
-					// 80a K3: stamped rows; a claim of ours this peer took first is let go
-					applyRemoteLock(data, conn.peer);
-				} else if(data.type == 'lockreject') {
-					// 80a K3: the holder refused an edit of ours (only the holder may say so)
-					applyLockReject(data, conn.peer);
-				} else if(data.type == 'lockmode') {
-					// 80a K15: the room's lock mode, from the host (or an admin) only
-					applyLockMode(data, conn.peer);
-				} else if(data.type == 'locked') {
-					// the host forwards the room's table; anyone else speaks for its own rows,
-					// and only if it may take locks at all (`locked` is on the canApply floor)
-					lockRestore(data.lockeditems, conn.peer, get(sessionHost) === conn.peer, canApply(conn.peer, 'lock'));
-					yieldLostLocks(conn.peer);
-				} else if(data.type == 'userdata') {
-					// F-5: the roster applier UNIONS, so a third peer still linked to someone this host
-					// removed would put them straight back in Users — a removed peer stays out of ours
-					const rows = acceptedRosterRows(data.userdata, this.rosterTrustFor(conn.peer));
-					const before = new Set(/** @type {any[]} */ (get(userdata)).map((u) => u[0]));
-					const taken = this.removedPeers.size ? rows.filter((/** @type {any} */ e) => !this.removedPeers.has(e?.[0])) : rows;
-					userData(taken);
-					// 80a R1: roster changes are tied to the connection that made them
-					noteRosterRows(conn.peer, taken, before, this.askingOnly(conn.peer));
-					// a mesh dial that beat this roster left a card; the roster answers it
-					if (this.rosterTrustFor(conn.peer).speaksForSession) {
-						const named = /** @type {any[]} */ (get(userdata));
-						const cards = /** @type {any[]} */ (get(pendingApprovals));
-						const open = cards.filter((a) => a.status === 'retry' || !named.some((u) => u[0] === a.peerId));
-						if (open.length !== cards.length) {
-							for (const a of cards) if (!open.includes(a)) clearApprovalStarted(a.peerId);
-							pendingApprovals.set(/** @type {any} */ (open));
-						}
-					}
-				} else if(data.type == 'specator') {
-					specator(data, data.watching);
-				} else if(data.type == 'cameraSettings') {
-					cameraSettings(data, data.vrmode);
-				} else if(data.type == 'camera') {
-					moveCamera(data);
-					playGuestPose(conn.peer); // play-viewer-plays: a contact that waited for this pose
-				} else if(data.type == 'sceneaccess') {
-					// R22 round 35: "may I see your private scene?" / "yes" / "no". DELIBERATELY
-					// NOT ROOM_SCOPED — see the note in peerScenes' MESH-WIDE list: a private
-					// peer is elsewhere from everybody by construction, so a scoped request
-					// could never reach the one person able to answer it.
-					//
-					// DYNAMIC, the `sceneadopt` precedent one case below: scenePrivacy sits on
-					// top of levels.js, and this dispatcher has never had a static edge into
-					// that subtree.
-					import('$lib/scenePrivacy').then((m) => m.applySceneAccess(conn.peer, data)).catch(() => {});
-				} else if(data.type == 'getobjects') {
-					// share-or-stash (50): the reply may wait for the user's choice.
-					// A1: the request carries CONTEXT now — not just how much they hold, but
-					// which scene they are standing in and whether they are the peer we joined.
-					// Their `atscene` row is already fresh: it is the first thing a handshake
-					// sends, and this conn delivers in order.
-					// A3: …and WHERE WE ARE, which the decision table is written in. It is
-					// passed rather than read, because sessions.js may not import peerScenes
-					// statically (peerScenes -> levels -> sessions closes the cycle) and the
-					// gate has to decide SYNCHRONOUSLY - it either replies or queues, and a
-					// dynamic import is a tick too late for either.
-					//
-					// R22 round 35: the two full-state requests that do NOT go through
-					// `sameRoomOrUnknown` — they go through the share-or-stash table instead,
-					// which is written in scene NAMES and reads a private peer's empty one as
-					// the session's unnamed world. A privacy split is decided here, before the
-					// table, and it withholds SILENTLY: it is the same shape as the table's own
-					// row 2, and there is nothing for either side to be asked about.
-					if (privacySplit(conn.peer)) return;
-					//
-					// R22 ROUND 36 (rooms): THE TABLE IS HANDED ROOMS, NOT NAMES. Its `split`
-					// test was `elsewhereThan`'s rule spelled out locally, so it inherited the
-					// same hole — a peer in the session's unnamed world beside a peer in a named
-					// one read as ONE room, which is the report. `myRoomLabel`/`roomLabelOf`
-					// resolve both sides through the host; the NAMES ride along as `mineName`/
-					// `theirName` because two of the table's readers need the name and not the
-					// room (the connect decision asks "has THIS scene ever been saved", and Bring
-					// travels to a scene, which the unnamed room is not).
-					deferUntilShareChoice('objects', data.sender, {
-						otherCount: data.count ?? 0,
-						theirScene: roomLabelOf(conn.peer),
-						theirName: sceneOfPeer(conn.peer),
-						theirHash: get(peerScenes)[conn.peer]?.hash ?? '',
-						fromHost: get(sessionHost) === conn.peer,
-						mineScene: myRoomLabel(),
-						mineName: myScene()?.scene ?? '',
-						arriving: !!data.arriving,
-						back: this.cameBack.has(conn.peer)
-					});
-				} else if(data.type == 'objectfile') {
-					applyObjectFile(data, { inbound: true });
-				} else if(data.type == 'behavior') {
-					// 33 P2: a functional pack item was triggered (a door, a lid, a lever).
-					// Latest-wins on the sessionNow stamp; every peer derives the pose itself.
-					applyRemoteBehavior(data);
-				} else if(data.type == 'object') {
-					createObject(data, data.uuids, data.override, data.groupuuid, data.pos, data.rot, data.scale, conn.peer);
-				} else if(data.type == 'objectParameters') {
-					objectParameters(data, conn.peer);
-				} else if(data.type == 'duplicate') {
-					// B7: `transient` is additive — absent for every ordinary duplicate.
-					// D2: so is `shareMaterial` — absent means the copy gets its own material,
-					// which is what every peer before this build did unconditionally.
-					applyRemoteDuplicate(data.sourceUuid, data.uuids, data.name, data.pos, data.transient, data.shareMaterial);
-				} else if(data.type == 'clearscene') {
-					applyClearScene(conn.peer);
-					noteSceneClearedBy(conn.peer); // 141.186: a proposal's load arrived, its accept is settled
-				} else if(data.type == 'delete') {
-					deleteObject(data.uuid);
-					// 59 T1: a model REPLACED in place — the add that follows reuses this uuid, so the
-					// animated record (bytes, mixer) of the old one must go now, or this peer would
-					// save and serve the old file under it. Additive: absent on every other delete.
-					if (data.replacing) dropAnimatedImport(data.uuid);
-				} else if(data.type == 'color') {
-					colorObject(data.uuid, data.color, data.near, data.far);
-				} else if(data.type == 'loading') {
-					// 26-B (audit M2): WHO announced it, so their teardown can clear the batch. Local
-					// only — the message is unchanged, so an older peer is unaffected.
-					createLoader(data.count, data.uuids, conn.peer);
-				} else if(data.type == 'disconnected') {
-					if (data.peerId === conn.peer) {
-						// the peer says goodbye ITSELF (leaveSession / tab close): tear
-						// down now — the close that follows is often never signaled (the
-						// P-A finding), and marking it graceful stops the transient-drop
-						// reconnect from redialing someone who left on purpose (B5)
-						this.gracefulLeft.add(data.peerId);
-						// fix-agenttest 6: a tab that unloaded may reload and come back on this id — and must
-						// prove it with the secret it holds (a guest of ours), or be proven (our host)
-						const reloading = data.unload === true && this.openedPeers.has(data.peerId);
-						const ourHost = get(sessionHost) === data.peerId;
-						if (reloading && !ourHost) this.rj.unloaded(data.peerId);
-						else if (!reloading) this.rj.forget(data.peerId);
-						if (reloading && ourHost && this.rj.hostSecret(data.peerId)) this.waitForHost(data.peerId);
-						if (this.openedPeers.has(data.peerId)) this.finalizeDisconnect(data.peerId, false);
-					} else if (this.connections[data.peerId] || this.reconnecting.has(data.peerId)) {
-						// a relayed rumor about a peer we have FIRST-HAND state on — our
-						// own conn (or reconnect window) decides, a third party doesn't.
-						// Honoring these evicted live peers meshwide during formation (B5).
-					} else if (!acceptsGoneReport(data.peerId, this.rosterTrustFor(conn.peer))) {
-						// only the session host speaks for peers we have no link to; a row nobody
-						// reaches still ages out locally: the reaper stamps it now and prunes it once
-						// the grace has passed with no link (it never touches a peer we reach)
-						this.sweepRosterLater();
-					} else {
-						this.cameBack.delete(data.peerId);
-						handleDisconnected(data.peerId);
-						dropPeerPlayMode(data.peerId); // 21-F3
-						playGuestLeave(data.peerId);
-						dropPeerScene(data.peerId); // P2b
-						dropPeerVars(data.peerId); // 21-G4
-						dropPeerColocation(data.peerId); // CO5
-						dropPeerEnvPresets(data.peerId);
-						dropPeerMaterialPresets(data.peerId);
-						dropPeerHandModel(data.peerId);
-					}
-				} else if(data.type == 'getnodes') {
-					if (privacySplit(conn.peer)) return; // R22 round 35, as `getobjects` above
-					deferUntilShareChoice('nodes', data.sender, {
-						// R22 round 36 (rooms): resolved rooms, as `getobjects` above
-						theirScene: roomLabelOf(conn.peer),
-						theirName: sceneOfPeer(conn.peer),
-						theirHash: get(peerScenes)[conn.peer]?.hash ?? '',
-						fromHost: get(sessionHost) === conn.peer,
-						mineScene: myRoomLabel(),
-						mineName: myScene()?.scene ?? '',
-						back: this.cameBack.has(conn.peer)
-					});
-				} else if(data.type == 'nodes') {
-					preloadSandboxFor(data); // 69: a joiner's scene with code starts the engine before its first tick
-					applyNodesSnapshot(data.nodes, data.edges, data.graphs, data.replaceGraphs, conn.peer);
-					noteNodesSnapshot(conn.peer); // fix-agenttest 5: the handshake's graphs are here
-				} else if(data.type == 'nodesync') {
-					applyNodeSync(data);
-				} else if(data.type == 'graphcreate') {
-					applyGraphCreate(data.uuid);
-				} else if(data.type == 'graphdelete') {
-					applyGraphDelete(data.uuid);
-				} else if(data.type == 'nodedef') {
-					applyNodeDef(data.def);
-				} else if(data.type == 'nodedefdelete') {
-					applyNodeDefDelete(data.id);
-				} else if(data.type == 'nodedefs') {
-					applyNodeDefsSnapshot(data.defs);
-				} else if(data.type == 'getnodedefs') {
-					sendNodeDefs(data.sender);
-				} else if(data.type == 'nodecreate') {
-					createFlowNode(data.node, data.graphId);
-				} else if(data.type == 'nodemove') {
-					moveFlowNode(data.id, data.position, data.graphId);
-				} else if(data.type == 'nodedata') {
-					updateFlowNodeData(data.id, data.data, data.graphId);
-				} else if(data.type == 'nodedelete') {
-					deleteFlowNodes(data.ids, data.graphId);
-				} else if(data.type == 'edgecreate') {
-					createFlowEdge(data.edge, data.graphId);
-				} else if(data.type == 'edgedelete') {
-					deleteFlowEdges(data.ids, data.graphId);
-				} else if(data.type == 'nodetrigger') {
-						applyNodeTrigger(data.id, data.t, false, null, data.at ?? null, data.other, true, conn.peer, data.held === 1, data.obj); // 102b-flows: + which object fired. 2.0-int: + a held re-stamp. 2.0-n3b: + who sent it. 134: shared-timestamp pulse (31: + where, for a clap; 36 X6: + the contact's other body)
-					} else if(data.type == 'gettriggers') {
-						// DEVX #18: the trigger LOG for a late joiner. Deliberately NOT behind
-						// share-or-stash like getobjects/getnodes: there is nothing here for a
-						// user to choose about — the log is runtime state, not their authored
-						// work — and the payload prunes to live nodes, so after a stash we
-						// answer with nothing at all.
-						if (sameRoomOrUnknown(conn.peer)) sendTriggers(data.sender);
-					} else if(data.type == 'triggers') {
-						// merged per node (newer stamp wins), and the merge marks the history
-						// epoch so nothing in it can be ACTED on — see triggerSync
-						applyRemoteTriggers(data);
-					} else if(data.type == 'decalstamp') {
-						// 102 M3: a mark the stepping peer stamped — every peer draws the same one
-						void import('$lib/decalStamp.js').then((m) => m.applyRemoteDecalStamp(data));
-					} else if(data.type == 'particleburst') {
-						// PFX-A: shared-timestamp burst — every peer seeds the identical
-						// particle burst from t (no re-broadcast)
-						applyBurst(data.uuid, data.t);
-					} else if(data.type == 'flowcursor') {
-					applyFlowCursor(data);
-				} else if(data.type == 'ping') {
-					applyPing(data, conn.peer); // 85b S2: the sender is the connection
-				} else if(data.type == 'assetfile') {
-					// shared Explorer bytes (97) — dedup by content hash
-					applyAssetFile(data, conn.peer);
-				} else if(data.type == 'assetmissing') {
-					// R22-R8: "I do not have that hash." When every peer has said so the pull is
-					// resolved immediately instead of waiting out a timeout.
-					applyAssetMissing(conn.peer, data);
-				} else if(data.type == 'assetstart') {
-					// R22-R8: a sliced transfer is announced, then its slices arrive. Chunking is
-					// what makes per-file progress and an integrity check possible — peerjs chunks
-					// internally but tells us nothing about it.
-					applyAssetStart(data, conn.peer);
-				} else if(data.type == 'assetchunk') {
-					applyAssetChunk(data);
-				} else if(data.type == 'assetthumb') {
-					// R22: the PICTURE of a hash, not the file — so a shared file a peer has not
-					// downloaded still shows a thumbnail on its card
-					applyAssetThumb(data);
-				} else if(data.type == 'getasset') {
-					// a peer is missing a hash we may hold — answer over our
-					// stable outgoing connection to them.
-					// R22: `thumb` is an ADDITIVE flag asking for the thumbnail INSTEAD of the
-					// bytes; an older peer never sets it and is unaffected.
-					// The current share settings decide per request (sessionVolumes.answerAssetAsk).
-					const from = conn.peer;
-					sessionVolumesNow().then((m) => m.answerAssetAsk(from, data)).catch(() => {});
-				} else if(data.type == 'module') {
-					applyModuleMessage(data);
-				} else if(data.type == 'volidx' || data.type == 'volthumbs' || data.type == 'volget' || data.type == 'volsave' || data.type == 'volsaveack' || data.type == 'volcancel' || data.type == 'volresolve' || data.type == 'volhash') {
-					// 56 C13: the host's files as a read-only Explorer volume — lazy, like the mesh relay
-					const from = conn.peer;
-					sessionVolumesNow().then((m) => m.handleVolumeMessage(from, data)).catch(() => {});
-				} else if(data.type == 'meshgenask' || data.type == 'meshgenstate' || data.type == 'meshgenreq' || data.type == 'meshgenack') {
-					// 55 A6: an agent's generate_mesh relayed to the host's provider — lazy, so a session with no agent never loads it
-					const from = conn.peer;
-					import('$lib/agent/meshRelay.js').then((m) => m.handleMeshRelay(from, data)).catch(() => {});
-				} else if(data.type == 'agentsimreq' || data.type == 'agentsimack') {
-					// 55 (41's physics research): an agent's control_simulation runs on the HOST — a headless
-					// page stepping the world slowed the whole session's physics 4-6x
-					const from = conn.peer;
-					import('$lib/agent/simRelay.js').then((m) => m.handleSimRelay(from, data)).catch(() => {});
-				} else if(data.type == 'agentconfirmreq' || data.type == 'agentconfirmans') {
-					// 85 rule 7: Allow / Deny for a scene-wide look change — lazy, like the two above
-					const from = conn.peer;
-					// 1.92: kept once loaded, so a kept answer goes back in the same task (lazyOnce.js says why)
-					confirmRelay((m) => m.handleConfirmRelay(from, data));
-				} else if(data.type == 'modules') {
-					// 37 R1: `wb` is ADDITIVE — an older peer omits it and keeps getting bare messages
-					if (data.wb === 1) this.wireBatchPeers.add(conn.peer);
-					else this.wireBatchPeers.delete(conn.peer);
-					// 60 Q2: `fc` is ADDITIVE too — they can take a fast channel, so open ours on THIS
-					// conn and say so down it (`fastchan`), so both ends pick the same RTCPeerConnection
-					if (data.fc === 1 && this.openFastChannel(conn)) conn.send({ type: 'fastchan', v: 1 });
-					checkModuleVersions(data.versions, conn.peer); // 55 T6: + who, for tpAgent.missingModules
-					checkPeerAppVersion(data.appVersion);
-					notePeerFacts(conn.peer, { appVersion: data.appVersion, device: data.dev }); // 55 A9: the profile card
-				} else if(data.type == 'relink') {
-					this.adoptRelink(conn);
-				} else if(data.type == 'linkaway') {
-					// fix-agenttest 4: their page went hidden / came back (see peerDrop.AWAY_GRACE_MS)
-					if (data.hidden === true) this.awayPeers.set(conn.peer, Date.now());
-					else this.awayPeers.delete(conn.peer);
-				} else if(data.type == 'fastchan') {
-					// 60 Q2: the other end opened its fast channel on this conn's RTCPeerConnection
-					this.openFastChannel(conn);
-				} else if(data.type == 'getmodulestate') {
-					sendModuleStates(data.sender);
-					sendCameraPreviewState(); // 16-P5: ride the same late-joiner request
-					sendLookState(); // P2: ...and how we are looking at the scene (view mode, look switches)
-					sendPlayModeState(); // 21-F3: ...and so does play-mode presence
-					sendMySceneState(); // P2b: ...and where we are standing
-					sendPeerVarsState(); // 21-G4: ...and our own per-player row, if we hold one
-					sendColocationState(); // CO5: ...and our physical room, if we are in one
-				} else if(data.type == 'peervars') {
-					// 21-G4: ONE peer's OWN numbers, whole-map latest-wins. Owner-only writer,
-					// so this applier can never be the thing that clobbers somebody's score.
-					applyRemotePeerVars(data);
-				} else if(data.type == 'colocated') {
-					// CO5: presence only — "X is in physical room K". ADDITIVE: sent only on a
-					// CHANGE and only when there IS a room, so an absent peer (or one on an
-					// older build that never sends it) reads as not colocated, which is what it
-					// is. Applying it hides nothing by itself — the renderers and the voice
-					// chain compare K against OUR OWN key, so a remote peer holding two
-					// colocated rows still sees and hears both of them.
-					applyRemoteColocation(data);
-				} else if(data.type == 'playmode') {
-					// 21-F3: presence only — "X is in play mode". ADDITIVE: the message goes out
-					// only while PLAYING, so an absent peer (or one on an older build that never
-					// sends it) reads as an editor, which is what it is.
-					applyRemotePlayMode(data);
-				} else if(data.type == 'atscene') {
-					// P2b: which scene a peer is in. Latest-wins per SENDER, and only that
-					// sender ever writes its own row, so the map cannot race.
-					applyRemotePeerScene(data);
-				} else if(data.type == 'sceneadopt') {
-					// R22 round 34: a peer SAVED the unnamed world we are all standing in, so
-					// the world has a name now and everybody in it takes it. ROOM_SCOPED, so
-					// both gates above have already had their say (elsewhere, and queued
-					// behind our own open ask); the applier adds the unnamed-only rule and
-					// repeats the room test for an older sender that does not gate on send.
-					//
-					// DYNAMIC, and the only dynamic import in this dispatcher: levels.js pulls
-					// the whole sessions/explorer subtree in behind it and nothing here has
-					// ever had a static edge into it. The module is already resolved in
-					// practice (App.svelte's debug hook imports it at boot), and a message
-					// that arrives before it is not one anybody is waiting on.
-					import('$lib/levels').then((m) => m.applyRemoteSceneAdopt(data)).catch(() => {});
-				} else if(data.type == 'modulestate') {
-					applyModuleStates(data.states);
-				} else if(data.type == 'campreview') {
-					// 16-P5: presence only — "X is previewing camera Y" (peers may join it)
-					applyRemoteCameraPreview(data);
-				} else if(data.type == 'filmpose') {
-					// 68 V7: presence only — a phone filming through a camera (posed locally, never saved)
-					applyRemoteFilmPose(data);
-				} else if(data.type == 'lookstate') {
-					// P2: presence only — how X is LOOKING at the scene, so a watcher renders
-					// X's chain rather than its own. ADDITIVE: an older build never sends it.
-					applyRemoteLookState(data);
-				} else if(data.type == 'annotation') {
-					applyAnnotation(data);
-				} else if(data.type == 'annotations') {
-					applyAnnotationsSnapshot(data.annotations);
-				} else if(data.type == 'getannotations') {
-					if (sameRoomOrUnknown(conn.peer)) sendAnnotations(data.sender);
-				} else if(data.type == 'verts') {
-					applyVerts(data.uuid, data.indices, data.position);
-				} else if(data.type == 'meshgeo') {
-					// 64-extrude: a solid's mesh sent for builds WITHOUT vector shapes; we rebuild it from the record
-					// (108 M3: `loftFallback` is the same for sweeps and lofts, sent to builds without the `lf` cap)
-					if (!data.vectorFallback && !data.loftFallback) {
-						// 108 M3: a build without lofts edited a loft's MESH. Its own copy cannot rebuild from the record,
-						// so the record goes here too, on purpose: the object is a plain mesh for everyone from now on
-						const target = /** @type {any} */ (get(objectsGroup)?.getObjectByProperty('uuid', data.uuid));
-						if (isLoftObject(target) && !this.peerCaps.get(conn.peer)?.lf) {
-							delete target.userData.geometryParams;
-							showToast(`${nameOf(conn.peer)} edited "${target.name || 'Loft'}" in an older version of the app: it is a plain mesh now (its sweep or loft settings are gone)`);
-						}
-						applyMeshGeo(data.uuid, data.positions, data.groups, data.uvs, data.faceCounts, data.faceTris, data.colors, partsFromWire(data.partNames, data.partBits) ?? undefined);
-					}
-				} else if(data.type == 'uvpaint' || data.type == 'uvpaintend') {
-					// boot-diet-191: a remote's UV-paint stroke loads the UV editor on its first message (as meshpaint
-					// below: one import() promise, so the stroke's messages apply in the order they came)
-					const kind = data.type;
-					// a failed load is a wire error (claude:9 on #822): a peer whose strokes never land shows in diagnostics
-					import('$lib/uvEditor').then((m) => (kind == 'uvpaint' ? m.applyUvPaint(data) : m.applyUvPaintEnd(data))).catch((e) => noteWireError(conn.peer, 'lazy:' + kind, e));
-				} else if(data.type == 'meshpaint' || data.type == 'meshpaintend') {
-					// 102 M6: a live mesh-paint stroke (a lazy chunk; import() keeps the messages in order once loaded)
-					const kind = data.type;
-					import('$lib/meshPaint').then((m) => (kind == 'meshpaint' ? m.applyMeshPaint(data) : m.applyMeshPaintEnd(data))).catch(() => {});
-				} else if(data.type == 'splineedit') {
-					// 57.3: only the RECORD travels — the receiver rebuilds the tube
-					applySplineEdit(data.uuid, data.spline);
-				} else if(data.type == 'perflive') {
-					// 34 PF (profiler-xr): a peer's live perf stream, or a request to stream ours.
-					// LOCAL presence-like data: never re-broadcast, never saved, never undone.
-					routePerfLive(conn.peer, data);
-				} else if(data.type == 'agentlog') {
-					applyAgentLog(conn.peer, data); // 55 A8: one agent tool call (or the handshake's recent N)
-				} else if(data.type == 'agentundo') {
-					applyAgentUndo(conn.peer, data); // 55 A8: an editor's per-line Undo, to the agent that holds it
-				} else if(data.type == 'agentview') {
-					applyAgentView(conn.peer, data); // 55 A7: where the agent's last screenshot looked
-				} else if(data.type == 'agentchat') {
-					// 56: ONE branch for both halves — the window's reducer (56-chat: a request / streamed reply / Stop /
-					// status, or the backlog) and, on an AGENT page, its inbox that holds the message for the bridge (56-bridge)
-					applyAgentChatMessage(conn.peer, data);
-					const from = conn.peer;
-					if (isAgentSession()) import('$lib/agent/agentInbox.js').then((m) => m.receiveAgentChat(from, data)).catch(() => {});
-				} else if(data.type == 'vrhands') {
-					peerHands.update((map) => ({
-						...map,
-						[data.peerId]: { left: data.left, right: data.right, active: data.active !== false, ts: Date.now() }
-					}));
-				} else {
-					// 27-A (audit M11): THE RAW-STRING BRANCH IS GONE. It routed a peer's
-					// string straight into sceneCommand, where '/clear all' wipes the scene
-					// AND re-broadcasts it — a receiver re-broadcasting is golden rule 1
-					// inverted. Nothing sends raw strings (sendMessage runs slash commands
-					// locally), so an unreachable branch was standing armed. What is here now
-					// is the counter that says a peer sent something this build cannot apply,
-					// which is how version skew becomes visible instead of silent.
-					noteWireError(conn.peer, 'unknown:' + data.type);
-				}
-			};
-
-			// 101: everything past the head — the shape table, the stale-pose filter, the dispatch. A
-			// message held by the protocol gate (`protoGate`) re-enters HERE once its link is agreed.
-			const proceed = (/** @type {any} */ data, /** @type {'fast' | 'reliable'} */ via) => {
-				// 26-A (roadmap 26 section 3, audit H7): WHICH STREAM IS CHATTY. Counted per
-				// type here and in `broadcast`; local only, never replicated, and the byte
-				// figure is a 1-in-16 sample so the measurement cannot become the cost.
-				noteWire('in', data);
-				// …then the shape its own type implies, so an applier cannot throw halfway
-				// through applying half a message. A type absent from the table is ALLOWED,
-				// which is what keeps a newer peer's messages working.
-				if (!validateWireMessage(data)) {
-					noteWireError(conn.peer, 'invalid:' + data.type);
-					return;
-				}
-				// 60 Q2: a pose older than the newest one applied from this sender is stale — an
-				// unordered datagram overtaken by the next one, or a streamed move that lost the race
-				// to the committed (reliable, newer) move that ended the drag
-				if (!this.staleFilter.accept(conn.peer, data)) return;
-				tapPose(conn.peer, data, via);
-				this.appliedFrom.set(conn.peer, (this.appliedFrom.get(conn.peer) ?? 0) + 1); // 101: what reached dispatch
+				iceDropTimer = setTimeout(() => {
+					iceDropTimer = null;
+					if (conn.peerConnection?.iceConnectionState === 'disconnected') closeSilent('ice-disconnected');
+				}, ICE_DROP_GRACE_MS);
+			} else if (iceDropTimer) {
+				clearTimeout(iceDropTimer);
+				iceDropTimer = null;
+			}
+		});
+		const watchSilence = () => {
+			if (silenceTimer) return;
+			/** @type {any} */
+			let seen = null;
+			silenceTimer = setInterval(async () => {
+				const pc = conn.peerConnection;
+				if (!conn.open || !pc || typeof pc.getStats !== 'function') return;
 				try {
-					dispatch(data);
-				} catch (error) {
-					// One bad message must not take this connection's handler down with it.
-					noteWireError(conn.peer, data.type, error);
-				}
-			};
-
-			// 60 Q2: ONE receive path for both channels — the reliable conn and the fast channel
-			// opened on its RTCPeerConnection (`openFastChannel` reads it off the conn)
-			const receive = (/** @type {any} */ data, /** @type {'fast' | 'reliable'} */ via = 'reliable', /** @type {number} */ bytes = 0) => {
-				// 101 F4: the bytes count first (the fast channel's own text length; the reliable channel
-				// is metered off its data channel), whatever the message turns out to be.
-				if (bytes) this.inboundBudget.noteBytes(conn.peer, bytes);
-				// 27-A (audit H1): SHAPE FIRST, before any gate reads `data.type`. A null, a
-				// string or a number used to fall through the whole chain to
-				// `data.startsWith(...)` and throw out of the handler, where peerjs swallowed
-				// it and nothing counted it. canApply stays the first POLICY gate; this is
-				// only "is this a message at all".
-				if (!data || typeof data !== 'object') {
-					noteWireError(conn.peer, 'shape', typeof data);
-					return;
-				}
-				// plain data all the way down (wireShape.js), before anything reads a field of it
-				if (!isPlainMessage(data)) {
-					noteWireError(conn.peer, 'shape', 'plain');
-					return;
-				}
-				// 101 F4: the per-person budget — every message from here on counts against its sender's
-				// per-second budget; over it, the message is dropped and counted (and the person told
-				// once), and the link stays up
-				if (!this.inboundBudget.admit(conn.peer, data)) return;
-				// every gate below compares `type` as a string, and a Set lookup and `==` disagree on anything else
-				if (typeof data.type !== 'string') {
-					noteWireError(conn.peer, 'shape', 'type');
-					return;
-				}
-				// a link whose far side failed to prove itself is closing: nothing more from it counts
-				if (conn.__rjRefused) return;
-				// a returning link proves itself first: the exchange is read here, and while it runs
-				// everything else from that peer waits (in order) for the answer, or is dropped with it
-				if (this.rj.gate(conn, data, () => {
-					if (conn.open === false) return;
-					if (this.protoGate(conn, data, via, proceed)) proceed(data, via);
-				})) return;
-				// 101 F1: the protocol gate — nothing from a link on another protocol reaches anything below
-				if (!this.protoGate(conn, data, via, proceed)) return;
-				proceed(data, via);
-			};
-			conn.__tpReceive = receive;
-			conn.on('data', (/** @type {any} */ data) => receive(data));
-		}
+					const verdict = linkSilence(seen, consentCounters(await pc.getStats()), Date.now());
+					seen = verdict.state;
+					if (verdict.silent) closeSilent('consent-unanswered');
+				} catch (e) { /* stats unavailable: the ICE watch still stands */ }
+			}, LINK_POLL_MS);
+		};
+		if (conn.open) watchSilence();
+		conn.on('open', watchSilence);
+		// 101 F4: the wire bytes of the reliable channel, every chunk, for the per-peer bytes budget.
+		// A listener BESIDE peerjs's own (it decodes; this only counts). peerjs also wires any LATER
+		// in-band channel the far side opens on the same connection into this conn's `data`, so every
+		// channel announced on the RTCPeerConnection is metered too (the fast channel is negotiated:
+		// it never fires `datachannel` and is metered by its own receive).
+		/** @type {WeakSet<any>} */
+		const metered = new WeakSet();
+		const meterChannel = (/** @type {any} */ dc) => {
+			if (!dc || metered.has(dc) || typeof dc.addEventListener !== 'function') return;
+			metered.add(dc);
+			dc.addEventListener('message', (/** @type {MessageEvent} */ e) => {
+				const d = /** @type {any} */ (e.data);
+				this.inboundBudget.noteBytes(conn.peer, typeof d === 'string' ? d.length : (d?.byteLength ?? d?.size ?? 0));
+			});
+		};
+		const meterBytes = () => {
+			meterChannel(conn.dataChannel);
+			const pc = conn.peerConnection;
+			if (pc && !conn.__tpMetered && typeof pc.addEventListener === 'function') {
+				conn.__tpMetered = true;
+				pc.addEventListener('datachannel', (/** @type {RTCDataChannelEvent} */ e) => meterChannel(e.channel));
+			}
+		};
+		// now (an outgoing conn already has its channel and RTCPeerConnection) and again on open
+		meterBytes();
+		conn.on('open', meterBytes);
+		conn.on('open', () => void loadGltfWriter()); // diet-2110: models are sent through it, soon after a link opens
+		conn.on('close', () => {
+			if (iceDropTimer) clearTimeout(iceDropTimer);
+			if (silenceTimer) clearInterval(silenceTimer);
+			silenceTimer = null;
+		});
+		// NET-14: the inbound chain (budget, shape, proof, protocol gate, dispatch and its gates) is wire/receive.js
+		const receive = createReceiver(this, conn);
+		conn.__tpReceive = receive;
+		conn.on('data', (/** @type {any} */ data) => receive(data));
 	}
 
-	/**
-	 * A1: WHERE WE ARE, and in the handshake it goes out AHEAD of everything else. Until
-	 * A1 the only thing that taught a joiner the host's scene name was the `atscene`
-	 * riding the `getmodulestate` reply — which lands AFTER the handshake has already
-	 * decided what to do with the objects, so every scene-aware read during the one
-	 * moment that matters saw no evidence at all. PeerJS conns are ordered and reliable,
-	 * so sending it first means the receiver's row for us is fresh before ANY handshake
-	 * decision is taken on the far side.
-	 *
-	 * Both-unnamed stays byte-identical: an empty scene gates nothing (the
-	 * only-on-evidence rule), and `sendMySceneState` still answers getmodulestate — that
-	 * is the path for a peer on an older build, and the unconditional-reply contract that
-	 * module documents.
-	 * @param {any} conn
-	 */
+	// NET-14: the handshake lives in wire/handshake.js; these keep the names callers and suites use
+	/** @param {any} conn */
 	sendMyScene(conn) {
-		// R22 round 35: `mySceneWire` is the ONE builder of this row — while we are editing a
-		// scene privately it answers `{scene:'', hash:'', private:true}`, so the very first
-		// message of a handshake is where the name stops. Reading `myScene()` here (which is
-		// the SCREEN's answer, name and all) would leak it to every peer that ever connects.
-		conn.send({ type: 'atscene', peerId: this.peer.id, ...mySceneWire(), at: sessionNow() });
+		handshake.sendMyScene(this, conn);
 	}
 
-	/**
-	 * A2: THE FULL-STATE BURST, factored out of `sendHandshake` so that ARRIVING in a
-	 * room can ask for exactly what opening a connection asks for. It has to be the same
-	 * burst, not a subset: the room gate withholds every ROOM_SCOPED family while a peer
-	 * is away, so a traveller owes itself all of them on arrival, and a hand-picked list
-	 * would silently rot the day a domain is added (the `scenePostState` lesson - a field
-	 * that hand-lists what it sends drops the next field somebody adds).
-	 *
-	 * ORDER IS PRESERVED VERBATIM from the handshake, and one line of it is load-bearing:
-	 * `gettriggers` AHEAD of `getnodes` (DEVX #18), so a node lands in a COMPLETE trigger
-	 * history rather than history landing on a node that has already been ticking. Core
-	 * does not need it - the epoch and the merge are order-independent - but a CONSUMER
-	 * with a first-sight rule of its own (the collectible module seeds each node's stamp
-	 * without counting) is racy in the other order and correct in this one.
-	 *
-	 * `atscene` LEADS, for the same reason it leads the handshake: the peer we are asking
-	 * has to know we are in its room before it decides whether to answer - its reply side
-	 * is gated by `sameRoomOrUnknown`, so an unrefreshed row would have it withhold the
-	 * very state we just travelled to get.
-	 *
-	 * THERE IS NO `getgame` HERE, and it was tried. The handshake covers the game by a
-	 * PUSH, so a pull looked like the obvious completion of the burst - and it is
-	 * MEASURABLY INERT for the only caller there is. `travelToLevel` re-asserts the
-	 * traveller's CARRIED game state through `gameStateRestore`, which stamps
-	 * `Date.now()` on purpose (21-F4 fork 3, campaign semantics: your progress comes
-	 * with you), so the arriving state is always the newest and the room's reply always
-	 * loses latest-wins. Measured: the traveller read `{state:'menu'}` beside a room
-	 * sitting at `'playing'`, and that is fork 3 working, not a gap. The room's game
-	 * converges the ordinary way - the NEXT transition broadcasts, and the traveller is
-	 * in the room to receive it (scene-isolation section 5 asserts both halves).
-	 * ARRIVING is the one field this burst adds to the handshake's. Without it the
-	 * re-sync pops a share-or-stash prompt on everybody already in the room: a traveller
-	 * asks for objects while HOLDING objects (the scene file it just loaded), which is
-	 * the exact shape `deferUntilShareChoice` reads as two worlds merging. It is not one
-	 * - what the traveller holds is that room's OWN scene - so the flag says so and the
-	 * receiver answers instead of asking. Additive: absent means false, so the handshake
-	 * is byte-identical and an older peer simply asks the question it always asked.
-	 * @param {any} conn @param {{arriving?: boolean}} [opts]
-	 */
+	/** @param {any} conn @param {{arriving?: boolean, known?: boolean}} [opts] */
 	requestFullState(conn, opts = {}) {
-		this.sendMyScene(conn)
-		conn.send({type: 'getobjects', sender: this.peer.id, count: localSceneCount(), ...(opts.arriving ? { arriving: true } : {})})
-		noteSnapshotAsked(conn.peer)
-		conn.send({type: 'gettriggers', sender: this.peer.id})
-		conn.send({type: 'getnodes', sender: this.peer.id})
-		noteNodesAsked(conn.peer) // a reply never reverts a data write we make after this ask
-		noteNodeSyncHandshake(conn.peer) // 54i row g: a deferred ask re-arms the nodesync join window
-		conn.send({type: 'getannotations', sender: this.peer.id})
-		conn.send({type: 'getjoints', sender: this.peer.id})
-		conn.send({type: 'getanim', sender: this.peer.id})
-		conn.send({type: 'getscenepost', sender: this.peer.id})
-		conn.send({type: 'getscenebake', sender: this.peer.id}) // 98 P1
-		// CO1: a REQUEST rather than a push, because a scene that never colocated must
-		// send nothing at all — `sendRoomAnchor` returns early on a null anchor, so the
-		// handshake of a non-colocated session is byte-identical to what it always was.
-		conn.send({type: 'getroomanchor', sender: this.peer.id})
-		conn.send({type: 'getshadergraphs', sender: this.peer.id})
-		conn.send({type: 'gethuds', sender: this.peer.id})
-		conn.send({type: 'gethudvalues', sender: this.peer.id})
-		conn.send({type: 'getseqs', sender: this.peer.id}) // 48 S2
-		conn.send({type: 'gettpchats', sender: this.peer.id}) // 56 C10
-		conn.send({type: 'getunderlays', sender: this.peer.id}) // 60 Q5
+		handshake.requestFullState(this, conn, opts);
 	}
 
-	// Send the initial handshake (locks, known hosts, whitelist, object/node sync requests).
-	// Must only be called once the connection is open — messages sent earlier are dropped by peerjs.
 	/** @param {any} conn @param {string} peerId @param {boolean} getobjects @param {string} id
 	 * @param {{heal?: boolean}} [opts] heal: this conn REPLACES one that dropped (the reconnect window) */
 	sendHandshake(conn, peerId, getobjects, id, opts = {}) {
-		// 80a K6: a healed link keeps what both sides hold; this handshake's `locked` re-sends ours, and claims
-		// made while it was down are compared by their real stamps for a short while (lockControl.healLinkLocks)
-		if (opts.heal) healLinkLocks(peerId);
-		noteNodeSyncHandshake(peerId) // 54i row g: the nodesync join window runs from the link, not a later first nodesync
-		// 25-F: an approval dial-back SAYS it is one, ahead of everything else (the roadmap's
-		// "first message"). The metadata already carried it; this is the same answer for a
-		// peer that reads messages rather than metadata, and it is idempotent on a joiner
-		// that has already moved on.
-		if (this.approvedDialBacks.delete(peerId)) conn.send({ type: 'joinresult', result: 'approved' });
-		// THE HOST GREETS AN ADMITTED GUEST WITH A SECRET OF ITS OWN, over this link and no other: what it
-		// proves itself with if it (or we) reload. A fresh one after every relink (it was taken by the dial).
-		if (!get(sessionHost) && !this.hostAway && myKind() !== 'agent' && this.peerCaps.get(peerId)?.rj && !this.rj.hasIssued(peerId)
-			&& /** @type {any[]} */ (get(userdata)).some((/** @type {any} */ u) => u[0] === peerId)) {
-			this.rj.issue(peerId, conn, this.invitedRoles.get(peerId));
-		}
-		// 60-int: a HEAL says so before anything that is answered. Our end of the old link is
-		// closed (F-3's silence close, or a drop), but theirs may still read `open` — a close
-		// never crosses a dead link — and they would keep sending, and answering this very
-		// handshake, into it (net-drop on the deployed preview: one direction's edits lost)
-		if (opts.heal || this.reconnecting.has(peerId)) conn.send({ type: 'relink' });
-		// a conn opened to them — whatever goodbye they once sent is history
-		this.gracefulLeft.delete(peerId);
-		// fix-agenttest 5: only the peers we are LINKED to now (peerDrop.meshHosts) — a closed conn
-		// waiting out its reconnect window is still a key here, and a joiner told about it
-		// dialled a departed peer (peer-unavailable)
-		let hosts = meshHosts(id, peerId, this.connections, this.reconnecting);
-		console.log("sending to " + peerId + "  remote " + hosts)
-		// 80a K3 (L5): every object we hold, each with its stamp, not just the primary selection
-		let locks = [...locked, ...myLockRows()];
-		// A1: WHERE WE ARE, ahead of everything else — the reasoning lives on
-		// `sendMyScene`, which A2 shares with the arrival re-sync for the same reason.
-		this.sendMyScene(conn);
-		// 25-E: the clock round trip goes out SECOND — ahead of every full-state request —
-		// so on an ordered conn the host's first pong lands before its content does, and a
-		// grossly wrong joiner clock is corrected before the history it would mis-stamp
-		// arrives (flowRuntime shifts its cutoffs for whatever still lands first).
-		startClockSync(peerId);
-		// R22 round 35: `locked` is ROOM_SCOPED and this is a DIRECT send, so the broadcast
-		// gate never sees it — a private peer would hand a stranger the uuids it is holding in
-		// a scene that stranger cannot see. Our own table is stale while private anyway (every
-		// incoming lock is dropped by the room gate), so forwarding it would be wrong twice.
-		// `hostsPrivate` is read once here and reused by the content hold further down.
-		const hostsPrivate = amPrivate();
-		if (!hostsPrivate) conn.send({type: 'locked', lockeditems: locks})
-		// 80a K15: the host tells a joiner the room's lock mode (nothing while it was never changed)
-		const lockModeMsg = get(sessionHost) === null ? lockModeMessage() : null;
-		if (lockModeMsg) conn.send(lockModeMsg)
-		conn.send({type: 'hosts', hosts: hosts})
-		conn.send({type: 'userdata', userdata: shareableRosterRows(users.filter((/** @type {any} */ u) => !isHeldOut(u[0])), get(waitingForApproval))})
-		// 80a R1
-		this.announceJoinedHost(get(sessionHost), conn);
-		// 55 A8: the newest agent log lines, so a late joiner's AI window shows what was built
-		sendAgentLogTo(conn);
-		sendAgentChatBacklogTo(conn); // 56 C1: the agent chats so far
-		// 56 C13: a HOST hands every guest its session volume (rows + thumbnails, no bytes)
-		if (!get(sessionHost)) sessionVolumesNow().then((m) => m.volumePeerOpened(peerId, conn)).catch(() => {});
-		// 55 A9: a moderator hands its block list on, so a blocked re-dial is refused by
-		// whichever peer it reaches — including one that joined after the block
-		for (const k of blockReplay()) conn.send(k);
-		// V3: app version rides the modules handshake — old peers ignore the extras,
-		// old senders omit them (checkPeerAppVersion is silent on absence)
-		// 101 F1: `proto` + `caps` are additive too (the same two the dial metadata carries)
-		conn.send({type: 'modules', versions: moduleVersions(), appVersion: APP_VERSION, sha: COMMIT_SHA, wb: 1, dev: myDevice(get(isVRMode)), ...(fastChannelEnabled() ? { fc: 1 } : {}), proto: WIRE_PROTO, caps: myCaps({ fc: fastChannelEnabled() })}) // 55 A9: `dev` is additive
-		// 37 R15: the chat so far. Chat is MESH-WIDE (not a room's content), so this goes out
-		// whatever the connect decision / privacy hold below decides about the scene.
-		conn.send({type: 'getchat', sender: this.peer.id})
-		// R22 round 33 — NOTHING MOVES UNTIL THE DECISION, INCLUDING WHAT WE ASK FOR.
-		//
-		// When this handshake is the one that will put the connect decision on screen (we
-		// joined THEM, our scene has never been saved, and we are holding work), the CONTENT
-		// half of it waits. Two different leaks, one condition:
-		//
-		//   · the scene SINGLETONS describe a world that is about to be saved-and-left or
-		//     dismissed, and they are latest-wins — a joiner's fresher `changedAt` would
-		//     CLOBBER the host's sky, gravity and game with the look of a world nobody in
-		//     the room ever agreed to receive. Identity is not content, so `handmodel` and
-		//     the preset library still go.
-		//   · `requestFullState` (and `getnodedefs`) is an INVITATION for a world to arrive.
-		//     The share-or-stash gate can drop what a peer sends unasked, but the honest
-		//     thing is not to ask until there is a decision behind the asking.
-		//
-		// The request is DEFERRED, never cancelled: whatever ends the decision issues it
-		// (`askDeferredState` in sessions.js), by which time we hold a saved-and-cleared
-		// scene or nothing at all — so the request goes out with count 0 and the host's own
-		// row-1/row-5 fast path answers it without a question of its own.
-		//
-		// THE DEGENERATE EDGE, and it is safe: a host that never sends `getobjects` opens no
-		// gate here, so no decision is ever put and nothing is exchanged in either direction.
-		// Only a build that would not have asked us anything can reach it.
-		//
-		// R22 ROUND 35 — AND THE SAME WITHHOLDING FOR A PRIVATE SCENE, for a different
-		// reason. These singletons are ROOM_SCOPED types sent straight down the conn, so
-		// `broadcast`'s gate never sees them: a peer connecting while we edit privately would
-		// receive our private scene's sky, gravity, music, look and game state. The request
-		// half goes with it — asking for a world every gate will make us drop is bytes for
-		// nothing. It is NOT `noteHandshakeDeferred`, which promises a request at the end of a
-		// DECISION: there is no decision here, and the ask comes back the moment we share or
-		// rejoin (both end in a full-state re-sync of their own).
-		const secret = hostsPrivate;
-		// test-health-1: the connect decision is a FIRST-CONTACT question; a healed conn is the same
-		// session coming back, so it never holds (it deferred our state for a decision nobody asked:
-		// net-drop HARD healed, open both ways, and no edit crossed)
-		// …and neither does a link that came back through the reconnect check: what both sides hold is this session's scene
-		const holdContent = secret || (getobjects && !opts.heal && !this.cameBack.has(peerId) && connectDecisionApplies(get(sessionHost) === peerId, myScene()?.scene ?? ''));
-		if (holdContent && !secret) noteHandshakeDeferred(peerId);
-		if (!holdContent) {
-			conn.send(environmentState())
-			conn.send(musicState())
-			if (soundEditsState().changedAt) conn.send(soundEditsState()) // 102b-sound
-			conn.send(scenePhysicsState())
-			// 23-A2/A4: the musical transport and the patch are scene singletons like the
-			// three above, so they are withheld by the same condition — a joiner's fresher
-			// `changedAt` would otherwise clobber the host's tempo and routing
-			conn.send(transportState())
-			conn.send(patchState())
-			// L-C: one per post DOCUMENT — the scene look and any camera looks
-			for (const state of scenePostStates()) conn.send(state)
-			// 98 P1: the bake, only once this scene has ever had one (an unbaked scene says nothing)
-			if (sceneBakeState().changedAt) conn.send(sceneBakeState())
-		}
-		conn.send(handModelState())
-		conn.send(envPresetsState())
-		conn.send(materialPresetsState())
-		// test-health-1: a HEALED conn re-syncs as `arriving` — what each side holds is the same room's
-		// scene, so it is not two worlds merging: without the flag the far side asked share-or-stash
-		// and its gate DROPPED everything we sent (net-reconnect / net-drop: open both ways, edits lost)
-		if (getobjects && !holdContent) this.requestFullState(conn, opts.heal ? { arriving: true } : {})
-		// singleton PUSH, like environmentState/scenePhysicsState above
-		if (!holdContent) conn.send(gameStatePayload())
-		// 34 R2: the kit document, the same singleton push (its events are NOT sent: history fires nothing)
-		if (!holdContent) conn.send(kitPayload())
-		// 34 R2 (kit-entities): the entity set, from every peer that holds one (kit.snapshots)
-		if (!holdContent) for (const msg of kitEntityPayloads()) conn.send(msg)
-		// 34 R3 (D1): every behaviour document this peer holds (a joiner takes the newer)
-		if (!holdContent) for (const msg of behaviourPayloads()) conn.send(msg)
-		// 24-A A2: WHETHER A SIM IS RUNNING HERE, for a late joiner. `simulate` went out at
-		// start/stop only, so a peer joining mid-run kept `remoteSimulating` null and neither
-		// the knock probes nor play-mode grab armed until the sim restarted (A1's finding;
-		// football's late joiner mid-match is the case). The start message's own shape, so
-		// an older joiner applies it exactly as it applies the live one, and held with the
-		// singletons — a running sim is content about THIS room.
-		// mac-play-sim-successor: a run we kept stepping alone while offline gives way BEFORE it could be pushed here
-		// (the room kept its game running meanwhile; the push from their side makes us adopt it)
-		yieldOrphanedRun({ downMs: opts?.heal ? Date.now() - (this.windowOpenedAt.get(peerId) ?? Date.now()) : 0 })
-		if (!holdContent && get(simulating))
-			conn.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: this.peer.id })
-		// module state is the one PER-PEER payload in the get* family (each peer
-		// answers with its OWN states — e.g. campreview presence), so it can't be
-		// deduped down to the host like the shared-scene requests above (B5)
-		conn.send({type: 'getmodulestate', sender: this.peer.id})
-		// 21-G2: the project manifest (scene histories + asset list) for late joiners
-		conn.send({type: 'getproject', sender: this.peer.id})
-		if (getobjects && !holdContent) conn.send({type: 'getnodedefs', sender: this.peer.id})
-		// join them into the voice mesh if our mic is live
-		voicePeerConnected(peerId);
-		// scatter-sync: what we said while this approved joiner's conn was still opening, in
-		// order, re-gated NOW (their room row may have arrived since). After the handshake, so
-		// the joiner already knows where we stand; the full-state reply after it is add-only.
-		for (const payload of this.dialBackQueue.take(peerId)) {
-			if (!conn.open) break;
-			if (this.withholdFrom(peerId, payload)) continue;
-			this.sendTo(peerId, conn, payload);
-		}
+		handshake.sendHandshake(this, conn, peerId, getobjects, id, opts);
 	}
 
 	/**
@@ -2685,9 +1143,8 @@ export class PeerConnection {
 	 * 101 F1: THE PROTOCOL GATE at the receive pipeline head. Returns true when the message may go on.
 	 * A link is AGREED once (its dial metadata, else this peer's dial on another conn, else the first
 	 * `modules` on it) and latched; a `modules` that contradicts the agreement refuses the link.
-	 * While a link is unknown a protocol-1 build lets messages through — absent IS protocol 1, so that
-	 * is today's behaviour byte for byte — and a newer build HOLDS them, in order, until `modules`
-	 * says: then they all go on, or none do. A `refuse` message is read here and never dispatched.
+	 * While a link is unknown its messages are HELD, in order, until `modules` says: then they all go
+	 * on, or none do. A `refuse` message is read here and never dispatched.
 	 * @param {any} conn @param {any} data @param {'fast' | 'reliable'} via
 	 * @param {(data: any, via: 'fast' | 'reliable') => void} proceed @returns {boolean}
 	 */
@@ -2705,7 +1162,7 @@ export class PeerConnection {
 				this.refuseProto(conn.peer, said, conn);
 				return false;
 			}
-			this.peerCaps.set(conn.peer, capsOf(data.caps));
+			setPeerFeatures(conn.peer, data.features);
 			return true;
 		}
 		if (conn.__protoRefused) {
@@ -2714,7 +1171,6 @@ export class PeerConnection {
 		}
 		let theirs = data.type === 'modules' ? protoOf(data.proto) : this.peerProto.get(conn.peer);
 		if (theirs === undefined) {
-			if (WIRE_PROTO === PROTO_ABSENT) return true;
 			const held = (conn.__protoHeld ??= []);
 			const room = HELD_BYTES - (conn.__protoHeldBytes ?? 0);
 			const size = room > 0 ? approxSize(data, room) : Infinity;
@@ -2731,7 +1187,7 @@ export class PeerConnection {
 		conn.__proto = theirs;
 		conn.__protoOk = true;
 		this.peerProto.set(conn.peer, theirs);
-		if (data.type === 'modules') this.peerCaps.set(conn.peer, capsOf(data.caps));
+		if (data.type === 'modules') setPeerFeatures(conn.peer, data.features);
 		const held = conn.__protoHeld;
 		conn.__protoHeld = null;
 		conn.__protoHeldBytes = 0;
@@ -2763,7 +1219,7 @@ export class PeerConnection {
 			if (opts.dial) this.sendJoinResult(peerId, 'denied', { refuse: { reason: 'proto', need: WIRE_PROTO } }, opts.unasked ? 'stranger' : 'auto');
 			for (const c of links) {
 				if (!c.open) continue;
-				try { c.send(refuseMessage()); } catch { /* already going */ }
+				try { sendToPeer(c, refuseMessage()); } catch { /* already going */ }
 			}
 		}
 		// a moment for the refusal to leave before the link it rides on closes
@@ -2812,13 +1268,14 @@ export class PeerConnection {
 	 */
 	prunePeerProto() {
 		const live = (/** @type {string} */ id) => this.openedPeers.has(id) || !!this.connections[id] || this.inboundDials.has(id);
-		for (const map of [this.peerProto, this.peerCaps, this.protoRefused]) {
+		for (const map of [this.peerProto, this.protoRefused]) {
 			if (map.size <= PEER_PROTO_KEEP) continue;
 			for (const id of [...map.keys()]) {
 				if (map.size <= PEER_PROTO_KEEP) break;
 				if (!live(id)) map.delete(id);
 			}
 		}
+		prunePeerFeatures(PEER_PROTO_KEEP, live);
 	}
 
 	/**
@@ -3070,7 +1527,7 @@ export class PeerConnection {
 			this.finalizeDisconnect(peerId, false);
 			return;
 		}
-		log('warn', 'net', 'connection dropped without a goodbye — trying to get them back', { peer: peerId });
+		log('warn', 'net', 'connection dropped without a goodbye, trying to get them back', { peer: peerId });
 		this.windowOpenedAt.set(peerId, Date.now());
 		this.scheduleReconnect(peerId, 1);
 	}
@@ -3236,7 +1693,7 @@ export class PeerConnection {
 			delete this.connections[peerId];
 			try { conn?.close(); } catch (e) { /* never opened */ }
 		}
-		this.broadcast({ type: 'userdata', userdata: shareableRosterRows(get(userdata), get(waitingForApproval)) });
+		this.broadcast({ type: 'userdata', userdata: rosterRowsOut(shareableRosterRows(get(userdata), get(waitingForApproval)), this.peer.id) });
 		showToast(shortPeer(peerId) + ' was removed. They cannot rejoin while this tab stays open.');
 	}
 
@@ -3275,7 +1732,7 @@ export class PeerConnection {
 		const peerId = conn.peer;
 		const stale = this.connections[peerId];
 		if (!stale || stale === conn || !stale.open || !conn.open) return;
-		log('warn', 'net', 'relink: the peer closed our old link — this conn replaces it', { peer: peerId });
+		log('warn', 'net', 'relink: the peer closed our old link, this conn replaces it', { peer: peerId });
 		this.connections[peerId] = conn;
 		conn.on('close', () => this.onConnClose(peerId, conn));
 		this.fastLinks.close(peerId);
@@ -3321,7 +1778,9 @@ export class PeerConnection {
 	// state ignore it. checkLocks releases the peer's object locks.
 	/** @param {string} peerId @param {boolean} relay */
 	finalizeDisconnect(peerId, relay) {
+		this.rj.lapsed(peerId); // a guest gone with no goodbye keeps its way back for the window, not for the session
 		this.approvedBy.delete(peerId);
+		forgetAnswered(peerId);
 		this.reconnecting.delete(peerId);
 		this.unavailableStrikes.delete(peerId);
 		this.silentDrops.delete(peerId);
@@ -3330,7 +1789,7 @@ export class PeerConnection {
 		this.lastLeaveAt = Date.now();
 		this.inboundDials.delete(peerId);
 		this.peerProto.delete(peerId); // 101 F1: a later link says its protocol again
-		this.peerCaps.delete(peerId);
+		dropPeerFeatures(peerId);
 		this.inboundBudget.forget(peerId); // 101 F4
 		const conn = this.connections[peerId];
 		if (conn) {
@@ -3340,7 +1799,11 @@ export class PeerConnection {
 		this.openedPeers.delete(peerId);
 		this.dropFastPeer(peerId); // 60 Q2
 		dropPeerLockState(peerId); // 80a K6: its parked edits and heal pacing
+		busyHooks.gone?.(peerId); // plan 90 A8: its busy markers stay here as failed: the agent left
 		this.cameBack.delete(peerId);
+		this.hostReturned.delete(peerId);
+		this.sawReturn.delete(peerId);
+		this.returnedAt.delete(peerId);
 		handleDisconnected(peerId);
 		clearPeerPreview(peerId); // 16-P5
 		perfLivePeerGone(peerId); // 34 PF
@@ -3351,11 +1814,15 @@ export class PeerConnection {
 		dropPeerScene(peerId); // P2b
 		dropPeerVars(peerId); // 21-G4
 		dropPeerColocation(peerId); // CO5
+		dropPeerLiveCaption(peerId); // 77 C3
 		dropPeerEnvPresets(peerId);
 		dropPeerMaterialPresets(peerId);
 		dropPeerHandModel(peerId);
 		dropAgentView(peerId); // 55 A7
 		agentChatPeerGone(peerId); // 56: an agent that left is away
+		chatRelayPeerGone(peerId);
+		// 67: its panels stay up read-only, "waiting for <agent>" (only loaded once a panel was shown)
+		if (get(agentPanelsLive) > 0) agentPanelsLazy((m) => m.agentPanelPeerGone(peerId));
 		dropPeerFacts(peerId); // 55 A9
 		dropPeerUnderlays(peerId); // 60 Q5
 		sessionVolumesMod?.then((m) => m.dropSessionVolume(peerId)).catch(() => {}); // 56 C13: its volume unmounts
@@ -3372,11 +1839,16 @@ export class PeerConnection {
 	// KEPT (no peer.destroy()) so our invite id stays valid; remote peers self-heal
 	// via their own onConnClose + checkLocks sweep.
 	leaveSession() {
+		clearMeshRevs(); // Q10 part 2: the stamps are the session's
+		clearEditStamps();
+		forgetAnswered(); // and so is who was answered
+		handshake.resetMissedAsks(); // ...and whom we asked about
 		// tell everyone we're leaving ON PURPOSE — otherwise their transient-drop
 		// reconnect redials our still-registered peer id and every attempt lands
 		// here as a fresh approval request
 		this.broadcast({ type: 'disconnected', peerId: this.peer.id });
 		this.lastLeaveAt = Date.now(); // F-3: the closes below make peer-level noise
+		forgetRejoinRecords(); // left on purpose, also while a reload was still dialling: no way back is kept
 		this.unavailableStrikes.clear();
 		this.silentDrops.clear();
 		this.awayPeers.clear();
@@ -3388,7 +1860,6 @@ export class PeerConnection {
 		this.wantsStateFrom.clear();
 		// 101 F1: protocol marks belong to the session they were made in
 		this.peerProto.clear();
-		this.peerCaps.clear();
 		this.protoRefused.clear();
 		resetWireProto();
 		// 60 Q2: every fast channel, sequence and owed keyframe goes with the session
@@ -3404,6 +1875,9 @@ export class PeerConnection {
 			delete this.connections[peerId];
 			try { conn?.close(); } catch {}
 			this.cameBack.delete(peerId);
+			this.hostReturned.delete(peerId);
+			this.sawReturn.delete(peerId);
+			this.returnedAt.delete(peerId);
 			if (this.openedPeers.has(peerId)) {
 				this.openedPeers.delete(peerId);
 				handleDisconnected(peerId);
@@ -3416,6 +1890,7 @@ export class PeerConnection {
 				dropPeerScene(peerId); // P2b
 				dropPeerVars(peerId); // 21-G4
 				dropPeerColocation(peerId); // CO5
+				dropPeerLiveCaption(peerId); // 77 C3
 				dropPeerEnvPresets(peerId);
 				dropPeerMaterialPresets(peerId);
 				dropPeerHandModel(peerId);
@@ -3426,6 +1901,7 @@ export class PeerConnection {
 		waitingForApproval.set([]);
 		pendingApprovals.set([]);
 		this.approvedBy.clear();
+		resetRosterKinds();
 		this.unloadedPeers.clear();
 		// every relink secret and proof goes with the session (and a host we were waiting for)
 		this.rj.reset();
@@ -3441,6 +1917,26 @@ export class PeerConnection {
 		sessionVolumesMod?.then((m) => m.dropAllSessionVolumes()).catch(() => {}); // 56 C13: leaving unmounts every session volume
 		checkLocks();
 		peers.update((value) => value);
+	}
+
+	/**
+	 * people-opens-late: the host re-shares its roster shortly (one message per ROSTER_RESHARE_MS, however many rows
+	 * changed), when a peer's own row brought a new name or avatar. Only when someone besides that peer is linked:
+	 * the peer itself already holds its own row. @param {string} fromPeer
+	 */
+	reshareRosterSoon(fromPeer) {
+		if (this.rosterReshareTimer || this.askingOnly(fromPeer)) return;
+		const others = [...(this.openedPeers ?? [])].some((id) => id !== fromPeer);
+		if (!others) return;
+		// at most one re-share a second, however often peers join or rename: one timer for the session plus a 1 s gap
+		// (userdata has no rate kind of its own, so this cap is the only bound on how often the host resends the roster)
+		const wait = Math.max(ROSTER_RESHARE_MS, (this.rosterReshareAt ?? 0) + ROSTER_RESHARE_GAP_MS - Date.now());
+		this.rosterReshareTimer = setTimeout(() => {
+			this.rosterReshareTimer = null;
+			this.rosterReshareAt = Date.now();
+			if (get(sessionHost) || !this.openedPeers?.size) return;
+			this.broadcast({ type: 'userdata', userdata: rosterRowsOut(shareableRosterRows(get(userdata).filter((/** @type {any} */ u) => !isHeldOut(u[0])), get(waitingForApproval)), this.peer.id) });
+		}, wait);
 	}
 
 	// Broadcast to every OPEN outgoing connection. Guards conn.open (peerjs
@@ -3459,6 +1955,11 @@ export class PeerConnection {
 		if (payload === null) return;
 		// 60 Q2: every pose carries its sequence number — batched, fast or reliable alike
 		stampPose(payload);
+		// build-one-call: the sender's copy of every receiver's edit bucket for us (peerRateLimit.sendPacer)
+		sendPacer.note(payload);
+		noteSentEdit(payload);
+		// when each object last changed here (editStamps.js); the moves of a running world are not somebody's change
+		noteEditMessage(payload, sessionNow(), { live: holdsObject, running: get(simulating) || !!get(remoteSimulating) || myPlayMode() === 'playing' });
 		// 37 R1: inside a multi-object edit, room content is HELD and leaves as one envelope
 		// when the edit closes (wireBatch.js); anything else flushes the held edit first
 		if (holdForWireBatch(payload, ROOM_SCOPED.has(payload?.type), (out) => this.broadcast(out))) return;
@@ -3513,7 +2014,7 @@ export class PeerConnection {
 				// scatter-sync: an APPROVED joiner whose dial-back is still opening gets this after
 				// its handshake instead of never (dialBackQueue.js). Room content only — streams
 				// are re-derived every frame, and the rest has handshake replies of its own.
-				if (roomScoped && this.approvedDialBacks.has(peerId)) this.dialBackQueue.hold(peerId, payload);
+				if (roomScoped && !holdsPrivate() && this.approvedDialBacks.has(peerId)) this.dialBackQueue.hold(peerId, payload);
 				return;
 			}
 			if (this.withholdFrom(peerId, payload)) return;
@@ -3547,7 +2048,8 @@ export class PeerConnection {
 	withholdFrom(peerId, payload) {
 		const roomScoped = ROOM_SCOPED.has(payload?.type);
 		const gated = STREAM_TYPES.has(payload?.type) || roomScoped;
-		if (roomScoped && amPrivate()) return true;
+		if (roomScoped && holdsPrivate()) return true;
+		if (HELD_WHILE_PRIVATE.has(payload?.type) && holdsPrivate()) return true;
 		// R22 round 36 (rooms): THE HOST, because the unnamed world is a room with an
 		// identity now and only the host's row can say which. `null` is a real answer here
 		// (we are hosting, so the unnamed room is OURS) — it is OMITTING the argument that
@@ -3560,10 +2062,7 @@ export class PeerConnection {
 	/** @param {string} peerId @param {any} conn @param {any} payload */
 	sendTo(peerId, conn, payload) {
 		try {
-			// 37 R1: a peer that never said `wb: 1` gets the envelope's items one by one
-			if (payload?.type === 'batch' && !this.wireBatchPeers.has(peerId))
-				for (const item of payload.items) conn.send(item);
-			else conn.send(payload);
+			sendToPeer(conn, payload, { counted: false });
 		} catch (err) {
 			log('error', 'net', 'send failed', { peer: peerId, error: String(err) });
 		}
@@ -3602,8 +2101,8 @@ export class PeerConnection {
 		this.keyframer.dropPeer(peerId);
 	}
 
-	/** @param {string} message @param {string} [type] */
-	sendMessage(message, type) {
+	/** @param {string} message @param {string} [type] @param {{agent?: string}} [mark] 113-consent row 5: a line an agent posted */
+	sendMessage(message, type, mark) {
 		if(message.startsWith('/')) {
 			sceneCommand(message);
 		} else {
@@ -3613,8 +2112,10 @@ export class PeerConnection {
 			// 37 R15: a stable id (the history merge keys on it) and the sender's clock
 			const at = Date.now();
 			const id = this.peer.id + '-' + at.toString(36) + '-' + Math.random().toString(36).slice(2, 7);
-			addMessage({message: message, type: type, sender: this.peer.id, id, at});
-			this.broadcast({message: message, type: type, sender: this.peer.id, id, at});
+			const agent = typeof mark?.agent === 'string' && mark.agent ? mark.agent.slice(0, 64) : undefined;
+			addMessage({message: message, type: type, sender: this.peer.id, id, at, ...(agent ? { agent } : {})});
+			// on the wire a chat line is `chat` (`info` stays `info`)
+			this.broadcast({message: message, type: type === 'sent' ? 'chat' : type, id, at, ...(agent ? { agent } : {})});
 		}
 	}
 
@@ -3624,7 +2125,7 @@ export class PeerConnection {
 		// them local-only + warn, and skip the broadcast (peers drop them anyway).
 		if (gateCreationBroadcast(data)) return;
 		// 80a R1: roster changes are tied to the connection that made them
-		if (data?.type === 'userdata' && Array.isArray(data.userdata)) data = { ...data, userdata: shareableRosterRows(data.userdata, get(waitingForApproval)) };
+		if (data?.type === 'userdata' && Array.isArray(data.userdata)) data = { ...data, userdata: rosterRowsOut(shareableRosterRows(data.userdata, get(waitingForApproval)), this.peer?.id) };
 		// 80a K6: an edit we send of an object we hold is activity (the idle expiry counts from it)
 		for (const item of data?.type === 'batch' && Array.isArray(data.items) ? data.items : [data]) {
 			const u = item && gatedUuid(item);
@@ -3633,12 +2134,26 @@ export class PeerConnection {
 			const claim = claimForEdit(u, releaseEditLock);
 			if (claim) this.broadcast(claim);
 			touchMyLock(u);
+			touchAgentLock(u); // 113-consent row 6: an edit restarts an agent lock's 10 minutes
 		}
 		// 78-int PL13: a live scene-singleton edit says it is one (`by`, additive; older peers ignore it)
 		const by = noteLocalSceneEdit(data);
 		if (by) data.by = by;
-		if(data.type == 'create')
-		this.sendMessage('created a ' + data.command.split(' ')[1], 'info');
+		// protocol 2: a thing just made here goes as itself (geometries.sendCreated, `made`); its chat note names the
+		// kind from what it is (a light and a group never had a note)
+		const madeObject = data.type === 'object' && data.made === true ? data.element?.object : null;
+		if (madeObject && !/Light$/.test(String(madeObject.type))) {
+			const kind = String(madeObject.userData?.geometryParams?.gtype ?? data.element?.geometries?.[0]?.type ?? madeObject.type).replace(/Geometry$/, '');
+			// wire-info-batch: inside a batch (an AI build, a paste, an array) the notes wait and leave as ONE
+			// line after the envelope (wireBatch.afterWireBatch): one note per object flushed the envelope per object
+			if (wireBatchOpen()) {
+				if (!this.createdKinds.length) afterWireBatch(() => {
+					const note = createdNote(this.createdKinds.splice(0));
+					if (note) this.sendMessage(note, 'info');
+				});
+				this.createdKinds.push(kind);
+			} else this.sendMessage('created a ' + kind, 'info');
+		}
 		this.broadcast(data, opts);
 	}
 
@@ -3730,6 +2245,74 @@ export class PeerConnection {
 		return true;
 	}
 
+	/**
+	 * AN AGENT'S PAGE ANSWERS ITS HOST THAT CAME BACK EMPTY. An agent's page is never a source of world, so it answers
+	 * no full-state request. One case is left with nobody to answer at all: the host's page reloaded while only agent
+	 * pages were connected, and came back holding nothing. Then the session's scene exists on the agent's page alone,
+	 * and the host never got it back. So after the host PROVED it is back on this link (the secret it gave this page),
+	 * a first `getobjects` that says it holds 0 objects is answered, and the requests of that same ask: until the last
+	 * of them (the last of STATE_PULLS) or HOST_RETURN_ANSWER_MS after the first answer, whichever is first. A repeat
+	 * of the empty-handed ask inside that time is answered too; an ask from a host that holds anything (it restored,
+	 * or opened a scene) is not, as before, and ends it.
+	 * @param {string} peerId @param {any} data a request an agent's page leaves unanswered
+	 */
+	answersReturnedHost(peerId, data) {
+		const row = this.hostReturned.get(peerId);
+		if (!row) return false;
+		const now = Date.now();
+		if (get(sessionHost) !== peerId || now - row.at > HOST_RETURN_MS || now > row.until) {
+			this.hostReturned.delete(peerId);
+			return false;
+		}
+		if (data.type === 'getobjects') {
+			if ((data.count ?? 0) !== 0) {
+				this.hostReturned.delete(peerId);
+				return false;
+			}
+			if (row.empty === null) {
+				row.empty = true;
+				row.until = now + HOST_RETURN_ANSWER_MS;
+			}
+		}
+		if (!row.empty) return false;
+		if (data.type === STATE_PULLS[STATE_PULLS.length - 1]) this.hostReturned.delete(peerId);
+		return true;
+	}
+
+	/**
+	 * A PAGE THAT CAME BACK FROM A RELOAD SENDS ITS OLDER COPY. Restoring its last session, it adds every saved object
+	 * it does not hold and sends each as a plain create. One that was removed in the session since that copy was
+	 * written would come back on every page. So from a peer that PROVED itself back (the reconnect secret), a plain
+	 * create of an object this page knows was removed BEFORE that return is not applied, and the removal is said
+	 * again, as the ordinary `delete` of this page (the far side's roles and locks judge it as ever). Saying it stamps
+	 * the removal anew, later than the return, so it is said once; and what that peer removes and makes again after
+	 * its return (its own Undo) is applied as ever. So is a create that says it is new work (`made`) or replaces
+	 * (`override`, `replace`); a view-only page takes everything as ever.
+	 * @param {string} peerId @param {any} data
+	 */
+	staleRecreate(peerId, data) {
+		const returned = this.returnedAt.get(peerId);
+		if (returned === undefined) return false;
+		if (data?.type !== 'object' || data.made === true || data.override === true || data.replace === true) return false;
+		const ids = namedUuids(data);
+		if (ids.length !== 1) return false;
+		const removed = goneAt(ids[0]);
+		if (removed === undefined || removed >= returned || isViewer() || holdsObject(ids[0])) return false;
+		noteLoadFailed(ids[0]); // an announced object that will not arrive: the progress does not wait for it
+		this.broadcast({ type: 'delete', uuid: ids[0], peerId: this.peer?.id });
+		return true;
+	}
+
+	/**
+	 * A removal a heal's ask stands for, as the `delete` from that peer it is: through the whole receive chain, marked
+	 * so that a gate that would keep it for later drops it instead (editStamps.markHealRemoval).
+	 * @param {any} conn @param {(data: any) => void} dispatch
+	 * @returns {(uuid: string, at?: number) => void} `at`: when the asker removed it (never later than now)
+	 */
+	healRemover(conn, dispatch) {
+		return (uuid, at) => dispatch(markHealRemoval({ type: 'delete', uuid, peerId: conn.peer }, Math.min(at ?? Infinity, sessionNow())));
+	}
+
 	/** The host answered: we are in its session again. @param {string} hostId @param {'reload' | 'away'} why */
 	hostProven(hostId, why) {
 		const name = this.hostAway?.id === hostId ? this.hostAway.name : null;
@@ -3740,10 +2323,15 @@ export class PeerConnection {
 		if (!get(sessionHost)) sessionHost.set(hostId);
 		this.approvedBy.add(hostId);
 		this.cameBack.add(hostId);
+		if (why === 'away') {
+			this.hostReturned.set(hostId, { at: Date.now(), until: Infinity, empty: null });
+			this.sawReturn.add(hostId);
+			this.returnedAt.set(hostId, sessionNow());
+		}
 		confirmRosterRows(hostId); // 80a R1
 		this.announceJoinedHost(hostId, undefined, this.connections[hostId]);
 		settleRejoin('joined');
-		log('info', 'net', 'the host proved it is back — linked again', { peer: hostId });
+		log('info', 'net', 'the host proved it is back, linked again', { peer: hostId });
 		if (why === 'away') showToast('Linked again with ' + (name || peerLabel(hostId)) + '.', undefined, { play: 'wifi' });
 	}
 
@@ -3763,7 +2351,7 @@ export class PeerConnection {
 		waitingForApproval.set(/** @type {any} */ (get(waitingForApproval)).filter((/** @type {any} */ w) => w[0] !== hostId));
 		settleRejoin('failed');
 		peers.update((value) => value);
-		log('warn', 'net', reason === 'proof' ? 'the host could not be verified — not linked' : 'the host did not come back', { peer: hostId });
+		log('warn', 'net', reason === 'proof' ? 'the host could not be verified, not linked' : 'the host did not come back', { peer: hostId });
 		showToast(reason === 'proof' ? 'Could not verify the host. Join again with the invite.' : 'The host has not come back. Join again with the invite.', undefined, { play: 'wifi-off' });
 	}
 
@@ -3831,7 +2419,7 @@ export class PeerConnection {
 			}
 			const msg = { type: 'hosts', hosts: [hostId], joined: true };
 			if (conn) {
-				if (conn.peer !== hostId && conn.open) conn.send(msg);
+				if (conn.peer !== hostId && conn.open) sendToPeer(conn, msg);
 			} else if ([...this.openedPeers].some((/** @type {string} */ id) => id !== hostId)) this.broadcast(msg);
 		};
 		if (!get(pendingConnectDecision)) return go();
@@ -3882,53 +2470,15 @@ export class PeerConnection {
 	}
 }
 
-/**
- * R22 round 33 — WHAT A CONSENTED OBJECTS REPLY OWES BESIDE THE OBJECTS.
- *
- * The five scene singletons below are PUSHED by `sendHandshake` and never requested:
- * only `scenepost` has a `get*` of its own. So anything the share-or-stash gate DROPS
- * from them (round 32 holds both directions) is gone for good — `resolveGate`'s refetch
- * can ask for objects, nodes, annotations, joints, anim, huds and shader graphs, and has
- * nothing to ask for the sky, the music, the gravity or the game. The peer who answers
- * the question is left in the stock studio look while the room has a sunset, until
- * somebody happens to touch a slider.
- *
- * Sending them with the reply closes that: an objects reply is "here is my world", and
- * the world's look is part of it. Every one is latest-wins on its own stamp, so an
- * ordinary ungated reply just repeats what the handshake said a moment before.
- *
- * Straight down the peer's own conn, the way `sendObjects` answers — never `broadcast`,
- * which would state our look at the whole mesh because one peer asked.
- *
- * Registered rather than imported: `sessions.js` is in the history family and may not
- * reach environment/scenePost/gameSync statically (the `registerToneMappingOwner`
- * shape). Declared as a function statement, so the registration below is safe wherever
- * it sits in this file. @param {string} peerId
- */
-function pushWorldState(peerId) {
+// 2.0 TEMP-19: a game module that loads after the handshake (a game opened while peers are in) is announced again, in
+// the handshake's own shape minus `fc` (the fast channel is already agreed); a peer that has it does nothing
+registerGameModulesAnnounce(() => {
 	/** @type {any} */
 	const peer = get(peers);
-	const conn = peer?.connections?.[peerId];
-	if (!conn?.open) return;
-	conn.send(environmentState());
-	conn.send(musicState());
-	if (soundEditsState().changedAt) conn.send(soundEditsState()); // 102b-sound
-	conn.send(scenePhysicsState());
-	// L-C: one per post DOCUMENT — the scene look and any camera looks
-	for (const state of scenePostStates()) conn.send(state);
-	if (sceneBakeState().changedAt) conn.send(sceneBakeState()); // 98 P1
-	conn.send(gameStatePayload());
-	conn.send(kitPayload());
-	for (const msg of kitEntityPayloads()) conn.send(msg);
-	for (const msg of behaviourPayloads()) conn.send(msg);
-	// mac-play-sim-successor-3: A RUNNING WORLD IS PART OF THE WORLD. The handshake's `simulate` push is ROOM content,
-	// so a peer whose own share-or-stash question (or round 33's connect decision) held us DROPPED it, and nothing else
-	// re-states a run: it got our world and our moves, believed nobody steps, and on Play started a second world (the
-	// 29-F race). Every release ends in an objects reply from us to that peer (our own gate's resolveGate, or our
-	// answer to its refetch / deferred ask), so the peer that really steps re-states it here, to that peer only, in
-	// the handshake's own shape. An ordinary reply repeats the handshake's push a moment later: the verdict adopts the
-	// same stepper again (no successor note, no pose reset) and the identical toast collapses.
-	if (get(simulating) && peer.peer?.id)
-		conn.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: peer.peer.id });
-}
-registerWorldStatePush(pushWorldState);
+	for (const conn of Object.values(peer?.connections ?? {})) {
+		if (!(/** @type {any} */ (conn)?.open)) continue;
+		try {
+			sendToPeer(conn, { type: 'modules', versions: moduleVersions(), appVersion: APP_VERSION, sha: COMMIT_SHA, dev: myDevice(get(isVRMode)), proto: WIRE_PROTO, features: myFeatures({ fc: fastChannelEnabled() }) });
+		} catch {}
+	}
+});

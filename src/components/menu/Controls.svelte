@@ -13,7 +13,7 @@
 	import { sceneMetrics, statsOpen, footerTier, budgetRows } from '$lib/sceneBudget';
 	import { qualityState, pinQuality, releaseQuality, isPhoneDevice } from '$lib/qualityGovernor';
 	import { holdingLabels } from '$lib/qualityGovernorCore';
-	import { showToast as showQualityToast } from '../../stores/appStore';
+	import { showToast as showQualityToast, loading as inboundLoading } from '../../stores/appStore';
 	import { keyOf } from '$lib/keyOf';
 	import { setLastScope } from '$lib/keyScope';
 	import { isHeaderDrag, startWindowDragGuard } from '$lib/windowGrip';
@@ -61,6 +61,7 @@
 	import { undo, redo } from '$lib/history';
 	import { toolbarSlots, TOP_DEFAULT, TOUCH_DEFAULT, TOP_NATIVE, TOUCH_NATIVE, registerClusterSetter } from '$lib/toolbarSlots';
 	import { previewDrawerOpen } from '$lib/previewPill.js'; // 103 H11: the optional Preview toolbar item
+	import { scenePanels, openScenePanels, scenePanelsListOpen } from '$lib/scenePanels.js'; // 67 S2: the optional Scene panels toolbar item
 	import { canvasCenter } from '$lib/canvasRect';
 	import { micActive, pttActive, toggleMic } from '$lib/voiceChat';
 	import { phoneShell } from '$lib/ui/phoneShell.js';
@@ -535,10 +536,20 @@
 		$objectsGroup ? $objectsGroup.children.filter((c: any) => !c.userData?.__localOnly) : []
 	);
 	let growFrame = 0;
+	// ljs-row1-load: …and NOT WHILE A PEER'S SCENE IS STILL ARRIVING (`loading` holds the uuids a peer announced that
+	// have not landed). A late joiner of a 500-object scene mounted 16 rows a frame the whole time it landed, ~200 ms
+	// a chunk at CPU x4, and that is what held the last objects (the textured ones, whose glTF parse waits on a few
+	// ordinary tasks) back for 5-20 s. The scene comes first; the rows follow the moment the batch is in.
+	const inboundLanding = $derived($inboundLoading.length > 0);
 	$effect(() => {
 		const total = plainRows.length;
 		if (total <= rowsMounted) {
 			if (rowsMounted > Math.max(ROWS_FIRST, total)) rowsMounted = Math.max(ROWS_FIRST, total);
+			return;
+		}
+		if (inboundLanding) {
+			if (growFrame) cancelAnimationFrame(growFrame);
+			growFrame = 0;
 			return;
 		}
 		if (growFrame) return;
@@ -623,7 +634,7 @@
 	}
 	const budgetTitle = $derived.by(() => {
 		const over = budgetRows($sceneMetrics, budgetProfileNow).filter((r) => r.tier === 'amber' || r.tier === 'red');
-		if (!over.length) return 'Scene budget — within the ' + (budgetProfileNow === 'vr' ? 'VR' : budgetProfileNow === 'phone' ? 'phone' : 'desktop') + ' budget. Click for statistics.';
+		if (!over.length) return 'Scene budget: within the ' + (budgetProfileNow === 'vr' ? 'VR' : budgetProfileNow === 'phone' ? 'phone' : 'desktop') + ' budget. Click for statistics.';
 		if (budgetTier === 'note') return 'Heavy for this device right now; quality is lowered to keep it smooth. Click for statistics.';
 		return 'Scene budget: over on ' + over.map((r) => r.label.toLowerCase()).join(', ') + '. Click for statistics.';
 	});
@@ -1110,6 +1121,9 @@
 	/** 43 K3: the Connect pill (top centre) as an edit/menu id — shown or hidden, never moved */
 	const CONNECT = '__connect';
 	const CONNECT_LABEL = 'Connect bar';
+	/** 1.99.1: the Connect pill's "⌄" (More) alone — removable on its own (the bar stays), restorable with its "+" */
+	const CONNECT_MORE = '__connectmore';
+	const CONNECT_MORE_LABEL = 'More';
 	/** 48 F1: the budget chip as a Customize row id */
 	const BUDGET = '__budget';
 	// 30 P1: `pressed` makes the cell a TOGGLE — it renders as a real <button> carrying
@@ -1314,7 +1328,7 @@
 		chat: {
 			get title() {
 				return $chatUnread > 0
-					? `Chat (C) — ${$chatUnread} unread${$chatMentioned ? ', you were mentioned' : ''}`
+					? `Chat (C): ${$chatUnread} unread${$chatMentioned ? ', you were mentioned' : ''}`
 					: 'Chat (C)';
 			},
 			label: 'Chat (C)',
@@ -1325,7 +1339,7 @@
 		},
 		mic: {
 			get title() {
-				return $micActive ? 'Microphone on — click to mute' : 'Microphone off — click to talk, or hold V for push-to-talk';
+				return $micActive ? 'Microphone on. Click to mute' : 'Microphone off. Click to talk, or hold V for push-to-talk';
 			},
 			label: 'Microphone',
 			slot: 'mic-button',
@@ -1355,7 +1369,7 @@
 			run: () => {}
 		},
 		peers: {
-			title: 'Connected peers — shown while someone is connected',
+			title: 'Connected peers, shown while someone is connected',
 			label: 'Connected peers',
 			icon: 'users',
 			tint: () => ICON_OFF,
@@ -1380,7 +1394,7 @@
 		// the default bar, so a profile that never asks for it is byte-identical; the same act is
 		// Play's right-click row and Ctrl+Shift+Enter.
 		playhere: {
-			title: keyLabel('Play here — start from this view (Ctrl+Shift+Enter)'),
+			title: keyLabel('Play here: start from this view (Ctrl+Shift+Enter)'),
 			label: 'Play here',
 			slot: 'play-here-button',
 			icon: 'map-pin',
@@ -1393,8 +1407,8 @@
 		animateedit: {
 			get title() {
 				return $animateInEditor
-					? 'Animate in editor: on — flow motion plays while you edit (click to rest every moving object)'
-					: 'Animate in editor: off — moving objects rest at their authored pose until Play (click to animate)';
+					? 'Animate in editor: on. Flow motion plays while you edit (click to rest every moving object)'
+					: 'Animate in editor: off. Moving objects rest at their authored pose until Play (click to animate)';
 			},
 			label: 'Animate in editor',
 			slot: 'animate-edit-button',
@@ -1416,11 +1430,24 @@
 			pressed: () => $previewDrawerOpen,
 			run: () => previewDrawerOpen.update((v) => !v)
 		},
+		// 67 S2: SCENE PANELS - an OPTIONAL roster button (Customize toolbar / the "+" list). Panels pinned
+		// in a scene open and close together from here; with none pinned it opens the Scene panels list.
+		scenepanels: {
+			get title() {
+				return $scenePanels.list.some((p) => p.pinned) ? 'Scene panels: show or hide the panels you pinned' : 'Scene panels: your own tools for this scene';
+			},
+			label: 'Scene panels',
+			slot: 'scene-panels-button',
+			icon: 'pin',
+			tint: () => ($openScenePanels.length || $scenePanelsListOpen ? ICON_ON : ICON_OFF),
+			pressed: () => $openScenePanels.length > 0 || $scenePanelsListOpen,
+			run: () => toggleScenePanelsButton()
+		},
 		multiselect: {
 			get title() {
 				return $multiSelectMode
-					? 'Multi-select on — a tap adds to the selection, a drag on empty space boxes'
-					: 'Multi-select — tap to add objects, drag empty space to box-select';
+					? 'Multi-select on. A tap adds to the selection, a drag on empty space boxes'
+					: 'Multi-select: tap to add objects, drag empty space to box-select';
 			},
 			label: 'Multi-select',
 			slot: 'touch-multiselect',
@@ -1439,11 +1466,18 @@
 	 *  may only live in the top-right group (moved, removed, re-added there — never elsewhere) */
 	const HOME_ONLY: Record<string, Region> = { notifications: 'top', peers: 'top' };
 	/** 60 Q1: optional tool buttons (listed in Customize unchecked, like the optional views) */
-	const OPTIONAL_TOOLS = ['playhere', 'animateedit', 'preview'];
+	const OPTIONAL_TOOLS = ['playhere', 'animateedit', 'preview', 'scenepanels'];
 	const ROSTER_IDS = [...DEFAULT_ORDER, ...OPTIONAL_VIEWS, ...OPTIONAL_TOOLS, ...CORNER_LEFT, ...CORNER_RIGHT, ...TOP_DEFAULT, ...TOUCH_DEFAULT];
 	/** 42 I7: the name a MENU prints for a button (its short label, else its title) */
 	function labelOf(id: string) {
 		return id === SPACER ? 'Play' : (BUTTONS[id]?.label ?? BUTTONS[id]?.title ?? id);
+	}
+
+	/** 67 S2: pinned scene panels open together (or close if any is open); none pinned = the list window */
+	function toggleScenePanelsButton() {
+		const pinned = $scenePanels.list.filter((p) => p.pinned).map((p) => p.id);
+		if (!pinned.length) return scenePanelsListOpen.update((v) => !v);
+		openScenePanels.update((o) => (o.length ? [] : pinned.slice(0, 6)));
 	}
 
 	/** the AI button press — AiHudButton's own path (I3). 86-fix N1: it always opens the window; with no
@@ -1637,7 +1671,7 @@
 			// the "…" is drawn only on a wide window (hud.css hides it below 720 px)
 			more: controlsLayout.more !== false && viewportW >= 720
 		});
-		return held.length ? { shown: fit.shown, folded: [...fit.folded, ...held] } : fit;
+		return held.length ? { shown: fit.shown, folded: [...fit.folded, ...held], byRoom: fit.folded.length } : { ...fit, byRoom: fit.folded.length };
 	});
 	const visibleCells = $derived(foldPlan.shown.map((id) => ({ id })));
 	/** the cells folded into "»", in the bar's left → right order */
@@ -1760,6 +1794,11 @@
 			if (editFocus === id) editFocus = null;
 			return;
 		}
+		if (id === CONNECT_MORE) {
+			// 1.99.1: only the pill's "⌄" goes; Ready / code / Invite / Join stay, and the app menu carries its items
+			editing = { ...editing, connectMore: false };
+			return;
+		}
 		if (id === MORE) {
 			// 43 J2: the "…" leaves the bar like any item; the end "+" offers it back
 			editing = { ...editing, more: false };
@@ -1794,7 +1833,7 @@
 						{
 							label: MORE_LABEL,
 							icon: 'ellipsis',
-							tooltip: 'The bar\'s own menu button — it always sits at the end of the bar',
+							tooltip: 'The bar\'s own menu button. It always sits at the end of the bar',
 							action: () => {
 								if (!editing) return;
 								editing = { ...editing, more: true };
@@ -1846,7 +1885,7 @@
 	function onEditOutside(e: PointerEvent) {
 		if (!editing || editAddMenu || clusterMenu || clusterGrab.active()) return;
 		const t = e.target as Element | null;
-		if (t?.closest?.('#controls-pill, .hud-stack, #hud-tr, #touch-tools, #toolbar-edit-ghost, #connect-edit, [role="menu"], [data-cluster-grip], #cluster-move-hint, .connect-wrap, #budget-edit, #preview-pill, #preview-menu')) return;
+		if (t?.closest?.('#controls-pill, .hud-stack, #hud-tr, #touch-tools, #toolbar-edit-ghost, #connect-edit, [role="menu"], [data-cluster-grip], #cluster-move-hint, .connect-wrap, #budget-edit, #preview-pill, #preview-menu, #bypass-edit, #ai-bypass-badge')) return;
 		cancelEditPositions();
 	}
 
@@ -2018,10 +2057,16 @@
 	/** 43 K3: where the Connect pill sits, so Edit positions can outline it (measured on entering, and
 	 *  while editing on a resize) — null while the pill is hidden */
 	let connectRect: { left: number; top: number; width: number; height: number } | null = $state(null);
+	/** 1.99.1: where the pill's "⌄" sits (null while it is hidden) */
+	let connectMoreRect: { left: number; top: number; width: number; height: number } | null = $state(null);
 	function measureConnect() {
 		const el = document.querySelector('.connect-pill') as HTMLElement | null;
 		const r = el?.getBoundingClientRect();
 		const next = r && r.width ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
+		const mr = (document.querySelector('#connect-info-button') as HTMLElement | null)?.getBoundingClientRect();
+		const nm = mr && mr.width ? { left: mr.left, top: mr.top, width: mr.width, height: mr.height } : null;
+		const m = connectMoreRect;
+		if (!nm || !m || Math.abs(nm.left - m.left) > 0.5 || Math.abs(nm.top - m.top) > 0.5 || Math.abs(nm.width - m.width) > 0.5 || Math.abs(nm.height - m.height) > 0.5) connectMoreRect = nm;
 		const c = connectRect;
 		// reassigned only on a change (a $state write per frame would re-render the outline for nothing)
 		if (!next || !c || Math.abs(next.left - c.left) > 0.5 || Math.abs(next.top - c.top) > 0.5 || Math.abs(next.width - c.width) > 0.5 || Math.abs(next.height - c.height) > 0.5) connectRect = next;
@@ -2033,6 +2078,7 @@
 	$effect(() => {
 		if (!editing) return;
 		void editing.connect;
+		void editing.connectMore;
 		let raf = 0;
 		let live = true;
 		const loop = () => {
@@ -2066,7 +2112,8 @@
 		touch: '#touch-tools',
 		top: '#hud-tr',
 		connect: '.connect-pill',
-		budget: '#preview-pill'
+		budget: '#preview-pill',
+		bypass: '#ai-bypass-badge'
 	};
 	const CLUSTER_LABEL: Record<string, string> = {
 		bar: 'Toolbar',
@@ -2075,7 +2122,8 @@
 		touch: 'Buttons beside the logo',
 		top: 'Top-right buttons',
 		connect: 'Connect bar',
-		budget: 'Preview and budget'
+		budget: 'Preview and budget',
+		bypass: 'AI Bypass badge'
 	};
 	/** a cluster's home orientation (rotation turns it 90° from this) */
 	const HOME_VERTICAL: Record<string, boolean> = { bar: false, left: true, right: true, touch: false, top: false };
@@ -2427,8 +2475,8 @@
 		items.push({
 			label: 'Move',
 			tooltip: id === 'connect' && $connectPinned
-				? 'The Connect bar is pinned to the top row — Float it first'
-				: 'Drag it anywhere — it snaps to the edges, the sidebars and the other clusters',
+				? 'The Connect bar is pinned to the top row. Float it first'
+				: 'Drag it anywhere. It snaps to the edges, the sidebars and the other clusters',
 			disabled: id === 'connect' && $connectPinned,
 			action: () => armClusterMove(id, lastMenuAt)
 		});
@@ -2441,7 +2489,7 @@
 		else if (id === 'connect')
 			items.push({
 				label: $connectPinned ? 'Float' : 'Pin to top row',
-				tooltip: $connectPinned ? 'Float the Connect bar — it goes compact when the top row is full' : 'Give the Connect bar its own row along the top',
+				tooltip: $connectPinned ? 'Float the Connect bar. It goes compact when the top row is full' : 'Give the Connect bar its own row along the top',
 				action: () => setConnectPinned()
 			});
 		items.push(
@@ -2471,7 +2519,7 @@
 					? { label: 'Show cluster', tooltip: id === 'touch' ? 'Show these buttons beside the logo (Touch tools on)' : undefined, action: () => showCluster(id) }
 					: {
 							label: 'Hide cluster',
-							tooltip: id === 'bar' ? 'The toolbar holds Play — it cannot be hidden' : id === 'budget' ? 'Hide the Preview pill (Customize toolbar… or Show all brings it back)' : 'Hide these buttons (Show all brings them back)',
+							tooltip: id === 'bar' ? 'The toolbar holds Play, so it cannot be hidden' : id === 'budget' ? 'Hide the Preview pill (Customize toolbar… or Show all brings it back)' : 'Hide these buttons (Show all brings them back)',
 							disabled: id === 'bar',
 							action: () => hideCluster(id)
 						},
@@ -2665,7 +2713,10 @@
 		// 43 K3: + whether the Connect pill shows (the draft's while editing — the pill hides the moment its
 		// "−" is pressed, and the "+" in its place brings it back)
 		const connect = editing ? editing.connect !== false : controlsLayout.connect !== false;
-		toolbarSlots.set({ top: [...stackTop], touch: [...stackTouch], editing: editing !== null, connect, clusters: liveClusters });
+		document.documentElement.toggleAttribute('data-cx-off', !connect);
+		const connectMore = editing ? editing.connectMore !== false : controlsLayout.connectMore !== false;
+		document.documentElement.toggleAttribute('data-cxmore-off', !connectMore);
+		toolbarSlots.set({ top: [...stackTop], touch: [...stackTouch], editing: editing !== null, connect, connectMore, clusters: liveClusters });
 	});
 	/** the buttons of a group Controls draws in it outside Edit positions (not the natives) */
 	const topExtras = $derived(stackTop.filter((id) => !TOP_NATIVE.includes(id)));
@@ -2871,13 +2922,13 @@
 			// 41 G1: first, because it is the one row that does everything below it by hand
 			{
 				label: 'Edit positions',
-				tooltip: 'Drag the buttons into place, remove them with − or add with + — ✓ applies, Escape cancels',
+				tooltip: 'Drag the buttons into place, remove them with − or add with +. ✓ applies, Escape cancels',
 				action: () => enterEditPositions(id === MORE ? MORE : target || (special ? null : SPACER))
 			},
 			...(special ? [] : [{
 				label: 'Move left',
 				tooltip: target
-					? 'One place left — past the play button when it is next'
+					? 'One place left, past the play button when it is next'
 					: 'Move the play button one place left',
 				disabled: collapsed || at <= 0,
 				action: () => moveCell(cell, -1)
@@ -2885,7 +2936,7 @@
 			{
 				label: 'Move right',
 				tooltip: target
-					? 'One place right — past the play button when it is next'
+					? 'One place right, past the play button when it is next'
 					: 'Move the play button one place right',
 				disabled: collapsed || at < 0 || at >= seq.length - 1,
 				action: () => moveCell(cell, 1)
@@ -2894,7 +2945,7 @@
 				? [
 						{
 							label: 'Hide button',
-							tooltip: 'Take the "…" off the bar — Customize toolbar (any button\'s right-click menu) brings it back',
+							tooltip: 'Take the "…" off the bar. Customize toolbar (any button\'s right-click menu) brings it back',
 							action: () => setLayout({ more: false })
 						}
 					]
@@ -2903,7 +2954,7 @@
 				? [
 						{
 							label: 'Hide button',
-							tooltip: 'Take it off the bar — Customize toolbar brings it back',
+							tooltip: 'Take it off the bar. Customize toolbar brings it back',
 							action: () => hideButton(target)
 						}
 					]
@@ -2914,10 +2965,10 @@
 			{
 				label: 'Move toolbar',
 				tooltip: barPlaced
-					? 'Move the bar anywhere — it snaps to the edges and the other buttons'
+					? 'Move the bar anywhere. It snaps to the edges and the other buttons'
 					: track.ok
-						? 'Slide the bar along the bottom — click to place it, arrows nudge, Escape puts it back'
-						: 'The screen has no room to move the bar — it stays centred',
+						? 'Slide the bar along the bottom. Click to place it, arrows nudge, Escape puts it back'
+						: 'The screen has no room to move the bar, so it stays centred',
 				disabled: !track.ok && !barPlaced,
 				action: () => armMoveToolbar()
 			},
@@ -2933,8 +2984,8 @@
 			{
 				label: 'Always on top',
 				tooltip: $toolbarAlwaysOnTop
-					? 'The bar paints over the dock and floating windows — click to let them cover it'
-					: 'Floating windows and the dock cover the bar (the default) — click to keep it on top',
+					? 'The bar paints over the dock and floating windows. Click to let them cover it'
+					: 'Floating windows and the dock cover the bar (the default). Click to keep it on top',
 				checked: $toolbarAlwaysOnTop,
 				action: () => toolbarAlwaysOnTop.update((v) => !v)
 			},
@@ -2945,16 +2996,16 @@
 			{
 				label: 'Lift toolbar above docked panels',
 				tooltip: $floatingToolbar
-					? 'The bar moves up when a panel is docked at the bottom — click to keep it on the floor'
-					: 'A docked panel covers the bar — click to make the bar move up above it',
+					? 'The bar moves up when a panel is docked at the bottom. Click to keep it on the floor'
+					: 'A docked panel covers the bar. Click to make the bar move up above it',
 				checked: $floatingToolbar,
 				action: () => floatingToolbar.update((v) => !v)
 			},
 			{
 				label: 'Lift corner buttons above docked panels',
 				tooltip: $hudStackLift
-					? 'The round corner buttons move up when a panel is docked — click to keep them on the floor'
-					: 'A docked panel covers the round corner buttons (the default) — click to move them up above it',
+					? 'The round corner buttons move up when a panel is docked. Click to keep them on the floor'
+					: 'A docked panel covers the round corner buttons (the default). Click to move them up above it',
 				checked: $hudStackLift,
 				action: () => hudStackLift.update((v) => !v)
 			},
@@ -3044,7 +3095,7 @@
 			return [
 				{
 					label: 'Every button is on the bar',
-					tooltip: 'There is nothing left to swap in — hide one first',
+					tooltip: 'There is nothing left to swap in. Hide one first',
 					disabled: true
 				}
 			];
@@ -3135,7 +3186,7 @@
 				checked: on,
 				keepOpen: true,
 				tooltip: on
-					? 'Take the "…" off the bar — this list stays one right-click away on any button'
+					? 'Take the "…" off the bar. This list stays one right-click away on any button'
 					: 'Put the "…" back at the end of the bar',
 				action: () => setLayout({ more: !on }),
 				rowActions: [
@@ -3164,7 +3215,7 @@
 			{
 				key: '__edit',
 				label: 'Edit positions…',
-				tooltip: 'Drag the buttons into place on the bar itself — ✓ applies, Escape cancels',
+				tooltip: 'Drag the buttons into place on the bar itself. ✓ applies, Escape cancels',
 				action: () => enterEditPositions(null)
 			},
 			{ section: 'On the bar' },
@@ -3179,7 +3230,7 @@
 						label: 'Play',
 						checked: true,
 						keepOpen: true,
-						tooltip: 'The play button is always on the bar — it can be moved, never removed',
+						tooltip: 'The play button is always on the bar. It can be moved, never removed',
 						rowActions: arrows(SPACER, at, 'Play')
 					};
 				return {
@@ -3222,6 +3273,15 @@
 				tooltip: controlsLayout.clusters?.budget?.hidden ? 'Show the Preview pill at the top right of the 3D view' : 'Hide the Preview pill at the top right of the 3D view',
 				action: () => setCluster('budget', { hidden: !controlsLayout.clusters?.budget?.hidden })
 			},
+			// AI trust level: the "<App>: bypass" badge (drawn only while an AI app is on Bypass)
+			{
+				key: '__bypass',
+				label: 'AI Bypass badge',
+				checked: !controlsLayout.clusters?.bypass?.hidden,
+				keepOpen: true,
+				tooltip: controlsLayout.clusters?.bypass?.hidden ? 'Show the badge while an AI app is on Bypass' : 'Hide the badge while an AI app is on Bypass (Bypass stays listed in Settings ▸ AI)',
+				action: () => setCluster('bypass', { hidden: !controlsLayout.clusters?.bypass?.hidden })
+			},
 			...(offBar.length || controlsLayout.more === false
 				? [
 						{ section: 'Not on the bar' },
@@ -3238,13 +3298,13 @@
 								{
 									icon: 'chevron-up',
 									label: `Move ${labelOf(id)} up`,
-									tooltip: 'Not on the bar — there is nowhere to move it',
+									tooltip: 'Not on the bar, so there is nowhere to move it',
 									disabled: true
 								},
 								{
 									icon: 'chevron-down',
 									label: `Move ${labelOf(id)} down`,
-									tooltip: 'Not on the bar — there is nowhere to move it',
+									tooltip: 'Not on the bar, so there is nowhere to move it',
 									disabled: true
 								}
 							]
@@ -3749,9 +3809,10 @@
 		const hi = editPlace.right - half;
 		return lo > hi ? (editPlace.left + editPlace.right) / 2 : Math.max(lo, Math.min(hi, pillCentre));
 	});
+	/** 1.99.1: ...folded for WANT OF ROOM; buttons the first-visit simple mode merely holds in "»" do not make the bar full, so a wide screen keeps the compact pill. */
 	/** 103 H15: the bar fills its band exactly when it is FULL — something folded into "»" (it cannot be wider than
 	 *  the band, and a full bar narrower than it only by a fraction of a cell read as a third left edge on the N6) */
-	const fillsBand = $derived(!barPlaced && !movingBar && dragCentre == null && folded.length > 0 && barRoom.ok && barRoom.right - barRoom.left > 0);
+	const fillsBand = $derived(!barPlaced && !movingBar && dragCentre == null && (foldPlan.byRoom ?? 0) > 0 && barRoom.ok && barRoom.right - barRoom.left > 0);
 	const pillStyle = $derived(
 		// 44 M12b: a PLACED bar is drawn where the cluster engine put it (the --cl-bar-* pair, layoutClusters)
 		barPlaced
@@ -3795,7 +3856,7 @@
 				return { key: id, label: labelOf(id), icon: btn.iconName ?? btn.icon, checked: btn.tint() === ICON_ON, tooltip: btn.title, action: () => runCell(id) };
 			}),
 			{ section: '' },
-			{ key: '__customize', label: 'Customize toolbar…', tooltip: 'Choose which buttons the bar shows — the ones that do not fit wait here', action: () => openCustomize() }
+			{ key: '__customize', label: 'Customize toolbar…', tooltip: 'Choose which buttons the bar shows. The ones that do not fit wait here', action: () => openCustomize() }
 		];
 	}
 
@@ -3854,13 +3915,13 @@
 					>
 				{:else if id === SPACER}
 					<div class="hud-play-well hud-edit-item hud-edit-play" class:hud-edit-carried={editDrag?.id === id} data-edit-wrap={id} data-edit-slot>
-						<button type="button" class="hud-edit-grip" data-edit-id={id} title="Play — drag to move it; it always stays on the bar" aria-label="Play — arrow keys move it along the bar" use:editItemGesture={id}
+						<button type="button" class="hud-edit-grip" data-edit-id={id} title="Play: drag to move it. It always stays on the bar" aria-label="Play, arrow keys move it along the bar" use:editItemGesture={id}
 							><span class="hud-play"><Icon name="play" size={20} class="hud-play-tri" fill="currentColor" aria-hidden="true" /></span></button
 						>
 					</div>
 				{:else}
 					<div class="hud-cell hud-edit-item" class:hud-edit-carried={editDrag?.id === id} data-edit-wrap={id} data-edit-slot>
-						<button type="button" class="hud-edit-grip" data-edit-id={id} title={editLabel(id)} aria-label="{editLabel(id)} — arrow keys move it, Delete removes it" use:editItemGesture={id}
+						<button type="button" class="hud-edit-grip" data-edit-id={id} title={editLabel(id)} aria-label="{editLabel(id)}, arrow keys move it, Delete removes it" use:editItemGesture={id}
 							><Icon name={BUTTONS[id].iconName ?? BUTTONS[id].icon} size={20} aria-hidden="true" /></button
 						>
 						<button type="button" class="hud-edit-remove" tabindex="-1" title="Remove" aria-label="Remove {editLabel(id)}" use:onPress={() => editRemove(id)}><Icon name="minus" size={16} aria-hidden="true" /></button>
@@ -3882,7 +3943,7 @@
 						tabindex="-1"
 						use:pressOnKey
 						title={$willEnterAR
-							? 'Enter AR — the scene composites over your room'
+							? 'Enter AR: the scene composites over your room'
 							: $willEnterXR
 								? 'Enter VR'
 								: 'Play'}
@@ -3977,7 +4038,7 @@
 			     the bar's last control, so it is not a drag handle, and the end "+" brings it back -->
 			<span class="hud-sep hud-bar-more" aria-hidden="true"></span>
 			<div class="hud-cell hud-edit-item hud-edit-more hud-bar-more" data-edit-wrap={MORE}>
-				<button type="button" class="hud-edit-grip" data-edit-id={MORE} title={MORE_LABEL} aria-label="{MORE_LABEL} — Delete removes it"
+				<button type="button" class="hud-edit-grip" data-edit-id={MORE} title={MORE_LABEL} aria-label="{MORE_LABEL}, Delete removes it"
 					><Icon name="ellipsis" size={20} aria-hidden="true" /></button
 				>
 				<button type="button" class="hud-edit-remove" tabindex="-1" title="Remove" aria-label="Remove {MORE_LABEL}" use:onPress={() => editRemove(MORE)}><Icon name="minus" size={16} aria-hidden="true" /></button>
@@ -3987,7 +4048,7 @@
 		<!-- 43 J10: the buttons that do not fit wait in "»" (right to left by the user's order, Play never);
 		     once anything folds it ends the bar in place of the "…", and its menu closes with Customize -->
 		<span class="hud-sep" aria-hidden="true"></span>
-		<button id="toolbar-overflow" type="button" class="hud-cell" class:on={overflowMenu !== null} data-folded={folded.join(',')} title={$simpleUntilPlay ? 'More buttons — the node editor, animation and more (the bar shows them all after your first Play)' : `More buttons — ${folded.length} ${folded.length === 1 ? 'does' : 'do'} not fit`} aria-label="More buttons ({folded.length})" aria-haspopup="menu" aria-expanded={overflowMenu !== null} use:onPress={openOverflow} use:cellMenu={BAR}
+		<button id="toolbar-overflow" type="button" class="hud-cell" class:on={overflowMenu !== null} data-folded={folded.join(',')} title={$simpleUntilPlay ? 'More buttons: the node editor, animation and more (the bar shows them all after your first Play)' : `More buttons: ${folded.length} ${folded.length === 1 ? 'does' : 'do'} not fit`} aria-label="More buttons ({folded.length})" aria-haspopup="menu" aria-expanded={overflowMenu !== null} use:onPress={openOverflow} use:cellMenu={BAR}
 			><Icon name="chevrons-right" size={20} aria-hidden="true" /></button
 		>
 	{:else if !controlsLayout.collapsed && controlsLayout.more !== false}
@@ -4017,7 +4078,7 @@
 					>
 				{:else}
 					<div class="hud-fab hud-edit-item" class:hud-edit-carried={editDrag?.id === id} data-edit-wrap={id}>
-						<button type="button" class="hud-edit-grip" data-edit-id={id} title={editLabel(id)} aria-label="{editLabel(id)} — arrow keys move it, Delete removes it" use:editItemGesture={id}
+						<button type="button" class="hud-edit-grip" data-edit-id={id} title={editLabel(id)} aria-label="{editLabel(id)}, arrow keys move it, Delete removes it" use:editItemGesture={id}
 							><Icon name={BUTTONS[id].iconName ?? BUTTONS[id].icon} size={20} aria-hidden="true" /></button
 						>
 						<button type="button" class="hud-edit-remove" tabindex="-1" title="Remove" aria-label="Remove {editLabel(id)}" use:onPress={() => editRemove(id)}><Icon name="minus" size={16} aria-hidden="true" /></button>
@@ -4055,7 +4116,7 @@
 				>
 			{:else}
 				<div class="{cell} hud-edit-item" class:hud-edit-carried={editDrag?.id === id} style:order={i} data-edit-wrap={id}>
-					<button type="button" class="hud-edit-grip" data-edit-id={id} title={editLabel(id)} aria-label="{editLabel(id)} — arrow keys move it, Delete removes it" use:editItemGesture={id}
+					<button type="button" class="hud-edit-grip" data-edit-id={id} title={editLabel(id)} aria-label="{editLabel(id)}, arrow keys move it, Delete removes it" use:editItemGesture={id}
 						><Icon name={BUTTONS[id].iconName ?? BUTTONS[id].icon} size={20} aria-hidden="true" /></button
 					>
 					<button type="button" class="hud-edit-remove" tabindex="-1" title="Remove" aria-label="Remove {editLabel(id)}" use:onPress={() => editRemove(id)}><Icon name="minus" size={16} aria-hidden="true" /></button>
@@ -4092,6 +4153,15 @@
 				<span class="hud-edit-grip" data-edit-id={CONNECT} title={CONNECT_LABEL}></span>
 				<button type="button" class="hud-edit-remove" tabindex="-1" title="Hide the Connect bar" aria-label="Hide the {CONNECT_LABEL}" use:onPress={() => editRemove(CONNECT)}><Icon name="minus" size={16} aria-hidden="true" /></button>
 			</div>
+			{#if connectMoreRect && editing.connectMore !== false}
+				<div class="hud-edit-item hud-edit-connect hud-edit-connect-more" style="left: {connectMoreRect.left}px; top: {connectMoreRect.top}px; width: {connectMoreRect.width}px; height: {connectMoreRect.height}px">
+					<button type="button" class="hud-edit-cm-remove" id="connect-more-remove" tabindex="-1" title="Hide the {CONNECT_MORE_LABEL} button" aria-label="Hide the {CONNECT_MORE_LABEL} button" use:onPress={() => editRemove(CONNECT_MORE)}><Icon name="minus" size={16} aria-hidden="true" /></button>
+				</div>
+			{:else if editing.connectMore === false}
+				<button type="button" id="connect-more-add" class="hud-cell hud-edit-add hud-edit-connect-more-add" style="left: {connectRect.left + connectRect.width + 6}px; top: {connectRect.top}px" title="Show the {CONNECT_MORE_LABEL} button" aria-label="Show the {CONNECT_MORE_LABEL} button" use:onPress={() => editing && (editing = { ...editing, connectMore: true })}
+					><Icon name="plus" size={16} aria-hidden="true" /><span>{CONNECT_MORE_LABEL}</span></button
+				>
+			{/if}
 		{:else if editing.connect === false}
 			<button type="button" id="connect-edit-add" class="hud-cell hud-edit-add hud-edit-connect-add" title="Show the Connect bar" aria-label="Show the {CONNECT_LABEL}" use:onPress={() => editing && (editing = { ...editing, connect: true })}
 				><Icon name="plus" size={16} aria-hidden="true" /><span>Connect</span></button
@@ -4120,6 +4190,24 @@
 	</div>
 {/if}
 
+{#if editing && !$phoneShell && clusterRects.bypass}
+	<!-- AI trust level: the Bypass badge in Edit positions, like the Preview pill's outline above -->
+	{@const b = clusterRects.bypass}
+	<div
+		id="bypass-edit"
+		class="tp-ui hud-edit-item hud-edit-connect hud-edit-budget"
+		data-edit-wrap="bypass"
+		style="left: {b.left}px; top: {b.top}px; width: {b.right - b.left}px; height: {b.bottom - b.top}px"
+		use:clusterGrip={'bypass'}
+	>
+		{#if clusterHidden('bypass')}
+			<button type="button" id="bypass-edit-add" class="hud-edit-remove hud-edit-add" tabindex="-1" title="Show the AI Bypass badge" aria-label="Show the AI Bypass badge" use:onPress={() => setCluster('bypass', { hidden: false })}><Icon name="plus" size={16} aria-hidden="true" /></button>
+		{:else}
+			<button type="button" id="bypass-edit-remove" class="hud-edit-remove" tabindex="-1" title="Hide the AI Bypass badge" aria-label="Hide the AI Bypass badge" use:onPress={() => setCluster('bypass', { hidden: true })}><Icon name="minus" size={16} aria-hidden="true" /></button>
+		{/if}
+	</div>
+{/if}
+
 {#if editing && !$phoneShell}
 	<!-- 44 M12b: each cluster's GRIP — drag it to move the whole cluster (it snaps; guide lines show to what), tap or
 	     right-click it for the cluster's menu (Move, Rotate, Reset position, Reset all, Hide / Show all) -->
@@ -4132,7 +4220,7 @@
 				data-cluster-grip={id}
 				class:cl-grip-hidden={id !== 'connect' && clusterHidden(id)}
 				style={gripStyle(id)}
-				title="{CLUSTER_LABEL[id]} — drag to move, tap for more"
+				title="{CLUSTER_LABEL[id]}: drag to move, tap for more"
 				aria-label="{CLUSTER_LABEL[id]}: drag to move, press for its menu"
 				use:clusterGrip={id}><Icon name="grip-vertical" size={16} aria-hidden="true" /></button
 			>
@@ -4268,7 +4356,7 @@
 				<button
 					class="obj-chip"
 					aria-pressed={!searchTypes.size && !viewMode}
-					title="Show everything — click again to restore the previous chips"
+					title="Show everything. Click again to restore the previous chips"
 					on:click={clickAll}
 				>
 					All
@@ -4359,7 +4447,7 @@
 				{#if !systemNoticeDismissed}
 					<div class="flex items-start gap-1 bg-ink-warn/15 p-2 text-[11px] text-ink-warn">
 						<span class="flex-1">
-							System objects are managed by modules and the environment — they regenerate
+							System objects are managed by modules and the environment, so they regenerate
 							from their state and are not editable here.
 						</span>
 						<button
@@ -4408,13 +4496,13 @@
 					</div>
 				{/each}
 				{#if systemRows.length === 0}
-					<p class="p-2 text-xs italic text-text-muted">No system objects right now — spawn a module (pong, dungeon) to see its content here.</p>
+					<p class="p-2 text-xs italic text-text-muted">No system objects right now. Spawn a module (pong, dungeon) to see its content here.</p>
 				{/if}
 			{:else if viewMode === 'environment'}
 				{#if !envNoticeDismissed}
 					<div class="flex items-start gap-1 bg-ink-warn/15 p-2 text-[11px] text-ink-warn">
 						<span class="flex-1">
-							Environment objects are managed from Scene settings — switching presets
+							Environment objects are managed from Scene settings, so switching presets
 							replaces them. Edit them there, not here.
 						</span>
 						<button
@@ -4447,7 +4535,7 @@
 					</div>
 				{/each}
 				{#if envRows.length === 0}
-					<p class="p-2 text-xs italic text-text-muted">The environment group is empty — pick a preset or add environment lights in Scene settings.</p>
+					<p class="p-2 text-xs italic text-text-muted">The environment group is empty. Pick a preset or add environment lights in Scene settings.</p>
 				{/if}
 			{:else}
 			  {#if $objectsGroup}

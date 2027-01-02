@@ -1,11 +1,13 @@
 <script lang="ts">
+	import { editorFilesNote } from '$lib/sceneRefTrust';
 	import { backClose } from '$lib/backStack.js'; // phone-polish: Android Back closes it
 	import { cameraPreviews, joinPeerPreview, previewLabel } from '$lib/cameraPreview';
 	import Icon from '../ui/Icon.svelte';
+	import { sessionPeople } from '$lib/sessionPeople'; // 1.93 B1: the one count of who is here
 	import PeerAvatar from '../ui/PeerAvatar.svelte'; // 78 PL33: one avatar everywhere
 	import { roving, SEG_ROW } from '$lib/keyboardNav'; // 53 A3: the top-right group is one tab stop; mac-keyboard-path-2: the Peers view pair too
 	import * as THREE from 'three';
-	import { onMount, untrack } from 'svelte';
+	import { onMount, untrack, tick } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import { motionMs } from '$lib/motion'; // 53 A5: instant under reduced motion
 	import { sineIn } from 'svelte/easing';
@@ -31,16 +33,21 @@
 		connectDocked,
 		connectBarHeight,
 		peersPanelOpen,
-		showToast
+		peerListFocus,
+		showToast,
+		agentTools
 	} from '../../stores/appStore.js';
+	import { isViewer } from '$lib/objectPermissions';
 	import WindowChrome from '../ui/WindowChrome.svelte';
 	// 55 A4/A7: agent rows (robot + "AI") and the active invites with Revoke / Revoke all
-	import { invites, listInvites, revokeInvite, revokeAllInvites, inviteSheet, kindOfRow, myKind } from '$lib/inviteStore';
+	import { invites, listInvites, revokeInvite, revokeAllInvites, inviteSheet, kindOfRow, myKind, takeJobsInvites, setTakeJobs, TAKE_JOBS_WORDS } from '$lib/inviteStore';
+	import { inviteShortId } from '$lib/inviteCore';
 	// 78 PL34: nobody is "Peer" — a nameless person is "Guest N" (the host 1, joiners from 2)
 	import { displayName, nextGuestName, guestClash } from '$lib/guestName';
-	import { globalScene, globalCamera, camSave, peerHands, isLocked, objectsGroup } from '../../stores/sceneStore.js';
+	import { globalScene, globalCamera, camSave, peerHands, isLocked, objectsGroup, sceneRevision } from '../../stores/sceneStore.js';
 	// 21-F3: who is in play mode, and who may end the round
 	import { peerPlayModes, resetAllowed, requestResetGame } from '$lib/gamePresence';
+	import { fireRestart } from '$lib/flowRuntime';
 	// P2b: WHICH SCENE each peer is standing in. Reported as "if a peer opens another
 	// scene, peers would not see where he is" — the roster said present and nothing
 	// said where. Our own row reads `currentLevel` directly; peers read the map.
@@ -115,7 +122,6 @@
 	import { buildPeerMenuItems } from '$lib/peerMenu';
 	import { removePeer, allowBack, blockedPeers, inviteStoreModule } from '$lib/peerModeration';
 	import { olderPeers } from '$lib/wireProto'; // 101 F1: peers on an older protocol, refused here
-	import { shaderGraphs, shaderKeyParts } from '$lib/shaderGraph'; // 105-slot-shaders: the older-peer note
 	import { copyLookOf } from '$lib/peerActions';
 	import { canModerateWith } from '$lib/peerModerationCore';
 	import { hiddenPeers, setPeerHidden } from '$lib/peerHide';
@@ -139,8 +145,11 @@
 	import CloudSlot from '../CloudSlot.svelte';
 	import { usersSlot, profileSlot, rolesInfo, scenePresence, peerMenuItems } from '$lib/cloudHooks';
 	import { agentChatState, agentStatusOf, stopAgent, muteAgent, canMuteAgents, canStop } from '$lib/agentChat'; // 56 C5/C6
+	import { mutedConnectors, connectorMutedPeer, canMuteConnectors, setConnectorMute } from '$lib/connectorMute.js'; // 113-final Q6b
+	import { together3On } from '$lib/ai/together3.js';
 	import { runningRequest, samePeer } from '$lib/agentChatCore';
 	import { safeStorage } from '$lib/safeStorage';
+	import { consentingSpeakers } from '$lib/liveCaptions';
 	// 45 N4: a pinned / closed right sidebar moves the profile circle while its menu may be open
 	import { geometry as sidebarGeometry } from '$lib/sidebars';
 	import { hudGrid } from '$lib/hudGrid'; // 103 H15: the stack decision reads the grid's numbers
@@ -170,6 +179,35 @@
 	$effect(() => {
 		if (!$peersPanelOpen) cardFor = null;
 	});
+	// 1.92.1 C (owner, 4 Dec): an agent icon on the Connect bar opens THIS list with that agent's row picked out (and
+	// scrolled to); its +N opens it at the Agents section. The pick lasts while the list is open.
+	let focusId: string | null = $state(null);
+	$effect(() => {
+		if (!$peersPanelOpen) focusId = null;
+	});
+	$effect(() => {
+		const f = $peerListFocus;
+		if (!f) return;
+		untrack(() => {
+			peerListFocus.set(null);
+			cardFor = null;
+			peersView === 'rooms' && f.section === 'agents' && setPeersView('flat');
+			focusId = f.id ?? null;
+		});
+		tick().then(() => {
+			const sel = f.id ? '#peers-popover .peers-row[data-peer-id="' + CSS.escape(f.id) + '"]' : '#peers-agents';
+			document.querySelector(sel)?.scrollIntoView({ block: 'nearest' });
+		});
+	});
+	/** the flat list: you and the people, then the agents under their own head */
+	const flatPeople = $derived(($userdata as any[]).filter((u, i) => i === 0 || kindOfRow(u) !== 'agent'));
+	// 1.93 B1: the agents CONNECTED now (sessionPeople's), not every agent row the roster still holds
+	const openAgentIds = $derived(new Set($sessionPeople.agents.map((a) => a.id)));
+	const flatAgents = $derived(($userdata as any[]).filter((u, i) => i > 0 && kindOfRow(u) === 'agent' && openAgentIds.has(String(u[0]))));
+	/** 1.93 B1: the people on the trigger (you included, no agents): the avatars and the number agree with the Connect bar */
+	const trPeople = $derived(($userdata as any[]).filter((u, i) => i > 0 && kindOfRow(u) !== 'agent').slice(0, 3));
+	/** 1.93 O1: the Connect bar's one agent icon stands for the agents; the toolbar shows them only when that bar is hidden */
+	const connectBarShowsAgents = $derived($phoneShellActive || $toolbarSlots.connect !== false);
 	$effect(() => {
 		if (cardFor && !($userdata as any[]).some((u) => u[0] === cardFor!.peerId)) cardFor = null;
 	});
@@ -345,6 +383,9 @@
 				isAgent: row?.[6]?.kind === 'agent',
 				agentBusy: agentRuns(id).length > 0,
 				agentMuted: !!agentStatusOf($agentChatState, id)?.muted,
+				connectorMuted: connectorMutedPeer(id, $mutedConnectors),
+				agentTools: $agentTools[id.toLowerCase()] ?? [], // 67 P6
+				viewerMe: isViewer(),
 				inviteId,
 				requestAsked: $sceneAccessAsked.includes(id),
 				canInvite: typeof $scenePresence?.invite === 'function',
@@ -365,6 +406,9 @@
 				toggleMute: () => toggleMutePeer(id),
 				agentStop: agentRuns(id).some((r) => canStop(r)) ? () => stopAgent(id) : undefined,
 				agentMute: row?.[6]?.kind === 'agent' && canMuteAgents() ? () => muteAgent(id, !agentStatusOf($agentChatState, id)?.muted) : undefined,
+				// 113-final Q6b (flag ai-together-3): hide a person's connector lines in the Chat, for everyone
+				connectorMute: row?.[6]?.kind !== 'agent' && together3On() && canMuteConnectors() ? () => setConnectorMute(id, !connectorMutedPeer(id, $mutedConnectors)) : undefined,
+				openToolPanel: (toolId: string) => void import('$lib/agentPanels.js').then((m) => m.requestToolPanel(id, toolId)),
 				requestAccess: () => askForScene(id),
 				invite: () => $scenePresence?.invite?.(id),
 				toggleHide: () => setPeerHidden(id),
@@ -462,15 +506,6 @@
 	/** cloud roles bridge (null without the cloud plugin) */
 	const ri = $derived($rolesInfo);
 	/** may WE moderate — the menu's Moderation group (peerModerationCore.canModerateWith) */
-	// 105-slot-shaders: connected peers whose build has no per-slot shaders (no `slotShaders` cap) — counted only
-	// while this scene holds a slot shader, since that is the one thing they would not see
-	const noSlotShaderPeers = $derived.by(() => {
-		const pc: any = $peers;
-		void $userdata;
-		if (!Object.keys($shaderGraphs).some((k) => shaderKeyParts(k).slot)) return 0;
-		const links = pc?.connections ?? {};
-		return Object.keys(links).filter((id) => links[id]?.open && !pc?.peerCaps?.get?.(id)?.slotShaders).length;
-	});
 	const mayModerate = $derived(canModerateWith({ host: $sessionHost, amAdmin: ri?.amAdmin, hasRoles: !!ri, connected: !!($peers as any)?.openedPeers?.size }));
 	// 21-G5 (F7): the project's OTHER rooms — mine is excluded, and a room with no
 	// members to show is skipped rather than rendering an empty header
@@ -484,6 +519,8 @@
 	const inviteRows = $derived(listInvites($invites, inviteNow).filter((r: any) => r.state === 'active' || r.state === 'used'));
 	const inviteText = (r: any) =>
 		(r.kind === 'agent' ? 'AI agent' : 'Person') +
+		// 1.92.1: the same short id the failed-invite toast names
+		' link ' + inviteShortId(r.id) +
 		(r.usedBy.length ? ' · used by ' + r.usedBy.join(', ') : r.maxUses > 1 ? ' · up to ' + r.maxUses : ' · not used yet') +
 		(r.state === 'active' ? ' · ' + Math.max(1, Math.round((r.expiresAt - inviteNow) / 60000)) + ' min left' : '');
 	const crossRooms = $derived(
@@ -582,7 +619,7 @@
 				key: 'untitled',
 				label: UNNAMED,
 				mine: myRoom === '',
-				title: 'The session\u2019s unnamed world — nobody has saved a scene yet',
+				title: 'The session\u2019s unnamed world. Nobody has saved a scene yet',
 				users: untitled
 			});
 		// mine first: "which room am I in" is the first thing the list has to answer.
@@ -604,7 +641,7 @@
 				key: 'unknown',
 				label: 'Scene unknown',
 				mine: false,
-				title: 'They have not said which scene they are in — an older build',
+				title: 'They have not said which scene they are in (an older build)',
 				users: unknown
 			});
 		if (privateUsers.length)
@@ -613,7 +650,7 @@
 				label: 'In a private scene',
 				mine: false,
 				title:
-					'A scene of their own that this session has never seen — its name never leaves their machine, and nothing they edit crosses over',
+					'A scene of their own that this session has never seen. Its name never leaves their machine, and nothing they edit crosses over',
 				users: privateUsers
 			});
 		return body;
@@ -691,6 +728,7 @@
 	const canReset = $derived(resetAllowed(ri, $sessionHost, $peers));
 	function doResetGame() {
 		const result = requestResetGame();
+		if (result.ok) fireRestart();
 		if (!result.ok && result.reason) showToast(result.reason);
 		peersPanelOpen.set(false);
 	}
@@ -752,11 +790,22 @@
 	// free "Guest N" once a session forms, and says it on the roster like any name — so the popover, the pill,
 	// the chat and the name tags agree on every screen. Never stored: it is dropped when the session ends.
 	let autoGuest = '';
+	// people-opens-late: a joiner picks its Guest number from the HOST's roster, which lands a moment after the link
+	// opens; picking before it took a number someone already had ("Guest 2"), and every screen showed the rename to
+	// "Guest 3" a moment later. Wait for the host's named row, at most GUEST_PICK_WAIT_MS (an unnamed host row).
+	const GUEST_PICK_WAIT_MS = 1500;
+	let guestWaitSince = 0;
+	let guestWaitTimer: ReturnType<typeof setTimeout> | null = null;
+	let guestPoke = $state(0);
+	$effect(() => () => {
+		if (guestWaitTimer) clearTimeout(guestWaitTimer);
+	});
 	$effect(() => {
 		const pc: any = $peers;
 		const rows: any[] = ($userdata as any[]) ?? [];
 		const host = $sessionHost;
 		void $cloudIdentity;
+		void guestPoke;
 		untrack(() => {
 			const me = pc?.peer?.id;
 			if (!me || myKind()) return;
@@ -769,6 +818,7 @@
 					for (const row of rows) if (row[0] === me) row[1] = '';
 				}
 				autoGuest = '';
+				guestWaitSince = 0;
 				return;
 			}
 			if (cid?.username && !usernameIsCustom()) return;
@@ -776,6 +826,17 @@
 			if (mine && !isAuto) return;
 			// re-pick only when the automatic name no longer fits: a clash, or a joiner holding the host's "Guest 1"
 			if (isAuto && !guestClash(rows, me, mine) && !(host && mine === 'Guest 1')) return;
+			if (!isAuto && host && !rows.some((r) => r[0] === host && String(r[1] ?? '').trim())) {
+				guestWaitSince ||= Date.now();
+				if (Date.now() - guestWaitSince < GUEST_PICK_WAIT_MS) {
+					guestWaitTimer ??= setTimeout(() => {
+						guestWaitTimer = null;
+						guestPoke++;
+					}, GUEST_PICK_WAIT_MS - (Date.now() - guestWaitSince) + 10);
+					return;
+				}
+			}
+			guestWaitSince = 0;
 			const name = nextGuestName(rows, me, !host);
 			if (name === mine) return;
 			autoGuest = name;
@@ -799,10 +860,10 @@
 	}
 
 	 function specate(user) {
-		// $peers.send({ type: 'specator', peerId: $peers.peer.id });
+		// $peers.send({ type: 'spectator', peerId: $peers.peer.id });
 		// console.log($peers.connections);
 		// const conn = $peers.connections[user];
-		// conn.send({ type: 'specator', peerId: $peers.peer.id });
+		// conn.send({ type: 'spectator', peerId: $peers.peer.id });
 		// console.log('clicked ' + user);
 		if($specatorMode)
 			return;
@@ -831,7 +892,7 @@
 			
 			$globalCamera.updateProjectionMatrix()
 			//send to peers that you are spectating
-			$peers.send({ type: 'specator', peerId: $peers.peer.id, watching: user });
+			$peers.send({ type: 'spectator', watching: user });
 
 		}
 	 }
@@ -1085,10 +1146,12 @@
 			? 'bg-accent-soft'
 			: 'hover:bg-surface-hover'}"
 		class:peers-row-hidden={!self && $hiddenPeers.includes(user[0])}
+		class:peers-row-focus={focusId === user[0]}
+		data-focus={focusId === user[0] ? 'true' : null}
 		data-peer-id={user[0]}
 		role="group"
 		tabindex="0"
-		aria-label={displayName(user) + (self ? ' (you)' : '') + ' — menu: Shift+F10'}
+		aria-label={displayName(user) + (self ? ' (you)' : '') + ', menu: Shift+F10'}
 		oncontextmenu={(e) => rowContextMenu(e, user[0], self)}
 		onkeydown={(e) => rowKeydown(e, user[0], self)}
 		onpointerdown={(e) => rowPointerDown(e, user[0], self)}
@@ -1106,7 +1169,7 @@
 				<span class="truncate" title={displayName(user)}>{displayName(user)}</span>
 				{#if kindOfRow(user) === 'agent'}
 					<!-- 55 A7: an AI agent is not a person — no character, the robot and "AI" instead -->
-					<span class="peer-ai" title="AI agent — joined over MCP or an agent link; it has no character"
+					<span class="peer-ai" title="AI agent: joined over MCP or an agent link; it has no character"
 						><Icon name="bot" size={16} aria-hidden="true" />AI</span
 					>
 				{/if}
@@ -1117,6 +1180,8 @@
 						><Icon name={PRESENCE_ICON[presenceOf(user) || 'available']} size={16} aria-hidden="true" /><span class="sr-only">{PRESENCE_LABEL[presenceOf(user) || 'available']}</span></span
 					>
 				{/if}
+				<!-- 77 C3: this person lets the session caption their voice -->
+				{#if $consentingSpeakers.includes(user[0])}<span class="peer-cc" title={self ? 'Your voice is captioned for the session (Settings ▸ Accessibility ▸ Live captions)' : 'Allows live captions of their voice'} aria-label="Live captions on">CC</span>{/if}
 			</div>
 			<div class="peer-meta">
 				<!-- P2b: where this peer is. Absent means we have not been told — which is
@@ -1132,12 +1197,12 @@
 						title={self
 							? 'The scene you have open'
 							: sceneName === UNNAMED
-								? 'They have not saved a scene — you share one world until they do.'
+								? 'They have not saved a scene. You share one world until they do.'
 								: 'In ' + sceneName}>{sceneName}</span
 					>
 				{/if}
 				{#if ri && (self || !ri.amAdmin)}
-					<span class="role-badge" data-role={self ? ri.myRole : ri.roleOf(user[0])} title={self ? 'Your role' : 'Their role'}>{self ? ri.myRole : ri.roleOf(user[0])}</span>
+					<span class="role-badge" data-role={self ? ri.myRole : ri.roleOf(user[0])} title={self ? 'Your role in this session' : 'Their role in this session'}>{self ? ri.myRole : ri.roleOf(user[0])}</span>
 				{/if}
 				<!-- 21-F3: play-mode presence. `{@const}` may only be the IMMEDIATE
 					 child of a block, so the mode is resolved in the `{#if}` and
@@ -1151,7 +1216,7 @@
 					>
 				{/if}
 				{#if user[3]}<span class="text-ink-warn">▸ {shortId(user[3])}</span>{/if}
-				{#if !self && $hiddenPeers.includes(user[0])}<span class="peer-hidden-chip" title="Hidden on your screen — open their menu to show them again"><Icon name="eye-off" size={16} aria-hidden="true" /></span>{/if}
+				{#if !self && $hiddenPeers.includes(user[0])}<span class="peer-hidden-chip" title="Hidden on your screen. Open their menu to show them again"><Icon name="eye-off" size={16} aria-hidden="true" /></span>{/if}
 				{#if $mutedPeers.includes(user[0])}<span title="Muted"><Icon name="volume-x" size={16} aria-hidden="true" /></span>{/if}
 				{#if $peerHands[user[0]]?.active}<span title="In VR"><Icon name="glasses" size={16} aria-hidden="true" /></span>{/if}
 				{#if !self && $peerQuality[user[0]]}
@@ -1168,7 +1233,7 @@
 		</div>
 		<div class="peer-actions">
 		{#if ri && ri.amAdmin && !self}
-			<button type="button" class="role-badge role-btn" data-role={ri.roleOf(user[0])} aria-haspopup="listbox" aria-expanded={roleMenuFor === user[0]} title="Change role" onclick={(e) => toggleRoleMenu(e, user[0])}>{ri.roleOf(user[0])}<Icon name="chevron-down" size={16} class="role-caret" aria-hidden="true" /></button>
+			<button type="button" class="role-badge role-btn" data-role={ri.roleOf(user[0])} aria-haspopup="listbox" aria-expanded={roleMenuFor === user[0]} title="Change role for this session" onclick={(e) => toggleRoleMenu(e, user[0])}>{ri.roleOf(user[0])}<Icon name="chevron-down" size={16} class="role-caret" aria-hidden="true" /></button>
 		{/if}
 		{#if !self && $cameraPreviews[user[0]] && !watchBlockedBy($peerScenes, $currentLevel?.name ?? '', user[0], $sessionHost)}
 			<!-- 16-P5: this peer is looking through a scene camera — you can join.
@@ -1176,7 +1241,7 @@
 			     there would be nothing here to look through. -->
 			<button
 				class="peer-watch peer-preview shrink-0 rounded px-2 py-0.5 text-xs bg-surface-active text-text hover:bg-border-strong"
-				title={`Previewing ${previewLabel($cameraPreviews[user[0]])} — click to look through it too`}
+				title={`Previewing ${previewLabel($cameraPreviews[user[0]])}: click to look through it too`}
 				onclick={() => { joinPeerPreview(user[0]); peersPanelOpen.set(false); }}
 			>
 				<Icon name="camera" size={16} class="mr-1" aria-hidden="true" />{previewLabel($cameraPreviews[user[0]])}
@@ -1202,7 +1267,7 @@
 						: 'bg-surface-active text-text hover:bg-border-strong'}"
 					disabled={$sceneAccessAsked.includes(user[0])}
 					title={$sceneAccessAsked.includes(user[0])
-						? 'Asked — they decide'
+						? 'Asked. They decide'
 						: 'Ask them to share this scene with the session'}
 					onclick={() => askForScene(user[0])}
 				>
@@ -1217,7 +1282,7 @@
 					 it for what it holds. -->
 				<button
 					class="peer-join shrink-0 rounded bg-surface-active px-2 py-0.5 text-xs text-text hover:bg-border-strong"
-					title="In the session's world — go back there"
+					title="In the session's world: go back there"
 					onclick={() => doJoinWorld()}
 				>
 					<Icon name="arrow-right" size={16} class="mr-1" aria-hidden="true" />Join
@@ -1229,7 +1294,7 @@
 					 yourself; this offers the one thing that DOES work, which is to go there. -->
 				<button
 					class="peer-goto shrink-0 rounded bg-surface-active px-2 py-0.5 text-xs text-text hover:bg-border-strong"
-					title={'In ' + away + ' — travel to their scene'}
+					title={'In ' + away + ': travel to their scene'}
 					onclick={() => goToScene(user[0])}
 				>
 					<Icon name="arrow-right" size={16} class="mr-1" aria-hidden="true" />Go to
@@ -1243,7 +1308,7 @@
 							: 'bg-surface-active text-text hover:bg-border-strong'}"
 					disabled={!!away}
 					title={away
-						? 'In ' + away + ' — open that scene to watch them'
+						? 'In ' + away + ': open that scene to watch them'
 						: $specatorMode === user[0]
 							? 'Watching (exit from the banner)'
 							: 'Watch this peer'}
@@ -1257,7 +1322,7 @@
 					<button
 						type="button"
 						class="peer-find peer-icon-btn"
-						title={'Go to ' + displayName(user) + ' — fly your camera to them'}
+						title={'Go to ' + displayName(user) + ': fly your camera to them'}
 						aria-label={'Go to ' + displayName(user)}
 						onclick={() => goToPeer(user[0])}
 					><Icon name="locate-fixed" size={16} aria-hidden="true" /></button>
@@ -1315,21 +1380,41 @@
 	 "where is everyone" matters, and a popover that only exists once somebody is
 	 already in your mesh could never show you the people who are not. -->
 {#if trShown('peers') && (($userdata && $userdata.length > 1 && $peers && $peers.openedPeers?.size > 0) || crossRooms.length > 0 || inviteRows.length > 0 || $blockedPeers.length > 0 || $olderPeers.length > 0)}
-	<div class="relative" style:order={trOrder('peers')}>
+	<div class="relative flex items-center gap-1" style:order={trOrder('peers')}>
+		{#if flatAgents.length && !connectBarShowsAgents}
+			<!-- 1.92.1 B/C, 1.93 O1: the agents sign, only while the Connect bar (whose one agent icon lists them) is
+			     hidden; a press opens the list at its Agents section -->
+			<button
+				type="button"
+				id="peers-agents-trigger"
+				class="hud-cell hud-tr-agents"
+				title={'Agents (' + flatAgents.length + ')'}
+				aria-label={'Agents (' + flatAgents.length + ')'}
+				onclick={() => {
+					peerListFocus.set({ section: 'agents', at: Date.now() });
+					peersPanelOpen.set(true);
+				}}><Icon name="bot" size={20} aria-hidden="true" /><span class="hud-tr-count">{flatAgents.length}</span></button
+			>
+		{/if}
 		<!-- compact trigger: a few stacked avatars + the peer count -->
 		<button
 			id="peers-trigger"
 			class="hud-cell hud-tr-peers"
 			class:on={$peersPanelOpen}
 			title="Connected peers"
+			aria-label={'People here: ' + $sessionPeople.peopleCount}
 			onclick={() => peersPanelOpen.update((v) => !v)}
 		>
-			<div class="flex items-center gap-1.5 px-0.5">
-				{#each $userdata.slice(1, 4) as user (user[0])}
-					<PeerAvatar id={user[0]} row={user} size={22} speaking={$speakingPeers.includes(user[0])} class="hud-tr-av" />
-				{/each}
-			</div>
-			<span class="hud-tr-count">{$userdata.length}</span>
+			<!-- 1.93 B2: the people icon always stands by its number (a bare "1" read as nothing) -->
+			<Icon name="users" size={20} aria-hidden="true" />
+			{#if trPeople.length}
+				<div class="flex items-center gap-1.5 px-0.5">
+					{#each trPeople as user (user[0])}
+						<PeerAvatar id={user[0]} row={user} size={22} speaking={$speakingPeers.includes(user[0])} class="hud-tr-av" />
+					{/each}
+				</div>
+			{/if}
+			<span class="hud-tr-count">{$sessionPeople.peopleCount}</span>
 		</button>
 
 		{#if $peersPanelOpen}
@@ -1401,13 +1486,13 @@
 				{#if $currentLevel?.private}
 					<div id="peers-private-note" class="peers-private-note">
 						<span class="truncate"
-							>Editing <b>{$currentLevel.name}</b> privately — nobody here can see it.</span
+							>Editing <b>{$currentLevel.name}</b> privately. Nobody here can see it.</span
 						>
 						<div class="peers-private-actions">
 							<button
 								id="peers-share-scene"
 								class="peers-private-btn"
-								title="Share this scene with everyone in the session — its name, and the world in it"
+								title="Share this scene with everyone in the session: its name, and the world in it"
 								onclick={doShareScene}>Share with session</button
 							>
 							<button
@@ -1427,16 +1512,26 @@
 						<div class="peers-room-head" data-mine={group.mine ? 'true' : null} title={group.title}>
 							<span class="truncate">{group.label}</span>
 							<span class="peers-room-count">({group.users.length})</span>
-							{#if group.mine}<span class="peers-room-mine">— your room</span>{/if}
+							{#if group.mine}<span class="peers-room-mine">(your room)</span>{/if}
 						</div>
 						{#each group.users as user (user[0])}
 							{@render peerRow(user, user[0] === selfId, false)}
 						{/each}
 					{/each}
 				{:else}
-					{#each $userdata as user, i (user[0])}
+					{#each flatPeople as user, i (user[0])}
 						{@render peerRow(user, i === 0, true)}
 					{/each}
+					{#if flatAgents.length}
+						<!-- 1.92.1 C: the agents, grouped (the Connect bar's +N lands here) -->
+						<div class="peers-room-head" id="peers-agents">
+							<span class="truncate">Agents</span>
+							<span class="peers-room-count">({flatAgents.length})</span>
+						</div>
+						{#each flatAgents as user (user[0])}
+							{@render peerRow(user, false, true)}
+						{/each}
+					{/if}
 				{/if}
 				</div>
 				<!-- 55 A4: ACTIVE INVITES — each one revocable, all at once too. A revoke stops new uses at
@@ -1452,6 +1547,10 @@
 							<div class="peers-inv-row" data-invite={inv.id} data-state={inv.state} data-kind={inv.kind}>
 								<Icon name={inv.kind === 'agent' ? 'bot' : 'user-plus'} size={16} aria-hidden="true" />
 								<span class="min-w-0 flex-1 truncate" title={inviteText(inv)}>{inviteText(inv)}</span>
+								{#if $takeJobsInvites.has(inv.id)}
+									<!-- plan 90 A6.4: the take-jobs switch ends here too (a person's press: skipped by the AI's tree) -->
+									<button type="button" class="peers-inv-btn peers-inv-take-jobs-off" data-tree-skip title={TAKE_JOBS_WORDS.stopTip} onclick={() => setTakeJobs(inv.id, false)}>{TAKE_JOBS_WORDS.stop}</button>
+								{/if}
 								<button type="button" class="peers-inv-btn peers-inv-danger peers-inv-revoke" title="This link stops working" onclick={() => revokeInvite(inv.id)}>Revoke</button>
 							</div>
 						{/each}
@@ -1488,16 +1587,8 @@
 					{/if}
 					<!-- 101 F1: a peer on an OLDER session protocol was refused before any scene data moved;
 					     this is the one place it shows on this side (it sees "Reload to update"). -->
-					{#if $olderPeers.length || noSlotShaderPeers}
+					{#if $olderPeers.length}
 						<div id="peers-older" class="mt-1 border-t border-border pt-1">
-							{#if noSlotShaderPeers}
-								<div id="peers-older-slots" class="peers-row peers-older-row rounded">
-									<Icon name="refresh-cw" size={16} aria-hidden="true" />
-									<div class="peer-info">
-										<div class="peer-meta"><span class="truncate">{noSlotShaderPeers + (noSlotShaderPeers === 1 ? ' person here uses' : ' people here use') + ' an older version — they do not see per-slot shaders'}</span></div>
-									</div>
-								</div>
-							{/if}
 							{#each $olderPeers as o (o.peerId)}
 								<div class="peers-row peers-older-row rounded" data-peer-id={o.peerId}>
 									<Icon name="refresh-cw" size={16} aria-hidden="true" />
@@ -1543,7 +1634,7 @@
 						 roster (83-batch3 finding 1). -->
 					<div class="mt-1 border-t border-border pt-1" id="cross-scene-presence" role="group" aria-labelledby="cross-scene-heading">
 						<h3 id="cross-scene-heading" class="cross-scene-heading px-1.5 pt-1 text-xs font-semibold text-text-2">Public rooms</h3>
-						<p class="px-1.5 pb-1 text-xs text-text-faint">Live rooms anyone can join — not part of your session.</p>
+						<p class="px-1.5 pb-1 text-xs text-text-faint">Live rooms anyone can join, not part of your session.</p>
 						{#each crossRooms as room (room.id)}
 							<div class="px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-text-faint">
 								in {room.scene || room.name || 'another scene'}
@@ -1561,13 +1652,13 @@
 									<button
 										class="rounded px-1.5 py-0.5 text-xs text-text-faint"
 										disabled
-										title="In another scene — Watch cannot reach a peer outside your session. Join their room to watch."
+										title="In another scene. Watch cannot reach a peer outside your session. Join their room to watch."
 										>Watch</button
 									>
 									{#if typeof $scenePresence?.invite === 'function'}
 										<button
 											class="cross-scene-invite rounded bg-accent-fill px-1.5 py-0.5 text-xs text-on-accent hover:brightness-110"
-											title="Ask them to join your scene — they get a toast; accepting connects them to your session"
+											title="Ask them to join your scene. They get a toast, and accepting connects them to your session"
 											onclick={() => $scenePresence.invite(m.peerId, room)}>Invite</button
 										>
 									{/if}
@@ -1593,7 +1684,7 @@
 				{@const pid = roleMenuFor}
 				<div use:portal class="role-menu role-menu-portal" role="listbox" style="top:{roleMenuPos.top}px; right:{roleMenuPos.right}px;">
 					{#each ri.order as r}
-						<button type="button" class="role-menu-item" class:sel={ri.roleOf(pid) === r} role="option" aria-selected={ri.roleOf(pid) === r} onclick={(e) => { e.stopPropagation(); ri.setRole(pid, r); roleMenuFor = null; }}><span class="role-badge" data-role={r} style="pointer-events:none">{r}</span>{#if ri.roleOf(pid) === r}<Icon name="check" size={16} class="role-check" aria-hidden="true" />{/if}</button>
+						<button type="button" class="role-menu-item" class:sel={ri.roleOf(pid) === r} role="option" aria-selected={ri.roleOf(pid) === r} title={r === 'editor' ? $editorFilesNote : undefined} onclick={(e) => { e.stopPropagation(); ri.setRole(pid, r); roleMenuFor = null; }}><span class="role-badge" data-role={r} style="pointer-events:none">{r}</span>{#if ri.roleOf(pid) === r}<Icon name="check" size={16} class="role-check" aria-hidden="true" />{/if}</button>
 					{/each}
 				</div>
 			{/if}
@@ -1611,7 +1702,7 @@
 		style:order={900}
 		aria-pressed={$panelsOpen}
 		aria-label={$panelsOpen ? 'Hide the sidebars' : 'Show the sidebars'}
-		title={$panelsOpen ? 'Hide the sidebars (their tabs stay open) — right-click or long-press for more' : 'Show the sidebars — right-click or long-press for more'}
+		title={$panelsOpen ? 'Hide the sidebars (their tabs stay open). Right-click or long-press for more' : 'Show the sidebars. Right-click or long-press for more'}
 		onclick={() => togglePanels()}
 		use:chromeButton={'top.panels'}
 	>
@@ -1762,19 +1853,19 @@
 	     #update-username. -->
 	<div class="modal-content pf-list">
 		<div class="pf-row">
-			<span class="pf-label">Picture<small>Click it to choose an image</small></span>
+			<span class="pf-label">Picture<small>Press it to choose an image</small></span>
 			<input type="file" id="avatar-file" style="display: none" onchange={e => avatar_load(e)}/>
 			<div class="flex items-center gap-3">
 				<!-- reset to the signed-in account's picture (or the default) -->
 				{#if avatarImage || (typeof localStorage !== 'undefined' && safeStorage.getItem('avatar'))}
 				<UiButton id="avatar-reset" variant="ghost" size="sm" onclick={resetAvatarToDefault}>Reset to {cid?.avatar ? 'account picture' : 'default'}</UiButton>
 				{/if}
+				<!-- a11y-controls A3: the picture is a real button (Tab, Enter / Space), so the keyboard and a screen reader can change it -->
+				<button type="button" id="avatar-pick" class="pf-avatar-btn" aria-label="Choose a picture" title="Choose a picture" onclick={() => document.getElementById('avatar-file').click()}>
 				{#if effAvatar}
-				<img id="avatar-preview" src={effAvatar} alt="avatar" class="pf-avatar"
-				onclick={() => document.getElementById('avatar-file').click()}
-				/>
+				<img id="avatar-preview" src={effAvatar} alt="" class="pf-avatar" />
 				{:else}
-				<svg onclick={() => document.getElementById('avatar-file').click()}
+				<svg aria-hidden="true"
 				fill="currentColor"
 				viewBox="0 0 16 16"
 				xmlns="http://www.w3.org/2000/svg"
@@ -1785,6 +1876,7 @@
 					clip-rule="evenodd"
 				></path></svg>
 				{/if}
+				</button>
 			</div>
 		</div>
 		<div class="pf-row">
@@ -1861,6 +1953,9 @@
 	/* uir-people: the Person card takes the list's place — as tall as a short screen allows, then it scrolls */
 	.peers-card-body { padding: 0; max-height: min(70vh, 560px); overflow-y: auto; width: min(380px, calc(100vw - 24px)); }
 	.peers-row { cursor: pointer; }
+	.hud-tr-agents { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-good); }
+	/* 1.92.1 C: the row an agent icon on the Connect bar asked for */
+	.peers-row.peers-row-focus { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
 	.peer-presence { display: inline-flex; flex: 0 0 auto; }
 	.peer-presence[data-presence='available'] { color: var(--ink-good); }
 	.peer-presence[data-presence='busy'] { color: var(--ink-bad); }
@@ -1881,6 +1976,8 @@
 	.peers-inv-btn { flex: 0 0 auto; padding: 1px 6px; border-radius: 6px; font-size: var(--fs-badge); text-transform: none; letter-spacing: 0; color: var(--accent-text); }
 	.peers-inv-btn:hover { background: var(--surface-hover); }
 	.peers-inv-danger { color: var(--warn-text); }
+	/* 77 C3: the "captions on" marker — a small outlined CC, readable in both themes */
+	.peer-cc { flex: 0 0 auto; padding: 0 3px; border: 1px solid var(--border-strong); border-radius: 3px; font-size: var(--fs-badge); font-weight: 700; line-height: 1.3; color: var(--text-muted); }
 	.peer-meta { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 2px; overflow: hidden; white-space: nowrap; font-size: var(--fs-badge); color: var(--text-muted); }
 	.peer-meta > * { flex: 0 0 auto; }
 	.peer-meta > .scene-chip { flex: 0 1 auto; }
@@ -2041,6 +2138,15 @@
 	}
 	.pf-mono {
 		font-family: var(--font-ui-mono);
+	}
+	.pf-avatar-btn {
+		display: inline-flex;
+		flex-shrink: 0;
+		padding: 0;
+		border: 0;
+		background: none;
+		border-radius: 50%;
+		cursor: pointer;
 	}
 	.pf-avatar {
 		width: 48px;

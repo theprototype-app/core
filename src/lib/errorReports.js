@@ -28,6 +28,8 @@ const URL_OVERRIDE_KEY = 'errorReports:url';
 const COUNT_KEY = 'tp.errorReports.count';
 const SEEN_KEY = 'tp.errorReports.seen';
 const ALIVE_KEY = 'tp.errorReports.alive';
+/** set by the e2e helpers (setupPage): a report from this page is a test's, filed as env dev */
+export const TEST_RUN_KEY = 'tp.testRun';
 
 /**
  * Where reports go: the build's env, or — ONLY with the debug hook on — a local override (the
@@ -145,14 +147,15 @@ function staticContext() {
 		device: deviceClassOf({ ua, coarse, minSide }),
 		browser,
 		os,
-		env: envOf(typeof location !== 'undefined' ? location.hostname : '')
+		// a driven browser says so itself (`navigator.webdriver`, or a HeadlessChrome user agent: no GPU, so a WebGL create failure); the e2e helpers also set TEST_RUN_KEY, for a driver that hides it
+		env: envOf(typeof location !== 'undefined' ? location.hostname : '', nav.webdriver === true || /HeadlessChrome/.test(ua) || safeStorage.getItem(TEST_RUN_KEY) === 'true')
 	};
 }
 
 /**
  * Report one caught failure (the four seams call this; exported for the suite). Returns the
  * report that was sent, or null with the reason counted in `errorReportsDebug.skipped`.
- * @param {{kind: string, message: string, stack?: string, filename?: string}} caught
+ * @param {{kind: string, message: string, stack?: string, filename?: string, name?: string}} caught
  */
 export function reportError(caught) {
 	errorReportsDebug.caught++;
@@ -237,9 +240,11 @@ export function startErrorReports() {
 		if (!event.error && !event.message) return;
 		// 54i b: a thrown non-Error (an object, a string) is described, not stringified
 		const thrown = event.error != null ? describeReason(event.error) : { message: event.message ?? '' };
-		reportError({ kind: 'error', message: thrown.message || event.message || '', stack: thrown.stack, filename: event.filename });
+		// an Error with a name and an empty message stays empty (buildReport names it); event.message is the browser's own line
+		reportError({ kind: 'error', message: thrown.name ? thrown.message : thrown.message || event.message || '', stack: thrown.stack, name: thrown.name, filename: event.filename });
 	});
 	window.addEventListener('unhandledrejection', (event) => {
+		if (event.defaultPrevented) return; // code asked for while offline (chunkReload)
 		// 54i b: constructor name + a safe JSON for a non-Error reason (the opaque iPad "Ma")
 		reportError({ kind: 'rejection', ...describeReason(/** @type {any} */ (event).reason) });
 	});

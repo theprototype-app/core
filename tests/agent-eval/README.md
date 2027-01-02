@@ -1,7 +1,7 @@
 # Agent eval set (roadmap 85)
 
 Fifty spoken requests (twenty-one at first; 107 T0 added ten from the owner's connector report of 27 Nov 2026: panels by
-name, rename a file, reveal, select without the camera, per-slot tiling, a chained mesh edit, a ui_state question, a
+name, rename a file, reveal, select without the camera, per-slot tiling, a chained mesh edit, a screen-state question, a
 Profiler figure, a HUD screen, a scene-wide shader edit) against one fixed room (`scene.json`), each run as a fresh `claude -p` against a stand-in for
 the claude.ai connector (`mock-connector.mjs`). The mock lists a Worker catalog through the Worker's **own** policy
 module (cloud `worker-mcp/src/catalog.js`, so tool families resolve exactly as in production), answers from the fixed
@@ -35,7 +35,7 @@ shows up here before the owner re-syncs it in claude.ai.
 
 | release | live | release | model |
 |---|---|---|---|
-| 1.56.0 (85a) | 11.5 / 21 (22 tools) | 20 / 21 (27 tools: + create_shape, edit_shape, set_look, assets, undo_last) | sonnet |
+| 1.56.0 (85a) | 11.5 / 21 (22 tools) | 20 / 21 (27 tools: + create_shape, edit_shape, set_look, assets, history) | sonnet |
 | 1.60.0 (85b) | 21 / 25 (27 tools; the 21 older requests 20 / 21) | 24 / 25 (31 tools: + hud, game_setup, effects, run; the 21 older requests 20 / 21, the four 85b ones 4 / 4) | sonnet |
 | 1.61.0 (64-text + diorama2) | 25 / 29 (31 tools; text/fonts/import requests: hello-sign partial, which-fonts fail, import-glb fail, crate-row partial) | 27.5 / 29 (31 tools, 39 behind them: + create_shape text/import, edit_shape duplicate, assets fonts/upload; crate-row stays partial — create_objects over duplicate) | sonnet |
 | 1.63.0 (98 Pro look) | 29 / 32 (31 tools; the three new requests cinematic-look, bake-light, nice-photo all partial: post/sky edits, screenshot) | 30.5 / 32 (31 tools, 39 behind them: + set_look preset/bake, run photo; the three new ones pass; drop-ball, glow-pulse, crate-row partial on both) | sonnet |

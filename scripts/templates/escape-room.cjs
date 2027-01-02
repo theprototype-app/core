@@ -80,12 +80,12 @@ function escapeGraph() {
 	const { N, E, B, G, T } = g;
 
 	// ---- the hub: the RULES (scripts/templates/rules/escape-room.rules.js) --------------------
-	T('n-main', "The Alchemist's Escape — read me first",
+	T('n-main', "The Alchemist's Escape: read me first",
 		'**Escape rules** is the whole puzzle in one script: what every drawer, key, dial, lever, crank and pedestal does.\n' +
-		'- **Double-click** it to read or change the code — the dial **CODE**, the **LEVER_ORDER** (Ctrl+S reloads it for everyone).\n' +
+		'- **Double-click** it to read or change the code: the dial **CODE**, the **LEVER_ORDER** (Ctrl+S reloads it for everyone).\n' +
 		'- **Select** it and open the ⓘ tab to tune *Crank turns to lift the gate*.\n' +
 		'- Its right-hand sockets are its **state** and its **moments** ⚡ (the win, a buzz).\n' +
-		'The house itself — doors, gems, sounds, the hold-to-twist crank — is the **engine** below it.',
+		'The house itself (doors, gems, sounds, the hold-to-twist crank) is the **engine** below it.',
 		-380, 0, { w: 340, h: 260, color: 'blue' });
 	B('rules', 'Escape rules', rulesSource('escape-room.rules.js'), 300, 0);
 
@@ -105,8 +105,8 @@ function escapeGraph() {
 	T('n-menu', 'Start menu & buttons', '**Start** and **Play again** begin a round; the engine then asks the rules to set the house up (a practice room from the Levels page starts with the rooms before it solved).', 0, 170, { w: 250, h: 130, color: 'gray' });
 
 	// ---- the engine, openable from here ---------------------------------------------------------
-	N('engine', 'coderef', 'Code link', 300, 420, { module: 'escape', file: 'module.js', title: "Alchemist's Escape engine — the house, its sounds, the crank", main: 1 });
-	T('n-engine', 'The engine', 'What the rules call as **kit.escape.*** — it reports what a player used, draws every door, gem and dial from the puzzle state, plays the sounds and banners, keeps players in the rooms they have opened. Double-click to read it.', 300, 600, { w: 260, h: 130, color: 'gray' });
+	N('engine', 'coderef', 'Code link', 300, 420, { module: 'escape', file: 'module.js', title: "Alchemist's Escape engine: the house, its sounds, the crank", main: 1 });
+	T('n-engine', 'The engine', 'What the rules call as **kit.escape.***: it reports what a player used, draws every door, gem and dial from the puzzle state, plays the sounds and banners, keeps players in the rooms they have opened. Double-click to read it.', 300, 600, { w: 260, h: 130, color: 'gray' });
 
 	// ---- the moments: the win and a buzz ------------------------------------------------------
 	const fb = [];
@@ -151,7 +151,7 @@ const ESCAPE_DEF = {
 	slug: 'escape-room',
 	title: "The Alchemist's Escape",
 	description:
-		"An escape game in three rooms: open the drawer, find the key, unlock the chest, set the dials, pull the levers in the right order and TWIST the crank to raise the gate — then put three gems on their pedestals and get out. Hints after a minute; your best time is saved.",
+		"An escape game in three rooms: open the drawer, find the key, unlock the chest, set the dials, pull the levers in the right order and TWIST the crank to raise the gate, then put three gems on their pedestals and get out. Hints after a minute; your best time is saved.",
 	license: 'CC0-1.0',
 	author: 'theprototype',
 	tags: ['puzzle', 'escape room', 'quest', 'co-op', 'vr'],
@@ -290,7 +290,7 @@ const ESCAPE_DEF = {
 			]
 		},
 		{ type: 'plane', name: 'Old note', size: [0.3, 0.4], pos: [-8.45, 0.77, -3.55], rot: [-PI / 2, 0, 0.25], color: 0xf0e2c0, roughness: 0.95, side: 'double', physics: SENSOR },
-		{ type: 'cylinder', name: 'Candle', r: 0.035, h: 0.18, pos: [-9.6, 0.85, -3.6], color: 0xf4ead8, emissive: 0xffc070, emissiveIntensity: 0.4, physics: SENSOR },
+		{ type: 'cylinder', name: 'Candle', r: 0.035, h: 0.18, pos: [-8.95, 0.85, -3.8], color: 0xf4ead8, emissive: 0xffc070, emissiveIntensity: 0.4, physics: SENSOR },
 		{ type: 'box', name: 'Chest body', size: [0.9, 0.5, 0.55], pos: [-10.9, 0.25, -1.4], color: 0x4a2e18, ...WOOD, physics: S },
 		{
 			type: 'group',
@@ -317,7 +317,7 @@ const ESCAPE_DEF = {
 		{ type: 'box', name: 'Gem shelf', size: [1.2, 0.06, 0.32], pos: [-6.4, 1.5, -3.83], color: 0x5a3820, ...WOOD, physics: S },
 		{ type: 'box', name: 'Book row', size: [0.7, 0.28, 0.24], pos: [-6.7, 1.67, -3.86], color: 0x7a2a22, roughness: 0.8, physics: S },
 		{ type: 'dodecahedron', name: 'Sun gem', r: 0.12, pos: [-6.0, 1.66, -3.8], color: 0xffcf4a, emissive: 0xffa520, emissiveIntensity: 2.2, flatShading: true, physics: SENSOR },
-		{ type: 'box', name: 'Rug', size: [3, 0.02, 2], pos: [-8, 0.01, 0.5], color: 0x7a2e2a, roughness: 1, shadow: false, physics: SENSOR },
+		piece(P, 'Rug', 'Rug', [-8, 0.005, 0.5], 0, { physics: SENSOR }),
 		...crystal(1, [-5.0, 0, -3.3]),
 		// ONE lamp (the lights budget is two): the module carries it into the room you stand in
 		{ type: 'light', name: 'Room lamp', kind: 'point', color: 0xffc890, intensity: 14, distance: 12, decay: 1.2, pos: [-8, 2.5, 0] },
@@ -355,16 +355,43 @@ const ESCAPE_DEF = {
 		...pedestal('moon', 8, 0x88c8ff),
 		...pedestal('star', 9.5, 0xa060ff),
 		...crystal(3, [5, 0, 3.4]),
-		// ---- pack dressing (references, refilled from the pack CDN)
-		piece(P, 'Bookcase', 'Study bookcase', [-11.72, 0, 1.6], HALF),
-		piece(I, 'Armchair', 'Study armchair', [-10.8, 0, 3.0], PI * 0.75),
+		// ---- pack dressing (references, refilled from the pack CDN). Everything on a wall, on the desk or
+		// hanging is a SENSOR; what stands on the floor keeps its kit collider and stays out of the walkways
+		// (the doorways are at z = 0) and away from every puzzle piece.
+		// the study: a fireplace on the west wall, books, a crystal ball on the desk
+		piece(I, 'Fireplace', 'Study fireplace', [-12.125, 0, 0.9], HALF),
+		piece(P, 'Bookcase', 'Study bookcase', [-11.1, 0, -3.66]),
+		piece(I, 'Armchair', 'Study armchair', [-10.6, 0, 2.9], PI * 0.75),
+		piece(AR, 'CrystalBall', 'Crystal ball', [-9.52, 0.76, -3.62], 0, { physics: SENSOR }),
+		piece(I, 'WallShelfBooks', 'Study book shelf', [-9, 1.55, -4.125], 0, { physics: SENSOR }),
+		piece(I, 'Picture', 'Study picture', [-12.125, 1.4, -1.9], HALF, { physics: SENSOR }),
+		piece(P, 'Tapestry', 'Study tapestry', [-10.2, 1.2, 3.98], PI, { physics: SENSOR }),
 		piece(P, 'WallTorch', 'Study torch', [-8, 1.6, 3.98], PI, { physics: SENSOR }),
+		piece(I, 'Chandelier', 'Study chandelier', [-8, H, 0.3], 0, { physics: SENSOR }),
+		// the workshop: the alchemist's table and potions, a cauldron, shelves
 		piece(AR, 'AlchemyTable', 'Alchemist table', [2.2, 0, -3.43]),
 		piece(AR, 'PotionShelf', 'Potion shelf', [-3.7, 0, -2.6], HALF),
+		piece(AR, 'PotionShelf', 'Potion shelf 2', [3.63, 0, 2.6], -HALF),
+		piece(P, 'Cauldron', 'Cauldron', [-2.9, 0, 1.9], 0.3),
+		piece(I, 'WallShelfBooks', 'Workshop book shelf', [2.2, 1.75, -4.125], 0, { physics: SENSOR }),
+		piece(I, 'Picture', 'Workshop picture', [-3.975, 1.4, 2.3], HALF, { physics: SENSOR }),
+		piece(P, 'Tapestry', 'Workshop tapestry', [2.9, 1.2, 3.98], PI, { physics: SENSOR }),
+		piece(I, 'WallSconce', 'Lever sconce left', [0.65, 1.7, 4.125], PI, { physics: SENSOR }),
+		piece(I, 'WallSconce', 'Lever sconce right', [-1.9, 1.7, 4.125], PI, { physics: SENSOR }),
 		piece(P, 'WallTorch', 'Workshop torch', [-2.6, 1.6, -3.98], 0, { physics: SENSOR }),
+		piece(I, 'Chandelier', 'Workshop chandelier', [0, H, 0.4], 0, { physics: SENSOR }),
+		// the vault: the rune rug under the pedestals' light, a lectern, a telescope, the armillary
 		piece(AR, 'RuneRug', 'Vault rug', [8, 0, 0.4], 0, { physics: SENSOR }),
 		piece(AR, 'Armillary', 'Vault armillary', [10.8, 0, 2.8], 0.4),
+		piece(AR, 'Lectern', 'Vault lectern', [10.9, 0, -2.7], -PI / 4),
+		piece(AR, 'Telescope', 'Vault telescope', [6.4, 0, 2.8], 0.6),
+		piece(P, 'Bookcase', 'Vault bookcase', [4.49, 0, -2.6], HALF),
+		piece(P, 'Tapestry', 'Vault tapestry west', [6, 1.2, 3.98], PI, { physics: SENSOR }),
+		piece(P, 'Tapestry', 'Vault tapestry east', [10, 1.2, 3.98], PI, { physics: SENSOR }),
+		piece(I, 'WallSconce', 'Vault sconce west', [7.25, 1.9, -4.125], 0, { physics: SENSOR }),
+		piece(I, 'WallSconce', 'Vault sconce east', [8.75, 1.9, -4.125], 0, { physics: SENSOR }),
 		piece(P, 'WallTorch', 'Vault torch', [8, 1.6, 3.98], PI, { physics: SENSOR }),
+		piece(I, 'Chandelier', 'Vault chandelier', [8, H, 0.4], 0, { physics: SENSOR }),
 		// the card: from the study's door corner over the desk, chest and shelf
 		{ type: 'camera', name: 'Card camera', pos: [-5.6, 2.2, 3.2], lookAt: [-9.4, 0.7, -2.4], fov: 55 }
 	]

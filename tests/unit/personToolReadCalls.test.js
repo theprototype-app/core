@@ -17,6 +17,6 @@ describe('the read-scope call list comes from the catalog', () => {
 	});
 	it('readScopeCalls = the read tools + the person-tool reads, status and the bridge tools included', () => {
 		const names = readScopeCalls().map(([t]) => t);
-		for (const t of ['status', 'screenshot', 'wait_for_edit', 'where_are_users', 'list_scene', 'logs', 'files', 'ui_tree']) expect(names).toContain(t);
+		for (const t of ['status', 'screenshot', 'wait_for_edit', 'list_scene', 'logs', 'files', 'ui_tree']) expect(names).toContain(t);
 	});
 });

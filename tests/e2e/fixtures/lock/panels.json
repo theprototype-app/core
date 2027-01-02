@@ -262,7 +262,9 @@
 				"helperLayer.editorHelpersShown": false,
 				"selectedObjects": "<object>"
 			},
-			"storage": [],
+			"storage": [
+				"autosaveChangedAt"
+			],
 			"dialogs": []
 		},
 		"Object list (O)": {

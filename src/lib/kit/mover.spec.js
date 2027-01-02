@@ -16,7 +16,7 @@ export default {
 			authority: true,
 			args: [
 				{ key: 'kind', type: 'string', default: '' },
-				{ key: 'target', type: 'object', label: 'target — unwired: the nearest player' }
+				{ key: 'target', type: 'object', label: 'target, unwired: the nearest player' }
 			]
 		},
 		{

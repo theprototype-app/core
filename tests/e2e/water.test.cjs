@@ -12,8 +12,25 @@ h.run(async () => {
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1280, height: 720 } } });
 	const glErrors = [];
+	// a compiler WARNING is not a shader error: three prints 'Program Info Log:' (console.warn) only for a program that
+	// LINKED, and Direct3D's FXC puts warnings in that log (X4000 on sky()'s early return in waterShader.js, measured on
+	// the PC GPU slots). A log is let through only when every line of it is an FXC 'warning X####'; a failed compile or
+	// link ('Shader Error', an 'error X####' line, any other text) still counts
+	const fxcWarningsOnly = (/** @type {string} */ t) => {
+		const at = t.indexOf('WebGLProgram: Program Info Log:');
+		if (at < 0 || /Shader Error|VALIDATE_STATUS/.test(t)) return false;
+		const lines = t.slice(at + 'WebGLProgram: Program Info Log:'.length).split('\n').map((l) => l.trim()).filter(Boolean);
+		return lines.length > 0 && lines.every((l) => /^(\(\d+,\d+(-\d+)?\):\s*)?warning X\d+:/.test(l));
+	};
+	let fxcWarnings = 0;
 	A.page.on('console', (m) => {
-		if (/WebGLProgram|THREE\.WebGLShader|shader error/i.test(m.text())) glErrors.push(m.text().slice(0, 300));
+		const t = m.text();
+		if (!/WebGLProgram|THREE\.WebGLShader|shader error/i.test(t)) return;
+		if (fxcWarningsOnly(t)) {
+			if (!fxcWarnings++) console.log(`  compiler warning (not an error): ${t.slice(0, 200)}`);
+			return;
+		}
+		glErrors.push(t.slice(0, 300));
 	});
 
 	// ---- 1. Create → Water (the Add menu's own action) -------------------------------
@@ -229,9 +246,9 @@ h.run(async () => {
 			tank: !!o?.userData.water,
 			deep: o?.userData.water.look.deepColor,
 			list: a.water.list().length,
-			okNull: wv.validateWireMessage({ type: 'objectParameters', parameter: 'water', uuid: 'x', water: null }),
-			badArray: wv.validateWireMessage({ type: 'objectParameters', parameter: 'water', uuid: 'x', water: [1, 2] }),
-			badStr: wv.validateWireMessage({ type: 'objectParameters', parameter: 'bubbles', uuid: 'x', bubbles: 'no' })
+			okNull: wv.validateWireMessage({ type: 'objectparams', parameter: 'water', uuid: 'x', water: null }),
+			badArray: wv.validateWireMessage({ type: 'objectparams', parameter: 'water', uuid: 'x', water: [1, 2] }),
+			badStr: wv.validateWireMessage({ type: 'objectparams', parameter: 'bubbles', uuid: 'x', bubbles: 'no' })
 		};
 	});
 	h.check(api.q, 'api.water.query finds the pool with a depth');

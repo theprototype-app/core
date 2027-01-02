@@ -1,153 +1,28 @@
 import { get } from 'svelte/store';
-import { customNodeDefs, flowGraphs, updateGraph } from '../stores/flowStore';
-import { peers } from '../stores/appStore';
-import { normalizeNodeDefs } from './sceneSchema.js';
+import { customNodeDefs } from '../stores/flowStore';
+import { noteNodeVersion, defVersionKey, cleanDefinitionV } from './nodes/nodeVersions.js';
 
-// User-designed node definitions ({id, name, params[], code}) — replicated
-// with the annotations pattern: CRUD broadcasts + full sync in the handshake.
-// Node instances reference defs by data.defId; the runtime executes def.code.
+// The palette's "Custom" entries a module ships (a `provides.nodes` row whose `run` is text): {id, name, params[], code}.
+// Session-only and local: each peer's own modules fill its own list. Adding one to a graph makes an
+// ordinary code node that holds its own node({...}) text (NODE-06), so nothing here is saved or sent.
 
 /** @param {string} id */
 export function findNodeDef(id) {
 	return get(customNodeDefs).find((def) => def.id === id) ?? null;
 }
 
-/** Build node.data defaults for an instance of a def @param {any} def */
-export function defDefaults(def) {
-	const data = { defId: def.id };
-	(def.params ?? []).forEach((param) => {
-		data[param.key] = param.kind === 'select' ? param.options?.[0] : param.min ?? 0;
-	});
-	return data;
-}
-
-// --- remote appliers (no re-broadcast) ---
-
 /** @param {any} def */
 export function applyNodeDef(def) {
+	// FORM-23: the definition's own version (absent = 1); a module's steps for it stay noted
+	if (typeof def?.id === 'string') noteNodeVersion(defVersionKey(def.id), { v: cleanDefinitionV(def.v) ?? 1 });
 	customNodeDefs.update((defs) => {
 		const existing = defs.findIndex((d) => d.id === def.id);
 		if (existing >= 0) return defs.map((d, i) => (i === existing ? def : d));
 		return [...defs, def];
 	});
-	// B4.5: a def edit can REMOVE params — prune edges into now-gone input
-	// sockets. Runs in the applier so every peer prunes identically (a
-	// deterministic invariant, never a broadcast).
-	pruneCustomNodeEdges(def.id);
-}
-
-/** B4.5: drop edges targeting a custom-node input whose def param no longer
- * exists (deleted-handle edges would dangle + diverge). H1: instances can live
- * in ANY graph document — prune each graph. @param {string} defId */
-export function pruneCustomNodeEdges(defId) {
-	const def = get(customNodeDefs).find((d) => d.id === defId);
-	const valid = new Set((def?.params ?? []).filter((/** @type {any} */ p) => p.kind === 'range').map((/** @type {any} */ p) => p.key));
-	for (const [graphId, graph] of Object.entries(get(flowGraphs))) {
-		const instances = new Set(
-			graph.nodes.filter((/** @type {any} */ n) => n.data?.defId === defId).map((/** @type {any} */ n) => n.id)
-		);
-		if (!instances.size) continue;
-		const dangling = graph.edges.some(
-			(/** @type {any} */ e) => instances.has(e.target) && e.targetHandle && !valid.has(e.targetHandle)
-		);
-		if (dangling)
-			updateGraph(graphId, (g) => ({
-				nodes: g.nodes,
-				edges: g.edges.filter(
-					(/** @type {any} */ e) => !(instances.has(e.target) && e.targetHandle && !valid.has(e.targetHandle))
-				)
-			}));
-	}
-}
-
-/** B4.5: snapshot post-pass — a stale peer's snapshot must not resurrect
- * dangling custom-node edges (drift-heal safe). */
-export function pruneAllCustomNodeEdges() {
-	get(customNodeDefs).forEach((def) => pruneCustomNodeEdges(def.id));
 }
 
 /** @param {string} id */
 export function applyNodeDefDelete(id) {
 	customNodeDefs.update((defs) => defs.filter((d) => d.id !== id));
-}
-
-/** @param {any[]} defs */
-export function applyNodeDefsSnapshot(defs) {
-	if (Array.isArray(defs)) defs.forEach(applyNodeDef);
-}
-
-// --- local actions (apply + broadcast) ---
-
-/** Create or update a definition @param {any} def */
-export function saveNodeDef(def) {
-	applyNodeDef(def);
-	/** @type {any} */
-	const peer = get(peers);
-	if (peer) peer.send({ type: 'nodedef', def: def });
-}
-
-/** @param {string} id */
-export function deleteNodeDef(id) {
-	applyNodeDefDelete(id);
-	/** @type {any} */
-	const peer = get(peers);
-	if (peer) peer.send({ type: 'nodedefdelete', id: id });
-}
-
-/**
- * Send all definitions to a peer (handshake). Retries until the connection
- * back to them is open — earlier messages are dropped by peerjs.
- * @param {string} peerId
- */
-export function sendNodeDefs(peerId, attempt = 0) {
-	/** @type {any} */
-	const peer = get(peers);
-	if (!peer) return;
-	const defs = get(customNodeDefs);
-	if (defs.length === 0) return;
-	const conn = peer.connections[peerId];
-	if (!conn || !conn.open) {
-		if (attempt < 20) setTimeout(() => sendNodeDefs(peerId, attempt + 1), 500);
-		return;
-	}
-	conn.send({ type: 'nodedefs', defs: defs });
-}
-
-// --- 2.0-n3c (formatMinor 3): the definitions travel IN the scene file ---
-// customNodeDefs was a session store with no save path, so a scene with a custom node, reloaded
-// alone, had instances and no definition (an "Unknown node" card that runs nothing). A save now
-// carries every definition the session holds (omitted when there are none: byte-identical), and a
-// load MERGES them by id (the handshake snapshot's rule: a definition somebody in the room made is
-// never dropped by opening a scene) and replicates them on the ordinary `nodedefs` snapshot.
-
-/**
- * The definitions to save: the ones some node in `graphs` RUNS (by `data.defId`), or null when none is.
- * Only used ones, because the store also holds every installed module's seeded definitions
- * (`mod-<id>-<key>`, sdk/nodes.js): saving the whole store wrote a module's nodes into every scene and
- * made a scene with no custom node differ from a 1.68 save. Without `graphs`: every definition.
- * @param {Record<string, {nodes?: any[]}>} [graphs] @returns {any[] | null}
- */
-export function customNodeDefsSnapshot(graphs) {
-	let defs = get(customNodeDefs);
-	if (graphs) {
-		const used = new Set();
-		for (const g of Object.values(graphs)) for (const n of g?.nodes ?? []) if (typeof n?.data?.defId === 'string') used.add(n.data.defId);
-		defs = defs.filter((d) => used.has(d.id));
-	}
-	return defs.length ? structuredClone(defs) : null;
-}
-
-/**
- * Restore a file's definitions (checked by the 101 F2 scene rows first). Returns what was dropped.
- * @param {any} list @param {boolean} [replicate] @returns {{path: string, reason: string}[]}
- */
-export function customNodeDefsRestore(list, replicate = false) {
-	const { defs, dropped } = normalizeNodeDefs(list);
-	if (dropped.length) console.warn('[nodeDefs] dropped while loading:', dropped);
-	if (!defs.length) return dropped;
-	applyNodeDefsSnapshot(defs);
-	/** @type {any} */
-	const peer = get(peers);
-	if (replicate && peer) peer.send({ type: 'nodedefs', defs });
-	return dropped;
 }

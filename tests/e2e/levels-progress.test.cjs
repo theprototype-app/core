@@ -142,6 +142,8 @@ h.run(async () => {
 		window.__lvSamples = [];
 		window.__tp.test.v1.levelsLoading.levelLoading.subscribe((s) => window.__lvSamples.push({ active: s.active, progress: s.progress, t: Date.now(), tips: s.config?.tips?.length ?? 0 }));
 		window.__tp.test.v1.objectActions.setEditorMode('interact');
+		// in Play: outside Play a hop to another scene only asks (Go / Stay), and the loading rows below read a real hop
+		window.__tp.test.v1.isLocked.set(true);
 	});
 	await C.page.waitForTimeout(600);
 	// a slower device (6x CPU) for the cold hop: on a fast GPU box the 200-object build finishes inside the

@@ -52,8 +52,9 @@ import {
 } from './colocation';
 import { calibrating, worldGrabActive } from './colocationCalibrate';
 import { forgetNudge } from './colocationNudge';
-import { registerVRFrameHook } from './vrControls';
+import { registerVRFrameHook } from './vr/hooks.js';
 import { safeStorage } from './safeStorage';
+import { ROOMS_KEY, dropRoomWish, enteredWithout, wantRoomAnchors } from './xrEntry.js';
 import {
 	sessionContext,
 	createAnchorAt,
@@ -63,7 +64,7 @@ import {
 	deleteHandle
 } from './xrAnchors';
 
-const STORE_KEY = 'colocation-anchors-v1';
+const STORE_KEY = ROOMS_KEY;
 const UP = new THREE.Vector3(0, 1, 0);
 const FORWARD = new THREE.Vector3(0, 0, -1);
 
@@ -270,7 +271,17 @@ function onAlignment(record) {
 	cancelEase();
 	liveAnchor = null;
 	poseWait = null;
-	if (!sessionContext().presenting) return;
+	const ctx = sessionContext();
+	if (!ctx.presenting) return;
+	if (enteredWithout(ctx.session, 'anchors')) {
+		// plain VR asks for anchors only on a device that uses a shared room: from the next entry on, this one does
+		if (wantRoomAnchors()) {
+			const text = 'Aligned for now. To remember this room, leave VR, enter again and align once more.';
+			showToast(text);
+			void import('./vr/agentComfort.js').then((m) => m.showHeadsetToast(text, 9000)).catch(() => {});
+		}
+		return;
+	}
 	pendingMint = {
 		px: record.px,
 		py: record.py,
@@ -330,7 +341,7 @@ function mintFailed() {
 	if (mintToastShown) return;
 	mintToastShown = true;
 	showToast(
-		'Could not save a room anchor — colocation still works this session; recalibrate after the next headset restart'
+		'Could not save a room anchor. Colocation still works this session; recalibrate after the next headset restart'
 	);
 }
 
@@ -364,7 +375,7 @@ function startRestore(ctx) {
 			}
 		}
 		if (unexpected)
-			showToast('Room anchor restore failed — run the colocation ritual to align this room');
+			showToast('Room anchor restore failed. Run the colocation ritual to align this room');
 	})().finally(() => {
 		restoreInFlight = false;
 	});
@@ -383,7 +394,7 @@ function finishRestore(pose, key, anchor) {
 	writeAlignment(target, key);
 	liveAnchor = { anchor, key };
 	stats.restores += 1;
-	showToast('Colocated — room ' + key + ' (restored)');
+	showToast('Colocated: room ' + key + ' (restored)');
 }
 
 // ---- DRIFT: the anchor is the truth, the alignment follows it smoothly ----------------
@@ -491,8 +502,9 @@ export function forgetRoom(key) {
 	// to drop — forgetting a room means forgetting everything we knew about it, and
 	// the two records have deliberately separate lifetimes
 	const hadNudge = forgetNudge(key);
-	if (!rec) return hadNudge;
 	delete map[key];
+	if (!Object.keys(map).length) dropRoomWish();
+	if (!rec) return hadNudge;
 	saveRecords(map);
 	if (rec.handle) void deleteHandle(sessionContext().session, rec.handle);
 	if (liveAnchor?.key === key) {

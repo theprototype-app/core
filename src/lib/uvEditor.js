@@ -7,11 +7,12 @@ import { objectsGroup, pokeScene } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
 // UV3 painting commits through the EXISTING replicated texture path, so
 // persistence (autosave / .tpscene / the object sync) and undo come free.
-import { applyMap, materialAt, recordMaterialChange, copyTextureParams } from './materialsHandler';
+import { applyMap, materialAt, recordMaterialChange, copyTextureParams, onMapApplied } from './materialsHandler';
 // the unwrap REGISTRY: built-in projections, plus whatever a module registers
 import { unwrap } from './uvUnwrap';
 import { activeMaterialSlot } from './slotDraw.js'; // 105-slots
 import { MAX_SNAPSHOT } from './meshBudget';
+import { refusePart } from './objectPermissions';
 import { safeStorage } from './safeStorage';
 // UV1: read-only reuse of the mesh snapshot pipeline. faceEdit owns the triangle
 // <-> geometry conversion AND the 'meshgeo' history kind (which already accepts a
@@ -750,6 +751,15 @@ function pointInPolygon(u, v, poly) {
 	return inside;
 }
 
+/** stage 4: the running seam unwrap (UV editor shows "island n of m" and a Cancel button) */
+export const seamUnwrapProgress = writable(/** @type {{ uuid: string, done: number, total: number } | null} */ (null));
+/** @type {AbortController|null} */
+let seamUnwrapRun = null;
+/** cancel the running seam unwrap: nothing is written */
+export function cancelSeamUnwrap() {
+	seamUnwrapRun?.abort();
+}
+
 /**
  * Run an unwrap backend over a mesh (or just the faces picked in Edit Mesh) and
  * commit the result.
@@ -781,18 +791,55 @@ export async function unwrapObject(uuid, backend, options = {}, onlyTris = null)
 		faces.push({ corners: [tri[0], tri[1], tri[2]], tri: i });
 	});
 	if (!faces.length) return false;
+	// stage 4 (fw-mesh-features): the seams backend reads the geometry's marks, runs in a worker with
+	// progress and Cancel, and says in words what it left alone
+	/** @type {AbortController|null} */
+	let controller = null;
+	if (backend === 'seams') {
+		controller = new AbortController();
+		seamUnwrapRun = controller;
+		seamUnwrapProgress.set({ uuid, done: 0, total: 0 });
+		options = {
+			...options,
+			geometry: object.geometry,
+			scoped: !!onlyTris,
+			signal: controller.signal,
+			onProgress: (/** @type {number} */ done, /** @type {number} */ total) => seamUnwrapProgress.set({ uuid, done, total })
+		};
+	}
 	// AWAIT: a module backend may be wasm-backed and asynchronous (the P12 seam). A built-in
 	// projection returns synchronously and awaiting it costs one microtask.
-	const result = await unwrap(backend, faces, options);
-	if (!result?.uvs?.length) {
-		showToast('That unwrap produced nothing');
+	/** @type {any} */
+	let result;
+	try {
+		result = await unwrap(backend, faces, options);
+	} finally {
+		if (controller && seamUnwrapRun === controller) {
+			seamUnwrapRun = null;
+			seamUnwrapProgress.set(null);
+		}
+	}
+	const report = result?.report ?? null;
+	options.onReport?.(report);
+	if (report?.cancelled) {
+		if (!options.quiet) showToast('Unwrap cancelled: nothing changed');
+		return false;
+	}
+	if (report?.error) {
+		showToast('Unwrap failed: ' + report.error);
+		return false;
+	}
+	const wrote = result?.uvs?.some((/** @type {any} */ corners) => corners);
+	if (report?.problems?.length && !options.quiet) showToast(report.problems.slice(0, 2).join('. ') + (report.problems.length > 2 ? ` (and ${report.problems.length - 2} more)` : ''));
+	if (!result?.uvs?.length || !wrote) {
+		if (!report?.problems?.length && !options.quiet) showToast(backend === 'seams' ? 'No seams to unwrap from: mark seams in Edit Mesh first' : 'That unwrap produced nothing');
 		return false;
 	}
 	const before = readUvSnapshot(object);
 	before.groups = before.groups ?? null;
 	targets.forEach((triIndex, k) => {
 		const corners = result.uvs[k];
-		if (corners) triangles[triIndex].uv = corners.map((pair) => [pair[0], pair[1]]);
+		if (corners) triangles[triIndex].uv = corners.map((/** @type {number[]} */ pair) => [pair[0], pair[1]]);
 	});
 	const positions = trisToPositions(triangles);
 	if (positions.length > MAX_SNAPSHOT) {
@@ -802,6 +849,7 @@ export async function unwrapObject(uuid, backend, options = {}, onlyTris = null)
 	const after = { positions, groups: trisToGroups(triangles), uvs: trisToUVs(triangles) };
 	await loadFaceEdit(); // 102-boot-diet-2: an async caller commits synchronously, as before (agent tools read the result)
 	uvCommit(uuid, before, after);
+	if (backend === 'seams' && report && !report.problems?.length && !options.quiet) showToast(`Unwrapped ${report.solved} island${report.solved === 1 ? '' : 's'} from seams`);
 	return true;
 }
 
@@ -955,7 +1003,7 @@ function sameFloats(a, b) {
 // material's map while painting, so the brush shows up on the model live. Peers
 // see the stroke through throttled `uvpaint` segments (the drawMode cadence) and
 // converge on the real thing when the stroke COMMITS: the finished canvas is
-// encoded once and sent through the existing `objectParameters`/`map` path, so
+// encoded once and sent through the existing `objectparams`/`map` path, so
 // it persists, replicates to late joiners and undoes like any other texture.
 // Per-stroke, not per-move: the encoded image is ~100-300 KB.
 
@@ -979,6 +1027,13 @@ let strokeSeq = 0;
 /** @param {string} uuid @param {number} slot */
 const paintKey = (uuid, slot) => uuid + '#' + slot;
 
+/** uv-peer-latency: the open (or re-seed) of a surface in progress, per key. Two segments landing while a seed
+ * decodes used to re-seed twice, and the second wiped the first one's marks: they now queue on this. @type {Map<string, Promise<any>>} */
+const surfaceInFlight = new Map();
+/** uv-peer-latency: a newly applied map decoding (off the main thread) AHEAD of the next stroke on a kept surface
+ * @type {Map<string, {url: string, image: Promise<any>, taken: boolean}>} */
+const seedDecodes = new Map();
+
 /**
  * The offscreen canvas for one (uuid, slot), SEEDED from the slot's current
  * texture so a stroke edits the existing image instead of replacing it, and
@@ -992,7 +1047,20 @@ const paintKey = (uuid, slot) => uuid + '#' + slot;
  * stroke-after-stroke on the same slot needs no reseed at all.
  * @param {string} uuid @param {number} slot @returns {Promise<any>}
  */
-async function paintSurface(uuid, slot) {
+function paintSurface(uuid, slot) {
+	const key = paintKey(uuid, slot);
+	const prior = surfaceInFlight.get(key);
+	const run = (prior ? prior.catch(() => null) : Promise.resolve()).then(() => openSurface(uuid, slot));
+	surfaceInFlight.set(key, run);
+	const settle = () => {
+		if (surfaceInFlight.get(key) === run) surfaceInFlight.delete(key);
+	};
+	run.then(settle, settle);
+	return run;
+}
+
+/** paintSurface's body: one at a time per key (see surfaceInFlight) @param {string} uuid @param {number} slot @returns {Promise<any>} */
+async function openSurface(uuid, slot) {
 	const object = get(objectsGroup)?.getObjectByProperty('uuid', uuid);
 	const material = materialAt(object, slot);
 	if (!material) return null;
@@ -1025,7 +1093,8 @@ async function paintSurface(uuid, slot) {
 	// Match the SOURCE resolution (clamped) rather than always 1024, and keep its
 	// ASPECT: a square canvas built from max(w,h) stretched a 2048x1024 albedo to
 	// 2048x2048, doubling everything vertically.
-	const seedImage = url ? await decodeImage(url) : live;
+	// uv-peer-latency: a decode started when the map arrived is taken over, not repeated
+	const seedImage = url ? await seedFor(key, url) : live;
 	const size = paintSize(seedImage);
 	canvas.width = size.w;
 	canvas.height = size.h;
@@ -1038,6 +1107,7 @@ async function paintSurface(uuid, slot) {
 	// the canvas always holds the texture in IMAGE orientation (row 0 = image top);
 	// which UV row that corresponds to is `flipY`'s business, handled per stroke
 	if (seedImage) ctx.drawImage(seedImage, 0, 0, canvas.width, canvas.height);
+	if (url) closeImage(seedImage);
 	const source = material.map ?? null;
 	const texture = existing?.texture ?? new THREE.CanvasTexture(canvas);
 	texture.colorSpace = THREE.SRGBColorSpace;
@@ -1107,6 +1177,184 @@ function paintSize(image) {
 	return { w: clamp(sw * scale), h: clamp(sh * scale) };
 }
 
+/**
+ * uv-peer-latency: decode a stored map as an ImageBitmap from its bytes, which the browser decodes OFF the main
+ * thread (an <img> handed to drawImage can decode on it). A blob: address, or a browser without
+ * createImageBitmap, takes the <img> route. @param {string} url @returns {Promise<any>}
+ */
+async function decodeSeed(url) {
+	if (url.startsWith('data:') && typeof createImageBitmap === 'function') {
+		try {
+			return await createImageBitmap(dataUrlBlob(url));
+		} catch {
+			// a format createImageBitmap refuses: the <img> below still tries
+		}
+	}
+	return decodeImage(url);
+}
+
+/** @param {string} url a data: URL @returns {Blob} */
+function dataUrlBlob(url) {
+	const comma = url.indexOf(',');
+	const head = url.slice(5, comma);
+	const type = head.split(';')[0] || 'application/octet-stream';
+	const body = url.slice(comma + 1);
+	if (!head.endsWith(';base64')) return new Blob([decodeURIComponent(body)], { type });
+	/** @type {any} */
+	const U8 = Uint8Array;
+	if (typeof U8.fromBase64 === 'function') return new Blob([U8.fromBase64(body)], { type });
+	const bin = atob(body);
+	const bytes = new Uint8Array(bin.length);
+	for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+	return new Blob([bytes], { type });
+}
+
+/** release an ImageBitmap's pixels now (an <img> has nothing to close) @param {any} image */
+function closeImage(image) {
+	if (image && typeof image.close === 'function') image.close();
+}
+
+/** the seed for a re-seed: the decode already running for this url, else a new one @param {string} key @param {string} url */
+function seedFor(key, url) {
+	const job = seedDecodes.get(key);
+	if (job && job.url === url) {
+		job.taken = true;
+		seedDecodes.delete(key);
+		return job.image;
+	}
+	return decodeSeed(url);
+}
+
+/** is a peer's live stroke drawing on this surface right now? @param {string} key */
+function liveStrokeOn(key) {
+	const now = Date.now();
+	for (const s of liveUvStrokes.values())
+		if (s.uuid != null && paintKey(s.uuid, s.slot ?? 0) === key && now - s.ts < STROKE_STALE_MS) return true;
+	return false;
+}
+
+/** run when the page is idle (bounded), so a big drawImage stays out of a frame that is busy @param {() => void} fn */
+function whenIdle(fn) {
+	/** @type {any} */
+	const g = globalThis;
+	if (typeof g.requestIdleCallback === 'function') g.requestIdleCallback(fn, { timeout: 250 });
+	else setTimeout(fn, 0);
+}
+
+/**
+ * uv-peer-latency: a NEW map landed on a slot whose paint surface we keep (a peer's commit, an undo). Decode it
+ * off the main thread now and redraw the kept canvas from it while nobody paints, so the next live stroke takes
+ * paintSurface's fast path and draws on arrival, instead of decoding the committed map first (150-450 ms late,
+ * and a main-thread hitch on a big map). Only when the canvas is not on the material: a stroke in progress owns it.
+ * @param {string} key @param {any} entry @param {any} object @param {number} slot @param {string} url
+ */
+function preseedSurface(key, entry, object, slot, url) {
+	closeJob(seedDecodes.get(key));
+	const job = { url, image: decodeSeed(url), taken: false };
+	seedDecodes.set(key, job);
+	job.image.then((image) =>
+		whenIdle(() => {
+			if (job.taken) return; // a re-seed took it over and draws it itself
+			if (seedDecodes.get(key) === job) seedDecodes.delete(key);
+			else return closeImage(image); // superseded (closeJob already closes; harmless twice)
+			const material = materialAt(object, slot);
+			const busy =
+				(paintStroke && paintKey(paintStroke.uuid, paintStroke.slot) === key) || liveStrokeOn(key) || surfaceInFlight.has(key);
+			if (!image || busy || paintCanvases.get(key) !== entry || mapPreviewUrl(material) !== url || material.map === entry.texture)
+				return closeImage(image);
+			const size = paintSize(image);
+			const canvas = entry.canvas;
+			if (canvas.width !== size.w || canvas.height !== size.h) {
+				canvas.width = size.w;
+				canvas.height = size.h;
+			}
+			const ctx = canvas.getContext('2d');
+			if (!ctx) return closeImage(image);
+			ctx.fillStyle = '#ffffff';
+			ctx.fillRect(0, 0, canvas.width, canvas.height);
+			ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+			closeImage(image);
+			const source = material.map ?? null;
+			copyTextureParams(source, entry.texture);
+			entry.flipY = source ? source.flipY !== false : true;
+			entry.texture.needsUpdate = true;
+			entry.seededFrom = url;
+			uvPaintTick.update((n) => n + 1);
+		})
+	);
+}
+
+/** drop a pending decode nobody will draw @param {{image: Promise<any>, taken: boolean}|undefined} job */
+function closeJob(job) {
+	if (job && !job.taken) job.image.then(closeImage);
+}
+
+/**
+ * uv-peer-latency: forget a kept surface and give its memory back: the GPU texture now, the canvas pixels now when
+ * `zero` (its object is gone, nobody can still draw on it), else when nothing holds the canvas any more (a mesh
+ * paint stroke still open on it keeps drawing and committing as before).
+ * @param {string} key @param {boolean} [zero]
+ */
+function freeSurface(key, zero = false) {
+	const entry = paintCanvases.get(key);
+	closeJob(seedDecodes.get(key));
+	seedDecodes.delete(key);
+	if (!entry) return;
+	paintCanvases.delete(key);
+	const material = materialAt(get(objectsGroup)?.getObjectByProperty('uuid', entry.uuid), entry.slot);
+	if (material?.map !== entry.texture) entry.texture?.dispose?.();
+	if (!zero) return;
+	entry.canvas.width = 0;
+	entry.canvas.height = 0;
+}
+
+/** free the surfaces of objects no longer in the scene (deleted, or a scene switch) */
+function pruneSurfaces() {
+	const group = get(objectsGroup);
+	for (const [key, entry] of [...paintCanvases])
+		if (!group?.getObjectByProperty('uuid', entry.uuid)) freeSurface(key, true);
+}
+
+let pruneQueued = false;
+function queuePrune() {
+	if (pruneQueued) return;
+	pruneQueued = true;
+	setTimeout(() => {
+		pruneQueued = false;
+		pruneSurfaces();
+	}, 0);
+}
+
+onMapApplied((object, slot, url) => {
+	queuePrune();
+	const key = paintKey(object?.uuid, slot);
+	const entry = paintCanvases.get(key);
+	if (!entry) return; // never painted here: nothing kept to keep current
+	// the map went: free it, unless our own stroke is open on it (it commits over the cleared slot, as before)
+	if (url == null) return paintStroke && paintKey(paintStroke.uuid, paintStroke.slot) === key ? undefined : freeSurface(key);
+	if (entry.seededFrom === url) return; // our own commit: the canvas already IS this image
+	preseedSurface(key, entry, object, slot, url);
+});
+
+/** @type {any} */
+let watchedGroup = null;
+objectsGroup.subscribe((group) => {
+	if (group === watchedGroup) return;
+	watchedGroup?.removeEventListener?.('childremoved', queuePrune);
+	watchedGroup = group;
+	group?.addEventListener?.('childremoved', queuePrune);
+	if (paintCanvases.size) queuePrune();
+});
+
+/** uv-peer-latency (test hook + the memory statement): the kept paint surfaces and their canvas pixel bytes. The
+ * GPU copy is the same size again (x1.33 with mipmaps) while a surface is the material's map.
+ * @returns {{count: number, bytes: number, seeded: number, pending: number}} */
+export function paintSurfaceStats() {
+	let bytes = 0;
+	for (const e of paintCanvases.values()) bytes += e.canvas.width * e.canvas.height * 4;
+	return { count: paintCanvases.size, bytes, seeded: [...paintCanvases.values()].filter((e) => e.seededFrom).length, pending: seedDecodes.size };
+}
+
 /** @param {string} url @returns {Promise<any>} */
 function decodeImage(url) {
 	return new Promise((resolve) => {
@@ -1165,17 +1413,28 @@ function strokeSegment(entry, from, to, color, size, pmode = 'size') {
 	uvPaintTick.update((n) => n + 1);
 }
 
+/** a stroke whose canvas is still loading: what the pointer did meanwhile, played when it is ready
+ * @type {{moves: any[][], end: [string, number] | null, gone?: boolean} | null} */
+let opening = null;
+
 /**
- * Open a paint stroke on one material slot. AWAIT this before the first
- * paintMove — the canvas has to carry the existing texture first, or the stroke
- * commits a blank image over it.
- * @param {string} uuid @param {number} slot @returns {Promise<boolean>}
+ * Open a paint stroke on one material slot. The canvas has to carry the existing texture first (or the stroke
+ * commits a blank image over it), so this takes a moment: moves and the lift of a pointer that was faster are
+ * kept and played once it is ready. `first` = the arguments of the first dab (paintMove's).
+ * @param {string} uuid @param {number} slot @param {[number, number, string, number, number?] | null} [first]
+ * @returns {Promise<boolean>}
  */
-export async function beginPaintStroke(uuid, slot = 0) {
+export async function beginPaintStroke(uuid, slot = 0, first = null) {
 	const object = get(objectsGroup)?.getObjectByProperty('uuid', uuid);
 	const material = materialAt(object, slot);
-	if (!material || !('map' in material)) return false;
-	if (!(await paintSurface(uuid, slot))) return false;
+	if (!material || !('map' in material) || refusePart(object)) return false;
+	/** @type {{moves: any[][], end: [string, number] | null, gone?: boolean}} */
+	const mine = (opening = { moves: first ? [first] : [], end: null });
+	const ready = await paintSurface(uuid, slot);
+	const current = opening === mine;
+	if (current) opening = null;
+	// given up meanwhile, or another press took over while this pointer was still down
+	if (!ready || mine.gone || (!current && !mine.end) || paintStroke) return false;
 	strokeSeq++;
 	paintStroke = {
 		id: (get(peers)?.peer?.id ?? 'local') + ':' + strokeSeq,
@@ -1186,6 +1445,8 @@ export async function beginPaintStroke(uuid, slot = 0) {
 		points: [],
 		pmode: get(uvPenPressure) // 24-F1: fixed for the stroke, so its segments agree
 	};
+	for (const move of mine.moves) paintMove(.../** @type {[number, number, string, number, number?]} */ (move));
+	if (mine.end) endPaintStroke(...mine.end);
 	return true;
 }
 
@@ -1221,7 +1482,10 @@ let lastPaintSend = 0;
  *   a plain `[u, v]` — the wire stays byte-identical for a mouse
  */
 export function paintMove(u, v, color, size, w) {
-	if (!paintStroke) return false;
+	if (!paintStroke) {
+		if (opening && !opening.end) opening.moves.push([u, v, color, size, w]);
+		return false;
+	}
 	const entry = paintCanvases.get(paintKey(paintStroke.uuid, paintStroke.slot));
 	if (!entry) return false;
 	const previous = paintStroke.points[paintStroke.points.length - 1];
@@ -1268,7 +1532,10 @@ function flushStroke(color, size) {
  */
 export function endPaintStroke(color, size) {
 	const stroke = paintStroke;
-	if (!stroke) return false;
+	if (!stroke) {
+		if (opening) opening.end ??= [color, size];
+		return false;
+	}
 	flushStroke(color, size);
 	/** @type {any} */
 	const peer = get(peers);
@@ -1278,11 +1545,13 @@ export function endPaintStroke(color, size) {
 	const entry = paintCanvases.get(paintKey(stroke.uuid, stroke.slot));
 	const object = get(objectsGroup)?.getObjectByProperty('uuid', stroke.uuid);
 	if (!entry || !object) return false;
+	// a tap has no line to draw: it is one round dot (at the lift, so a stroke's start is not drawn twice)
+	if (stroke.points.length === 1) strokeSegment(entry, stroke.points[0], stroke.points[0], color, size, stroke.pmode);
 	const dataURL = canvasToDataUrl(entry.canvas);
 	recordMaterialChange(stroke.uuid, 'map', null, stroke.before, dataURL, stroke.slot);
 	applyMap(object, dataURL, stroke.slot);
 	peer?.send({
-		type: 'objectParameters',
+		type: 'objectparams',
 		parameter: 'map',
 		uuid: stroke.uuid,
 		map: dataURL,
@@ -1303,6 +1572,7 @@ export function endPaintStroke(color, size) {
  * state) on the material with nothing ever committed.
  */
 export function cancelPaintStroke() {
+	if (opening) opening.gone = true;
 	const stroke = paintStroke;
 	paintStroke = null;
 	if (!stroke) return;
@@ -1460,7 +1730,7 @@ export async function resizeSlotTexture(uuid, slot, longest) {
 	/** @type {any} */
 	const peer = get(peers);
 	peer?.send({
-		type: 'objectParameters',
+		type: 'objectparams',
 		parameter: 'map',
 		uuid,
 		map: dataURL,

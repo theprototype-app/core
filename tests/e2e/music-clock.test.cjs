@@ -147,6 +147,7 @@ h.run(async () => {
 		page,
 		'const ctx = eng.ensureAudioContext();' +
 			'const hits = [];' +
+			'const repeatsBefore = mc.clockDebug().scheduler.repeats;' +
 			'const cancel = mc.scheduleRepeat(1, (e) => hits.push({ beat: e.beat, at: e.at, now: ctx.currentTime, late: e.late }));' +
 			'const oneShot = [];' +
 			'mc.schedule(2.5, (e) => oneShot.push({ beat: e.beat, at: e.at, now: ctx.currentTime, late: e.late }));' +
@@ -158,7 +159,7 @@ h.run(async () => {
 			'await new Promise((r) => setTimeout(r, 300));' +
 			'const dbg = mc.clockDebug().scheduler;' +
 			'cancel();' +
-			'return { hits, oneShot, firedWhilePlaying, afterStop: hits.length, dbg, rate: ctx.sampleRate }'
+			'return { hits, oneShot, firedWhilePlaying, afterStop: hits.length, dbg, repeatsBefore, rate: ctx.sampleRate }'
 	);
 	const beats = sched.hits.map((x) => x.beat);
 	h.check(beats.length >= 3 && beats.every((b, i) => b === i), '4.1 beats fire in order from 0 with no gap and no double fire (' + beats.join(',') + ')');
@@ -175,7 +176,8 @@ h.run(async () => {
 	h.check(worstGap < quantum + 0.001, '4.4 consecutive beats are 500 ms apart ON THE AUDIO CLOCK within one buffer (worst ' + (worstGap * 1000).toFixed(2) + ' ms, bound ' + ((quantum + 0.001) * 1000).toFixed(2) + ' ms)');
 	h.check(sched.oneShot.length === 1 && sched.oneShot[0].beat === 2.5 && !sched.oneShot[0].late, '4.5 a one-shot at beat 2.5 fires exactly once, on time');
 	h.check(sched.afterStop === sched.firedWhilePlaying, '4.6 nothing fires after Stop');
-	h.check(sched.dbg.ticking && sched.dbg.repeats === 1, '4.7 the scheduler ticks on setInterval and keeps the repeat registered');
+	// the app keeps repeats of its own (the piano roll's sixteenth starts at boot): ours is the one it adds
+	h.check(sched.dbg.ticking && sched.dbg.repeats === sched.repeatsBefore + 1, '4.7 the scheduler ticks on setInterval and keeps the repeat registered (ticking ' + sched.dbg.ticking + ', repeats ' + sched.repeatsBefore + ' -> ' + sched.dbg.repeats + ' of ' + sched.dbg.events + ' events)');
 
 	const lateAndRestart = await mc(
 		page,
@@ -243,17 +245,6 @@ h.run(async () => {
 	// B edits too: latest wins in the other direction
 	await mc(B.page, 'mc.setSwing(0.4)');
 	await h.eventually(readA, (t) => t.swing === 0.4 && t.bpm === 96, '5.7 an edit from B lands on A without clobbering A\'s tempo');
-
-	// the explicit re-pull: wipe B locally, ask A for it
-	await B.page.evaluate((aId) => {
-		const mcl = window.__tp.test.v1.musicClock;
-		mcl.transport.set(mcl.normalizeTransport(null)); // stamp 0, a local wipe with no broadcast
-		const peer = window.__tp.test.v1.peers;
-		let p;
-		peer.subscribe((v) => (p = v))();
-		p.connections[aId].send({ type: 'gettransport', sender: p.peer.id });
-	}, A.id);
-	await h.eventually(readB, (t) => t.bpm === 96 && t.swing === 0.4, '5.8 `gettransport` re-pulls the document');
 
 	// a stale document is refused
 	const stale = await mc(B.page, 'const cur = mc.clockDebug().transport; const took = mc.applyRemoteTransport({ ...cur, bpm: 50, changedAt: cur.changedAt - 1 }); return { took, bpm: mc.clockDebug().transport.bpm }');

@@ -29,10 +29,16 @@ describe('hudFormat', () => {
 		expect(hudFormat('GAME OVER', 'x', 0)).toBe('GAME OVER');
 		expect(hudFormat('', 'hello', 0)).toBe('hello');
 	});
-	it('flowRuntime hands HUD Text and HUD Bar the RAW value (no num() first)', () => {
-		const src = readFileSync(new URL('../../src/lib/flowRuntime.js', import.meta.url), 'utf8');
-		expect(src).not.toMatch(/hudFormat\(data\.format, num\(data\.value\)/);
-		expect(src).toMatch(/hudFormat\(data\.format, data\.value, num\(data\.decimals\)\)/);
+	it('a bare Game Value format word shows the value, not the word (gaps-hud-play G1)', () => {
+		expect(hudFormat('text', 'Step 2: heat the flask', 0)).toBe('Step 2: heat the flask');
+		expect(hudFormat(' Number ', 7, 0)).toBe('7');
+		expect(hudFormat('textual', 'x', 0)).toBe('textual');
+	});
+	it('HUD Text and HUD Bar get the RAW value (no num() first)', () => {
+		// NODE-01: what a HUD node says lives on its definition (`hudState`, families/hud.js)
+		const src = readFileSync(new URL('../../src/lib/nodes/families/hud.js', import.meta.url), 'utf8');
+		expect(src).not.toMatch(/hudFormat\(data\.format, (rt\.)?num\(data\.value\)/);
+		expect(src).toMatch(/hudFormat\(data\.format, data\.value, rt\.num\(data\.decimals\)\)/);
 		expect(src).toMatch(/hudFormat\(data\.format, data\.value, 0\)/);
 	});
 });

@@ -201,7 +201,7 @@
 		onclick={toggle}
 		onkeydown={onKey}
 	>
-		<span class="ts-label" class:ts-placeholder={!selected && !mixed} class:ts-mixed={mixed} title={mixed ? 'Mixed — the selected objects differ' : undefined}>{label}</span>
+		<span class="ts-label" class:ts-placeholder={!selected && !mixed} class:ts-mixed={mixed} title={mixed ? 'Mixed: the selected objects differ' : undefined}>{label}</span>
 		<span class="ts-caret" aria-hidden="true">▾</span>
 	</button>
 </div>

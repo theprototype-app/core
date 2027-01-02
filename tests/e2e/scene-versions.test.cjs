@@ -369,16 +369,12 @@ h.run(async () => {
 	);
 	const histAfter = await historyOf(A, 'Arena');
 	h.check(
-		histAfter.length === histBefore + 2,
-		`two entries: a CHECKPOINT of the open scene, then the RE-APPEND (${histBefore} → ${histAfter.length})`
+		histAfter.length === histBefore + 1,
+		`ONE entry: a CHECKPOINT of the unsaved work — restore itself adds no row (${histBefore} → ${histAfter.length})`
 	);
 	h.check(
-		histAfter[histAfter.length - 1] === v[0],
-		'the pointer is the restored version (a re-append, never a dedupe — going back is an event)'
-	);
-	h.check(
-		histAfter[histAfter.length - 2] !== named &&
-			(await heldByHash(A, [histAfter[histAfter.length - 2]]))[0],
+		histAfter[histAfter.length - 1] !== named && histAfter[histAfter.length - 1] !== v[0] &&
+			(await heldByHash(A, [histAfter[histAfter.length - 1]]))[0],
 		'the checkpoint is a NEW hash we hold — the unsaved work was not thrown away'
 	);
 	h.check(
@@ -386,7 +382,7 @@ h.run(async () => {
 			const s = window.__tp?.test.v1;
 			let m;
 			s.projectManifest.projectManifest.subscribe((x) => (m = x))();
-			const check = m.scenes.Arena.history[m.scenes.Arena.history.length - 2];
+			const check = m.scenes.Arena.history[m.scenes.Arena.history.length - 1];
 			const item = s.explorer.itemByHash(check);
 			const blob = await s.explorer.itemBlob(item.id);
 			const payload = await s.sessions.readSessionZip(await blob.arrayBuffer());
@@ -397,13 +393,46 @@ h.run(async () => {
 	shown = await panelRows(A);
 	h.check(
 		shown.filter((r) => r.hash === v[0]).length === 1,
-		'a re-appended hash is ONE row, not two — the history may repeat it, the list may not'
+		'the restored hash is still ONE row'
 	);
-	shelf = await shelves(A, 'Arena.tpscene');
+	// 1.99: restoring twice with nothing changed in between must not add a single row
+	const histOnce = (await historyOf(A, 'Arena')).length;
+	await A.page.locator(`#version-history .vh-row[data-hash="${v[1]}"] .vh-restore`).click();
+	await h.eventually(
+		() => childUuids(A),
+		(uuids) => JSON.stringify(uuids) === JSON.stringify(worldAt[1]),
+		'the second restore loaded the second version'
+	);
+	await A.page.locator(`#version-history .vh-row[data-hash="${v[0]}"] .vh-restore`).click();
+	await h.eventually(
+		() => childUuids(A),
+		(uuids) => JSON.stringify(uuids) === JSON.stringify(worldAt[0]),
+		'the third restore went back to the first'
+	);
 	h.check(
-		shelf.visible.length === 1 && shelf.visible[0] === v[0],
-		`and the one visible card followed the pointer back (${shelf.visible.map((x) => x.slice(0, 8))})`
+		(await historyOf(A, 'Arena')).length === histOnce,
+		`restore twice more with no change: the history row count is unchanged (${histOnce} → ${(await historyOf(A, 'Arena')).length})`
 	);
+
+	// 1.99: Pin is findable — a labelled button, a Pinned badge and a Pinned filter
+	await A.page.locator(`#version-history .vh-row[data-hash="${v[1]}"] .vh-pin`).click();
+	await h.eventually(
+		() => A.page.locator(`#version-history .vh-row[data-hash="${v[1]}"] .vh-badge-pinned`).count(),
+		(n) => n === 1,
+		'pinning shows a Pinned badge on the row'
+	);
+	h.check(
+		/Unpin/.test(await A.page.locator(`#version-history .vh-row[data-hash="${v[1]}"] .vh-pin`).innerText()),
+		'the pin button carries a visible word, not only an icon'
+	);
+	await A.page.locator('#version-filter-pinned').click();
+	h.check(
+		(await A.page.locator('#version-history .vh-row').count()) === 1 &&
+			(await A.page.locator(`#version-history .vh-row[data-hash="${v[1]}"]`).count()) === 1,
+		'the Pinned filter lists only the pinned version'
+	);
+	await A.page.locator('#version-filter-pinned').click();
+	await A.page.locator(`#version-history .vh-row[data-hash="${v[1]}"] .vh-pin`).click(); // leave the premise as it was
 
 	// =====================================================================
 	// 6. DELETE HONESTY — bytes only. The project keeps the version.
@@ -451,7 +480,7 @@ h.run(async () => {
 	await addBox(A); // a real edit, so only the SETTING can be what stops the publish
 	const sandboxBefore = (await historyOf(A, 'Sandbox')).length;
 	await A.page.evaluate(() => window.__tp.test.v1.levels.travelToScene('Arena'));
-	await h.eventually(() => childUuids(A), (u) => u.length === 1, 'travelled away from Sandbox');
+	await h.eventually(() => childUuids(A), (u) => u.length === 4, 'travelled away from Sandbox');
 	h.check(
 		(await historyOf(A, 'Sandbox')).length === sandboxBefore,
 		`at keep-0 the travel-away auto-save publishes NOTHING (${sandboxBefore} → ${(await historyOf(A, 'Sandbox')).length})`
@@ -462,7 +491,7 @@ h.run(async () => {
 	await addBox(A);
 	await A.page.evaluate(() => window.__tp.test.v1.projectManifest.keepVersionsSetting.set(10));
 	await A.page.evaluate(() => window.__tp.test.v1.levels.travelToScene('Arena'));
-	await h.eventually(() => childUuids(A), (u) => u.length === 1, 'left Sandbox again, setting restored');
+	await h.eventually(() => childUuids(A), (u) => u.length === 4, 'left Sandbox again, setting restored');
 	h.check(
 		(await historyOf(A, 'Sandbox')).length === sandboxBefore + 1,
 		`COUNTERFACTUAL: the identical departure with the setting on DOES publish (${(await historyOf(A, 'Sandbox')).length})`
@@ -712,19 +741,15 @@ h.run(async () => {
 	await A.page.locator(`#version-history .vh-row[data-hash="${orphanOld}"] .vh-restore`).click();
 	await h.eventually(
 		() => historyOf(A, 'Depot'),
-		(hist) => hist.length === depotLenBefore + 2,
-		'the restore checkpointed the open scene and re-appended the old version'
+		(hist) => hist.length === depotLenBefore + 1,
+		'the restore checkpointed the unsaved work (one row) and re-appended nothing'
 	);
 	const depotAfter = await historyOf(A, 'Depot');
 	await openPanel(A, 'Depot.tpscene');
 	shown = await panelRows(A);
 	h.check(
-		shown[0].hash === orphanOld && shown[0].badges.includes('Current'),
-		'the restored version is Current'
-	);
-	h.check(
-		shown[1].hash === depotAfter[depotAfter.length - 2] && shown[1].badges.includes('Previous'),
-		'and Previous is the CHECKPOINT the restore just took — the row the badge exists for'
+		shown[0].hash === depotAfter[depotAfter.length - 1] && shown[0].badges.includes('Current'),
+		'the checkpoint of the unsaved work is the pointer (Current)'
 	);
 
 	// =====================================================================

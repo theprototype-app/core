@@ -19,7 +19,7 @@
 
 	const PRESETS = [
 		{ value: 'auto', label: 'Auto', title: 'Full quality, lowered on its own when the scene is heavy' },
-		{ value: 'high', label: 'High', title: 'Everything on — shadows, full resolution, effects' },
+		{ value: 'high', label: 'High', title: 'Everything on: shadows, full resolution, effects' },
 		{ value: 'medium', label: 'Medium', title: 'Shadows off, 72 % resolution' },
 		{ value: 'low', label: 'Low', title: 'Shadows, ambient occlusion and the scene look off, 50 % resolution' }
 	];

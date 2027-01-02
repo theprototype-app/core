@@ -1,7 +1,7 @@
 // 44 L5 — THE RESIZEOBSERVER-LOOP GUARD across the 43 features. The user saw "ResizeObserver loop completed
 // with undelivered notifications" once on 1.34 desktop. The browser raises it as a window 'error' event (no
 // error object) whenever an observer's callback changes the size of something observed at the same or a
-// shallower depth inside the same frame — and diagnostics.js turns that event into the "Something went wrong"
+// shallower depth inside the same frame — and diagnostics.js turns that event into the "Unexpected error"
 // card. So this suite listens TWO ways from the first frame (an init script, before the app's own code):
 //   · a window 'error' listener in CAPTURE (so nothing the app does can hide it), tagged with the phase,
 //   · the diagnostics ring (`__stores.diagnostics.lines()`) — what the user would hand over,
@@ -330,7 +330,7 @@ h.run(async () => {
 			await S(P, () => window.__tp.test.v1.objectActions.deselectObject());
 		});
 
-		h.check(!(await crashToast(P)), `${T}no "Something went wrong: ResizeObserver" card at the end`);
+		h.check(!(await crashToast(P)), `${T}no "Unexpected error: ResizeObserver" card at the end`);
 		// the POSITIVE CONTROL: an observer that grows its own target must be caught by BOTH readers, or every
 		// green above is a guard that cannot see
 		await P.evaluate(() => (window.__roPhase = 'control'));
@@ -424,7 +424,7 @@ h.run(async () => {
 			await P.waitForTimeout(900);
 		});
 
-		h.check(!(await crashToast(P)), `${T}no "Something went wrong: ResizeObserver" card at the end`);
+		h.check(!(await crashToast(P)), `${T}no "Unexpected error: ResizeObserver" card at the end`);
 		await A.ctx.close();
 	}
 
@@ -474,7 +474,7 @@ h.run(async () => {
 			}
 		});
 
-		h.check(!(await crashToast(P)), `${T}no "Something went wrong: ResizeObserver" card at the end`);
+		h.check(!(await crashToast(P)), `${T}no "Unexpected error: ResizeObserver" card at the end`);
 		await A.ctx.close();
 	}
 
@@ -549,7 +549,7 @@ h.run(async () => {
 		h.check(left.shown, `${T}(premise) the Chat is shown for the two-second read`);
 		h.check(left.flagged.length === 0 && left.opacity === '1' && left.inline === '', `${T}two seconds after it was shown no window is left hidden for placing (flagged [${left.flagged}], Chat opacity ${left.opacity}, inline "${left.inline}")`);
 		await S(P, () => window.__tp.test.v1.chatHidden.set('hidden'));
-		h.check(!(await crashToast(P)), `${T}no "Something went wrong: ResizeObserver" card at the end`);
+		h.check(!(await crashToast(P)), `${T}no "Unexpected error: ResizeObserver" card at the end`);
 		await A.ctx.close();
 	}
 

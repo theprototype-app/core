@@ -3,12 +3,14 @@ import { get, derived } from 'svelte/store';
 import { objectsGroup, TControls, selectedObjects, pokeScene } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
 import { graphOf, updateGraph } from '../stores/flowStore';
-import { registerHistoryKind, recordEntry } from './history';
+import { recordEntry } from './history';
+import { registerHistoryKind } from './historyKinds';
 import { applySelectionSet } from './objectActions';
 import { deleteObjectGraph } from './flowGraphs';
 import { serializeNode, serializeEdge } from './nodesHandler';
 import { parkEditOverlays, stripEditOverlays } from './editOverlays';
 import { keepSet, disposeTree } from './disposeTree';
+import { lightsReplace, lightsReturn, shadowsInUse, takeLight } from './render/lightSet.js';
 import { prefabs, prefabById, prefabRevision, updatePrefab } from './prefabs';
 import { linkOf, mergeInstance, overridesOf, unlinkPatch, instanceKey, elementKey, same } from './prefabSync';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
@@ -165,12 +167,19 @@ function replaceInPlace(element, parentUuid) {
 	/** @type {any} */
 	const controls = get(TControls);
 	if (existing && controls?.object && instanceContains(existing, controls.object)) controls.detach();
-	if (existing) existing.parent?.remove(existing);
-	parent.add(object);
-	if (existing) {
+	const gone = existing && takeLight(existing, object); // a prefab that is a light itself: written into the one that is here
+	const shadows = gone ? gone.flatMap(shadowsInUse) : existing ? lightsReplace(existing, object) : (lightsReturn(object), []); // its lights stay the lights they are
+	if (!gone) {
+		existing?.parent?.remove(existing);
+		parent.add(object);
+	}
+	for (const old of gone || [existing]) {
+		if (!old) continue;
 		let root = group;
 		while (root.parent) root = root.parent;
-		disposeTree(existing, { keep: keepSet(root, existing) });
+		const keep = keepSet(root, old);
+		for (const shadow of shadows) keep.add(shadow);
+		disposeTree(old, { keep });
 	}
 	pokeScene();
 	/** @type {any} */
@@ -300,7 +309,7 @@ export async function updateInstances(id, opts = {}) {
 				' of "' +
 				entry.name +
 				'"' +
-				(!reset && overrides ? ' — kept ' + overrides + ' override' + (overrides === 1 ? '' : 's') : '')
+				(!reset && overrides ? ', kept ' + overrides + ' override' + (overrides === 1 ? '' : 's') : '')
 		);
 	return { updated: flat.length, overrides, total: roots.length };
 }
@@ -326,7 +335,7 @@ export function offerInstanceUpdate(id, opts = {}) {
 	}
 	const n = others.length;
 	const uuids = others.map((o) => o.uuid);
-	showToast(`Updated "${entry.name}" — ${n} other instance${n === 1 ? '' : 's'} in this scene`, [
+	showToast(`Updated "${entry.name}": ${n} other instance${n === 1 ? '' : 's'} in this scene`, [
 		{ label: `Update ${n} instance${n === 1 ? '' : 's'}`, action: () => void updateInstances(id, { uuids, fallback: opts.fallback }) },
 		{ label: 'Update, reset overrides', action: () => void updateInstances(id, { uuids, fallback: opts.fallback, reset: true }) },
 		...(opts.extra ?? [])
@@ -399,7 +408,7 @@ export function unlinkInstance(uuid) {
 	const record = { kind: 'prefabsync', label: 'Unlink from prefab', items: [{ uuid, parentUuid, before, after }], graphs: [], before: 'before', after: 'after' };
 	applySync(record, 'after');
 	recordEntry(record);
-	showToast(`Unlinked from "${prefabById(link.id)?.name ?? 'its prefab'}" — updates will not reach it`);
+	showToast(`Unlinked from "${prefabById(link.id)?.name ?? 'its prefab'}". Updates will not reach it`);
 	return true;
 }
 

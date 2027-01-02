@@ -19,6 +19,7 @@ import { objectsGroup } from '../stores/sceneStore';
 import { showToast, settingsOpen, settingsSection } from '../stores/appStore';
 import { viewPrefs } from './viewPrefs';
 import { meshPathSelect } from './meshToolParams';
+import { isMacKeys } from './keyLabel.js';
 
 const hasLS = typeof localStorage !== 'undefined';
 
@@ -27,11 +28,21 @@ const hasLS = typeof localStorage !== 'undefined';
 export const prefHooks = {};
 
 // ---- D7: the VR face-edit triangle cap ------------------------------------------------------
-/** Pure interaction-cost cap (meshBudget.js holds the SYNC ceilings). */
-export const VR_FACE_CAP = 2500;
+/** Pure interaction-cost cap (meshBudget.js holds the SYNC ceilings).
+ * K9 (Dec 2026): raised from 2500, measured on a Quest 3. Its CPU runs the edit kernels like
+ * a desktop throttled ~3x; at that rate a 5000-triangle face grab costs ~2-4 ms a frame (inside
+ * the ~4 ms edit budget of a 72 fps frame); 9800 triangles does not fit. */
+export const VR_FACE_CAP = 5000;
+/** Read a stored edit cap. The cap stores save their value on load, so a stored OLD default was
+ * written by the app, not picked: it follows the current default. Anything else is kept.
+ * @param {string | null | undefined} raw @param {number} def @param {number[]} oldDefaults */
+export function editCapFromStored(raw, def, oldDefaults) {
+	const n = parseInt(raw ?? '');
+	return !n || oldDefaults.includes(n) ? def : n;
+}
 /** D7: user-editable face-edit triangle limit (Settings ▸ VR, local pref)
  * @type {import('svelte/store').Writable<number>} */
-export const vrFaceCap = writable(hasLS ? parseInt(safeStorage.getItem('vrFaceCap') ?? '') || VR_FACE_CAP : VR_FACE_CAP);
+export const vrFaceCap = writable(hasLS ? editCapFromStored(safeStorage.getItem('vrFaceCap'), VR_FACE_CAP, [2500]) : VR_FACE_CAP);
 if (hasLS) vrFaceCap.subscribe((value) => safeStorage.setItem('vrFaceCap', String(value)));
 
 /** D7: over-limit / blocked-edit warning with a deep link into the Settings
@@ -226,8 +237,27 @@ meshGizmoEnabled.subscribe((value) => {
 });
 
 /** 99 K8: the clicked element is a path target: Ctrl alone (Shift / Cmd keep the plain add), or any click under the
- * Path toggle. Here (not in faceEdit.js) so the viewport's click handler asks it without the lazy chunk
- * @param {{ ctrlKey?: boolean, shiftKey?: boolean, metaKey?: boolean }} event */
+ * Path toggle. Here (not in faceEdit.js) so the viewport's click handler asks it without the lazy chunk.
+ * mac-path-gesture: macOS browsers turn Ctrl+click into a secondary (context-menu) click, so the page never gets
+ * that press as a click. On a Mac the gesture is Shift+Cmd+click as well. Not Cmd alone: Cmd+click is the Mac's
+ * plain add (every "Ctrl+click adds" hint reads "Cmd+click adds" there) and Option+click is the pick through the
+ * gizmo; Shift+Cmd was only a second spelling of the add. Off a Mac nothing changes (Shift+Meta stays the add).
+ * @param {{ ctrlKey?: boolean, shiftKey?: boolean, metaKey?: boolean, altKey?: boolean }} event */
 export function pathGesture(event) {
-	return get(meshPathSelect) || (!!event.ctrlKey && !event.shiftKey && !event.metaKey);
+	if (get(meshPathSelect)) return true;
+	if (event.ctrlKey) return !event.shiftKey && !event.metaKey;
+	return isMacKeys() && !!event.metaKey && !!event.shiftKey && !event.altKey;
 }
+
+/** mac-path-gesture: the path gesture in words for a tooltip or the cheat sheet. Never through keyText / keyLabel:
+ * they would turn the other platforms' real Ctrl into Cmd. @returns {string} */
+export function pathGestureKeys() {
+	return isMacKeys() ? 'Shift+Cmd+click' : 'Ctrl+click';
+}
+
+// fw-mesh-features stage 3: the Edit Mesh health line (after each operation, never per frame; '' = not measured
+// yet) and the Crease amount the edge Marks row applies
+export const meshHealthLine = writable('');
+/** @type {import('svelte/store').Writable<{ openEdges: number, nonManifold: number, zeroArea: number, flipped: number, clean: boolean } | null>} */
+export const meshHealthFacts = writable(null);
+export const edgeCreaseAmount = writable(1);

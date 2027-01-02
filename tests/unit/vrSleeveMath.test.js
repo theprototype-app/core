@@ -15,7 +15,7 @@ import {
 	flyBackProgress,
 	placementScale,
 	originRadius
-} from '../../src/lib/vrSleeveMath.js';
+} from '../../src/lib/vr/vrSleeveMath.js';
 
 const GHOST = 0.032;
 // the 2 m default Box: max extent 2, radius about its origin sqrt(3)

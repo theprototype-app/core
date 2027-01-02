@@ -11,6 +11,9 @@ import round from './round.js';
 import levels from './levels.js';
 import score from './score.js';
 import pickups from './pickups.js';
+import starts from './starts.js';
+import race from './race.js';
+import chase from './chase.js';
 import { spawnerPiece } from './spawner.js';
 import { healthPiece } from './health.js';
 import { moverPiece } from './mover.js';
@@ -22,6 +25,9 @@ export const KIT_PIECES = [
 	{ name: 'levels', piece: levels }, // the level table, unlocks, stars, per-device progress, modes
 	{ name: 'score', piece: score }, // the shared score, per-player rows, device best, leaderboard
 	{ name: 'pickups', piece: pickups }, // collect once, respawn, grants (score, time, …), touch
+	{ name: 'starts', piece: starts }, // roadmap 112: the start rule, teams, a player's own start, respawn
+	{ name: 'race', piece: race }, // gaps G2: ordered gates, laps, a count-up clock, the device best time
+	{ name: 'chase', piece: chase }, // a wall that hunts the players along a path (rules lazy: chase/)
 	// 34-kit-entities (one runtime shared through kit/entityHub.js; spawner is the primary row)
 	{ name: 'spawner', piece: spawnerPiece }, // entities with per-copy state, the kitentity wire
 	{ name: 'health', piece: healthPiece }, // hit points on entities, death as an event

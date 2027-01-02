@@ -150,7 +150,8 @@ describe('108 U1 tree: the refused set never appears (rule 2)', () => {
 		expect(one({ tag: 'select', labelText: 'Open', value: 'Settings' })).toBe(null);
 	});
 	it('every panel title stays readable (the block list is not a substring match on panels)', () => {
-		for (const p of PANELS) expect(refusedText(p.title), p.title).toBe(false);
+		// 2.0 EDIT-07: a prepare-only window (Publish / Export...) is opened by show and never read by the tree
+		for (const p of PANELS.filter((x) => x.tier !== 'prepare')) expect(refusedText(p.title), p.title).toBe(false);
 		for (const t of [
 			'Profiler',
 			'Statistics',
@@ -288,7 +289,7 @@ describe('108 U1 tree: limits, outline, since', () => {
 	});
 });
 
-describe('108 U1 point_at geometry', () => {
+describe('108 U1 show {point} geometry', () => {
 	it('the ring sits around the box, inside the window', () => {
 		expect(
 			ringRect({ left: 10, top: 10, width: 20, height: 10 }, { width: 800, height: 600 })

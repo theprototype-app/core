@@ -316,6 +316,8 @@ async function sweep(browser, tag) {
 		context: { viewport: VIEWPORT, permissions: ['clipboard-read', 'clipboard-write'], acceptDownloads: true }
 	});
 	let page = P.page;
+	// 2.0 TEMP-19: the game modules load with their scene; the lock covers what exists once they are in (Race's 3 shortcut rows)
+	await page.evaluate(() => window.__tp.test.v1.gameModules.ensureAllGameModules());
 	/** @type {string[]} */
 	let events = [];
 	const listen = (/** @type {any} */ p) => {
@@ -494,7 +496,7 @@ async function sweep(browser, tag) {
 					entry.storageAfterRestore = Object.fromEntries(
 						L.changedKeys(before.ls, back.ls)
 							.filter((k) => !noisy.has('ls:' + k))
-							.map((k) => [k, k in back.ls ? back.ls[k] : null])
+							.map((k) => [k, k in back.ls ? L.volatile(k, before.ls[k], back.ls[k]) : null])
 					);
 				}
 				entry.exercise = 'done';
@@ -519,6 +521,8 @@ async function sweep(browser, tag) {
 async function presence(browser) {
 	const P = await h.setupPage(browser, 'mobile', { context: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } });
 	const page = P.page;
+	// 2.0 TEMP-19: the game modules load with their scene; the lock covers what exists once they are in (Race's 3 shortcut rows)
+	await page.evaluate(() => window.__tp.test.v1.gameModules.ensureAllGameModules());
 	await page.evaluate(() => window.__tp.test.v1.settingsOpen.set(true));
 	await page.waitForTimeout(800);
 	/** @type {Record<string, any[]>} */

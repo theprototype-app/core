@@ -63,6 +63,9 @@ import {
 	resolveRef,
 	readWindow,
 	spliceLines,
+	appendLines,
+	textVersion,
+	versionConflict,
 	byteLength,
 	createRateLimit,
 	usersOfFile,
@@ -72,7 +75,9 @@ import {
 	findQueryProblem,
 	findHitRow,
 	FIND_TIME_MS,
-	capFindSources
+	capFindSources,
+	fileStamp,
+	fileEvent
 } from './filesCore.js';
 import { findRun } from './filesFind.js';
 
@@ -185,7 +190,7 @@ function listAction(args) {
 		page,
 		pages,
 		...(page < pages ? { next: { action: 'list', path: at ? pathOfFolder(at, folders) + '/' : '/', page: page + 1 } } : {}),
-		note: 'Only text files (txt, json, md, cfg, js) can be read and written here; every file renames and moves (rename, move).'
+		note: 'Only text files (txt, json, md, cfg, js, tpenv) can be read and written here; every file renames and moves (rename, move).'
 	};
 }
 
@@ -241,6 +246,23 @@ export async function readLibraryText(path) {
 	return { text: await blob.text(), path: pathOfItem(r.item, folders) };
 }
 
+/**
+ * 113 row 2: `theprototype-agent watch file <path>` — emit each change of a Library file (created / changed /
+ * deleted), never its text. The Library as this page sees it (its own files and the ones shared here).
+ * @param {string} path @param {(ev: any) => void} emit @returns {() => void} stop watching
+ */
+export function watchLibraryFile(path, emit) {
+	let was = fileStamp(path, get(explorerFolders), get(explorerItems));
+	const check = () => {
+		const now = fileStamp(path, get(explorerFolders), get(explorerItems));
+		const ev = fileEvent(path, was, now);
+		was = now;
+		if (ev) emit(ev);
+	};
+	const offs = [explorerItems.subscribe(check), explorerFolders.subscribe(check)];
+	return () => offs.forEach((off) => off());
+}
+
 /** @param {any} args */
 async function readAction(args) {
 	const { folders, items } = visibleRows();
@@ -248,7 +270,7 @@ async function readAction(args) {
 	if (r.type === 'folder') return fail('that is a folder: list it with files {action: "list", path: "' + (r.id ? pathOfFolder(r.id, folders) : '') + '/"}');
 	if (r.type !== 'file') return fail(notFound(r, 'file'));
 	const item = r.item;
-	if (!isTextName(item.name)) return fail('"' + item.name + '" is not a text file (txt, json, md, cfg, js): files reads text only');
+	if (!isTextName(item.name)) return fail('"' + item.name + '" is not a text file (txt, json, md, cfg, js, tpenv): files reads text only');
 	const blob = await itemBlob(item.id);
 	if (!blob) return fail('the bytes of "' + item.name + '" are not on this device yet (a shared file still arriving): try again in a moment');
 	const text = await blob.text();
@@ -256,6 +278,7 @@ async function readAction(args) {
 	return {
 		path: pathOfItem(item, folders),
 		id: item.id,
+		version: await textVersion(text), // 113: write {ifVersion} with it
 		lines: { from: win.from, to: win.to, total: win.total },
 		text: win.text,
 		...(win.next ? { more: { action: 'read', id: item.id, from: win.next } } : {}),
@@ -332,11 +355,32 @@ async function createAction(args, by) {
 	};
 }
 
-/** @param {any} args @param {string} by */
-async function writeAction(args, by) {
+// 113 row 2: ONE change at a time per file. agent.exec already queues a connector's calls, but the person's Assistant
+// and a handed-over run call files beside it: a write or an append reads the file and writes it back inside its turn,
+// so two at once never both start from the same text.
+/** @type {Map<string, Promise<any>>} */
+const fileTurns = new Map();
+/** @template T @param {string} id @param {() => Promise<T>} fn @returns {Promise<T>} */
+function inTurn(id, fn) {
+	const before = fileTurns.get(id) ?? Promise.resolve();
+	const job = before.then(fn, fn);
+	const after = job.catch(() => {});
+	fileTurns.set(id, after);
+	void after.then(() => {
+		if (fileTurns.get(id) === after) fileTurns.delete(id);
+	});
+	return job;
+}
+
+/** 113 row 4: who made a file's last change through files (wait_for_edit {path} names them); id -> {version, by} */
+/** @type {Map<string, {version: string, by: string}>} */
+const lastBy = new Map();
+
+/** the file a write or an append may change, or why not @param {any} args @param {string} verb */
+function changeableFile(args, verb) {
 	const { folders, items } = visibleRows();
 	const r = resolveRef(args, folders, items);
-	if (r.type === 'folder') return fail('that is a folder: write a file in it, e.g. "' + pathOfFolder(r.id, folders) + '/notes.md" with files {action: "create"}');
+	if (r.type === 'folder') return fail('that is a folder: ' + verb + ' a file in it, e.g. "' + pathOfFolder(r.id, folders) + '/notes.md" with files {action: "create"}');
 	if (r.type !== 'file') return fail(notFound(r, 'file') + ' (to make a new file use files {action: "create"})');
 	const item = r.item;
 	if (!isTextName(item.name)) return fail('"' + item.name + '" is not a text file: files writes text only');
@@ -345,23 +389,23 @@ async function writeAction(args, by) {
 	if (bound) return fail(bound, { refused: true });
 	const tab = dirtyTab(item);
 	if (tab) return fail('the person has unsaved edits to "' + item.name + '" open in the Code tab: ask them to save or discard first', { refused: true });
-	if (typeof args.text !== 'string') return fail('text: the new text (the whole file, or the lines given in lines: [from, to])');
-	const blob = await itemBlob(item.id);
-	const old = blob ? await blob.text() : '';
-	let next = args.text;
-	if (Array.isArray(args.lines)) {
-		const out = spliceLines(old, args.text, /** @type {[number, number]} */ (args.lines));
-		if ('error' in out) return fail(out.error);
-		next = out.text;
-	}
-	if (byteLength(next) > MAX_FILE_BYTES) return fail('the file would be over 256 KB, the most files writes');
-	if (next === old) return { written: false, path: pathOfItem(item, folders), id: item.id, note: 'the text was already that: nothing changed' };
+	return { item, folders };
+}
+
+/** the new text in, one undo line for the person, the writer kept for wait_for_edit
+ * @param {any} item @param {string} old @param {string} next @param {string} by @param {string} verb */
+async function putText(item, old, next, by, verb) {
+	// the writer is known BEFORE the bytes land: a wait_for_edit {path} wakes on the store change and reads it at once
+	const version = await textVersion(next);
+	lastBy.set(item.id, { version, by });
 	await updateItemBytes(item.id, next);
 	writes.note();
 	const at = item.id;
 	offerUndo({
 		id: 'files-write',
-		text: by + ' changed "' + item.name + '"',
+		// 1.93 B9 (owner): who edited, in one small line — not a card over the scene
+		text: by + ' ' + verb + ' ' + item.name,
+		compact: true,
 		undo: async () => {
 			const now = itemById(at);
 			if (!now) return false;
@@ -369,7 +413,52 @@ async function writeAction(args, by) {
 			return true;
 		}
 	});
-	return { written: true, path: pathOfItem(item, folders), id: item.id, bytes: byteLength(next), lines: next.split('\n').length };
+	return version;
+}
+
+/** @param {any} args @param {string} by */
+async function writeAction(args, by) {
+	const f = changeableFile(args, 'write');
+	if ('error' in f) return f;
+	const { item, folders } = f;
+	if (typeof args.text !== 'string') return fail('text: the new text (the whole file, or the lines given in lines: [from, to])');
+	return inTurn(item.id, async () => {
+		const blob = await itemBlob(item.id);
+		const old = blob ? await blob.text() : '';
+		const now = await textVersion(old);
+		// 113 row 3: a write from an earlier read of a file that changed since is refused, never a silent overwrite
+		const stale = versionConflict(old, now, args.ifVersion);
+		if (stale) return { written: false, ...stale, path: pathOfItem(item, folders), id: item.id };
+		let next = args.text;
+		if (Array.isArray(args.lines)) {
+			const out = spliceLines(old, args.text, /** @type {[number, number]} */ (args.lines));
+			if ('error' in out) return fail(out.error);
+			next = out.text;
+		}
+		if (byteLength(next) > MAX_FILE_BYTES) return fail('the file would be over 256 KB, the most files writes');
+		if (next === old) return { written: false, path: pathOfItem(item, folders), id: item.id, version: now, note: 'the text was already that: nothing changed' };
+		const version = await putText(item, old, next, by, 'changed');
+		return { written: true, path: pathOfItem(item, folders), id: item.id, version, bytes: byteLength(next), lines: next.split('\n').length };
+	});
+}
+
+/** 113 row 2: text added at the end, read and written in one turn of the file (two at once keep both, in order)
+ * @param {any} args @param {string} by */
+async function appendAction(args, by) {
+	const f = changeableFile(args, 'append to');
+	if ('error' in f) return f;
+	const { item, folders } = f;
+	if (typeof args.text !== 'string' || !args.text) return fail('text: what to add at the end of the file');
+	return inTurn(item.id, async () => {
+		const blob = await itemBlob(item.id);
+		const old = blob ? await blob.text() : '';
+		const stale = versionConflict(old, await textVersion(old), args.ifVersion);
+		if (stale) return { appended: false, ...stale, path: pathOfItem(item, folders), id: item.id };
+		const out = appendLines(old, args.text);
+		if (byteLength(out.text) > MAX_FILE_BYTES) return fail('the file would be over 256 KB, the most files writes');
+		const version = await putText(item, old, out.text, by, 'added to');
+		return { appended: true, path: pathOfItem(item, folders), id: item.id, version, lines: { from: out.from, to: out.to, total: out.to }, bytes: byteLength(out.text) };
+	});
 }
 
 /** 107: the users of a file, in words for the answer (at most 20) @param {any} item */
@@ -705,7 +794,7 @@ async function findAction(args) {
 		...(out.capped ? { capped: true, narrow: 'More than ' + FIND_MAX_HITS + ' matches: narrow the text (match "word" or "case").' } : {}),
 		searched: sources.length + ' sources' + (match.includes('modules') ? ' (module sources included)' : ' (module sources: match "modules")'),
 		...(cut ? { cut: cut + (cut === 1 ? ' file was' : ' files were') + ' searched in its first 256 KB only' } : {}),
-		note: DATA_NOTE + ' Show one to the person with show {action: "code", path | node, line}.'
+		note: DATA_NOTE + ' Show one to the person with show {action: "code", code: {path | node, line}}.'
 	};
 }
 
@@ -729,9 +818,12 @@ async function replaceAction(args, by) {
 	const group = get(objectsGroup);
 	const obj = uuid ? group?.getObjectByProperty('uuid', uuid) : null;
 	if (!obj || obj === group) return fail('object: the uuid of the model to replace (list_scene gives it)');
-	const [mr, rm, refs, { isReplaceableModel }, physics] = await Promise.all([import('../modelReplace'), import('../replaceModel'), import('../packRefs'), import('../modelTarget'), import('../physics')]);
+	const [mr, rm, refs, { isReplaceableModel }, physics, busy] = await Promise.all([import('../modelReplace'), import('../replaceModel'), import('../packRefs'), import('../modelTarget'), import('../physics'), import('../busyMarkers.js')]);
 	const holder = mr.modelLockedByOther(uuid);
 	if (holder) return fail('"' + (obj.name || 'that object') + '" is being edited by someone else: it can be replaced when they let go', { refused: true });
+	// plan 90 A3.4 : another agent's busy marker holds the object from a replace too
+	const busyText = busy.busyRefusal(uuid, by);
+	if (busyText) return fail(busyText, { refused: true, busy: true });
 	if (get(physics.simulating)) return fail('the simulation is running: stop it first (control_simulation), then replace', { refused: true });
 	const placeholder = refs.isLoadingStub(obj) || !!obj.userData?.packStub;
 	/** @type {{kind: 'lib', item: any} | {kind: 'pack', payload: any, name: string} | null} */
@@ -769,7 +861,7 @@ async function replaceAction(args, by) {
 		const ok = rm.replaceWithPackItem(uuid, { glbUrl: src.payload.url, name: src.payload.name, label: src.name, packName: src.payload.packName });
 		if (!ok) return fail('that pack item cannot be referenced here');
 		showToast(by + ' replaced "' + (before.name || 'the model') + '" with ' + src.name);
-		return { replaced: before.name || uuid, object: uuid, with: src.name, from: 'pack', sameObject: true, note: 'The same object (uuid, pose, flows, data): its new pack file loads on every peer. One undo step (undo_last).' };
+		return { replaced: before.name || uuid, object: uuid, with: src.name, from: 'pack', sameObject: true, note: 'The same object (uuid, pose, flows, data): its new pack file loads on every peer. One undo step (history {action: "undo"}).' };
 	}
 	if (src.kind === 'lib' && placeholder) {
 		const fresh = await rm.replaceWithLibraryItem(uuid, src.item);
@@ -804,7 +896,7 @@ async function replaceAction(args, by) {
 		...(report.dropped.length ? { clipsDropped: report.dropped.map((d) => d.name) } : {}),
 		...(report.issues.length ? { issues: report.issues.map((i) => i.message), fixed: report.fixed } : {}),
 		...(report.materials ? { materialsKept: report.materials } : {}),
-		note: 'The same object (uuid, name, pose, flows, data); only the model changed, for everyone. One undo step (undo_last).' + (report.issues.length && !report.fixed ? ' Replaced as it is (fix: false).' : '')
+		note: 'The same object (uuid, name, pose, flows, data); only the model changed, for everyone. One undo step (history {action: "undo"}).' + (report.issues.length && !report.fixed ? ' Replaced as it is (fix: false).' : '')
 	};
 }
 
@@ -833,6 +925,8 @@ export async function filesTool(args, ctx = {}) {
 			return createAction(a, by);
 		case 'write':
 			return writeAction(a, by);
+		case 'append':
+			return appendAction(a, by);
 		case 'rename':
 			return renameAction(a, by);
 		case 'move':
@@ -848,8 +942,58 @@ export async function filesTool(args, ctx = {}) {
 		case 'replace':
 			return replaceAction(a, by);
 		default:
-			return fail('action: one of list, read, find, create, write, save, rename, move, delete, restore, replace');
+			return fail('action: one of list, read, find, create, write, append, save, rename, move, delete, restore, replace');
 	}
+}
+
+/**
+ * 113 row 4 — wait_for_edit {path}: wakes when that Library file changes (the connector's dispatcher calls it). Answers
+ * {changed: true, path, version, by} (by = the agent / assistant that changed it through files, else the person, or the
+ * sharer for a file shared by someone else), {changed: true, gone: true} when it left the Library, or
+ * {changed: false, timedOut: true}. `onStop` receives the call that ends the wait early (a cancelled call).
+ * @param {string} path @param {number} ms @param {(stop: () => void) => void} [onStop]
+ * @returns {Promise<any>}
+ */
+export async function waitForFileEdit(path, ms, onStop) {
+	await loadExplorer();
+	const { folders, items } = visibleRows();
+	const r = resolveRef({ path }, folders, items);
+	if (r.type === 'folder') return fail('wait_for_edit path: that is a folder; give one text file in it (files {action: "list"} shows them)');
+	if (r.type !== 'file') return fail('wait_for_edit path: ' + notFound(r, 'file'));
+	const id = r.item.id;
+	const name = pathOfItem(r.item, folders);
+	const startHash = /** @type {any} */ (r.item).hash;
+	return new Promise((resolve) => {
+		let done = false;
+		/** @type {(() => void) | null} */
+		let off = null;
+		/** @param {any} result */
+		const finish = (result) => {
+			if (done) return;
+			done = true;
+			clearTimeout(timer);
+			off?.();
+			resolve(result);
+		};
+		const timer = setTimeout(() => finish({ changed: false, timedOut: true, path: name }), Math.max(0, ms));
+		onStop?.(() => finish({ changed: false, cancelled: true, path: name }));
+		/** @param {any} item */
+		const changed = async (item) => {
+			const blob = await itemBlob(id).catch(() => null);
+			const version = blob ? await textVersion(await blob.text()) : undefined;
+			const mine = lastBy.get(id);
+			const by = mine && mine.version === version ? mine.by : foreign(item) ? sharedByName(item) || 'the person who shared it' : 'the person';
+			finish({ changed: true, path: pathOfItem(item, get(explorerFolders)), ...(version ? { version } : {}), by });
+		};
+		const unsubscribe = explorerItems.subscribe((list) => {
+			if (done) return;
+			const item = /** @type {any[]} */ (list).find((i) => i.id === id);
+			if (!item) finish({ changed: true, gone: true, path: name, note: 'the file left the Library (deleted, or in the Deleted bin)' });
+			else if (item.hash !== startHash) void changed(item);
+		});
+		if (done) unsubscribe();
+		else off = unsubscribe;
+	});
 }
 
 /** unit / e2e: reset the per-page counters */

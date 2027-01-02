@@ -23,7 +23,8 @@ let scenesApi = null;
 import('$lib/peerScenes').then((m) => (scenesApi = m), () => {});
 import { myClaim } from '$lib/lockHeld';
 import { holderOf } from '$lib/lockTrust';
-import { personFields, holdersByPeer, contextFields, newestPingOf, DATA_NOTE } from './peopleCore.js';
+import { personFields, holdersByPeer, contextFields, newestPingOf, DATA_NOTE, agentFields } from './peopleCore.js';
+import { agentChatState, agentStatusOf } from '$lib/agentChat.js'; // plan 90 A1: an agent's own status on its row
 // 104 B2: which camera the person looks through. Loaded beside this module (it reaches cameraPreview, whose
 // graph a unit test of this file cannot carry); a connector answers long after it has landed.
 /** @type {null | ((find: (uuid: string) => any) => any)} */
@@ -237,6 +238,7 @@ function addPeopleFields(users, group, me, inVR) {
 				nameOf
 			})
 		);
+		if (!you && u.kind === 'agent' && id) Object.assign(u, agentFields(agentStatusOf(get(agentChatState), id)));
 	}
 }
 
@@ -342,7 +344,7 @@ export function headsetPeople() {
 }
 
 /**
- * 85b S7: one person's where_are_users row (build frame) — 'me', a peer id or a name; null = no live pose.
+ * 85b S7: one person's status {users: true} row (build frame) — 'me', a peer id or a name; null = no live pose.
  * @param {string} who @returns {any | null}
  */
 export function personRow(who) {
@@ -355,7 +357,7 @@ export function personRow(who) {
 
 /**
  * 110 (agent context): each person's selection and newest ping, for the LOCAL agent's status().peers (it has no
- * where_are_users): "this", "these five", "that wall" resolve to uuids. Read-only; never throws.
+ * status {users: true}): "this", "these five", "that wall" resolve to uuids. Read-only; never throws.
  * @returns {(peerId: string) => ReturnType<typeof contextFields> | {}}
  */
 export function peerContext() {

@@ -13,32 +13,12 @@
 //   7  refusals by name, the mesh unchanged
 // Run: e2e-slot --dev <tree> <port> -- node tests/e2e/agent-shear.test.cjs
 const path = require('path');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 const SCALE_NOTE = 'Scale along this direction needs Deform or Edit Mesh';
 
-async function startBridge(args, onChanged) {
-	const { Client } = await sdk('client/index.js');
-	const { StdioClientTransport } = await sdk('client/stdio.js');
-	const { ToolListChangedNotificationSchema } = await sdk('types.js');
-	const transport = new StdioClientTransport({
-		command: process.execPath,
-		args: [path.join(agentDir, 'src/cli.js'), 'mcp', ...args, '--verbose'],
-		env: { ...process.env },
-		stderr: 'pipe'
-	});
-	const client = new Client({ name: 'claude-code', version: 'e2e' });
-	client.setNotificationHandler(ToolListChangedNotificationSchema, () => onChanged && onChanged());
-	await client.connect(transport);
-	return { client, transport };
-}
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 const short = (v) => JSON.stringify(v ?? null).slice(0, 260);
 
 const CAP_MS = 12 * 60 * 1000;
@@ -46,7 +26,6 @@ setTimeout(() => {
 	console.error('SCRIPT FAILED: agent-shear passed its ' + CAP_MS / 60000 + ' min cap');
 	process.exit(2);
 }, CAP_MS).unref();
-const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms).unref())]);
 
 /** the mesh on the HOST, in its own space and in the world: every distinct vertex position */
 const meshOnHost = (page, uuid) =>
@@ -155,10 +134,10 @@ h.run(async () => {
 		h.check(worst(after.world, want) < 1e-4 && worst(after.world, wantLocalFrame) > 0.05, `5. the world frame, not the object's (world ${worst(after.world, want).toExponential(2)}, object-frame answer off by ${worst(after.world, wantLocalFrame).toFixed(3)}): ${short(e.error ?? e.updated?.[0]?.ops)}`);
 
 		console.log('\n=== 6. one undo step per shear ===');
-		const u = json(await call(B.client, 'undo_last', {}));
+		const u = json(await call(B.client, 'history', { action: 'undo' }));
 		await h.eventually(() => meshOnHost(A.page, tId), (o) => !!o && worst(o.local, before.local) < 1e-6, '6. premise: the undo reached the host', 20000);
 		after = await meshOnHost(A.page, tId);
-		h.check(u.undone?.length === 1 && worst(after.local, before.local) < 1e-6, `6. undo_last takes the shear back in one step, the mesh is as it was (${short(u.undone)})`);
+		h.check(u.undone?.length === 1 && worst(after.local, before.local) < 1e-6, `6. history takes the shear back in one step, the mesh is as it was (${short(u.undone)})`);
 
 		console.log('\n=== 7. refusals change nothing ===');
 		before = await meshOnHost(A.page, tId);

@@ -16,8 +16,9 @@
 		size = 32,
 		speaking = false,
 		ring = true,
+		agentLetter = false,
 		class: cls = ''
-	}: { id: string; row?: any; name?: string; size?: number; speaking?: boolean; ring?: boolean; class?: string } = $props();
+	}: { id: string; row?: any; name?: string; size?: number; speaking?: boolean; ring?: boolean; agentLetter?: boolean; class?: string } = $props();
 
 	const label = $derived(String(name || (row ? displayName(row) : '') || ''));
 	const photo = $derived(Array.isArray(row) && typeof row[2] === 'string' && row[2] ? row[2] : '');
@@ -35,13 +36,14 @@
 	class:pav-ring={ring}
 	class:pav-speaking={speaking}
 	class:pav-photo={!!photo && !agent}
+	class:pav-agent-letter={agent && agentLetter}
 	data-peer-avatar={id}
 	data-speaking={speaking ? 'true' : null}
 	style:--pav-size="{size}px"
 	style:--pav-color={peerColor(String(id ?? ''))}
 	aria-hidden="true"
 >
-	{#if agent}
+	{#if agent && !agentLetter}
 		<Icon name="bot" size={16} aria-hidden="true" />
 	{:else if photo}
 		<img alt="" src={photo} />
@@ -82,6 +84,15 @@
 		box-shadow:
 			0 0 0 2px var(--surface-1),
 			0 0 0 3.5px var(--pav-color);
+	}
+	/* 1.92.1: an agent on the Connect bar is a RING in its colour with its initial (a person is the filled disc),
+	   so several agents are told apart and never read as people */
+	.pav.pav-agent-letter {
+		background: var(--surface-1);
+		color: var(--pav-color);
+		box-shadow:
+			inset 0 0 0 2px var(--pav-color),
+			0 0 0 1.5px var(--surface-1);
 	}
 	/* NOTES-38 #12: speaking = a soft pulsing ring in --speaking, never --live */
 	.pav-speaking {

@@ -8,7 +8,7 @@
 //   · nothing in it is dynamic or falls: stepping it moves nothing that is not moved by the scene
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import * as THREE from 'three';
-import RAPIER from '@dimforge/rapier3d-compat';
+import * as RAPIER from '../../src/lib/sim/rapierRuntime.js';
 import {
 	createQueryWorld,
 	syncRows,

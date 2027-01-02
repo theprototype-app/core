@@ -13,8 +13,7 @@ import {
 	scrubObjectJSON,
 	scrubOutbound,
 	withoutScratchUserData,
-	withUuidExtras
-} from '../../src/lib/userDataKeys.js';
+	withUuidExtras, savedUuid } from '../../src/lib/userDataKeys.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 
 // GLTFExporter writes its buffers as data URIs through FileReader, which node does not have
@@ -178,5 +177,12 @@ describe('named parts stay off the object-JSON wire', () => {
 		const out = scrubOutbound(msg);
 		expect(out.element.geometries[0].userData).not.toHaveProperty('__parts');
 		expect(out.element.geometries[0].userData.__topo).toEqual({ f: 1 });
+	});
+});
+
+describe('savedUuid (the id a saved stamp restores)', () => {
+	it('keeps an id string and refuses everything else, so the object loads with a fresh id', () => {
+		expect(savedUuid('3f0c9a52-5d7e-4b61-9a3e-0c1d2e3f4a5b')).toBe('3f0c9a52-5d7e-4b61-9a3e-0c1d2e3f4a5b');
+		for (const bad of [undefined, null, 7, true, { a: 1 }, ['x'], '', 'x'.repeat(65)]) expect(savedUuid(bad), String(bad)).toBe(null);
 	});
 });

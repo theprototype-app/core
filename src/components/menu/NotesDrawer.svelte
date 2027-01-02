@@ -12,6 +12,8 @@
 	import { saveSheetH } from '$lib/ui/sheetDrag.js';
 	import { phoneSheetMaxH, notesSheetH } from '$lib/ui/phoneShell.js';
 	import EmptyState from '../ui/EmptyState.svelte';
+	import Segmented from '../ui/Segmented.svelte';
+	import { matchesNoteFilter, isResolved } from '$lib/noteReplies';
 	import { notesDrawerOpen, noteDoubleClickToOpen, showToast } from '../../stores/appStore.js';
 	import {
 		annotations,
@@ -25,6 +27,8 @@
 		displayAuthor,
 		showNotePins,
 		addAnnotation,
+		noteStatusFilter,
+		SCENE_NOTE_ANCHOR,
 		DEFAULT_NOTE_COLOR
 	} from '$lib/annotationsHandler';
 	import { objectsGroup, selectedObjects } from '../../stores/sceneStore.js';
@@ -51,6 +55,7 @@
 
 	/** @param {string} uuid */
 	function labelFor(uuid) {
+		if (uuid === SCENE_NOTE_ANCHOR) return 'Scene'; // review-mode (c): a note at a point on no object
 		const g = $objectsGroup;
 		const o = g && g.getObjectByProperty ? g.getObjectByProperty('uuid', uuid) : null;
 		return o?.name || o?.type || uuid.slice(0, 8);
@@ -70,7 +75,10 @@
 	const groups = $derived.by(() => {
 		/** @type {Map<string, {a: any, n: number}[]>} */
 		const map = new Map();
+		// review-mode (a): only the notes the Open / Resolved / All switch keeps (numbers stay the pins')
+		const keep = matchesNoteFilter($noteStatusFilter);
 		$annotations.forEach((a, i) => {
+			if (!keep(a)) return;
 			const key = noteGroupKey(a);
 			if (!map.has(key)) map.set(key, []);
 			/** @type {any[]} */ (map.get(key)).push({ a, n: i + 1 });
@@ -79,6 +87,13 @@
 		const order = map.has('General') ? ['General', ...rest] : rest;
 		return order.map((label) => ({ label, rows: /** @type {any[]} */ (map.get(label)) }));
 	});
+
+	const resolvedCount = $derived($annotations.filter(isResolved).length);
+	const filterOptions = $derived([
+		{ value: 'all', label: 'All ' + $annotations.length },
+		{ value: 'open', label: 'Open ' + ($annotations.length - resolvedCount) },
+		{ value: 'resolved', label: 'Resolved ' + resolvedCount }
+	]);
 
 	/** @type {Record<string, boolean>} */
 	let collapsed = $state({}); // expanded by default
@@ -149,6 +164,13 @@
 					onaction={() => ($selectedObjects.length ? addAnnotation($selectedObjects[0]) : showToast('Select an object to annotate'))}
 				/>
 			{:else}
+				<!-- review-mode (a): which threads the list and the pins in the scene show (this device only) -->
+				<div class="notes-filter">
+					<Segmented id="notes-filter" label="Show notes" full options={filterOptions} bind:value={$noteStatusFilter} />
+				</div>
+				{#if !groups.length}
+					<p class="notes-none" id="notes-filter-empty">{$noteStatusFilter === 'open' ? 'No open notes: every thread is resolved.' : 'No resolved notes yet.'}</p>
+				{/if}
 				{#each groups as group (group.label)}
 					<div class="notes-group">
 						<div class="notes-group-head">
@@ -204,6 +226,7 @@
 														style="background:{row.a.color || DEFAULT_NOTE_COLOR}">{row.n}</span
 													>
 													<span class="notes-name shrink-0">{displayName(row.a)}</span>
+													{#if row.a.resolved}<span class="notes-done" role="img" aria-label="Resolved" title={'Resolved by ' + row.a.resolved.by}><Icon name="circle-check" size={16} aria-hidden="true" /></span>{/if}
 													{#if (row.a.name || '').trim() && (row.a.text || '').trim()}
 														<span class="notes-desc">{row.a.text}</span>
 													{/if}
@@ -293,6 +316,19 @@
 	}
 	.notes-row:hover {
 		border-color: var(--border-strong);
+	}
+	.notes-filter {
+		padding: 0 0 0.5rem;
+	}
+	.notes-none {
+		padding: 0.5rem;
+		font-size: 12px;
+		color: var(--text-faint);
+	}
+	.notes-done {
+		display: inline-flex;
+		align-self: center;
+		color: var(--text-faint);
 	}
 	.notes-name {
 		font-size: var(--fs-desc);

@@ -10,12 +10,9 @@
 // A/B: run it against a built v1.88.1 (scripts/serve-build.cjs) too: the rows it fixes are red there.
 // Run: e2e-slot --dev <tree> <port> -- node tests/e2e/agent-defects-110.test.cjs
 const path = require('path');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { startBridge, call, bounded } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 
 /** what the HOST holds for one object @param {any} page @param {string} uuid */
@@ -38,17 +35,6 @@ const onHost = (page, uuid) =>
 		};
 	}, uuid);
 
-async function startBridge(args, onChanged) {
-	const { Client } = await sdk('client/index.js');
-	const { StdioClientTransport } = await sdk('client/stdio.js');
-	const { ToolListChangedNotificationSchema } = await sdk('types.js');
-	const transport = new StdioClientTransport({ command: process.execPath, args: [path.join(agentDir, 'src/cli.js'), 'mcp', ...args, '--verbose'], env: { ...process.env }, stderr: 'pipe' });
-	const client = new Client({ name: 'claude-code', version: 'e2e' });
-	client.setNotificationHandler(ToolListChangedNotificationSchema, () => onChanged && onChanged());
-	await client.connect(transport);
-	return { client, transport };
-}
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
 const texts = (r) => (r.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
 const json = (r) => {
 	try {
@@ -65,7 +51,6 @@ setTimeout(() => {
 	console.error('SCRIPT FAILED: agent-defects-110 passed its ' + CAP_MS / 60000 + ' min cap');
 	process.exit(2);
 }, CAP_MS).unref();
-const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms).unref())]);
 
 /** one section: a throw is one FAIL row, the rest still run @param {string} name @param {() => Promise<void>} fn */
 async function section(name, fn) {
@@ -137,10 +122,10 @@ h.run(async () => {
 		});
 
 		await section('3. create_flow_nodes: wire two existing nodes', async () => {
-			const made = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', nodes: [{ ref: 'b', type: 'hudbutton', data: { element: 'start' } }, { ref: 'c', type: 'counter' }] }));
+			const made = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', text: 'b = hudbutton {element: "start"}\nc = counter' }));
 			const [b, c] = (made.created ?? []).map((x) => x.id);
 			h.check(!!b && !!c, '3. premise: two nodes made: ' + short(made));
-			const r = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', edges: [{ from: b, to: c }] }));
+			const r = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', text: `${b} -> ${c}` }));
 			h.check(r.edges === 1 && !r.error, '3. an edges-only call wires them (was "no nodes provided"): ' + short(r));
 		});
 

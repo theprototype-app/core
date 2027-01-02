@@ -27,12 +27,13 @@ export const TOUCH_NATIVE = ['undo', 'redo', 'multiselect'];
  * @property {string[]} touch   the touch tools, in order
  * @property {boolean} editing  Edit positions is on (the natives stand down for the placeholders)
  * @property {boolean} [connect] 43 K3: the Connect pill is shown (the draft's while editing; absent = shown)
+ * @property {boolean} [connectMore] 1.99.1: the Connect pill's "⌄" (More) shows (the draft's while editing; absent = shown)
  * @property {Record<string, {x?: number, y?: number, rotated?: boolean, hidden?: boolean}>} [clusters] 44 M12b: the
  *   clusters' placement / rotation (the draft's while editing) — a placed Connect pill stops docking / squeezing
  */
 
 /** @type {import('svelte/store').Writable<ToolbarSlots>} */
-export const toolbarSlots = writable({ top: [...TOP_DEFAULT], touch: [...TOUCH_DEFAULT], editing: false, connect: true });
+export const toolbarSlots = writable({ top: [...TOP_DEFAULT], touch: [...TOUCH_DEFAULT], editing: false, connect: true, connectMore: true });
 
 /**
  * Where a native sits in its group: `null` = not placed there (the component hides it), else the

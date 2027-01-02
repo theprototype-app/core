@@ -1,4 +1,4 @@
-// Roadmap 104 C1 — `files`, the pure half (a LEAF: imports nothing, so every rule here is unit-tested
+// Roadmap 104 C1: `files`, the pure half (a LEAF: imports nothing, so every rule here is unit-tested
 // with plain arrays). filesTool.js does the reading and writing through the Explorer's own writers.
 //
 //   PATHS     "Scripts/door.js": folder names from the Library root, then the file. Text file names are
@@ -11,17 +11,17 @@
 //             read and a write agree on what "line 12" is.
 
 /** the text kinds the tool reads and writes (explorer.js EXTENSIONS.text) */
-export const FILE_TEXT_EXTENSIONS = ['txt', 'json', 'md', 'cfg', 'js'];
+export const FILE_TEXT_EXTENSIONS = ['txt', 'json', 'md', 'cfg', 'js', 'tpenv'];
 export const MAX_FILE_BYTES = 256 * 1024;
 export const MAX_READ_BYTES = 64 * 1024;
 export const WRITES_PER_MINUTE = 20;
 export const MAX_AGENT_FILES = 200;
 export const LIST_PAGE = 100;
 /** what `files` calls a write: everything that changes the Library */
-export const WRITE_ACTIONS = ['create', 'write', 'rename', 'move', 'delete', 'restore', 'save', 'replace']; // 107b F1: save, replace
+export const WRITE_ACTIONS = ['create', 'write', 'append', 'rename', 'move', 'delete', 'restore', 'save', 'replace']; // 107b F1: save, replace; 113: append
 export const READ_ACTIONS = ['list', 'read', 'find']; // 107b F1: find
 
-/** 107b F1 — find in files: the longest query, the hits an answer carries, and the matching switches */
+/** 107b F1: find in files: the longest query, the hits an answer carries, and the matching switches */
 export const FIND_MAX_QUERY = 200;
 export const FIND_MAX_HITS = 100;
 export const FIND_MATCH = ['case', 'word', 'regex', 'modules'];
@@ -83,7 +83,7 @@ export function findInSources(sources, query, opts = {}) {
 	let re;
 	try {
 		re = new RegExp(body, opts.caseSensitive ? 'g' : 'gi');
-		if (re.test('')) return { results: [], total: 0, capped: false, error: 'This pattern matches nothing at all — add a character' };
+		if (re.test('')) return { results: [], total: 0, capped: false, error: 'This pattern matches nothing at all: add a character' };
 		re.lastIndex = 0;
 	} catch (e) {
 		return { results: [], total: 0, capped: false, error: String(/** @type {any} */ (e)?.message ?? e) };
@@ -317,6 +317,52 @@ export function spliceLines(old, text, range) {
 	return { text: next.join('\n') };
 }
 
+// 113 rows 2 + 3 (owner, 4 Dec: two agents on one notes file lost a message body). append adds at the end, so it never
+// depends on line numbers from an earlier read; a version (the first VERSION_CHARS hex of the text's SHA-256) comes with
+// every read / write / append, and write {ifVersion} is refused, with the text as it is now, once the file changed.
+
+/** hex characters of a file's version */
+export const VERSION_CHARS = 12;
+
+/**
+ * `text` added at the end of `old`, on a line of its own; the lines it now holds. PURE.
+ * @param {string} old @param {string} text @returns {{text: string, from: number, to: number}}
+ */
+export function appendLines(old, text) {
+	const before = String(old ?? '');
+	const add = String(text ?? '');
+	const joined = before === '' || before.endsWith('\n') ? before + add : before + '\n' + add;
+	const to = joined.split('\n').length;
+	return { text: joined, from: to - add.split('\n').length + 1, to };
+}
+
+/** a file text's version: the first VERSION_CHARS hex characters of its SHA-256 (the same text = the same version)
+ * @param {string} text @returns {Promise<string>} */
+export async function textVersion(text) {
+	const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(text ?? '')));
+	return Array.from(new Uint8Array(digest).slice(0, VERSION_CHARS / 2), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * write {ifVersion}: null when it may go ahead (no ifVersion, or the file is still that version); else the refusal,
+ * with the text as it is now (numbered, as read gives it) and its version, so the caller merges and writes again. An
+ * ANSWER, not an error: a connector error carries one scrubbed message, and the point is the text it hands back. PURE.
+ * @param {string} text the file now @param {string} version its version @param {any} ifVersion what the caller read
+ */
+export function versionConflict(text, version, ifVersion) {
+	if (ifVersion === undefined || ifVersion === null || ifVersion === '' || String(ifVersion) === version) return null;
+	const win = readWindow(text);
+	return {
+		conflict: true,
+		note: 'the file changed since your read (version ' + String(ifVersion) + '; it is ' + version + ' now): nothing was written. Its text now is below: merge your change into it and write again with ifVersion: "' + version + '" (or add at the end with append).',
+		version,
+		yours: String(ifVersion),
+		lines: { from: win.from, to: win.to, total: win.total },
+		text: win.text,
+		...(win.next ? { more: { action: 'read', from: win.next } } : {})
+	};
+}
+
 /**
  * A rolling window of write times (rule 3: 20 a minute).
  * @param {number} [perMinute] @param {() => number} [now]
@@ -342,7 +388,7 @@ export function createRateLimit(perMinute = WRITES_PER_MINUTE, now = () => Date.
 }
 
 /**
- * 107 — WHO USES A FILE, from the flow graphs (every node's data, three levels deep). A scene, a flow or a
+ * 107: WHO USES A FILE, from the flow graphs (every node's data, three levels deep). A scene, a flow or a
  * sequence points at a Library file by its content HASH, so a rename or a move cannot break it: those are
  * `byHash` and they follow. A node that names the file only by its NAME (no hash anywhere in its data) would
  * be left pointing at nothing by a rename: those are `byName`, and files {rename} refuses with them listed.
@@ -444,4 +490,27 @@ export function resolveVersionId(id, hashes) {
 	if (!hits.length) return { error: 'no saved version "' + v + '" of this scene (scene {action: "versions"} lists them)' };
 	if (hits.length > 1) return { error: 'version: "' + v + '" matches ' + hits.length + ' versions, give more of the id' };
 	return { kind: 'saved', hash: hits[0] };
+}
+
+/**
+ * 113 row 2 (`theprototype-agent watch file <path>`): what a Library file is now, to compare with what it was.
+ * @param {string} path @param {FolderRow[]} folders @param {ItemRow[]} items @returns {{id: string, hash: string, size: number} | null}
+ */
+export function fileStamp(path, folders, items) {
+	const r = resolveRef({ path }, folders, items);
+	if (r.type !== 'file') return null;
+	const it = /** @type {any} */ (r.item);
+	return { id: String(it.id), hash: String(it.hash ?? ''), size: Number(it.size ?? 0) };
+}
+
+/**
+ * The event between two stamps of one path, or null when nothing changed. Never the text: files read has it.
+ * @param {string} path @param {{id: string, hash: string, size: number} | null} was @param {{id: string, hash: string, size: number} | null} now
+ */
+export function fileEvent(path, was, now) {
+	if (!was && !now) return null;
+	if (!was) return { event: 'file', change: 'created', path, size: /** @type {any} */ (now).size };
+	if (!now) return { event: 'file', change: 'deleted', path };
+	if (was.id === now.id && was.hash === now.hash) return null;
+	return { event: 'file', change: 'changed', path, size: now.size };
 }

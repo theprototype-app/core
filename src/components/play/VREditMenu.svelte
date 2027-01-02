@@ -5,11 +5,11 @@
 	// @ts-ignore - the Text typing re-exports a const enum that clashes with verbatimModuleSyntax
 	import { Text } from '@threlte/extras'
 	import { vrEditMenuOpen, vrMenuHand, vrStretchObject, vrStretchFactors } from '../../stores/sceneStore'
-	import { vrHovered, vrEditGroup, vrFaceCreateMode, controllerIndexFor } from '$lib/vrControls'
+	import { vrHovered, vrEditGroup, vrFaceCreateMode, controllerIndexFor } from '$lib/vr/vrControls'
 	import { editingObject, vertexSelectionSize } from '$lib/meshEdit'
 	import { faceEditObject, faceEditOp, faceEditGranularity, faceEditMulti, faceEditSelectedTris } from '$lib/faceEditState'
-	import { applyWindowPose } from '$lib/vrWindowPoses'
-	import { menuPoseFromController } from '$lib/vrRadialMenu'
+	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
+	import { placeSideMenu, sideMenuRowColor } from '$lib/vr/vrRadialMenu'
 	import { colliderEditObject } from '$lib/colliderEdit' // 36 X4
 	import { meshPathSelect } from '$lib/meshToolParams' // 99 K8
 
@@ -85,7 +85,7 @@
 				{ action: 'collider:add:box', label: '+ Box piece' },
 				{ action: 'collider:add:sphere', label: '+ Sphere piece' },
 				{ action: 'collider:decompose', label: 'Decompose (auto)' },
-				{ action: 'collider:done', label: 'Done — save collider', active: true },
+				{ action: 'collider:done', label: 'Done: save collider', active: true },
 				{ action: 'collider:cancel', label: 'Cancel', danger: true }
 			)
 		return list
@@ -95,32 +95,12 @@
 	let panelH = $derived(0.024 + TAB_H + 0.008 + bodyRows * ROW_H + 0.02)
 	const AXES = ['W', 'H', 'D']
 
-	const controllerPosition = new THREE.Vector3()
-	const controllerQuaternion = new THREE.Quaternion()
-	const LIFT = new THREE.Vector3(0, 0.14, 0)
-
 	useTask(() => {
-		if (!group || !$vrEditMenuOpen || !renderer.xr.isPresenting) return
-		const session = renderer.xr.getSession()
-		if (!session) return
-		const index = controllerIndexFor($vrMenuHand) // 194: by handedness, reorder-safe
-		if (index < 0) return
-		const controller = renderer.xr.getController(index)
-		controller.getWorldPosition(controllerPosition)
-		controller.getWorldQuaternion(controllerQuaternion)
-		const pose = menuPoseFromController(THREE, controllerPosition, controllerQuaternion)
-		pose.position.add(LIFT.clone().applyQuaternion(controllerQuaternion))
-		applyWindowPose(group, 'editmenu', pose)
+		if (!$vrEditMenuOpen) return
+		placeSideMenu(THREE, renderer, controllerIndexFor($vrMenuHand), group, 'editmenu', applyWindowPose) // 194/210: by handedness, reorder-safe
 	})
 
-	function rowColor(row: Row) {
-		// tokens-ok-begin: three.js material / troika Text colours of a WebXR headset panel (meshes cannot read CSS var())
-		if ($vrHovered === row.action) return '#ff4000'
-		if (row.active) return '#2f81f7'
-		if (row.danger) return '#5a2a2a'
-		return '#2a2f38'
-	}
-	// tokens-ok-end
+	const rowColor = (row: Row) => sideMenuRowColor(row, $vrHovered)
 	// tab bar geometry (horizontal)
 	const TAB_GAP = 0.004
 	let tabW = $derived((WIDTH - TAB_GAP * (modeTabs.length - 1)) / modeTabs.length)
@@ -139,7 +119,7 @@
 	<T.Group bind:ref={group} name="vr-edit-menu">
 		<T.Mesh position={[0, 0, -0.004]}>
 			<T.PlaneGeometry args={[WIDTH + 0.02, panelH + 0.02]} />
-			<T.MeshBasicMaterial color="#11151c" transparent opacity={0.9} side={THREE.DoubleSide} />
+			<T.MeshBasicMaterial color="#11151c" transparent forceSinglePass opacity={0.9} side={THREE.DoubleSide} />
 		</T.Mesh>
 
 		<!-- title -->
@@ -155,7 +135,7 @@
 		<!-- ✕ close (was the "Done" row) -->
 		<T.Mesh name="vredit-edit:close" position={[WIDTH / 2 - 0.011, titleY, 0]}>
 			<T.PlaneGeometry args={[0.022, 0.022]} />
-			<T.MeshBasicMaterial color={rowColor({ action: 'edit:close', label: '', danger: true })} transparent opacity={0.95} side={THREE.DoubleSide} />
+			<T.MeshBasicMaterial color={rowColor({ action: 'edit:close', label: '', danger: true })} transparent forceSinglePass opacity={0.95} side={THREE.DoubleSide} />
 		</T.Mesh>
 		<Text text="✕" color="#e8a0a0" fontSize={0.011} anchorX="center" anchorY="middle" position={[WIDTH / 2 - 0.011, titleY, 0.002]} />
 
@@ -163,7 +143,7 @@
 		{#each modeTabs as tab, i (tab.action)}
 			<T.Mesh name={`vredit-${tab.action}`} position={[tabX(i), tabY, 0]}>
 				<T.PlaneGeometry args={[tabW, TAB_H - 0.004]} />
-				<T.MeshBasicMaterial color={rowColor(tab)} transparent opacity={0.95} side={THREE.DoubleSide} />
+				<T.MeshBasicMaterial color={rowColor(tab)} transparent forceSinglePass opacity={0.95} side={THREE.DoubleSide} />
 			</T.Mesh>
 			<Text
 				text={tab.label}
@@ -179,7 +159,7 @@
 		{#each toolRows as row, i (row.action)}
 			<T.Mesh name={`vredit-${row.action}`} position={[0, toolY(i), 0]}>
 				<T.PlaneGeometry args={[WIDTH, ROW_H - 0.004]} />
-				<T.MeshBasicMaterial color={rowColor(row)} transparent opacity={0.95} side={THREE.DoubleSide} />
+				<T.MeshBasicMaterial color={rowColor(row)} transparent forceSinglePass opacity={0.95} side={THREE.DoubleSide} />
 			</T.Mesh>
 			<Text
 				text={(row.active ? '● ' : '') + row.label}
@@ -201,7 +181,7 @@
 				</T.Mesh>
 				<T.Mesh name={`vrstretch-${i}`} position={[0.03, toolY(i), 0]}>
 					<T.PlaneGeometry args={[0.05, ROW_H - 0.006]} />
-					<T.MeshBasicMaterial color="#2f81f7" transparent opacity={0.95} side={THREE.DoubleSide} />
+					<T.MeshBasicMaterial color="#2f81f7" transparent forceSinglePass opacity={0.95} side={THREE.DoubleSide} />
 				</T.Mesh>
 				<Text
 					text={ax + ' ' + $vrStretchFactors[i].toFixed(2) + 'x'}

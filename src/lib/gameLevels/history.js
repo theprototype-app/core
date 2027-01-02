@@ -3,7 +3,8 @@
 // replicates like the edit did. This file's BODY calls registerHistoryKind, so nothing in history's
 // import subtree may reach it: only the panel and the agent tools load it, dynamically.
 import { get } from 'svelte/store';
-import { recordEntry, registerHistoryKind } from '../history';
+import { recordEntry } from '../history';
+import { registerHistoryKind } from '../historyKinds';
 import { setScenePhysics, scenePhysicsState_ } from '../scenePhysics';
 
 /** a copy of the scene's Levels table (null = none) */

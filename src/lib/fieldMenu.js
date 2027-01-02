@@ -23,7 +23,7 @@
 // browser may ask once) and falls back to the last copy made here.
 import { getContext, setContext, tick } from 'svelte';
 import { get, writable } from 'svelte/store';
-import { coerce, coerceSection, formatField, keyOf, parseClipboard, parseComponent } from './fieldClipboard.js';
+import { quietly } from './chunkReload.js';
 import { fromDisplay, parseValue, toDisplay, unitStoreFor } from './units.js';
 import { withHistoryGesture } from './historyGesture.js';
 import { uiHaptic } from './uiHaptics.js';
@@ -34,6 +34,34 @@ import { keyLabel, keyText } from './keyLabel.js'; // mac-shortcut-labels: the o
 /** @typedef {{section: true, name: string, fields: () => FieldSpec[], pasteAll?: (values: Record<string, any>) => void, count?: () => number, fans?: boolean, prepare?: () => Promise<void> | void}} SectionSpec */
 
 /** The one open menu: {x, y, items, title} or null. FieldMenuHost renders it. */
+// boot-diet-196: the text forms (fieldClipboard.js) load the first time the pointer enters a field, a press starts on
+// one, or a menu opens; every copy / paste / menu below waits for them (a Ctrl+C / Ctrl+V caught before they arrive
+// passes to the browser, as over a plain element, and loads them). The copy/paste helpers exported below need them loaded.
+/** @type {typeof import('./fieldClipboard.js') | null} */
+let C = null;
+/** @type {Promise<typeof import('./fieldClipboard.js')> | null} */
+let loadingC = null;
+/** the clipboard text forms, loaded once (a failed load retries on the next use)
+ *  @param {boolean} [quiet] a warm-up nobody asked for: a chunk failure stays silent ($lib/chunkReload)
+ *  @returns {Promise<typeof import('./fieldClipboard.js')>} */
+export function loadFieldClipboard(quiet = false) {
+	if (C) return Promise.resolve(C);
+	// a person's own ask (a menu, Copy, Paste) that joins a silent warm-up: when the warm-up fails, load again aloud,
+	// or a right-click (its press starts the warm-up first) would show nothing and say nothing, every time
+	if (loadingC) return quiet || !loadingQuiet ? loadingC : loadingC.catch(() => loadFieldClipboard(false));
+	const load = () => import('./fieldClipboard.js');
+	loadingQuiet = quiet;
+	return (loadingC = (quiet ? quietly(load) : load()).then(
+		(m) => (C = m),
+		(err) => {
+			loadingC = null;
+			throw err;
+		}
+	));
+}
+let loadingQuiet = false;
+const warmClip = () => void loadFieldClipboard(true).catch(() => {});
+
 export const fieldMenu = writable(/** @type {{x: number, y: number, items: any[]} | null} */ (null));
 
 /** The last copy made here — the fallback when the clipboard cannot be read, and the exact
@@ -75,7 +103,7 @@ function valueOf(f) {
 /** @param {FieldSpec} f */
 const optionsOf = (f) => (f.options ?? []).map((o) => ({ value: o.value, label: o.label ?? o.name ?? String(o.value) }));
 /** @param {FieldSpec} f */
-const keyFor = (f) => f.key ?? keyOf(f.name);
+const keyFor = (f) => f.key ?? /** @type {any} */ (C).keyOf(f.name);
 /** @param {FieldSpec} f */
 function labelOf(f) {
 	if (f.kind !== 'enum') return undefined;
@@ -134,7 +162,7 @@ export async function readClip() {
 		// permission refused
 	}
 	if (lastCopy) return lastCopy.json;
-	throw new Error(keyText('The clipboard cannot be read here — hover the field and press Ctrl+V'));
+	throw new Error(keyText('The clipboard cannot be read here. Hover the field and press Ctrl+V'));
 }
 
 /** The text the clipboard holds -> our exact JSON for it when we wrote it. @param {string} text */
@@ -145,27 +173,34 @@ function preferJson(text) {
 // ---- copy ----------------------------------------------------------------------------------
 /** @param {FieldSpec} f */
 export function fieldCopyText(f) {
-	return formatField({ kind: f.kind, name: f.name, value: valueOf(f), label: labelOf(f) });
+	return /** @type {any} */ (C).formatField({ kind: f.kind, name: f.name, value: valueOf(f), label: labelOf(f) });
 }
 /** One axis of a vector as a number. @param {FieldSpec} f @param {number} i */
 function axisCopyText(f, i) {
-	return formatField({ kind: 'number', name: f.name + ' ' + 'XYZ'[i], value: valueOf(f)[i] });
+	return /** @type {any} */ (C).formatField({ kind: 'number', name: f.name + ' ' + 'XYZ'[i], value: valueOf(f)[i] });
 }
 /** @param {SectionSpec} s @param {boolean} [pretty] */
 export function sectionCopyText(s, pretty = false) {
 	/** @type {Record<string, any>} */
 	const value = {};
 	for (const f of s.fields()) value[keyFor(f)] = f.kind === 'enum' ? f.get() : valueOf(f);
-	const c = formatField({ kind: 'section', name: s.name, value });
+	const c = /** @type {any} */ (C).formatField({ kind: 'section', name: s.name, value });
 	if (!pretty) return c;
 	const text = JSON.stringify(JSON.parse(c.json), null, 2);
 	return { text, json: c.json };
 }
 
-/** @param {{text: string, json: string}} c @param {string} what */
-async function copyOut(c, what) {
+/** @param {() => {text: string, json: string}} make @param {string} what */
+async function copyOut(make, what) {
+	let c;
+	try {
+		await loadFieldClipboard();
+		c = make();
+	} catch (err) {
+		return say('Copy failed: ' + (/** @type {any} */ (err)?.message ?? err));
+	}
 	const ok = await writeClip(c);
-	say(ok ? `Copied ${what}` : `Copied ${what} (inside the app only — the system clipboard refused)`);
+	say(ok ? `Copied ${what}` : `Copied ${what} (inside the app only: the system clipboard refused)`);
 }
 
 // ---- paste ---------------------------------------------------------------------------------
@@ -189,9 +224,9 @@ function toInternal(f, v, raw) {
 
 /** Paste text into one field; returns a reason when refused. @param {FieldSpec} f @param {string} text */
 export function pasteFieldText(f, text) {
-	const clip = parseClipboard(text);
+	const clip = /** @type {any} */ (C).parseClipboard(text);
 	if ('error' in clip) return clip.error;
-	const res = coerce(clip, { kind: f.kind, name: f.name, label: f.name, options: optionsOf(f) });
+	const res = /** @type {any} */ (C).coerce(clip, { kind: f.kind, name: f.name, label: f.name, options: optionsOf(f) });
 	if (!res.ok) return res.reason;
 	asOneStep(() => setField(f, toInternal(f, res.value, res.raw)));
 	return null;
@@ -199,7 +234,7 @@ export function pasteFieldText(f, text) {
 
 /** Paste one axis (a lone number, or that component of a vector). @param {FieldSpec} f @param {number} i @param {string} text */
 export function pasteAxisText(f, i, text) {
-	const res = parseComponent(text, i, f.name);
+	const res = /** @type {any} */ (C).parseComponent(text, i, f.name);
 	if (!res.ok) return res.reason;
 	const next = (f.get() ?? [0, 0, 0]).slice(0, 3);
 	next[i] = internal(f, res.value, res.raw);
@@ -222,9 +257,9 @@ function sectionTarget(s) {
  * @returns {{reason: string} | {applied: string[], skipped: string[]}}
  */
 export function pasteSectionText(s, text, all = false) {
-	const clip = parseClipboard(text);
+	const clip = /** @type {any} */ (C).parseClipboard(text);
 	if ('error' in clip) return { reason: clip.error };
-	const res = coerceSection(clip, sectionTarget(s));
+	const res = /** @type {any} */ (C).coerceSection(clip, sectionTarget(s));
 	if (!res.ok) return { reason: res.reason };
 	const fields = new Map(s.fields().map((f) => [keyFor(f), f]));
 	/** @type {Record<string, any>} */
@@ -251,10 +286,11 @@ function resetField(f) {
 /** @param {() => Promise<string|null>} run */
 async function pasteWith(run) {
 	try {
+		await loadFieldClipboard();
 		const reason = await run();
-		if (reason) say('Paste refused — ' + reason);
+		if (reason) say('Paste refused: ' + reason);
 	} catch (err) {
-		say('Paste failed — ' + (/** @type {any} */ (err)?.message ?? err));
+		say('Paste failed: ' + (/** @type {any} */ (err)?.message ?? err));
 	}
 }
 
@@ -267,7 +303,7 @@ const keyHint = (key) => (typeof matchMedia !== 'undefined' && matchMedia('(poin
 function valueItems(f) {
 	return [
 		{ section: f.name },
-		{ label: 'Copy', icon: 'copy', hint: keyHint('C'), action: () => copyOut(fieldCopyText(f), f.name) },
+		{ label: 'Copy', icon: 'copy', hint: keyHint('C'), action: () => copyOut(() => fieldCopyText(f), f.name) },
 		{ label: 'Paste', icon: 'clipboard-paste', hint: keyHint('V'), disabled: f.disabled, action: () => pasteWith(async () => pasteFieldText(f, await readClip())) },
 		{ label: 'Reset to default', icon: 'rotate-ccw', disabled: f.disabled || !hasReset(f), action: () => asOneStep(() => resetField(f)) }
 	];
@@ -278,7 +314,7 @@ function axisItems(f, i) {
 	const axis = 'XYZ'[i];
 	return [
 		{ section: `${f.name} ${axis}` },
-		{ label: 'Copy', icon: 'copy', hint: keyHint('C'), action: () => copyOut(axisCopyText(f, i), `${f.name} ${axis}`) },
+		{ label: 'Copy', icon: 'copy', hint: keyHint('C'), action: () => copyOut(() => axisCopyText(f, i), `${f.name} ${axis}`) },
 		{ label: 'Paste', icon: 'clipboard-paste', hint: keyHint('V'), disabled: f.disabled, action: () => pasteWith(async () => pasteAxisText(f, i, await readClip())) },
 		{
 			label: 'Reset to default',
@@ -298,7 +334,7 @@ function axisItems(f, i) {
 function vectorItems(f) {
 	return [
 		{ section: f.name },
-		{ label: 'Copy vector', icon: 'copy', hint: keyHint('C'), action: () => copyOut(fieldCopyText(f), f.name) },
+		{ label: 'Copy vector', icon: 'copy', hint: keyHint('C'), action: () => copyOut(() => fieldCopyText(f), f.name) },
 		{ label: 'Paste vector', icon: 'clipboard-paste', hint: keyHint('V'), disabled: f.disabled, action: () => pasteWith(async () => pasteFieldText(f, await readClip())) },
 		{ label: 'Reset', icon: 'rotate-ccw', disabled: f.disabled || !hasReset(f), action: () => asOneStep(() => resetField(f)) },
 		{ section: 'One axis' },
@@ -320,13 +356,13 @@ function sectionItems(s) {
 			await s.prepare?.();
 			const res = pasteSectionText(s, await readClip(), all);
 			if ('reason' in res) return res.reason;
-			if (res.skipped.length) say(`Pasted ${res.applied.length} of ${res.applied.length + res.skipped.length} — skipped: ${res.skipped.join(', ')}`);
+			if (res.skipped.length) say(`Pasted ${res.applied.length} of ${res.applied.length + res.skipped.length}, skipped: ${res.skipped.join(', ')}`);
 			return null;
 		});
 	const copy = (/** @type {boolean} */ pretty) => async () => {
 		await s.prepare?.();
 		if (!s.fields().length) return say(`Nothing to copy in ${s.name}`);
-		copyOut(sectionCopyText(s, pretty), s.name);
+		copyOut(() => sectionCopyText(s, pretty), s.name);
 	};
 	/** @type {any[]} */
 	const items = [
@@ -537,14 +573,34 @@ export function itemsFor(node, spec, target) {
 		const wraps = [...node.querySelectorAll('.dn-wrap')];
 		const box = el?.closest('.dn-wrap');
 		const i = box ? wraps.indexOf(box) : -1;
-		if (i >= 0 && i < 3 && !el?.closest('.pr-label')) return axisItems(spec, i);
-		return vectorItems(spec);
+		if (i >= 0 && i < 3 && !el?.closest('.pr-label')) return [...axisItems(spec, i), ...animateItems(spec, i)];
+		return [...vectorItems(spec), ...animateItems(spec)];
 	}
-	return valueItems(spec);
+	return [...valueItems(spec), ...animateItems(spec)];
 }
 
-/** @param {number} x @param {number} y @param {any[]|null} items */
-function open(x, y, items) {
+/**
+ * AA2: a row that can be keyed says so with `animate(axis?)` in its spec (the Inspector supplies it, so this
+ * module never imports the animation code). One item, "Animate this": a key at the playhead, the Animation
+ * window opens at that track. On a vector's axis box only that axis is keyed. @param {any} spec @param {number} [axis]
+ */
+function animateItems(spec, axis) {
+	if (typeof spec.animate !== 'function') return [];
+	const name = axis === undefined ? spec.name : `${spec.name} ${'XYZ'[axis]}`;
+	return [
+		{ section: 'Animation' },
+		{ label: 'Animate this', icon: 'keyframe', tooltip: `Key ${name} at the playhead`, disabled: spec.disabled, action: () => spec.animate(axis) }
+	];
+}
+
+/** @param {number} x @param {number} y @param {() => any[]|null} build the items (built once the text forms are in) */
+function open(x, y, build) {
+	if (!C) {
+		// the first menu before the text forms arrived: it opens when they do (a press always names a field here)
+		loadFieldClipboard().then(() => open(x, y, build), () => {});
+		return true;
+	}
+	const items = build();
 	if (!items) return false;
 	menuOpenedAt = Date.now();
 	fieldMenu.set({ x, y, items });
@@ -577,6 +633,7 @@ function install() {
 		if (typing() || textSelected()) return;
 		const spec = hoveredField()?.spec;
 		if (!spec) return;
+		if (!C) return warmClip(); // not loaded yet: the browser's own copy, as over a plain element
 		const c = spec.section ? sectionCopyText(spec) : fieldCopyText(spec);
 		e.preventDefault();
 		e.clipboardData?.setData('text/plain', c.text);
@@ -592,17 +649,18 @@ function install() {
 		if (typing()) return;
 		const spec = hoveredField()?.spec;
 		if (!spec) return;
+		if (!C) return warmClip();
 		e.preventDefault();
 		const json = e.clipboardData?.getData('application/json');
 		const text = json || preferJson(e.clipboardData?.getData('text/plain') ?? '');
 		if (spec.section) {
 			const res = pasteSectionText(spec, text);
-			if ('reason' in res) say('Paste refused — ' + res.reason);
-			else if (res.skipped.length) say(`Pasted ${res.applied.length} of ${res.applied.length + res.skipped.length} — skipped: ${res.skipped.join(', ')}`);
+			if ('reason' in res) say('Paste refused: ' + res.reason);
+			else if (res.skipped.length) say(`Pasted ${res.applied.length} of ${res.applied.length + res.skipped.length}, skipped: ${res.skipped.join(', ')}`);
 			return;
 		}
 		const reason = pasteFieldText(spec, text);
-		if (reason) say('Paste refused — ' + reason);
+		if (reason) say('Paste refused: ' + reason);
 	});
 }
 
@@ -655,13 +713,14 @@ export function fieldClip(node, getSpec) {
 		// after the menu would type into the box instead of pasting the field
 		const active = /** @type {any} */ (document.activeElement);
 		if (active && active !== focusAtPress && editable(active) && node.contains(active)) active.blur?.();
-		open(e.clientX, e.clientY, itemsFor(node, s, e.target));
+		open(e.clientX, e.clientY, () => itemsFor(node, s, e.target));
 	}
 	/** @param {PointerEvent} e */
 	function onDown(e) {
 		swallow = false;
 		dragged = false;
 		focusAtPress = document.activeElement;
+		warmClip();
 		if (e.pointerType === 'mouse' || !e.isPrimary) return;
 		startX = e.clientX;
 		startY = e.clientY;
@@ -676,7 +735,7 @@ export function fieldClip(node, getSpec) {
 			if (onSlider(target)) return;
 			const s = spec?.(target);
 			if (!s || /** @type {any} */ (e).__fieldClipOwner !== node) return;
-			swallow = open(startX, startY, itemsFor(node, s, target));
+			swallow = open(startX, startY, () => itemsFor(node, s, target));
 			if (swallow) uiHaptic('select', { kind: 'gestures', touch: true });
 		}, LONG_PRESS_MS);
 	}
@@ -705,6 +764,7 @@ export function fieldClip(node, getSpec) {
 	answering.set(node, (/** @type {any} */ at) => spec?.(at));
 
 	node.addEventListener('contextmenu', onContext);
+	node.addEventListener('pointerenter', warmClip);
 	node.addEventListener('pointerdown', onDown, true);
 	node.addEventListener('pointermove', onMove, true);
 	node.addEventListener('pointercancel', onCancel, true);
@@ -719,6 +779,7 @@ export function fieldClip(node, getSpec) {
 			clearTimeout(timer);
 			answering.delete(node);
 			node.removeEventListener('contextmenu', onContext);
+			node.removeEventListener('pointerenter', warmClip);
 			node.removeEventListener('pointerdown', onDown, true);
 			node.removeEventListener('pointermove', onMove, true);
 			node.removeEventListener('pointercancel', onCancel, true);

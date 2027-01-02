@@ -257,7 +257,7 @@
 						: ''}, {row.faces} {row.faces === 1 ? 'face' : 'faces'}"
 					title="{label(
 						row.index
-					)} — {row.faces} face triangles. Right-click or long-press for more."
+					)}: {row.faces} face triangles. Right-click or long-press for more."
 					onclick={() => choose(row.index)}
 					use:ownMenu={{
 						menu: (e) => {
@@ -292,7 +292,7 @@
 					aria-pressed={!row.off}
 					aria-label={row.off ? `Show ${label(row.index)}` : `Switch ${label(row.index)} off`}
 					title={row.off
-						? 'Off — it draws the plain default. Click to show its material.'
+						? 'Off. It draws the plain default. Click to show its material.'
 						: 'Switch this slot off (it draws the plain default)'}
 					onclick={() => setSlotOff(object.uuid, row.index, !row.off)}
 				>

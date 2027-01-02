@@ -21,6 +21,7 @@
 	import { menuPage } from '$lib/vr/menuList.js'
 	import { TABLET as B, TABLET_MORE, tabletLayout, tabletPart, tabletWords, tabletLabel } from '$lib/vr/menuTablet.js'
 	import { shapeOutline } from '$lib/vr/menuShapes.js'
+	import { OWN_STYLES, buttonLook } from '$lib/vr/menuStyles.js'
 	import { vrIconTexture } from '$lib/vr/icons.js'
 	import { vrSettingsVersion } from '$lib/vr/settingsSchema.js'
 
@@ -89,6 +90,8 @@
 	const words = (id: string, hovered: string | null, off?: boolean) => (off ? '#6b7280' : hovered === id ? '#ffffff' : '#f2f5f9')
 	// tokens-ok-end
 	const WARN = new Set(['obj:delete'])
+	// the style this drawer draws: the app's own tablet style, as data (menuStyles.js)
+	const STYLE = OWN_STYLES.tablet
 
 	// a button's plate in its shape (menuShapes.js): one geometry per shape and size, shared by every button that has it.
 	// The laser hits these triangles, so the press area is the shape that is seen
@@ -97,7 +100,7 @@
 		const key = `${shape ?? 'rounded'}|${w}|${h}`
 		let geo = plates.get(key)
 		if (!geo) {
-			const pts = shapeOutline(shape, w, h).map(([x, y]) => new THREE.Vector2((x - 0.5) * w, (y - 0.5) * h))
+			const pts = shapeOutline(shape, w, h, STYLE.outlines).map(([x, y]) => new THREE.Vector2((x - 0.5) * w, (y - 0.5) * h))
 			geo = new THREE.ShapeGeometry(new THREE.Shape(pts))
 			plates.set(key, geo)
 		}
@@ -120,16 +123,17 @@
 <!-- tokens-ok-begin: three.js material / troika Text colours of a WebXR headset panel (meshes cannot read CSS var()) -->
 
 {#snippet button(id: string, label: string, icon: string | null, x: number, y: number, w: number, h: number, o: { on?: boolean; off?: boolean; colour?: string | null; warn?: boolean; nav?: boolean; value?: string; shape?: string | null })}
-	<T.Mesh name={`vrmenu-${id}`} position={[cx(x, w), cy(y, h), $vrHovered === id ? 0.003 : 0.001]} geometry={plateOf(o.shape, w, h)} oncreate={tourTag(id)}>
+	{@const look = buttonLook(STYLE, { id, shape: o.shape, icon }, (name) => !!vrIconTexture(name))}
+	<T.Mesh name={`vrmenu-${id}`} position={[cx(x, w), cy(y, h), $vrHovered === id ? 0.003 : 0.001]} geometry={plateOf(look.shape, w, h)} oncreate={tourTag(id)}>
 		<T.MeshBasicMaterial color={plate(id, $vrHovered, flashId, o)} transparent forceSinglePass opacity={0.96} side={THREE.DoubleSide} />
 	</T.Mesh>
-	{#if icon && vrIconTexture(icon)}
+	{#if look.icon && vrIconTexture(look.icon)}
 		<T.Mesh name={`vricon-${id}`} position={[cx(x, w) - w / 2 + 0.01, cy(y, h), 0.0045]}>
 			<T.PlaneGeometry args={[0.012, 0.012]} />
-			<T.MeshBasicMaterial map={vrIconTexture(icon)} color={words(id, $vrHovered, o.off)} transparent forceSinglePass depthWrite={false} side={THREE.DoubleSide} />
+			<T.MeshBasicMaterial map={vrIconTexture(look.icon)} color={words(id, $vrHovered, o.off)} transparent forceSinglePass depthWrite={false} side={THREE.DoubleSide} />
 		</T.Mesh>
 	{/if}
-	{@const room = w - (icon ? 0.021 : 0.008)}
+	{@const room = w - (look.icon ? 0.021 : 0.008)}
 	{@const main = tabletLabel(o.nav ? label + '\u00a0›' : label, room, !!o.value)}
 	<Text
 		name={`vrwords-${id}`}
@@ -142,7 +146,7 @@
 		lineHeight={1.02}
 		anchorX="left"
 		anchorY={o.value ? 'top' : 'middle'}
-		position={[cx(x, w) - w / 2 + (icon ? 0.018 : 0.005), cy(y, h) + (o.value ? h / 2 - 0.002 : 0), 0.004]}
+		position={[cx(x, w) - w / 2 + (look.icon ? 0.018 : 0.005), cy(y, h) + (o.value ? h / 2 - 0.002 : 0), 0.004]}
 	/>
 	{#if o.value}
 		{@const second = tabletWords(o.value, room, 1, B.WORDS * 0.8)}
@@ -155,7 +159,7 @@
 			anchorX="left"
 			whiteSpace="nowrap"
 			anchorY="bottom"
-			position={[cx(x, w) - w / 2 + (icon ? 0.018 : 0.005), cy(y, h) - h / 2 + 0.002, 0.004]}
+			position={[cx(x, w) - w / 2 + (look.icon ? 0.018 : 0.005), cy(y, h) - h / 2 + 0.002, 0.004]}
 		/>
 	{/if}
 {/snippet}

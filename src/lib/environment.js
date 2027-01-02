@@ -474,7 +474,7 @@ function groundRim(scene, disc, fade) {
 	if (!rim && fade > 0) {
 		rim = new THREE.Mesh(
 			new THREE.RingGeometry(0.5, 1, 64, RIM_ROWS),
-			new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false }) // what is see-through behind it still shows
+			new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false, dithering: true }) // what is see-through behind it still shows; grain against bands in a dark sky
 		);
 		rim.material.userData.groundRim = true; // no screen shade on it in the Cinematic view (cinematic/pipeline.js groundMrt)
 		rim.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(rim.geometry.attributes.position.count * 4).fill(1), 4));

@@ -8,6 +8,10 @@ import { get } from 'svelte/store';
 import { loadSandbox } from '../../src/lib/sandbox/engine.js';
 import { runScript, runScriptValue, API_NEWER } from '../../src/lib/scriptRuntime.js';
 import { scriptErrors } from '../../src/stores/flowStore';
+import { madeHereDebug } from '../../src/lib/sandbox/madeHere.js';
+
+// 116: these rows are about code the person wrote here (foreign code has its own rows in sandboxForeign.test.js)
+madeHereDebug.trustAll(true);
 
 beforeAll(async () => {
 	await loadSandbox();

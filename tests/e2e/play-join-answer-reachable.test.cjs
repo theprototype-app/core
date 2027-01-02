@@ -185,7 +185,7 @@ h.run(async () => {
 			return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === x;
 		});
 		h.check(b, '3.8 Admit is the top element under the pointer (a mouse reaches it too)');
-		await page.locator('[data-join-admit]').first().click({ timeout: 8000, force: true }).catch(() => {});
+		await page.locator('[data-join-admit]').first().click({ timeout: 8000, force: true }).catch(() => {}); // a real press; Admit answers once its card has waited (long over here)
 		h.check(!!(await poll(() => openTo(D, A.id), 45000)), '3.9 Admit by the mouse: D is in');
 		h.check((await poll(() => roleOf(page, D.id), 15000)) === 'viewer', '3.10 Admit = viewer');
 	}

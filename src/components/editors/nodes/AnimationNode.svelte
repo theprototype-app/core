@@ -4,16 +4,32 @@
 	import NodeWrapper from './NodeWrapper.svelte';
 	import { setNodeData } from '$lib/nodesHandler';
 	import { findNodeSpec } from '$lib/nodeCatalog';
+	import { nodeDocsReady, nodeNoteLazy } from '$lib/nodeDocsLazy.js';
 	import { flowEdges, flowValues } from '../../../stores/flowStore';
 	import { moduleInputHandles } from '$lib/moduleNodeIO';
 	import { moduleNodeGroups } from '$lib/moduleSDK';
+	import { activeGraphId, SCENE_GRAPH } from '../../../stores/flowStore';
+	import { objectsGroup, sceneRevision } from '../../../stores/sceneStore';
+	import { normalizeLattice } from '$lib/lattice/latticeCore.js';
 
 	type $$Props = NodeProps;
 	export let id: string;
 	export let data: any;
 
+	// 111 deform-motion: a `form` param picks one of the target's saved forms (the wired / named object, else the
+	// graph's owner); 'rest' is always there, and a value no longer on the object stays listed so it is not lost
+	const formsOf = (d: any, graph: string, group: any, _rev: number): string[] => {
+		const uuid = typeof d.object === 'string' && d.object ? d.object : graph && graph !== SCENE_GRAPH ? graph : '';
+		const o = uuid && group ? group.getObjectByProperty('uuid', uuid) : null;
+		const lat = o?.userData?.lattice ? normalizeLattice(o.userData.lattice) : null;
+		const names = ['rest', ...Object.keys(lat?.forms ?? {})];
+		const now = String(d.form ?? 'rest');
+		return names.includes(now) ? names : [...names, now];
+	};
+	$: formChoices = formsOf(data, $activeGraphId, $objectsGroup, $sceneRevision);
 	// Controls are described by the catalog spec for this node type
 	$: spec = findNodeSpec(data.type);
+	$: note = spec?.note ?? nodeNoteLazy(data.type, $nodeDocsReady);
 	// One-way flow: render from data, write through setNodeData (replicates to peers)
 
 	// A1: range params keep their sockets exactly where they were; a module's
@@ -138,7 +154,7 @@
 						<span class="nodrag nopan flex items-center gap-1.5">
 							<input
 								type="checkbox"
-								checked={!!(data[param.key] ?? ('legacy' in param ? param.legacy : dflt(param.key, data)))}
+								checked={!!(data[param.key] ?? dflt(param.key, data))}
 								on:change={(e) => setNodeData(id, { [param.key]: e.currentTarget.checked })}
 							/>
 						</span>
@@ -162,6 +178,18 @@
 							value={data[param.key] ?? spec.defaults[param.key] ?? ''}
 							on:change={(e) => setNodeData(id, { [param.key]: e.currentTarget.value })}
 						></textarea>
+					{:else if param.kind === 'form'}
+						<select
+							class="nodrag nopan"
+							aria-label="Form"
+							title={formChoices.length > 1 ? 'One of the object\'s saved forms (Inspector > Deform)' : 'The object has no saved forms yet: save one in Inspector > Deform'}
+							value={data[param.key] ?? dflt(param.key, data)}
+							on:change={(e) => setNodeData(id, { [param.key]: e.currentTarget.value })}
+						>
+							{#each formChoices as option}
+								<option value={option}>{option}</option>
+							{/each}
+						</select>
 					{:else if param.kind === 'select'}
 						<select
 							class="nodrag nopan"
@@ -196,11 +224,11 @@
 				{/if}
 			{/each}
 		{/if}
-		{#if spec?.note}
+		{#if note}
 			<!-- B7: the one line a socket label cannot carry. Same purpose (and look) as
 			     HudNode's hand-rolled per-peer notice, but declared in the catalog so a
 			     node does not need a card of its own just to say its one important thing. -->
-			<span class="node-note">{spec.note}</span>
+			<span class="node-note">{note}</span>
 		{/if}
 	</div>
 </NodeWrapper>

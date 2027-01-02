@@ -7,7 +7,7 @@
     import { userdata, peers } from '../../stores/appStore'
     import { dungeonData, slideMove, spawnPointFor } from '$lib/dungeonPlay'
     import { resolvePlaySettings } from '$lib/playSettings'
-    import { spawnDesktopPlayer, stepClearOfAvatars } from '$lib/playSpawn'
+    import { spawnDesktopPlayer, stepClearOfAvatars, notePlayBegan, respawnAfterFall } from '$lib/playSpawn'
     // 30 P3: free-cursor games never take the pointer — the real cursor aims
     import { playCursorFree } from '$lib/playCursor'
     // 31 K3: in a game, Escape (and any lock loss) opens the pause menu instead of leaving play
@@ -41,6 +41,8 @@
       effectiveSpeed,
       setJumpRequested,
       walkFrame,
+      driveFrame,
+      walkerState,
       collideRigStep,
       pinFloorAt
     } from '$lib/charController'
@@ -214,7 +216,7 @@
           // 30b P4: a game's own spawn (the scene's play.spawn, or a module's api.setSpawn)
           // wins; the dungeon's per-peer rooms below are what a scene without one gets
           // (fix-play-link: the spawn itself lands clear of other players' avatars)
-          if (spawnDesktopPlayer()) return
+          if (spawnDesktopPlayer()) return notePlayBegan()
           const data = dungeonData($globalScene)
           // resolve the rig ONCE and mutate the object: `$cameraParent.position.x = v`
           // compiles to store_mutate -> cameraParent.set(), and useParent() is a
@@ -233,10 +235,12 @@
           // fix-play-link: no spawn (a dungeon room, the saved camera): step clear of a player
           // already standing there — a joiner started inside the host's avatar head
           stepClearOfAvatars()
+          notePlayBegan()
         })
       } else {
         // left play (or the transient on the way out) — nothing to keep asking for
         cancelLockRetry()
+        held = false // a lock let go of after Play ended says nothing about the next Play
       }
     })
 
@@ -302,12 +306,22 @@
           // 92-correct row 4: a long frame (a throttled tab, a busy phone) is cut into <= 0.1 s parts, each the
           // step the walker always took, so the distance is per second at any frame rate and a wall still stops it
           walker.getWorldPosition(walkFrom)
-          walkFrame(walker, ctrl, padWalkInput, speed, realDt)
+          // drive mode (the kart): forward / back is gas and brake, left / right steers; the stick is analogue.
+          // A side / top view steers the same way (the kart turns, the view does not)
+          if (ctrl.drive) {
+            const gas = Math.abs(mY) > 0.01 ? -mY : (moveState.forward ? 1 : 0) - (moveState.backward ? 1 : 0)
+            const steer = Math.abs(mX) > 0.01 ? mX : (moveState.right ? 1 : 0) - (moveState.left ? 1 : 0)
+            driveFrame(walker, ctrl, { gas, steer }, realDt)
+            if (steer) onChange()
+          } else walkFrame(walker, ctrl, padWalkInput, speed, realDt)
           lockPlayPlane(walker)
           // mac-walk-sweep: the touch tests measure the body along this move, not only where it ended
           noteWalk(walkFrom, walker.getWorldPosition(walkTo))
           // 37 R23: the walker's floor, for the body peers draw (eyeHeight is world metres here)
           setLocalFeet(walker.getWorldPosition(feetProbe).y - Math.max(0.1, Number(ctrl.eyeHeight ?? 1.7) || 1.7))
+          // roadmap 112: fell out of the world (the VR walker's rule since 30b): back to my start. After the walk
+          // was noted, so the way back is not swept as a walk (no pickup or zone on the line is touched)
+          respawnAfterFall(get(walkerState))
           const lX = prefs.swapSticks ? pad.lx : pad.rx
           const lY = prefs.swapSticks ? pad.ly : pad.ry
           if ((lX || lY) && playViewLooks()) {

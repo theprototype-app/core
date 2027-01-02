@@ -14,12 +14,26 @@ const gray = { floor: 0x8b939c, block: 0xaab2bd, wall: 0x99a3ae, accent: 0xd9770
 // [.<targetHandle>]` (Nodes.svelte / hudActions.makeEdge) — which peer dedupe depends on.
 // The E signature is the beat graph's superset: a Sequence step is a SOURCE handle, and a
 // three-argument call (every Towers edge) produces exactly the id it always did.
-function graphBuilder() {
+/** a library id, as the app reads it (src/lib/ai/flowTools.js: LIBRARY_ID) */
+const LIBRARY_ID = /^[a-z][a-z0-9-]*\/[a-z][a-z0-9-]*(@\d+\.\d+\.\d+)?$/;
+/** the built-in value types whose form is a standard-library module (src/lib/nodes/library/std.js: STD_TYPES; a unit test holds the two lists equal) */
+const LIBRARY_TYPES = Object.freeze(['math', 'compare', 'gate', 'select', 'maprange', 'random']);
+/** the app's own test (src/lib/scriptIO.js) @param {any} code */
+const looksLikeNodeModule = (code) => typeof code === 'string' && /^\s*(?:\/\/[^\n]*\n\s*|\/\*[\s\S]*?\*\/\s*)*export\s+default\s+node\s*\(/.test(code);
+
+/**
+ * @param {{ legacyValueNodes?: boolean }} [opts] legacyValueNodes: N() still takes the six old value
+ *   types (the runner turns them into library nodes with the app's convert step). Only for a def
+ *   that has not moved to L() yet; a new def never sets it.
+ */
+function graphBuilder({ legacyValueNodes = false } = {}) {
 	/** @type {any[]} */ const nodes = [];
 	/** @type {any[]} */ const edges = [];
 	/** every node gets a LABEL — a programmatic node with none renders a blank card.
 	 * @param {string} id @param {string} type @param {string} label @param {number} x @param {number} y @param {any} data */
 	const N = (id, type, label, x, y, data) => {
+		// TEMP-01: a value type that has a standard-library form is authored as its library node
+		if (LIBRARY_TYPES.includes(type) && !legacyValueNodes) throw new Error('N(' + id + '): "' + type + '" is a library node now; write L(\'' + id + '\', \'std/' + type + '\', ...)');
 		// 36 (U10): `data.type` too — every node card reads its spec through it
 		nodes.push({ id, type, position: { x, y }, data: { label, type, ...data }, class: 'w-[150px]' });
 		return id;
@@ -69,11 +83,49 @@ function graphBuilder() {
 		nodes.push({ id, type: 'script', position: { x, y }, data: { label: 'Script', type: 'script', name, code, inputs, outputs }, class: 'w-[200px]' });
 		return id;
 	};
+	/**
+	 * TEMP-01: a STANDARD LIBRARY node (`std/math`, or `std/math@1.0.0` for that exact version): an
+	 * instance of the module, as the palette's import and the agent's `create_flow_nodes` make it.
+	 * The def holds only the library id, the params and the input values; the runner imports the
+	 * module through the app (resolveLibraryNodes in author-templates.cjs), so the text is embedded
+	 * once in the file's `nodeLibrary` and the node pins its hash. A wire's handle is the socket ID.
+	 * @param {string} id @param {string} lib @param {string} label @param {number} x @param {number} y
+	 * @param {{ params?: Record<string, any>, values?: Record<string, any>, sockets?: { in?: string[], out?: string[] } }} [opts]
+	 *   params by name; values by input id or name; sockets = the live ones (default: all the module has)
+	 */
+	const L = (id, lib, label, x, y, opts = {}) => {
+		if (typeof lib !== 'string' || !LIBRARY_ID.test(lib)) throw new Error('L(' + id + '): "' + lib + '" is not a library id (std/math, or std/math@1.0.0)');
+		const extra = Object.keys(opts).filter((k) => !['params', 'values', 'sockets'].includes(k));
+		if (extra.length) throw new Error('L(' + id + '): unknown option ' + extra.join(', ') + ' (params, values, sockets)');
+		for (const k of ['params', 'values', 'sockets']) {
+			const v = /** @type {any} */ (opts)[k];
+			if (v !== undefined && (!v || typeof v !== 'object' || Array.isArray(v))) throw new Error('L(' + id + '): ' + k + ' is an object');
+		}
+		nodes.push({
+			id,
+			type: 'script',
+			position: { x, y },
+			data: { label, type: 'script', use: lib, params: { ...(opts.params ?? {}) }, values: { ...(opts.values ?? {}) }, ...(opts.sockets ? { sockets: opts.sockets } : {}) },
+			class: 'w-[150px]'
+		});
+		return id;
+	};
+	/**
+	 * TEMP-01: the scene's OWN code node: one `export default node({...})` module (no `lib`: logic
+	 * only this scene uses; a node two scenes share goes into the standard library and is placed with L).
+	 * @param {string} id @param {string} code @param {number} x @param {number} y @param {any} [extra] more node data (label)
+	 */
+	const C = (id, code, x, y, extra = {}) => {
+		if (!looksLikeNodeModule(code)) throw new Error('C(' + id + '): the code is one `export default node({...})` module');
+		if (/^\s*lib\s*:/m.test(code)) throw new Error('C(' + id + '): a module with a `lib` is a library node; place it with L');
+		nodes.push({ id, type: 'script', position: { x, y }, data: { label: 'Script', type: 'script', code, ...extra }, class: 'w-[200px]' });
+		return id;
+	};
 	/** move already-made nodes (a block laid out relative to its own origin) @param {string[]} ids @param {number} dx @param {number} dy */
 	const shift = (ids, dx, dy) => {
 		for (const n of nodes) if (ids.includes(n.id)) n.position = { x: n.position.x + dx, y: n.position.y + dy };
 	};
-	return { N, E, B, G, T, S, shift, nodes, edges, done: () => ({ nodes, edges }) };
+	return { N, E, B, G, T, S, L, C, shift, nodes, edges, done: () => ({ nodes, edges }) };
 }
 
 /** 36 (U10): a rules file beside the template (scripts/templates/rules/<name>) @param {string} name */
@@ -81,4 +133,4 @@ function rulesSource(name) {
 	return require('fs').readFileSync(require('path').join(__dirname, 'rules', name), 'utf8');
 }
 
-module.exports = { gray, graphBuilder, rulesSource };
+module.exports = { gray, graphBuilder, rulesSource, LIBRARY_ID, LIBRARY_TYPES };

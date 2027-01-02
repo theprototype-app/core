@@ -20,10 +20,10 @@ const OTHER_SYSTEMS = new Set([
 	'src/lib/touchActions.js',
 	'src/lib/touchIcons.js',
 	'src/lib/vr/settingsSchema.js',
-	'src/lib/vrRadialMenu.js',
+	'src/lib/vr/vrRadialMenu.js',
 	'src/lib/codeProject.js',
 	'src/components/menu/MeshEditPopup.svelte',
-	'src/components/menu/SculptToolbar.svelte'
+	'src/components/menu/toolbars/SculptToolbar.svelte'
 ]);
 
 /** @param {string} dir @param {string[]} [out] @returns {string[]} */

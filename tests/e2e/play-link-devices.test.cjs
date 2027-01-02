@@ -31,7 +31,7 @@ const sceneOf = (/** @type {string} */ slug) => {
 	return p && fs.existsSync(p) ? p : null;
 };
 const SLUG = process.env.PLAY_SLUG || 'sky-run';
-const read = `(s) => { let v; s.subscribe((x) => (v = x))(); return v; }`;
+// a store's value, read inline in each page function: a page-side eval of a string is refused by a built app's CSP
 
 const FOLDED = { viewport: { width: 384, height: 832 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
 const UNFOLDED = { viewport: { width: 820, height: 900 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
@@ -41,7 +41,7 @@ const MOD = { id: 'gizmomod', version: '2.1.0' };
 const MODULE_JS = [
 	'export default {',
 	`  id: '${MOD.id}', name: 'Gizmo Module', version: '${MOD.version}', description: 'mocked gallery module',`,
-	"  register(api) { api.registerNodeGroup({ group: 'Gizmo', items: [{ type: 'gizmoknob', label: 'Gizmo knob', params: [] }] }); api.registerEffect('gizmoknob', () => {}); }",
+	"  sdk: 2, provides: { nodes: [{ type: 'gizmoknob', group: 'Gizmo', label: 'Gizmo knob', def: { controls: [], run() {} } }] }, register() {}",
 	'};'
 ].join('\n');
 const MANIFEST = JSON.stringify({ id: MOD.id, name: 'Gizmo Module', version: MOD.version, format: 1, entry: 'module.js', files: ['module.js'] });
@@ -81,13 +81,18 @@ async function playPage(browser, name, opts = {}) {
 		await ctx.route('**/e2e-scenes/*.tpscene', (route) =>
 			route.fulfill({ status: 200, contentType: 'application/octet-stream', body: route.request().url().includes('-mod.tpscene') ? modded : fs.readFileSync(plain) })
 		);
+		// the app runs an official module only when its bytes are the copy the app version lists:
+		// the mocked module is listed with the bytes the route serves
+		await h.listOfficialModule(ctx, MOD.id, { 'manifest.json': MANIFEST, 'module.js': MODULE_JS });
 		ctx.__gallery = opts.gallery ?? 'empty';
+		ctx.__manifestFetches = 0;
 		await ctx.route('**/cdn.jsdelivr.net/**', (route) => {
 			const url = route.request().url();
 			if (!url.includes('/theprototype-app/modules@')) return route.continue();
 			if (ctx.__gallery === 'down') return route.abort('failed');
 			if (url.endsWith('/index.json'))
 				return route.fulfill({ json: ctx.__gallery === 'official' ? [{ id: MOD.id, name: 'Gizmo Module', version: MOD.version, author: 'theprototype-app', source: `modules/${MOD.id}`, zip: `${MOD.id}.zip` }] : [] });
+			if (url.endsWith(`/modules/${MOD.id}/manifest.json`)) ctx.__manifestFetches++;
 			if (url.endsWith(`/modules/${MOD.id}/manifest.json`)) return route.fulfill({ body: MANIFEST, contentType: 'application/json' });
 			if (url.endsWith(`/modules/${MOD.id}/module.js`)) return route.fulfill({ body: MODULE_JS, contentType: 'text/javascript' });
 			return route.continue();
@@ -104,7 +109,7 @@ async function playPage(browser, name, opts = {}) {
 }
 const loadedOf = (page, ms = 120000) => page.evaluate((ms) => Promise.race([window.tpPlay.loaded, new Promise((r) => setTimeout(() => r('timeout'), ms))]), ms);
 const waitApi = (page) => page.waitForFunction(() => !!window.tpPlay && !!window.__tp?.test.v1?.moduleSDK, null, { timeout: 90000 });
-const locked = (page) => page.evaluate((r) => eval(r)(window.__tp.test.v1.isLocked), read);
+const locked = (page) => page.evaluate(() => ((s) => { let v; s.subscribe((x) => (v = x))(); return v; })(window.__tp.test.v1.isLocked));
 
 h.run(async () => {
 	const browser = await h.launch();
@@ -180,18 +185,31 @@ h.run(async () => {
 	check(!serif(startFont), `F: the start card text is not serif on the unfolded phone ("${String(startFont).slice(0, 40)}")`);
 	await U.ctx.close();
 
-	// ------------------------------------------------------------- B. official module: no ask, restored
+	// ------------------------------------------------------------- B. official module: no ask, this page only
+	// A link opened the page and nobody was asked, so on the app's own address the module runs for
+	// THIS page and nothing is kept: the editor on the same address does not start it later.
+	const storedIds = (page) => page.evaluate(() => (((s) => { let v; s.subscribe((x) => (v = x))(); return v; })(window.__tp.test.v1.userModules.userModules) ?? []).map((m) => m.id));
 	const B = await playPage(browser, 'B', { gallery: 'official', query: modQ });
-	await waitApi(B.page);
-	const bLoaded = await loadedOf(B.page);
-	const bState = await B.page.evaluate(() => ({ asked: window.__askSeen, mods: window.__tp.test.v1.moduleSDK.loadedModules.map((m) => m.id) }));
-	check(bLoaded === true && !bState.asked && bState.mods.includes(MOD.id), `B: an official module installs without the ask (asked ${bState.asked}, loaded ${bState.mods.includes(MOD.id)})`);
-	B.ctx.__gallery = 'down';
-	const B2 = await playPage(browser, 'B2', { ctx: B.ctx, query: modQ });
-	await waitApi(B2.page);
-	const b2Loaded = await loadedOf(B2.page);
-	const b2 = await B2.page.evaluate(() => ({ asked: window.__askSeen, mods: window.__tp.test.v1.moduleSDK.loadedModules.map((m) => m.id) }));
-	check(b2Loaded === true && !b2.asked && b2.mods.includes(MOD.id), `B: the next visit restores it from this device with the gallery down (asked ${b2.asked}, loaded ${b2.mods.includes(MOD.id)})`);
+	// the stand-in is listed as official on a dev server only (h.listOfficialModule): a built app or the live site
+	// trusts its own table alone, so there the module is not official and B's premise does not hold
+	if (await h.devOfficialListing(B.page)) {
+		await waitApi(B.page);
+		const bLoaded = await loadedOf(B.page);
+		const bState = await B.page.evaluate(() => ({ asked: window.__askSeen, mods: window.__tp.test.v1.moduleSDK.loadedModules.map((m) => m.id) }));
+		check(bLoaded === true && !bState.asked && bState.mods.includes(MOD.id), `B: an official module runs without the ask (asked ${bState.asked}, loaded ${bState.mods.includes(MOD.id)})`);
+		const bStored = await storedIds(B.page);
+		check(!bStored.includes(MOD.id), `B: nothing is stored on this device (${bStored.join(',') || 'none'})`);
+		const fetchesB = B.ctx.__manifestFetches;
+		const B2 = await playPage(browser, 'B2', { ctx: B.ctx, query: modQ });
+		await waitApi(B2.page);
+		const b2Loaded = await loadedOf(B2.page);
+		const b2 = await B2.page.evaluate(() => ({ asked: window.__askSeen, mods: window.__tp.test.v1.moduleSDK.loadedModules.map((m) => m.id) }));
+		check(
+			b2Loaded === true && !b2.asked && b2.mods.includes(MOD.id) && B.ctx.__manifestFetches > fetchesB,
+			`B: the next visit fetches it again, still without the ask (asked ${b2.asked}, loaded ${b2.mods.includes(MOD.id)}, manifest fetches ${fetchesB} -> ${B.ctx.__manifestFetches})`
+		);
+		check(!(await storedIds(B2.page)).includes(MOD.id), 'B: and still stores nothing');
+	} else h.sectionNotRun('B. an official module from a play link', 'dev', 'a built app trusts its own official table alone');
 	await B.ctx.close();
 
 	// ------------------------------------------------------------- C. headset: no flat autoplay, Enter VR first
@@ -204,12 +222,12 @@ h.run(async () => {
 	const cAuto = await C.page.evaluate(() => (window.__tp.test.v1.playMode.autoPlay ?? (() => (window.__tp.test.v1.playMode.requestPlay({ flat: true }), 'base: requestPlay flat')))());
 	console.log('C autoPlay returned', cAuto);
 	await C.page.waitForTimeout(3500);
-	const cv = await C.page.evaluate((r) => ({
-		locked: eval(r)(window.__tp.test.v1.isLocked),
+	const cv = await C.page.evaluate(() => ({
+		locked: ((s) => { let v; s.subscribe((x) => (v = x))(); return v; })(window.__tp.test.v1.isLocked),
 		card: !!document.querySelector('#embed-start'),
 		first: document.querySelector('.embed-actions button')?.id ?? null,
 		vrButton: !!document.querySelector('#vrButtonVr button')
-	}), read);
+	}));
 	console.log('C after autoplay', JSON.stringify(cv));
 	check(cv.locked !== true && cv.card, `C: the play=1 autoplay does not go flat on a headset; the start card stays (locked ${cv.locked})`);
 	check(cv.first === 'embed-vr', `C: Enter VR is the first button on the card (${cv.first})`);
@@ -226,16 +244,31 @@ h.run(async () => {
 	check(C.page.__errors.length === 0, `C: no page errors (${C.page.__errors.slice(0, 2).join(' | ')})`);
 	await C.ctx.close();
 
+	// a phone that can do immersive-vr (Chrome on Android): the card leads with Play, Enter VR second
+	const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36';
+	const Ph = await playPage(browser, 'Ph', { context: { userAgent: PHONE_UA }, init: iwer.initScript({ userAgent: PHONE_UA }), query: plainQ });
+	await waitApi(Ph.page);
+	await loadedOf(Ph.page);
+	await h.eventually(() => Ph.page.evaluate(() => !!document.querySelector('#embed-vr')), (v) => v === true, 'Ph: the card offers Enter VR', 15000);
+	const phUa = await Ph.page.evaluate(() => navigator.userAgent);
+	check(/Android/.test(phUa) && !/Oculus|Quest/.test(phUa), `Ph: the page sees the phone user agent (${phUa.slice(0, 60)})`);
+	const ph = await Ph.page.evaluate(() => ({
+		ids: [...document.querySelectorAll('.embed-actions button')].map((b) => b.id),
+		vrFirst: !!document.querySelector('.embed-actions[data-vr-first]')
+	}));
+	check(ph.ids[0] === 'embed-play' && ph.ids[1] === 'embed-vr' && !ph.vrFirst, `Ph: a phone leads with Play, Enter VR second (${ph.ids.join(', ')}, data-vr-first ${ph.vrFirst})`);
+	await Ph.ctx.close();
+
 	// flat desktop: the autoplay still plays
 	const Dk = await playPage(browser, 'Dk', { query: plainQ });
 	await waitApi(Dk.page);
 	await loadedOf(Dk.page);
-	const flatXr = await Dk.page.evaluate(async (r) => ({
+	const flatXr = await Dk.page.evaluate(async () => ({
 		xr: !!navigator.xr,
 		probe: navigator.xr ? await navigator.xr.isSessionSupported('immersive-vr').catch((e) => 'err ' + e) : null,
-		store: eval(r)(window.__tp.test.v1.playMode.vrSupported),
-		locked: eval(r)(window.__tp.test.v1.isLocked)
-	}), read);
+		store: ((s) => { let v; s.subscribe((x) => (v = x))(); return v; })(window.__tp.test.v1.playMode.vrSupported),
+		locked: ((s) => { let v; s.subscribe((x) => (v = x))(); return v; })(window.__tp.test.v1.isLocked)
+	}));
 	console.log('C flat desktop', JSON.stringify(flatXr));
 	const dAuto = await Dk.page.evaluate(() => (window.__tp.test.v1.playMode.autoPlay ?? (() => (window.__tp.test.v1.playMode.requestPlay({ flat: true }), 'base: requestPlay flat')))());
 	console.log('flat autoPlay returned', dAuto);
@@ -246,11 +279,11 @@ h.run(async () => {
 
 	// ------------------------------------------------------------- E. a joining camera clears an avatar
 	const camAt = () =>
-		Dk.page.evaluate((r) => {
-			const cam = eval(r)(window.__tp.test.v1.playerCam);
+		Dk.page.evaluate(() => {
+			const cam = ((s) => { let v; s.subscribe((x) => (v = x))(); return v; })(window.__tp.test.v1.playerCam);
 			const v = cam.getWorldPosition(new cam.position.constructor());
 			return [v.x, v.y, v.z];
-		}, read);
+		});
 	await Dk.page.waitForTimeout(800);
 	const p1 = await camAt();
 	await Dk.page.evaluate(() => window.__tp.test.v1.playMode.exitPlay());

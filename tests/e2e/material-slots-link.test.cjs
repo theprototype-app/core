@@ -427,7 +427,7 @@ h.run(async () => {
 		await h.eventually(
 			() => look(O.page),
 			(x) => x.ball?.rough === 0.77 && x.box?.[1]?.rough === 0.77,
-			'L9.2 a linked edit on this build reaches both holders on the older peer (per-holder messages + the slots2 heal)',
+			'L9.2 a linked edit on this build reaches both holders on the older peer (per-holder messages)',
 			20000
 		);
 	}

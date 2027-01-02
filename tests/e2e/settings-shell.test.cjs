@@ -48,7 +48,8 @@ h.run(async () => {
 	let s = await state(page);
 	const labels = s.rows.map((r) => r.label);
 	const groups = await page.$$eval('#settings-nav .sn-group-label', (els) => els.map((e) => (e.textContent || '').trim()));
-	h.check(JSON.stringify(groups) === JSON.stringify(['General', 'Workspace', 'Devices & services']), 'the menu is grouped General · Workspace · Devices & services (' + groups.join(' · ') + ')');
+	// settings-export-import (1.96): Account is always there (Your settings: Export / Import), a group of its own
+	h.check(JSON.stringify(groups) === JSON.stringify(['General', 'Workspace', 'Devices & services', 'Account']), 'the menu is grouped General · Workspace · Devices & services · Account (' + groups.join(' · ') + ')');
 	const byGroup = (g) => s.rows.filter((r) => r.group === g).map((r) => r.label);
 	// 53 A1: Accessibility sits right under Interface
 	h.check(JSON.stringify(byGroup('general')) === JSON.stringify(['Interface', 'Accessibility', 'Controls', 'Input', 'Touch controls', 'Shortcuts']), 'General: Interface, Accessibility, Controls, Input, Touch controls, Shortcuts (' + byGroup('general').join(', ') + ')');

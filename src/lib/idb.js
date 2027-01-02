@@ -34,6 +34,117 @@ const memoryStore = storageIsolated ? new Map() : null;
  * every player, and nobody can answer the "This scene uses modules" ask inside a hidden frame. */
 const READ_THROUGH = new Set(['user-modules-v1']);
 
+// Blob fallback. WebKit's EPHEMERAL contexts (Safari Private Browsing, a Playwright
+// `launch()+newContext()`) refuse Blob/File values in IndexedDB: the put's transaction
+// errors with `tx.error === null`, so callers only hear "idb transaction failed". A persistent
+// context and Chromium keep Blobs. On a refusal we store `{ [BLOB_TAG]: 1, buf, type, ... }`
+// (an ArrayBuffer is accepted everywhere) and `idbGet` turns both shapes back into a Blob.
+// `blobsAsBuffers` flips once, after the first refusal that the buffer retry cured, so later
+// writes skip the failing attempt. Chromium never refuses, so it never leaves the Blob path.
+const BLOB_TAG = '__idbBlob';
+let blobsAsBuffers = false;
+
+/** @param {any} v */
+const isBlob = (v) => typeof Blob !== 'undefined' && v instanceof Blob;
+/** @param {any} v @param {Set<any>} [seen] @returns {boolean} */
+function hasBlob(v, seen = new Set()) {
+	if (!v || typeof v !== 'object' || seen.has(v)) return false;
+	if (isBlob(v)) return true;
+	if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer) return false;
+	seen.add(v);
+	for (const k of v instanceof Map ? [] : Object.keys(v)) if (hasBlob(v[k], seen)) return true;
+	return false;
+}
+/** Copy of `v` with every Blob/File swapped for its tagged buffer form; `v` is not mutated.
+ * @param {any} v @param {WeakMap<object, any>} [memo] @returns {Promise<any>} */
+async function encodeBlobs(v, memo = new WeakMap()) {
+	if (!v || typeof v !== 'object') return v;
+	if (isBlob(v)) {
+		const f = /** @type {any} */ (v);
+		/** @type {any} */
+		const out = { [BLOB_TAG]: 1, buf: await v.arrayBuffer(), type: v.type };
+		if (typeof f.name === 'string') out.name = f.name;
+		if (typeof f.lastModified === 'number') out.lastModified = f.lastModified;
+		return out;
+	}
+	if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer || !hasBlob(v)) return v;
+	if (memo.has(v)) return memo.get(v);
+	/** @type {any} */
+	const copy = Array.isArray(v) ? [] : {};
+	memo.set(v, copy);
+	for (const k of Object.keys(v)) copy[k] = await encodeBlobs(v[k], memo);
+	return copy;
+}
+/** In-place on a freshly read value (it is this call's own structured clone).
+ * @param {any} v @param {Set<any>} [seen] @returns {any} */
+function decodeBlobs(v, seen = new Set()) {
+	if (!v || typeof v !== 'object' || seen.has(v)) return v;
+	if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer || isBlob(v)) return v;
+	if (v[BLOB_TAG] === 1 && v.buf instanceof ArrayBuffer) {
+		const type = typeof v.type === 'string' ? v.type : '';
+		if (typeof v.name === 'string' && typeof File !== 'undefined')
+			return new File([v.buf], v.name, { type, lastModified: v.lastModified });
+		return new Blob([v.buf], { type });
+	}
+	seen.add(v);
+	for (const k of Object.keys(v)) v[k] = decodeBlobs(v[k], seen);
+	return v;
+}
+
+// One value may hold only so much (Chrome: about 127 MB once cloned), and a scene is one value. A file (Blob) is kept
+// beside the value and has no such limit. So a value the browser calls too large is written again with its heavy
+// top-level fields as JSON files, and `idbGet` puts them back. Only plain JSON data is packed; the rest stays as it is.
+const PACK_TAG = '__idbJson';
+/** a field shorter than this stays in the value */
+const PACK_MIN_CHARS = 1024 * 1024;
+/** how many op timeouts reading the files of one value may take: they are hundreds of MB, not one record */
+const UNPACK_TIMEOUTS = 6;
+
+/** the browser's own words for "this value is too large" (not a full disk) @param {any} error */
+export const isValueTooLarge = (error) =>
+	error?.name !== 'QuotaExceededError' && /too (large|big)|exceeds the maximum/i.test(String(error?.message ?? ''));
+
+/** true when JSON keeps `v` whole: no file, typed array, Map, NaN or class instance in it. A -0 is let through and comes
+ * back as 0: rounded normals and rotations are full of them, both draw the same, and refusing one refused the scene. @param {any} v @returns {boolean} */
+function isJson(v) {
+	if (v === null || typeof v === 'string' || typeof v === 'boolean') return true;
+	if (typeof v === 'number') return Number.isFinite(v);
+	if (Array.isArray(v)) {
+		for (let i = 0; i < v.length; i++) if (!isJson(v[i])) return false;
+		return true;
+	}
+	if (typeof v !== 'object') return false;
+	const proto = Object.getPrototypeOf(v);
+	if (proto !== Object.prototype && proto !== null) return false;
+	for (const k of Object.keys(v)) if (v[k] !== undefined && !isJson(v[k])) return false;
+	return true;
+}
+
+/** `value` with its heavy fields as files, or null when there is nothing to pack. `value` is not written. @param {any} value */
+function packLarge(value) {
+	if (!value || typeof value !== 'object' || Array.isArray(value) || typeof Blob === 'undefined') return null;
+	/** @type {any} */
+	let out = null;
+	for (const k of Object.keys(value)) {
+		const v = value[k];
+		if (!v || (typeof v !== 'object' && typeof v !== 'string') || isBlob(v) || !isJson(v)) continue;
+		const text = JSON.stringify(v);
+		if (text.length < PACK_MIN_CHARS) continue;
+		out ??= { ...value };
+		out[k] = { [PACK_TAG]: 1, json: new Blob([text], { type: 'application/json' }) };
+	}
+	return out;
+}
+
+/** the other way, on a value just read (in place: it is this call's own copy) @param {any} value @returns {any} */
+function unpackLarge(value) {
+	if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+	const packed = Object.keys(value).filter((k) => value[k]?.[PACK_TAG] === 1 && isBlob(value[k].json));
+	if (!packed.length) return value;
+	const read = Promise.all(packed.map(async (k) => (value[k] = JSON.parse(await value[k].json.text())))).then(() => value);
+	return withTimeout(read, limit() * UNPACK_TIMEOUTS, 'unpack');
+}
+
 const DB_NAME = 'theprototype';
 const STORE = 'snapshots';
 
@@ -244,19 +355,102 @@ export function idbGet(key) {
 	return withDb('get', (db) => {
 		const tx = db.transaction(STORE);
 		const request = tx.objectStore(STORE).get(key);
-		const promise = settle(tx, () => request.result);
+		const promise = settle(tx, () => decodeBlobs(request.result));
 		applyForcedFailure(tx, request);
 		return promise;
-	});
+	}).then(unpackLarge);
 }
 
 /** @param {string} key @param {any} value */
 export function idbPut(key, value) {
 	if (memoryStore) return Promise.resolve(void memoryStore.set(String(key), value));
+	return putBlobs(key, value).catch(async (error) => {
+		const packed = isValueTooLarge(error) ? packLarge(value) : null;
+		if (!packed) throw error;
+		await putBlobs(key, packed);
+		log('info', 'idb', 'a large value was stored in parts', { key });
+	});
+}
+
+/** @param {string} key @param {any} value @returns {Promise<void>} */
+function putBlobs(key, value) {
+	if (blobsAsBuffers && hasBlob(value))
+		return encodeBlobs(value).then((encoded) => putRaw(key, encoded));
+	return putRaw(key, value).catch(async (error) => {
+		// only a Blob can be what the browser refused; anything else (quota, timeout) is real
+		if (!hasBlob(value) || /** @type {any} */ (error)?.name === 'QuotaExceededError' || isValueTooLarge(error)) throw error;
+		const encoded = await encodeBlobs(value);
+		await putRaw(key, encoded).catch(() => {
+			throw error;
+		});
+		blobsAsBuffers = true;
+		log('warn', 'idb', 'blob values refused, storing buffers instead', {});
+	});
+}
+
+/** @param {string} key @param {any} value */
+function putRaw(key, value) {
 	return withDb('put', (db) => {
 		const tx = db.transaction(STORE, 'readwrite');
 		const request = tx.objectStore(STORE).put(value, key);
 		const promise = settle(tx, () => undefined);
+		applyForcedFailure(tx, request);
+		return promise;
+	});
+}
+
+/**
+ * READ-MODIFY-WRITE one key in ONE readwrite transaction. IndexedDB runs readwrite
+ * transactions on a store one at a time, across every tab of the origin, so no other
+ * tab's write can land between the read and the put: the shape a document several tabs
+ * write (the Library index, the project manifest) needs, where a plain put is last
+ * writer wins. And a read that FAILS writes nothing, so a document that could not be
+ * read is never replaced by a guess.
+ *
+ * `fn` is synchronous (an await would end the transaction) and gets the stored value
+ * (`undefined` when the key is absent); it returns the value to store, or `undefined`
+ * to leave the key as it is. Resolves to what the key holds afterwards. A throw from
+ * `fn` aborts the transaction and rejects with that error. For values with no Blob in
+ * them and far below the size limit: neither fallback above is applied here.
+ * @param {string} key @param {(current: any) => any} fn @returns {Promise<any>}
+ */
+export function idbUpdate(key, fn) {
+	if (memoryStore) {
+		// a key it reads from the real store starts from what is there
+		if (READ_THROUGH.has(String(key)) && !memoryStore.has(String(key)))
+			return idbGet(key).then((v) => (memoryStore.set(String(key), v), idbUpdate(key, fn)));
+		try {
+			const next = fn(memoryStore.get(String(key)));
+			if (next !== undefined) memoryStore.set(String(key), next);
+			return Promise.resolve(memoryStore.get(String(key)));
+		} catch (error) {
+			return Promise.reject(error);
+		}
+	}
+	return withDb('update', (db) => {
+		const tx = db.transaction(STORE, 'readwrite');
+		const store = tx.objectStore(STORE);
+		const request = store.get(key);
+		/** @type {any} */
+		let out;
+		/** @type {any} */
+		let thrown = null;
+		request.onsuccess = () => {
+			try {
+				const current = decodeBlobs(request.result);
+				const next = fn(current);
+				out = next === undefined ? current : next;
+				if (next !== undefined) store.put(next, key);
+			} catch (error) {
+				thrown = error ?? new Error('idb update failed');
+				try {
+					tx.abort();
+				} catch {}
+			}
+		};
+		const promise = settle(tx, () => out).catch((error) => {
+			throw thrown ?? error;
+		});
 		applyForcedFailure(tx, request);
 		return promise;
 	});

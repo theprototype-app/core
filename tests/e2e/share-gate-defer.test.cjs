@@ -165,10 +165,10 @@ h.run(async () => {
 	// =====================================================================
 	// 2. THE SEND SIDE — AN EDIT MADE MID-QUESTION DOES NOT PRE-EMPT IT
 	// =====================================================================
-	// Disarm `create` in B's OWN partition first: B would now happily apply one. So if the
+	// Disarm `object` (protocol 2: a new object travels as itself; the `create` type is gone) in B's OWN partition first: B would now happily apply one. So if the
 	// box still never appears there, it is because it never left A — the receive-side drop
 	// cannot be the thing doing the work.
-	h.check((await roomScoped(B, 'delete', 'create')) === false, 'premise: B would now accept a create');
+	h.check((await roomScoped(B, 'delete', 'object')) === false, 'premise: B would now accept a new object');
 	await addBox(A);
 	await A.page.waitForTimeout(3000);
 	h.check((await objectCount(A)) === 3, 'premise: A really made a third object while both asks were open');
@@ -177,7 +177,7 @@ h.run(async () => {
 		`an edit made while the ask is open is WITHHELD — a willing receiver still gets nothing (B ${await objectCount(B)})`
 	);
 	h.check((await askOn(B)) !== null, 'and B is still being asked');
-	h.check((await roomScoped(B, 'add', 'create')) === true, `B's partition is armed again`);
+	h.check((await roomScoped(B, 'add', 'object')) === true, `B's partition is armed again`);
 
 	// =====================================================================
 	// 2b. R22 ROUND 33 — THE SCENE'S LOOK IS HELD BACK TOO, AND CANNOT BE RE-ASKED

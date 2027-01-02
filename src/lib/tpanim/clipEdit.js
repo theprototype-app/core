@@ -64,7 +64,7 @@ async function clipOfRef(uuid, name) {
 	const ref = refOf(uuid, name);
 	if (!ref) return null;
 	const tp = await loadClip(ref.hash);
-	if (!tp) showToast('"' + name + '" is still arriving — try again in a moment');
+	if (!tp) showToast('"' + name + '" is still arriving. Try again in a moment');
 	return tp ? { ref, tp } : null;
 }
 
@@ -80,7 +80,7 @@ export async function loopClipAsset(uuid, name) {
 	if (!saved) return false;
 	swapRef(uuid, name, saved.hash);
 	const seam = loopSeam(looped);
-	showToast('Looped "' + name + '" — seam ' + seam.angle.toFixed(1) + '°');
+	showToast('Looped "' + name + '", seam ' + seam.angle.toFixed(1) + '°');
 	return true;
 }
 
@@ -171,8 +171,8 @@ export async function extractClips(uuid, opts = {}) {
 	}
 	const map = humanoidMapOf(root);
 	const rest = restPoseOf(uuid);
-	const refs = [...clipRefsOf(root)];
-	const taken = new Set(refs.map((r) => r.name));
+	/** @type {{hash: string, name: string}[]} */
+	const files = [];
 	let written = 0;
 	for (const name of names) {
 		const clip = threeClipOf(uuid, name);
@@ -188,12 +188,18 @@ export async function extractClips(uuid, opts = {}) {
 		const saved = await saveClip(tp, (root.name ? root.name + ' - ' : '') + name);
 		if (!saved) continue;
 		written++;
-		if (refs.some((r) => r.hash === saved.hash)) continue;
+		files.push({ hash: saved.hash, name });
+	}
+	// the list as it is NOW: a clip somebody added while the files were written stays
+	const refs = [...clipRefsOf(root)];
+	const taken = new Set(refs.map((r) => r.name));
+	for (const { hash, name } of files) {
+		if (refs.some((r) => r.hash === hash)) continue;
 		// with the embedded clips off the file takes the clip's own name; beside them it needs another
 		let nm = opts.useFiles ? name : name + ' (file)';
 		for (let i = 2; taken.has(nm); i++) nm = (opts.useFiles ? name : name + ' (file)') + ' ' + i;
 		taken.add(nm);
-		refs.push({ hash: saved.hash, name: nm });
+		refs.push({ hash, name: nm });
 	}
 	setClipRefs(uuid, refs, opts.useFiles ? { clipsOff: true } : {});
 	showToast('Extracted ' + written + ' clip' + (written === 1 ? '' : 's') + ' to the Explorer');
@@ -276,21 +282,6 @@ async function whyNotBound(root, ref) {
 	return { why: '"' + ref.name + '" is not playing on ' + who + ' yet. Try again in a moment.' };
 }
 
-/** 107b-int-3 (claude:9 on #698): what Edit as keys tells the person when someone in the session cannot see node keys */
-export const OLDER_KEYS_LINE = 'People on older versions will not see this motion until you save it as a clip file.';
-
-/**
- * 107b-int-3: how many open links are to a build without the `ck` flag (before 1.89): they keep a clip of node keys and
- * do not pose it. @returns {number}
- */
-export function olderKeyPeers() {
-	const pc = /** @type {any} */ (get(peers));
-	const caps = pc?.peerCaps;
-	const conns = pc?.connections ?? {};
-	if (!caps || typeof caps.get !== 'function') return 0;
-	return Object.keys(conns).filter((id) => conns[id]?.open && !caps.get(id)?.ck).length;
-}
-
 /**
  * EDIT AS KEYS: the clip `name` this model plays — a clip file, one of its own clips, an applied
  * clip — becomes an authored keyframe clip on the model (node channels on its root, see
@@ -358,9 +349,8 @@ export async function editClipAsKeys(uuid, name) {
 	if (playing) ap.play(uuid, id, { from: 0 });
 	else ap.scrub(uuid, 0, id);
 	const summary = keysSummary(stats, rig ? 'joint' : 'part');
-	const older = olderKeyPeers();
-	showToast('Opened "' + name + '" as keys: ' + summary + '. The clip file stays in the Explorer.' + (older ? ' ' + OLDER_KEYS_LINE : ''));
-	return { ok: true, clipId: id, name: label, summary, stats, ...(older ? { olderPeers: older, olderLine: OLDER_KEYS_LINE } : {}) };
+	showToast('Opened "' + name + '" as keys: ' + summary + '. The clip file stays in the Explorer.');
+	return { ok: true, clipId: id, name: label, summary, stats };
 }
 
 /**

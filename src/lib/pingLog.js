@@ -1,4 +1,4 @@
-// 85b S2 — the ping LOG as a leaf (three + stores + pingCore): what where_are_users and the placement params read.
+// 85b S2 — the ping LOG as a leaf (three + stores + pingCore): what status {users: true} and the placement params read.
 // ping.js (the marker, the chime, the sender) writes it; kept apart so the connector's module graph does not pull
 // the marker's imports (lockControl reaches objectActions and the rune modules).
 import * as THREE from 'three';

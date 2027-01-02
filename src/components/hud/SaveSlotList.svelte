@@ -97,18 +97,9 @@
 		// a rename rewrites the slot's own record with the new name (the game as it was saved)
 		const slot = slots.find((s) => s.n === n);
 		if (!slot || slot.empty) return;
-		void import('$lib/saveSlots.js').then(async (m) => {
-			const key = m.slotKey(n);
-			const { safeStorage } = await import('$lib/safeStorage');
-			try {
-				const raw = JSON.parse(safeStorage.getItem(key) ?? 'null');
-				if (raw) {
-					raw.slot = { ...(raw.slot ?? {}), name };
-					safeStorage.setItem(key, JSON.stringify(raw));
-				} else await m.writeSlot(n, { name });
-			} catch {
-				/* an unreadable slot keeps its old name */
-			}
+		void import('$lib/saveSlots.js').then((m) => {
+			const done = m.renameSlot(n, name);
+			if (!done.ok && done.reason !== 'empty') showToast('The new name could not be stored: this browser has no room left.', undefined, { play: 'triangle-alert' });
 			refresh();
 		});
 	}
@@ -140,7 +131,7 @@
 					{#if !slot.empty}
 						<span class="ss-meta">{[slot.levelLabel, when(slot.at)].filter(Boolean).join(' · ')}</span>
 					{/if}
-					{#if slot.newer}<span class="ss-warn">Made with a newer version — update to load it</span>{/if}
+					{#if slot.newer}<span class="ss-warn">Made with a newer version. Update to load it</span>{/if}
 					{#if slot.legacy}<span class="ss-meta">From before save slots</span>{/if}
 				</span>
 				<span class="ss-action">{actionLabel(slot)}</span>

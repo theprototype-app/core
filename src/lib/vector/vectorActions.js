@@ -12,7 +12,8 @@ import { get } from 'svelte/store';
 import { objectsGroup, globalCamera, pokeScene } from '../../stores/sceneStore';
 import { peers, showToast } from '../../stores/appStore';
 import { heldByOther } from '../lockHeld'; // 80a
-import { recordObjectPresence, recordEntry, registerHistoryKind } from '../history';
+import { recordObjectPresence, recordEntry } from '../history';
+import { registerHistoryKind } from '../historyKinds';
 import { showConfirm } from '../confirmDialog.js';
 import { applyGeometry } from '../geometryEdit';
 import { selectObject } from '../objectActions';
@@ -69,9 +70,6 @@ export function addVectorShape(params, opts = {}) {
 	// a heavy shape (a gradient, a stroke) goes without its triangles — vectorWire.js
 	const element = vectorWireElement(mesh) ?? mesh.toJSON();
 	if (peer) peer.send({ type: 'object', element });
-	// 64-extrude: a heavy shape went without its triangles — a build without vector shapes gets the mesh itself
-	if (peer && !element.geometries?.[0]?.data?.attributes?.position)
-		void import('./vectorOldPeers.js').then((m) => m.scheduleOldPeerSolid(mesh.uuid));
 	if (opts.select !== false) selectObject(mesh.uuid);
 	return mesh;
 }

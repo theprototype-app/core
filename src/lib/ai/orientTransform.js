@@ -10,6 +10,7 @@
 // per-axis resize is taken only when the frame's axes are the object's own; otherwise it is REFUSED with
 // the sentence the Inspector shows, never moved onto the nearest own axis. An even resize always works.
 import * as THREE from 'three';
+import { noObject } from './objectRef.js';
 import { faceFrameFromHit, framesAligned, SCALE_NEEDS_DEFORM } from '../gizmo/gizmoOrientation.js';
 import { frameFromNormal } from '../gizmo/gizmoFrames.js';
 
@@ -94,7 +95,7 @@ export function orientationOf(value, object, objectOf) {
 	const face = value && typeof value === 'object' ? value.face : null;
 	if (!face || typeof face !== 'object') return { error: 'orientation: "world", "local" or {face: {object: uuid, normal: [x,y,z] or up|down|left|right|front|back, point: [x,y,z]}}' };
 	const owner = face.object === undefined ? object : objectOf(String(face.object));
-	if (!owner) return { error: 'orientation.face.object: no object with that uuid' };
+	if (!owner) return { error: 'orientation.face.object: ' + noObject(null, '') };
 	const mesh = meshOf(owner);
 	if (!mesh) return { error: 'orientation.face.object: that object has no mesh to take a face from' };
 	const normal = typeof face.normal === 'string' ? WORDS[face.normal.toLowerCase()] : vec3(face.normal);

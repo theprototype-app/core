@@ -71,8 +71,7 @@ h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'A');
 	await A.page.evaluate(() => localStorage.removeItem('shortcutOverrides'));
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => !!window.__tp?.test.v1?.shortcutsRegistry, { timeout: 30000 });
+	await h.freshReload(A, { ready: () => !!window.__tp?.test.v1?.shortcutsRegistry });
 	await A.page.waitForTimeout(600);
 
 	// =================================================== 1. the registry rows exist

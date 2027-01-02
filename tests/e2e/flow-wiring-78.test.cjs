@@ -22,7 +22,7 @@
 const h = require('./helpers.cjs');
 const { AxeBuilder } = require('@axe-core/playwright');
 
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 const read = (page, path) =>
 	S(page, (path) => new Promise((r) => path.split('.').reduce((o, k) => o[k], window.__tp?.test.v1).subscribe((v) => r(v))()), path);
 const graph = (page, id = 'scene') =>

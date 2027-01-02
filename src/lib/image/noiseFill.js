@@ -106,7 +106,7 @@ export async function fillSlotWithNoise({ uuids, key, slot = 0, size }) {
 			? await withWireBatchAsync(() => setObjectsTexture(list, blob, slot, { source: record.hash }))
 			: await withWireBatchAsync(() => setObjectsMapSlot(list, key, blob, slot));
 	if (!applied) return false;
-	showToast('Filled the ' + label + ' map with noise' + (list.length > 1 ? ' on ' + list.length + ' objects' : '') + ' — tune it in the Image editor');
+	showToast('Filled the ' + label + ' map with noise' + (list.length > 1 ? ' on ' + list.length + ' objects' : '') + '. Tune it in the Image editor');
 	return openImageEditor(record.id, key === 'map' ? { panel: 'noise', noise } : { panel: 'noise', noise, slotMap: { uuids: list, key, slot } });
 }
 

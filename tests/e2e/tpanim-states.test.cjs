@@ -285,8 +285,8 @@ h.run(async () => {
 		const s = window.__tp?.test.v1;
 		const T = s.THREE;
 		const uuid = T.MathUtils.generateUUID();
-		await s.commandsHandler.objectParameters({ type: 'objectParameters', parameter: 'clipRefs', uuid, clipRefs: [{ hash, name: 'Spin' }] });
-		await s.commandsHandler.objectParameters({ type: 'objectParameters', parameter: 'animation', uuid, clip: 'Spin', playing: true, speed: 1, at: 0 });
+		await s.commandsHandler.objectParameters({ type: 'objectparams', parameter: 'clipRefs', uuid, clipRefs: [{ hash, name: 'Spin' }] });
+		await s.commandsHandler.objectParameters({ type: 'objectparams', parameter: 'animation', uuid, clip: 'Spin', playing: true, speed: 1, at: 0 });
 		const root = new T.Group();
 		root.uuid = uuid;
 		root.name = 'Late heli';

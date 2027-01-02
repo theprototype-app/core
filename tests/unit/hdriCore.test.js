@@ -13,8 +13,7 @@ import {
 	downsampleRGBA,
 	rotateAboutY,
 	validSrc,
-	isHdriFileName
-} from '../../src/lib/hdri/hdriCore.js';
+	isHdriFileName, vrLeadsStartCard } from '../../src/lib/hdri/hdriCore.js';
 import { BUNDLED_HDRIS, bundledHdri } from '../../src/lib/hdri/catalog.js';
 // environment.js reaches geometries.svelte.js (runes) — read its preset table as source text,
 // the way scripts/scene-lint.cjs does
@@ -154,5 +153,16 @@ describe('the bundled catalog', () => {
 		expect(isHdriFileName('a.HDR')).toBe(true);
 		expect(isHdriFileName('a.exr')).toBe(true);
 		expect(isHdriFileName('a.png')).toBe(false);
+	});
+});
+
+describe('vrLeadsStartCard', () => {
+	it('headsets and desktops lead with Enter VR, phones and tablets with Play', () => {
+		expect(vrLeadsStartCard('Mozilla/5.0 (X11; Linux x86_64; Quest 3) OculusBrowser/36 Mobile VR Safari/537.36')).toBe(true);
+		expect(vrLeadsStartCard('Mozilla/5.0 (Linux; Android 12; Pico 4) AppleWebKit/537.36')).toBe(true);
+		expect(vrLeadsStartCard('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0')).toBe(true);
+		expect(vrLeadsStartCard('Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/140.0 Mobile Safari/537.36')).toBe(false);
+		expect(vrLeadsStartCard('Mozilla/5.0 (Linux; Android 14; SM-X910) Chrome/140.0 Safari/537.36')).toBe(false);
+		expect(vrLeadsStartCard('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)')).toBe(false);
 	});
 });

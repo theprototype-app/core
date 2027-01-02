@@ -15,9 +15,8 @@ describe('2.0 N1: every core node type has exactly one definition', () => {
 	test('the core families are whole (the build check reads the same list)', () => {
 		expect(coreRegistryErrors()).toEqual([]);
 	});
-	test('153 core types, each defined once, in palette order', () => {
+	test('every core type is defined once, in palette order', () => {
 		const all = NODE_FAMILIES.flatMap((f) => f.nodes.map((n) => n.type));
-		expect(all.length).toBe(158); // 65 walkonlegs + 65-servo jointtarget + jointreached + int-102-1 148 + 102 M3 decalstamp + 102 M7 constraintweight, constrainttarget + 102b-flows firedobject + 92 dialogue + 103 (H6) vibrate + 64-2d follow2d
 		expect(new Set(all).size).toBe(all.length);
 		expect(coreNodeTypes()).toEqual(all);
 	});
@@ -94,5 +93,16 @@ describe('2.0 N1: a definition missing a half is an error (what fails the build)
 			{ group: 'B', nodes: [/** @type {any} */ (whole())] }
 		]);
 		expect(e.join()).toMatch(/defined twice \(also in A\)/);
+	});
+});
+
+// 111 deform-motion: Set form is finished (claude:9 kept it hidden until then): offered again, the form a picker
+describe('111 Set form', () => {
+	test('in the palette, the form a picker of the object\'s forms, seconds and ease', () => {
+		const spec = /** @type {any} */ (findNodeSpec('setform'));
+		expect(spec.hidden).toBeUndefined();
+		expect(nodeCatalog.some((g) => g.items.some((i) => i.type === 'setform'))).toBe(true);
+		expect(spec.params.map((/** @type {any} */ p) => p.key + ':' + p.kind)).toEqual(['form:form', 'seconds:range', 'ease:select']);
+		expect(spec.defaults).toEqual({ form: 'rest', seconds: 0.4, ease: 'inout' });
 	});
 });

@@ -35,11 +35,6 @@ export const MODULE_WORLD_ROOT = 'module-world-root';
 /** @type {any} */ let patchedScene = null;
 let started = false;
 
-/** the group inside the world rig that module content is re-homed under (null before mount) */
-export function moduleWorldRoot() {
-	return root;
-}
-
 /** the re-homed module groups (for scene-root scans that used to read scene.children) */
 export function moduleWorldChildren() {
 	return root ? root.children : [];

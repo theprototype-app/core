@@ -57,7 +57,7 @@ const save = () => fs.writeFileSync(path.join(OUT, `frames-${DEVICE}.json`), JSO
 	let rc = 1;
 	try {
 		await page.goto(URL, { timeout: 180000 });
-		await page.waitForFunction(() => !!window.__stores?.environment?.setSceneShadowLevel && !!window.__stores?.globalRenderer, null, { timeout: 240000 });
+		await page.waitForFunction(() => !!window.__tp?.test.v1?.environment?.setSceneShadowLevel && !!window.__tp?.test.v1?.globalRenderer, null, { timeout: 240000 });
 		await page.waitForTimeout(4000);
 		await page.keyboard.press('Escape').catch(() => {});
 		await page.evaluate(PAGE_SRC);
@@ -76,7 +76,7 @@ const save = () => fs.writeFileSync(path.join(OUT, `frames-${DEVICE}.json`), JSO
 				log(slug, level, JSON.stringify({ drawn: row.drawn, raf: row.raf, forced: row.forced, contact: row.contact, lights: row.lights }));
 				save();
 			}
-			await page.evaluate(() => window.__stores.environment.setSceneShadowLevel('basic'));
+			await page.evaluate(() => window.__tp.test.v1.environment.setSceneShadowLevel('basic'));
 		}
 		rc = 0;
 	} catch (e) {

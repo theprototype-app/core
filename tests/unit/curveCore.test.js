@@ -19,16 +19,8 @@ import {
 	slerp,
 	valueError
 } from '../../src/lib/curveCore.js';
-import {
-	normalizeSequence,
-	normalizeTrack,
-	propsAt,
-	contentEnd,
-	snapTargets,
-	crossedStarts,
-	shotAt,
-	liveItems
-} from '../../src/lib/sequenceCore.js';
+import { normalizeSequence, normalizeTrack } from '../../src/lib/sequenceCore.js';
+import { propsAt, contentEnd, snapTargets, crossedStarts, shotAt, liveItems } from '../../src/lib/sequenceEval.js';
 
 // The Animation window's 17-E evaluation, quoted from animationPreview.js (cubicBezierEase +
 // sampleTrack) so the migration can be checked against the real thing without three/svelte.

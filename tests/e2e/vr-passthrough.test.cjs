@@ -29,7 +29,7 @@ h.run(async () => {
 	// the quick-menu tile flips the preference (real VR user path)
 	await A.page.evaluate(() => window.__tp.test.v1.vrControls.executeVRMenuAction('settings:passthrough')); // 187: moved into the VR settings panel
 	await A.page.waitForTimeout(400);
-	const toastShown = await h.toastShown(A.page, /takes effect on the next VR entry/);
+	const toastShown = await h.toastShown(A.page, /takes effect on the next VR entry/i);
 	h.check(toastShown, 'tile toggle explains it applies next session');
 	const persisted = await A.page.evaluate(() => localStorage.getItem('vrPassthrough'));
 	h.check(persisted === 'true', 'preference persisted');
@@ -96,7 +96,7 @@ h.run(async () => {
 	h.check(pressed === 'true' || pressed === 'false', `the switch says its state (aria-pressed=${pressed})`);
 	await toggle.click();
 	await A.page.waitForTimeout(400);
-	const toastAfterToggle = await h.toastShown(A.page, /takes effect on the next VR entry/);
+	const toastAfterToggle = await h.toastShown(A.page, /takes effect on the next VR entry/i);
 	h.check(toastAfterToggle, 'flipping the switch explains the deferred apply');
 	const nowOff = await A.page.evaluate(() => localStorage.getItem('vrPassthrough'));
 	h.check(nowOff === 'false', 'switch writes the preference');

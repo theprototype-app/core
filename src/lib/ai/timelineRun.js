@@ -9,6 +9,7 @@
 // so a 1.84 peer in the session applies all of it, and two edits of one sequence at once: the later wins.
 
 import { get } from 'svelte/store';
+import { refProblem } from './objectRefScene.js';
 import { objectsGroup, lockedObjects } from '../../stores/sceneStore';
 import { sequences, setSequence, sequenceList } from '../sequences';
 import { getProp } from '../propTracks.js';
@@ -23,7 +24,10 @@ import {
 	describeAuthoredClip,
 	describeClipFile,
 	easeOfKey,
-	withTrackKeys
+	withTrackKeys,
+	POS_AXIS,
+	relativeKeys,
+	startOfClip
 } from './timelineCore.js';
 
 import { measureStyle } from './animStyleCore.js';
@@ -73,6 +77,7 @@ function libraryRef(items, ref, ext) {
 /** the resolvers timelineCore reads the scene through */
 async function sceneCtx() {
 	const sounds = await libraryOf('audio');
+	const media = [...(await libraryOf('video')), ...(await libraryOf('image'))]; // 77: a video track's clips and stills
 	const clipNames = await clipNamesFn();
 	return {
 		object: (/** @type {any} */ ref) => {
@@ -82,6 +87,10 @@ async function sceneCtx() {
 		sound: (/** @type {any} */ ref) => {
 			const s = libraryRef(sounds, ref, '[a-z0-9]+');
 			return s ? { hash: s.hash, name: s.name } : null;
+		},
+		media: (/** @type {any} */ ref) => {
+			const m = libraryRef(media, ref, '[a-z0-9]+');
+			return m ? { hash: m.hash, name: m.name, kind: m.kind } : null;
 		},
 		value: (/** @type {string} */ uuid, /** @type {string} */ path) => getProp(findObject(uuid), path),
 		clipNames,
@@ -96,10 +105,12 @@ async function clipNamesFn() {
 	return (/** @type {string} */ uuid) => [...ap.clipList(uuid).map((c) => c.name), ...ai.clipInfo(uuid).map((c) => c.name)];
 }
 
-/** the sounds a sequence names reach every peer (the Timeline's own sendAsset on pick) @param {any} doc */
+/** the sounds and clips a sequence names reach every peer (the Timeline's own sendAsset on pick) @param {any} doc */
 async function shareSounds(doc) {
 	const hashes = new Set();
 	for (const tr of doc?.tracks ?? []) if (tr.kind === 'audio') for (const it of tr.items) if (it.sound) hashes.add(it.sound);
+	// 77: a video track's clips too (the cut-a editor's sendAsset on pick)
+	for (const tr of doc?.tracks ?? []) if (tr.kind === 'video') for (const it of tr.items) if (it.src) hashes.add(it.src);
 	if (!hashes.size) return;
 	const { sendAsset } = await import('../assetShare');
 	for (const h of hashes) void sendAsset(h);
@@ -271,7 +282,15 @@ async function storyPlan(v, prev) {
 	let cam = prev?.camera ? findObject(prev.camera) : null;
 	if (!cam?.userData?.camera) cam = tops.find((o) => o.name === 'Story camera' && o.userData?.camera) ?? make({ kind: 'camera', name: 'Story camera' });
 	if (!cam) return { error: 'shots: no story camera could be made here' };
-	const plan = planShots(r.list, { camera: cam.uuid, cast, places, sounds });
+	/** @type {Record<string, any>} a person's own camera moves, by name */
+	const moves = Object.create(null);
+	for (const b of r.list.beats) {
+		if (!b.saved || b.saved in moves) continue;
+		const m = await (await import('../cameraMoveLibrary.js')).loadMoveNamed(b.saved);
+		moves[b.saved] = 'move' in m ? m.move : null;
+		if ('error' in m) notes.push(b.id + '.camera.move "saved: ' + b.saved + '": ' + m.error + ', used still');
+	}
+	const plan = planShots(r.list, { camera: cam.uuid, cast, places, sounds, moves });
 	return { list: r.list, raw: r.raw, from, plan, camera: cam.uuid, standins, unresolved, notes };
 }
 
@@ -320,7 +339,7 @@ async function editSequence(a) {
 async function listClips(a) {
 	if (a.file !== undefined) return clipFileView(a);
 	const o = findObject(a.object);
-	if (!o) return { error: a.object ? 'no object "' + a.object + '": pass its uuid (list_scene) or exact name' : 'object (whose clips), or file (a .tpanim in the Library)' };
+	if (!o) return { error: a.object ? refProblem(a.object) : 'object (whose clips), or file (a .tpanim in the Library)' };
 	const ap = await import('../animationPreview');
 	const ai = await import('../animatedImports');
 	const set = ap.getAnimSet(o.uuid);
@@ -404,7 +423,7 @@ async function resolveClip(o, clip) {
 /** @param {any} a */
 async function playClip(a) {
 	const o = findObject(a.object);
-	if (!o) return { error: 'no object "' + a.object + '"' };
+	if (!o) return { error: refProblem(a.object) };
 	if (lockedByPeer(o.uuid)) return { error: 'that object is being edited by another peer' };
 	const state = String(a.state ?? 'play');
 	if (!['play', 'pause', 'stop'].includes(state)) return { error: 'state: play, pause or stop' };
@@ -505,7 +524,7 @@ function styleRead(c, o, ap) {
 /** @param {any} a */
 async function keyObject(a) {
 	const o = findObject(a.object);
-	if (!o) return { error: 'no object "' + a.object + '": pass its uuid (list_scene) or exact name' };
+	if (!o) return { error: refProblem(a.object) };
 	if (lockedByPeer(o.uuid)) return { error: 'that object is being edited by another peer' };
 	const ap = await import('../animationPreview');
 	const set = ap.getAnimSet(o.uuid);
@@ -515,14 +534,39 @@ async function keyObject(a) {
 	const sheet = await styleArg(a.style);
 	if (sheet && 'error' in sheet) return { error: sheet.error };
 	if (a.keys === undefined && a.style !== undefined && !existing) return { error: 'keys: this object has no keys clip yet to put a style on (key it first, or pass keys with the style)' };
+	// 111 deform: `deform` presets in the keys become forms on the object (the lattice is made when it has none)
+	const { prepareDeformKeys } = await import('./latticeTools.js');
+	const prep = await prepareDeformKeys(o, a.keys);
+	if ('error' in prep) return prep;
+	// 111 deform-motion: `space` says what a position key means (the spike's bounce went 3 m through the floor: its
+	// keys were heights, the object stood elsewhere and the replay added them to where it stood)
+	const space = a.space === undefined ? 'absolute' : String(a.space).trim().toLowerCase();
+	if (space !== 'absolute' && space !== 'relative') return { error: "space: 'absolute' (position keys are where it goes; the default) or 'relative' (offsets from where it stands)" };
+	const { stands, keys } = await positionSpace(o, prep.keys, space);
+	a = { ...a, keys };
 	const built = buildAuthoredClip(existing, { ...a, ...(want && !existing ? { name: want } : {}), ...(a.style === undefined ? {} : { style: sheet }) }, {
 		name: o.name || 'this object',
 		uuid: o.uuid,
 		tags: Array.isArray(o.userData?.tags) ? o.userData.tags : [],
 		applies: (ch) => ap.channelApplies(o, ch),
-		value: (ch) => ap.channelValue(o, ch)
+		value: (ch) => (POS_AXIS[ch] !== undefined ? stands[POS_AXIS[ch]] : ap.channelValue(o, ch))
 	});
-	const clipId = writeClip(ap, o.uuid, id, built.clip);
+	const to = startOfClip(built, stands);
+	// the move and the clip are ONE undo step (an AI batch already open, e.g. a run of calls, takes both)
+	const H = await import('../history');
+	const ownBatch = !!to && !H.historyBatchOpen();
+	if (ownBatch) H.beginHistoryBatch();
+	let clipId;
+	try {
+		if (to) {
+			const { applyAiTransform } = await import('./tools.js');
+			// a clip that holds it now would put the old place back: the movement plays from the new one
+			ap.movingRest(o.uuid, () => applyAiTransform(o, { position: to }, { rest: true }));
+		}
+		clipId = writeClip(ap, o.uuid, id, built.clip);
+	} finally {
+		if (ownBatch) H.endHistoryBatch('Animate');
+	}
 	if (a.play !== false) ap.play(o.uuid, clipId, { from: 0 });
 	return {
 		object: o.uuid,
@@ -532,13 +576,25 @@ async function keyObject(a) {
 		keyed: built.fields,
 		...(built.style || sheet ? { style: styleAnswer(sheet, built.style, built.clip.style) } : a.style === null ? { style: { off: true, note: 'the style is off: the keys play as they were keyed' } } : {}),
 		playing: a.play !== false,
-		note: 'saved with the scene and shown in the Animation panel; position replays from where the object stands when it plays. One undo step.'
+		changed: { space, ...(to ? { moved: to.map(r3) } : {}) },
+		note: (to ? 'the object moved to its first position key, so the keys are where it goes. ' : '') + 'Saved with the scene and shown in the Animation panel; a movement replays from where the object stands when it plays (move it and the movement goes with it). One undo step.'
 	};
+}
+
+/**
+ * 111 deform-motion: where the object stands (its authored pose, not a frame of a playing clip) and the keys in
+ * absolute terms. @param {any} o @param {any[]} keys @param {string} space
+ */
+async function positionSpace(o, keys, space) {
+	const { animatedBaseOf } = await import('../flowRuntime');
+	const base = /** @type {any} */ (animatedBaseOf(o.uuid));
+	const stands = /** @type {number[]} */ (Array.isArray(base?.pos) ? [...base.pos] : o.position.toArray());
+	return { stands, keys: space === 'relative' ? relativeKeys(keys, stands) : keys };
 }
 
 // ---------------------------------------------------------------- clip files
 
-const CLIP_OPS = ['assign', 'remove', 'set', 'trim', 'split', 'join', 'loop', 'keys'];
+const CLIP_OPS = ['assign', 'remove', 'set', 'trim', 'split', 'join', 'loop', 'keys', 'bake'];
 
 /** @param {any} a */
 async function editClip(a) {
@@ -547,7 +603,7 @@ async function editClip(a) {
 	// a file on its own (no object): the edit writes a NEW file beside it; the original stays
 	if (a.object === undefined) return editClipFile(a, op);
 	const o = findObject(a.object);
-	if (!o) return { error: 'no object "' + a.object + '"' };
+	if (!o) return { error: refProblem(a.object) };
 	if (lockedByPeer(o.uuid)) return { error: 'that object is being edited by another peer' };
 	const CA = await import('../tpanim/clipAssets.js');
 	const ai = await import('../animatedImports');
@@ -557,6 +613,14 @@ async function editClip(a) {
 		const name = CA.assignClipAsset(o.uuid, { hash: item.hash, name: item.name }, { play: true });
 		if (!name) return { error: '"' + o.name + '" cannot take a clip (a functional item has its own behaviour)' };
 		return { object: o.uuid, clip: name, file: item.name, playing: true, note: 'it binds by bone or part name: list_clips {file} shows which nodes it moves. One undo step.' };
+	}
+	if (op === 'bake') {
+		// 96 R7: what its Script nodes pose, sampled for `seconds`, as a new clip file on it (travel stays with Follow Path)
+		const B = await import('../tpanim/scriptBake.js');
+		const r = await B.bakeScriptClip(o.uuid, { seconds: a.seconds, fps: a.fps, name: a.name, loop: a.loop });
+		if ('error' in r) return r;
+		const { keyed, ...facts } = r;
+		return { ...facts, keyed: keyed.length, note: 'a new clip file on it, not playing: bypass the script, then play_clip. Bones only; the object\'s own travel (Follow Path) is not in the clip. One undo step.' };
 	}
 	const refs = ai.clipRefsOf(o);
 	const ref = refs.find((r) => r.name === a.clip);

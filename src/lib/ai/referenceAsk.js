@@ -25,11 +25,14 @@
 // Imports nothing of confirmGate (which imports THIS module for the owner's half): who the call is comes in as `who`.
 
 import { get, writable } from 'svelte/store';
-import { safeStorage } from '../safeStorage';
+import { safeStorage, onOtherTab } from '../safeStorage';
+import { sayRevoked, onRevoked } from '../tabRevokes.js';
 import { userdata, showAskToast } from '../../stores/appStore.js';
 import { underlays } from '../underlays';
 import { askPerson } from './personAsk.js';
 import { registerDebugHook } from '../debugHookRegistry.js';
+import { sayCall } from '../agent/toolFamilies.js'; // result-hints-profile
+import { armActions } from '../askArm.js';
 
 export const REFERENCE_GRANTS_KEY = 'reference:pictureGrants';
 /** how many apps, and how many references an app, the kept answers hold (the oldest go first) */
@@ -178,18 +181,20 @@ export function referenceGrants() {
 
 /** take the kept answers back: one app's, or all of them (this page's own memory goes with them) @param {string} [app] */
 export function revokeReferenceGrants(app) {
-	if (app === undefined) {
-		writeStore({});
-		pageYes.clear();
-		pageNo.clear();
-		return;
-	}
-	const store = readStore();
-	delete store[app];
+	const store = app === undefined ? {} : readStore();
+	if (app !== undefined) delete store[app];
 	writeStore(store);
-	pageYes.delete(app);
-	for (const k of [...pageNo]) if (k.startsWith(app + '\n')) pageNo.delete(k);
+	for (const k of [...pageNo]) if (app === undefined || k.startsWith(app + '\n')) pageNo.delete(k);
+	endPageYes(app);
+	sayRevoked('reference', { app });
 }
+/** @param {string} [app] */
+function endPageYes(app) {
+	if (app === undefined) pageYes.clear();
+	else pageYes.delete(app);
+}
+onRevoked('reference', (what) => endPageYes(what?.app));
+onOtherTab([REFERENCE_GRANTS_KEY], () => referenceGrantsVersion.update((v) => v + 1));
 
 /** who holds a row, for an answer's words @param {any} u */
 function ownerName(u) {
@@ -216,7 +221,7 @@ function namesOf(rows) {
 export const pictureSummary = (label, rows) => 'show ' + label + ' the reference image' + (rows.length === 1 ? '' : 's') + ' ' + namesOf(rows) + ' (the picture goes to that AI app)';
 
 const noText = (/** @type {string} */ label, /** @type {any} */ u) =>
-	'the person said no to showing ' + label + ' the reference image ' + nameOf(u) + ' in this session: work from its facts (list_scene {references: true}) or ask them to describe it';
+	'the person said no to showing ' + label + ' the reference image ' + nameOf(u) + ' in this session: work from its facts (' + sayCall('list_scene', ' {references: true}') + ') or ask them to describe it';
 
 /**
  * The gate. `rows` are the references whose PICTURE the call would hand over (the rows this page holds, already
@@ -277,7 +282,9 @@ export async function gateReferencePicture(args, want, who, deps = {}) {
 		choices: [{ label: 'Yes', value: 'yes' }, ...(keep ? [{ label: 'Always for my references', value: 'always' }] : []), { label: 'No', value: 'no', cancel: true }],
 		apply: () => ({ allowed: true }),
 		// the answer is kept at the PRESS, whether or not the app comes back to read it
-		onAnswer: (/** @type {string} */ value) => {
+		onAnswer: (/** @type {string} */ value, /** @type {{byLevel?: string} | undefined} */ how) => {
+			// the asker's level answered (Safety: pictures row off): this call only, nothing kept for the page
+			if (how?.byLevel) return;
 			if (value === 'yes') allow(app, keys, keep);
 			else if (value === 'always' && keep) {
 				allowAlways(app);
@@ -293,6 +300,12 @@ export async function gateReferencePicture(args, want, who, deps = {}) {
 	// the owner is named AT the call too (unit askOwnerStatic reads the call's own text)
 	const r = await askPerson('screenshot', { ...about, ...(hasId ? { confirmId: args.confirmId, wait: args.wait } : {}) }, { ...q, owner: caller?.owner });
 	if (r?.allowed !== true) return { answer: r };
+	// the asker's level said yes (no card, nothing kept): these pictures go in this call only
+	if (r.allowedBy && !hasId) {
+		by.allow.push(...mineToAsk);
+		by['ask-here'] = [];
+		return done();
+	}
 	// a yes: it was kept at the press. Read the rule again rather than trust the id, which may be an older question's
 	by = sort();
 	if (!by['ask-here'].length) return done();
@@ -312,7 +325,8 @@ const MAX_GUESTS = 50;
  * The row is looked up HERE, among this person's own rows that are shared with the session: the card names the image by
  * this tab's own record, never by a word the asker sent, and a row that is not this person's or not shared is refused
  * in one sentence (which of the two is not said). The answer is this page's memory, per asking peer and app.
- * @param {{from: string, fromName: string, who: string, ref: unknown}} q `who`: the asker's app in its own words
+ * @param {{from: string, fromName: string, fromCode?: string, who: string, ref: unknown}} q `who`: the asker's app in its own words;
+ *   `fromCode`: the asker's short id, the card's muted second line
  *   ("Claude", "agent", "assistant"), already cleaned for a card
  * @param {(allow: boolean, error?: string) => void} answer
  * @returns {boolean} true = a card is on the screen (the caller counts it against the asker's open questions)
@@ -346,11 +360,13 @@ export function ownerPictureAsk(q, answer) {
 	showAskToast(
 		'reference-ask-' + key + '\n' + ref,
 		asker + ' wants to see your reference image ' + nameOf(u) + '. The picture goes from here to that AI app.',
-		[
+		armActions([
 			{ label: 'Yes', action: () => { mem.refs.add(ref); answer(true); } },
 			{ label: 'All my shared references (this session)', action: () => { mem.all = true; answer(true); } },
 			{ label: 'No', action: () => { mem.no.add(ref); answer(false, 'they said no'); } }
-		]
+		]),
+		undefined,
+		{ sub: q.fromCode ?? '', holds: asker }
 	);
 	return true;
 }

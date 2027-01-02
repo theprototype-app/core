@@ -16,7 +16,7 @@
 		{ value: 'points', label: 'Sprites', title: 'Sprites: one image per particle' },
 		{ value: 'stretch', label: 'Stretch', title: 'Stretched along motion: each particle is drawn along the way it moves (sparks)' },
 		{ value: 'trails', label: 'Trails', title: 'Trails: each particle draws its own path' },
-		{ value: 'ribbon', label: 'Ribbon', title: 'Ribbon: one band through the particles in the order they were born — in World space, the path the emitter took' }
+		{ value: 'ribbon', label: 'Ribbon', title: 'Ribbon: one band through the particles in the order they were born (in World space, the path the emitter took)' }
 	];
 </script>
 
@@ -38,7 +38,7 @@
 	{/if}
 	{#if render === 'ribbon' && renderModeOf(p) !== 'ribbon'}
 		<p id="particles-ribbon-note" class="pm-note">
-			A ribbon joins particles in the order they are born, so it needs Continuous emission — a burst is drawn as trails.
+			A ribbon joins particles in the order they are born, so it needs Continuous emission. A burst is drawn as trails.
 		</p>
 	{:else if render === 'ribbon' && !world}
 		<p id="particles-ribbon-note" class="pm-note">

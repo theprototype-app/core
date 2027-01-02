@@ -14,6 +14,8 @@
 	import { get } from 'svelte/store';
 	import { qualityOverrides, qualityState, keepFullQuality } from '$lib/qualityGovernor';
 	import { simplifiedWater } from '$lib/water/simplifiedNotice.js';
+	import { particleEmitterCount } from '$lib/particleRuntime'; // 1.93 B6 (already in the boot graph: Scene)
+	import { subdivLowered } from '$lib/subdivProp.js';
 	import { newlyLowered, toAnnounce, noticeText, KEEP_FULL_LABEL } from '$lib/qualityNoticeCore.js';
 	import { FULL_QUALITY } from '$lib/qualityGovernorCore';
 	import { isLocked, globalRenderer } from '../stores/sceneStore';
@@ -49,13 +51,13 @@
 		const pending = new Set();
 		/** @type {any} */ let timer = null;
 
-		const snapshot = () => ({ ...get(qualityOverrides), ...get(simplifiedWater) });
+		const snapshot = () => ({ ...get(qualityOverrides), ...get(simplifiedWater), ...get(subdivLowered) });
 		const away = () => get(isLocked) === true || !!(/** @type {any} */ (get(globalRenderer))?.xr?.isPresenting);
 
 		function flush() {
 			timer = null;
 			if (!pending.size || away()) return; // kept until leaving Play / the headset
-			const keys = toAnnounce([...pending], announced());
+			const keys = toAnnounce([...pending], announced(), { particles: particleEmitterCount() > 0 });
 			pending.clear();
 			if (!keys.length) return;
 			remember(keys);
@@ -69,8 +71,11 @@
 			const next = snapshot();
 			const keys = newlyLowered(prev, next);
 			prev = next;
-			if (!keys.length || !AUTOMATIC.has(get(qualityState).reason)) return;
-			for (const k of keys) pending.add(k);
+			// the subdivision preview lowers itself only on frames (subdivView's own governor), never by hand
+			const auto = AUTOMATIC.has(get(qualityState).reason);
+			const take = keys.filter((k) => k === 'subdiv' || auto);
+			if (!take.length) return;
+			for (const k of take) pending.add(k);
 			schedule();
 		}
 
@@ -88,6 +93,7 @@
 		const offs = [
 			qualityOverrides.subscribe(soon),
 			simplifiedWater.subscribe(soon),
+			subdivLowered.subscribe(soon),
 			isLocked.subscribe(() => pending.size && schedule())
 		];
 		return () => {

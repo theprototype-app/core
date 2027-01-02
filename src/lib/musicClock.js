@@ -2,13 +2,15 @@ import { writable, get } from 'svelte/store';
 // 25-E: the transport keeps time by the SESSION clock, like every other stamp site
 import { sessionNow, peerClocks, clockSamples } from './sessionClock';
 import { peers } from '../stores/appStore';
+import { createSingletonSync, nextStamp } from './singletonSync.js'; // NET-08
 // The 'transport' history kind. Safe as a static import for the same reason
 // scenePost's is: history's own subtree is three/stores/flowRuntime/editOverlays/
 // meshBudget, and nothing in it reaches this module. KEEP IT THAT WAY — when B3 adds
 // transport VALUE NODES, flowRuntime must reach the clock through a registered seam
 // or a primed dynamic import, never a static edge, or the SSR prerender TDZ-crashes
 // on the registerHistoryKind call below (the TDZ cycle family, three times now).
-import { registerHistoryKind, recordEntry } from './history';
+import { recordEntry } from './history';
+import { registerHistoryKind } from './historyKinds';
 import { audioTimeFor, sampleAudioClock, primeAudioClock } from './audioEngine';
 // 23-B3: the Transport value node (moduleNodeIO and flowStore are both leaves)
 import { registerModuleValueNode } from './moduleNodeIO';
@@ -20,8 +22,8 @@ import { syncedAnimations } from '../stores/flowStore';
 //
 //   1. THE TRANSPORT. A replicated latest-wins singleton on the scenePhysics /
 //      scenePost shape: `{bpm, startedAt, playing, swing, barsPerLoop, changedAt}`,
-//      ONE normalizer at every boundary, a monotonic stamp, `transport`/
-//      `gettransport` on the wire, a snapshot/restore pair for the four save paths,
+//      ONE normalizer at every boundary, a monotonic stamp, `transport`
+//      on the wire, a snapshot/restore pair for the four save paths,
 //      and a 'transport' history kind.
 //   2. THE LOOK-AHEAD SCHEDULER. A 25 ms setInterval with a 100 ms horizon that turns
 //      "at beat 4" into an exact `osc.start(t)` through `audioTimeFor`. This is why a
@@ -81,6 +83,7 @@ import { syncedAnimations } from '../stores/flowStore';
  * @property {number} swing        0..1 — how far the off-eighth is pushed late (1 = a 16th)
  * @property {number} barsPerLoop  1..64, the pattern length devices loop over
  * @property {number} changedAt    monotonic latest-wins stamp
+ * @property {number} [anchoredAt] when a tempo change last re-anchored the run (absent until one does)
  */
 
 /** Fixed for A2 — a `beatsPerBar` field can join the document later through
@@ -98,7 +101,7 @@ export const DEFAULT_TRANSPORT = Object.freeze({
 	changedAt: 0
 });
 
-const CLAIMED = ['bpm', 'startedAt', 'playing', 'swing', 'barsPerLoop', 'changedAt', 'type'];
+const CLAIMED = ['bpm', 'startedAt', 'playing', 'swing', 'barsPerLoop', 'changedAt', 'anchoredAt', 'type'];
 
 /** @param {any} v @param {number} lo @param {number} hi @param {number} fallback */
 function num(v, lo, hi, fallback) {
@@ -126,6 +129,10 @@ export function normalizeTransport(raw) {
 		barsPerLoop: Math.round(num(source.barsPerLoop, 1, 64, d.barsPerLoop)),
 		changedAt: typeof source.changedAt === 'number' && Number.isFinite(source.changedAt) ? source.changedAt : 0
 	};
+	// sound-nodes-a: when a tempo change last re-anchored the run (absent until one does, so a
+	// document that never changed tempo mid-run keeps its old shape). The beat nodes treat a
+	// grid beat before it as history (musicPatterns.js: runAnchor).
+	if (typeof source.anchoredAt === 'number' && Number.isFinite(source.anchoredAt)) state.anchoredAt = source.anchoredAt;
 	for (const key of Object.keys(source)) if (!CLAIMED.includes(key)) state[key] = source[key];
 	return state;
 }
@@ -241,7 +248,7 @@ let applyingHistory = false;
 function commit(fn) {
 	const before = get(transport);
 	const next = normalizeTransport(fn(before));
-	next.changedAt = Math.max(sessionNow(), (before.changedAt || 0) + 1);
+	next.changedAt = nextStamp(before.changedAt || 0);
 	transport.set(next);
 	if (!applyingHistory) recordTransportEntry(before, next);
 	broadcastTransport();
@@ -285,6 +292,7 @@ export function setTransport(patch) {
 			const bpm = num(patch.bpm, 20, 300, state.bpm);
 			merged.bpm = bpm;
 			merged.startedAt = now - (beatAt(state, now) * 60000) / bpm;
+			merged.anchoredAt = now;
 		}
 		return merged;
 	});
@@ -323,15 +331,15 @@ export function toggleTransport() {
 // ---- replication --------------------------------------------------------------
 
 /** Handshake payload (singleton push, like scenePhysicsState). */
+const transportSync = createSingletonSync({ type: 'transport', state: () => get(transport), equalWins: true });
+
 export function transportState() {
-	return { type: 'transport', ...get(transport) };
+	return transportSync.message();
 }
 
 /** Send the current transport to every peer. */
 export function broadcastTransport() {
-	/** @type {any} */
-	const peer = get(peers);
-	if (peer) peer.send(transportState());
+	transportSync.broadcast();
 }
 
 /**
@@ -341,29 +349,9 @@ export function broadcastTransport() {
  */
 export function applyRemoteTransport(data) {
 	const incoming = normalizeTransport(data);
-	if (incoming.changedAt < (get(transport).changedAt || 0)) return false;
+	if (!transportSync.newer(incoming.changedAt, get(transport).changedAt || 0)) return false;
 	transport.set(incoming);
 	return true;
-}
-
-/**
- * Answer a `gettransport` re-pull, retrying until the connection opens (peerjs
- * silently drops anything sent before that). The handshake PUSHES `transportState()`
- * in both directions, so this is the explicit re-pull rather than the only path.
- * A never-touched transport says nothing — there is nothing to say.
- * @param {string} peerId
- */
-export function sendTransport(peerId, attempt = 0) {
-	/** @type {any} */
-	const peer = get(peers);
-	if (!peer) return;
-	if (!(get(transport).changedAt > 0)) return;
-	const conn = peer.connections[peerId];
-	if (!conn || !conn.open) {
-		if (attempt < 20) setTimeout(() => sendTransport(peerId, attempt + 1), 500);
-		return;
-	}
-	conn.send(transportState());
 }
 
 // ---- persistence --------------------------------------------------------------
@@ -406,7 +394,7 @@ export function transportRestore(payload, replicate = false, opts = {}) {
 	// a restore is an authoritative local write, so it must WIN over whatever changedAt
 	// the file carries (an old file's stamp is in the past) — and stay monotonic, since
 	// it can land in the same millisecond as the write before it
-	next.changedAt = Math.max(sessionNow(), (get(transport).changedAt || 0) + 1);
+	next.changedAt = nextStamp(get(transport).changedAt || 0);
 	transport.set(next);
 	if (replicate) broadcastTransport();
 	return next;
@@ -599,7 +587,7 @@ export {
 	correctRemoteStamp,
 	dropPeerClock
 } from './sessionClock';
-export { sendClockPing, answerClockPing, applyClockPong, startClockSync } from './clockSync';
+export { sendClockPing, answerClockPing, applyClockPong, startClockSync, forgetClockPings } from './clockSync';
 
 // ---- debug ----------------------------------------------------------------------
 

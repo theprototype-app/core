@@ -36,7 +36,7 @@ export const POST_PRESETS = [
 	{
 		key: 'posterise',
 		label: 'Posterise',
-		hint: 'Snaps the frame into a few brightness steps — a flat, printed look.',
+		hint: 'Snaps the frame into a few brightness steps: a flat, printed look.',
 		doc: () => ({
 			domain: 'post',
 			nodes: [
@@ -85,7 +85,7 @@ export const POST_PRESETS = [
 	{
 		key: 'edges',
 		label: 'Edge detect (ink)',
-		hint: 'Draws a line wherever depth or surface direction breaks — silhouettes and creases.',
+		hint: 'Draws a line wherever depth or surface direction breaks: silhouettes and creases.',
 		doc: () => ({
 			domain: 'post',
 			nodes: [

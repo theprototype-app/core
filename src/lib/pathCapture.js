@@ -65,7 +65,7 @@ export function startPathCapture(nodeId) {
 	}
 	// a subscriber may already have ended the session on its first (synchronous) call
 	if (get(pathCaptureNode) === nodeId)
-		showToast('Placing waypoints — click the scene to add points · Esc or Done to finish');
+		showToast('Placing waypoints. Click the scene to add points · Esc or Done to finish');
 }
 
 export function endPathCapture() {

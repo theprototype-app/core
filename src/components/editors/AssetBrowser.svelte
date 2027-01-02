@@ -446,7 +446,7 @@
 						label: r,
 						title:
 							r === '1k'
-								? 'Small files — right for a Quest or a phone'
+								? 'Small files: right for a Quest or a phone'
 								: r === '2k'
 									? 'The desktop default'
 									: 'Big files: slow to share with peers'
@@ -676,7 +676,7 @@
 		</div>
 
 		<p class="ab-foot shrink-0">
-			Every asset here is <strong>CC0</strong> (public domain) —
+			Every asset here is <strong>CC0</strong> (public domain):
 			<a href={CC0_SITES.polyhaven.home} target="_blank" rel="noopener noreferrer">Poly Haven</a>
 			and
 			<a href={CC0_SITES.ambientcg.home} target="_blank" rel="noopener noreferrer">ambientCG</a
@@ -685,7 +685,7 @@
 					href={CC0_SITES.osa.home}
 					target="_blank"
 					rel="noopener noreferrer">Open Source Avatars</a
-				> registry — CC0 collections, CC-BY ones on request (their credit is kept).{/if}
+				> registry: CC0 collections, CC-BY ones on request (their credit is kept).{/if}
 		</p>
 	</div>
 {/if}

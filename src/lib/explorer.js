@@ -10,7 +10,8 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 // @ts-ignore - see above
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 // @ts-ignore - see above
-import { idbGet, idbPut, idbDelete } from './idb';
+import { idbGet, idbPut, idbDelete, idbUpdate } from './idb';
+import { log } from './diagnostics';
 import { showToast } from '../stores/appStore';
 import { heicToJpegFile } from './heic.js';
 import { measureDims } from './placementDims';
@@ -22,8 +23,125 @@ import { localThumb } from './loadGuardCore.js';
 // item so the in-memory store only carries metadata + small thumbnails.
 
 const INDEX_KEY = 'explorer:index';
+/** the library an Open project took off the stores, kept until the open commits or rolls back (detachLibrary) */
+const DETACHED_KEY = 'explorer:index-detached';
 const BLOB_KEY = 'explorer:blob:';
 export const MAX_ITEM_BYTES = 25 * 1024 * 1024;
+/** 77 K1: a video clip may be bigger (a phone take, an agent render) — it travels chunked like
+ * everything else; the Timeline warns past VIDEO_WARN_BYTES (Quest / phone memory) */
+export const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
+export const VIDEO_WARN_BYTES = 60 * 1024 * 1024;
+/** The library's size limit for a file of this kind. @param {string|null|undefined} kind */
+export function maxItemBytes(kind) {
+	return kind === 'video' ? MAX_VIDEO_BYTES : MAX_ITEM_BYTES;
+}
+
+/**
+ * A file's bytes as an `explorer:blob:<id>` VALUE that every browser keeps: Safari Private Browsing (a WebKit
+ * ephemeral session) refuses a Blob or File in IndexedDB ("Error preparing Blob/File data to be stored"), while an
+ * ArrayBuffer is kept everywhere. The type and name ride beside the bytes. Written by every library write (writeItemNow,
+ * updateItemBytes, replaceItemBytes: a drop, an import, a peer pull, a moment); every read goes through `blobFromStored`, which also passes an older stored Blob through.
+ * @param {ArrayBuffer | ArrayBufferView} buffer @param {string | undefined} type @param {string} name
+ */
+export function storedBytes(buffer, type, name) {
+	// 195-reds-fix: a caller may hold a typed array (addItemFromBytes(Uint8Array)); since #929 every library write lands
+	// here, and a stored VIEW read back as no file (blobFromStored wants an ArrayBuffer): keep exactly its bytes
+	const bytes = ArrayBuffer.isView(buffer) ? buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) : buffer;
+	return { bytes, type: type ?? '', name: String(name ?? '') };
+}
+
+/** @param {any} v */
+const isArrayBuffer = (v) => Object.prototype.toString.call(v) === '[object ArrayBuffer]';
+
+/**
+ * Does this browser's IndexedDB keep a Blob? False in Safari Private Browsing (WebKit ephemeral). Asked once per page
+ * with a one-byte Blob under a scratch key, and only by the writers that would otherwise read a whole library into
+ * memory to store it (a saved project's files, a mounted volume's buffered files): where a Blob is kept they keep
+ * storing Blobs, which the browser holds on disk; where it is refused they store `storedBytes`.
+ * @returns {Promise<boolean>}
+ */
+export function blobsKept() {
+	blobProbe ??= (async () => {
+		const key = 'tp:blobprobe';
+		try {
+			await idbPut(key, new Blob([new Uint8Array(1)]));
+		} catch {
+			return false;
+		}
+		await idbDelete(key).catch(() => {});
+		return true;
+	})();
+	return blobProbe;
+}
+/** @type {Promise<boolean> | null} */
+let blobProbe = null;
+/** test seam: forget the answer @param {boolean | null} [to] */
+export function resetBlobProbeForTest(to = null) {
+	blobProbe = to == null ? null : Promise.resolve(to);
+}
+
+/**
+ * Rows that carry a file as `row[field]` (a Blob), ready for `idbPut`: unchanged where the store keeps a Blob, else
+ * copies whose `field` is the `storedBytes` shape. Rows are copied, never written, so the caller's live rows keep their
+ * Blobs. `unpackRowBlobs` is the read half.
+ * @param {any[] | undefined} rows @param {string} [field] @returns {Promise<any[] | undefined>}
+ */
+export async function packRowBlobs(rows, field = 'blob') {
+	if (!Array.isArray(rows) || !rows.some((r) => isBlobValue(r?.[field])) || (await blobsKept())) return rows;
+	const out = [];
+	for (const row of rows) {
+		const b = row?.[field];
+		out.push(isBlobValue(b) ? { ...row, [field]: storedBytes(await b.arrayBuffer(), b.type, row?.name) } : row);
+	}
+	return out;
+}
+
+/** The read half of `packRowBlobs`, in place: every `row[field]` in the `storedBytes` shape becomes a Blob again.
+ * @param {any[] | undefined} rows @param {string} [field] */
+export function unpackRowBlobs(rows, field = 'blob') {
+	if (!Array.isArray(rows)) return rows;
+	for (const row of rows) if (row && isArrayBuffer(row[field]?.bytes)) row[field] = blobFromStored(row[field]);
+	return rows;
+}
+
+/**
+ * Bytes of a value as IndexedDB holds it: every Blob, ArrayBuffer and typed array inside it by size, the rest as its JSON
+ * encoding (an estimate; idb's own overhead is not observable). JSON writes an ArrayBuffer and a Blob as `{}`, so a plain
+ * encode counted a `storedBytes` file as a few bytes. `storageUsage.valueBytes` measures through this.
+ * @param {any} value @returns {number}
+ */
+export function storedValueBytes(value) {
+	if (isBlobValue(value)) return value.size;
+	if (isArrayBuffer(value) || ArrayBuffer.isView(value)) return value.byteLength;
+	let files = 0;
+	const json = JSON.stringify(value, (_k, v) => {
+		if (v && typeof v === 'object') {
+			if (isBlobValue(v)) return (files += v.size), null;
+			if (isArrayBuffer(v)) return (files += v.byteLength), null;
+			if (ArrayBuffer.isView(v)) return (files += v.byteLength), null;
+		}
+		return v;
+	});
+	return files + new TextEncoder().encode(json ?? '').length;
+}
+
+/** @param {any} v */
+const isBlobValue = (v) => typeof Blob !== 'undefined' && v instanceof Blob;
+
+/**
+ * Back from the store: a Blob as before, or the `storedBytes` shape made into one. Anything else is null.
+ * @param {any} v @returns {Blob | null}
+ */
+export function blobFromStored(v) {
+	if (v == null) return null;
+	if (typeof Blob !== 'undefined' && v instanceof Blob) return v;
+	if (isArrayBuffer(v?.bytes)) return new Blob([v.bytes], v.type ? { type: v.type } : undefined);
+	// a view written before 195-reds-fix normalised it (a 1.95 int build) still reads
+	if (ArrayBuffer.isView(v?.bytes)) return new Blob([v.bytes], v.type ? { type: v.type } : undefined);
+	// a Blob from another realm (a test's idb fake) still reads
+	if (typeof v?.arrayBuffer === 'function' && typeof v?.size === 'number') return v;
+	return null;
+}
 
 /**
  * R22-R1 — THE NAMING PASS the plan asked for. Three flags now live on a library
@@ -48,7 +166,7 @@ export const MAX_ITEM_BYTES = 25 * 1024 * 1024;
  * cloudHooks.ownerStamp's three tiers.
  * @type {import('svelte/store').Writable<{id: string, name: string, parentId: string | null, share?: string, owner?: any, wasShared?: boolean, sharedBy?: any}[]>} */
 export const explorerFolders = writable([]);
-/** @type {import('svelte/store').Writable<{id: string, name: string, kind: string, folderId: string | null, size: number, hash: string, thumbnail: string | null, createdAt: number, imported?: boolean, share?: string, owner?: any, wasShared?: boolean, sharedBy?: any}[]>} */
+/** @type {import('svelte/store').Writable<{id: string, name: string, kind: string, folderId: string | null, size: number, hash: string, thumbnail: string | null, createdAt: number, imported?: boolean, share?: string, owner?: any, wasShared?: boolean, sharedBy?: any, sceneShare?: boolean, deletedForAll?: boolean | 'mine', heldBytes?: string}[]>} */
 export const explorerItems = writable([]);
 /**
  * 21-G7 — THE HIDDEN SHELF. Same record shape as `explorerItems`, same idb index
@@ -62,7 +180,7 @@ export const explorerItems = writable([]);
  * what keeps every existing call site working on a hidden version with no edit at all.
  * The record shape is the one `explorerItems` documents — an item MOVES between
  * the two lists and nothing else about it changes, R22-R1 share flags included.
- * @type {import('svelte/store').Writable<{id: string, name: string, kind: string, folderId: string | null, size: number, hash: string, thumbnail: string | null, createdAt: number, imported?: boolean, share?: string, owner?: any, wasShared?: boolean, sharedBy?: any}[]>}
+ * @type {import('svelte/store').Writable<{id: string, name: string, kind: string, folderId: string | null, size: number, hash: string, thumbnail: string | null, createdAt: number, imported?: boolean, share?: string, owner?: any, wasShared?: boolean, sharedBy?: any, sceneShare?: boolean, deletedForAll?: boolean | 'mine', heldBytes?: string}[]>}
  */
 export const hiddenItems = writable([]);
 /** selected folder id, null = library root, 'prefabs' = the virtual prefab folder */
@@ -76,7 +194,7 @@ const EXTENSIONS = {
 	audio: ['mp3', 'wav', 'ogg', 'webm', 'weba', 'opus', 'm4a', 'flac'],
 	// 36-share: a dropped .webm stays audio (above wins); the recorder stamps its own webm `video`
 	video: ['mp4', 'm4v', 'mov'],
-	text: ['txt', 'json', 'md', 'cfg', 'js'],
+	text: ['txt', 'json', 'md', 'cfg', 'js', 'tpenv'], // tpenv-v1: a looks file is JSON text
 	object: ['glb', 'gltf', 'obj', 'stl', 'fbx', 'vrm'],
 	// 21-F4: a LEVEL — a .tpscene zip the travel node loads by content hash. Its own
 	// kind so it never opens in the text editor (it is a binary zip) and gets a map icon.
@@ -94,6 +212,8 @@ const EXTENSIONS = {
 	splat: ['ply', 'spz', 'splat'],
 	// 107b R1: a Profiler recording kept in the Library (gzip JSON); double-click opens it in the Profiler
 	perf: ['tpprof'],
+	// light probes: the baked grid moving objects take light from (binary; the bake record names it, nothing opens it)
+	probes: ['tpprobes'],
 	// 81 X2: a vector drawing. THE RULE (svgKindOf below): a record is kind `svg` only while its bytes
 	// are exactly what the sanitiser writes; a person's file is sanitised on import, and bytes from
 	// anywhere else that are not already that are kept as `text`, which nothing draws
@@ -181,35 +301,281 @@ let loaded = false;
  * one such second caller, and folding against an empty library is a silent no-op)
  * @type {Promise<void> | null} */
 let loading = null;
+
+/**
+ * dataloss-index: THE LIBRARY INDEX IS A DOCUMENT SEVERAL WRITERS SHARE (every tab of the
+ * origin), so it is never written blind. Each write reads what is on disk and merges BY ID,
+ * three ways, inside the one transaction that puts the result (`idbUpdate`):
+ *   base  = the index as this tab last read or wrote it,
+ *   local = this tab's stores now,
+ *   disk  = what is stored now (another tab may have written since `base`).
+ * A row this tab added, changed or removed since `base` takes this tab's side; everything
+ * else takes the disk's; a row the disk no longer has is gone (its file was deleted with it, so
+ * keeping our copy would leave a row with nothing behind it). So a second tab's new scene survives our next write, and a read
+ * that failed (base = null: nothing known) can only ADD rows, never drop one: the old
+ * failure, an empty store written over the whole index, cannot happen.
+ * @type {{folders: any[], items: any[], hidden: any[], stamp?: string} | null} */
+let indexBase = null;
+/** the boot read failed: retried by the next load or write (both read the disk) */
+let indexLoadFailed = false;
+/** the last index write failed: callers that would DELETE bytes on the strength of it ask first */
+let indexWriteFailed = false;
+
+/** @param {any} idx @returns {{folders: any[], items: any[], hidden: any[], stamp?: string}} */
+function indexLists(idx) {
+	return {
+		folders: Array.isArray(idx?.folders) ? idx.folders : [],
+		items: Array.isArray(idx?.items) ? idx.items : [],
+		hidden: Array.isArray(idx?.hidden) ? idx.hidden : [],
+		// a fresh token per write: the disk still holding OUR last token means nobody else
+		// wrote since, and the write skips the row-by-row merge
+		...(typeof idx?.stamp === 'string' ? { stamp: idx.stamp } : {})
+	};
+}
+
+/** @param {any[]} a @param {any[]} b */
+function sameRefs(a, b) {
+	return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+
+/** @param {any} a @param {any} b */
+function sameRow(a, b) {
+	return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * Three-way merge of one id-keyed list (see `indexBase`). Order: ours, then rows only
+ * the other side has, in its order. A row either side removed stays removed: a delete
+ * removes the file too, so a row kept because we renamed or moved it would point at nothing.
+ * @param {any[]} base @param {any[]} local @param {any[]} disk @param {(e: any) => any} idOf
+ */
+function mergeRows(base, local, disk, idOf) {
+	const b = new Map(base.map((e) => [idOf(e), e]));
+	const d = new Map(disk.map((e) => [idOf(e), e]));
+	const l = new Set(local.map(idOf));
+	const out = [];
+	for (const e of local) {
+		const id = idOf(e);
+		const be = b.get(id);
+		const de = d.get(id);
+		if (be === undefined) out.push(e);
+		else if (de === undefined) continue;
+		else if (!sameRow(e, be)) out.push(e);
+		// unchanged on both sides: keep our object (the stores do not churn on every write)
+		else out.push(sameRow(de, be) ? e : de);
+	}
+	for (const e of disk) {
+		const id = idOf(e);
+		if (!l.has(id) && !b.has(id)) out.push(e);
+	}
+	return out;
+}
+
+/**
+ * dataloss-index: PURE, exported for the unit. `items` and `hidden` are ONE id space (an
+ * item moves between the shelves and nothing else about it changes), so they merge as
+ * one list tagged with the shelf.
+ * @param {any} base @param {any} local @param {any} disk
+ * @returns {{folders: any[], items: any[], hidden: any[]}}
+ */
+export function mergeLibraryIndex(base, local, disk) {
+	const B = indexLists(base);
+	const L = indexLists(local);
+	const D = indexLists(disk);
+	/** @param {{items: any[], hidden: any[]}} x */
+	const tagged = (x) => [
+		...x.items.map((r) => ({ shelf: 'items', r })),
+		...x.hidden.map((r) => ({ shelf: 'hidden', r }))
+	];
+	const rows = mergeRows(tagged(B), tagged(L), tagged(D), (e) => e.r?.id);
+	return {
+		folders: mergeRows(B.folders, L.folders, D.folders, (f) => f?.id),
+		items: rows.filter((e) => e.shelf === 'items').map((e) => e.r),
+		hidden: rows.filter((e) => e.shelf === 'hidden').map((e) => e.r)
+	};
+}
+
+function localIndex() {
+	return { folders: get(explorerFolders), items: get(explorerItems), hidden: get(hiddenItems) };
+}
+
+/**
+ * Take `merged` (what is on disk now) into the stores, keeping any change this tab made
+ * after `seen` (the local copy the merge was computed from): a write is async, and the
+ * stores can move while it runs. Only stores whose content changed are set.
+ * @param {any} seen @param {{folders: any[], items: any[], hidden: any[]}} merged
+ */
+function adoptIndex(seen, merged) {
+	const now = localIndex();
+	const next = mergeLibraryIndex(seen, now, merged);
+	if (!sameRefs(next.folders, now.folders)) explorerFolders.set(next.folders);
+	if (!sameRefs(next.items, now.items)) explorerItems.set(next.items);
+	if (!sameRefs(next.hidden, now.hidden)) hiddenItems.set(next.hidden);
+}
+
+/** @param {any} stored */
+function readableIndex(stored) {
+	// a stored value that is not an index (damaged, a future shape) is not ours to replace
+	if (stored !== undefined && (stored === null || typeof stored !== 'object'))
+		throw new Error('library index unreadable');
+	return indexLists(stored);
+}
+
 export async function loadExplorer() {
 	if (typeof indexedDB === 'undefined') return;
 	if (loaded) return loading ?? undefined;
 	loaded = true;
-	loading = (async () => {
+	// on the write queue: a write's `indexBase` and this read's can never land out of order
+	loading = indexQueue = indexQueue.then(async () => {
 		try {
-			const index = (await idbGet(INDEX_KEY)) ?? { folders: [], items: [] };
-			explorerFolders.set(index.folders ?? []);
-			explorerItems.set(index.items ?? []);
-			// 21-G7: absent in a pre-G7 index, which is exactly right — nothing was hidden
-			// yet, and the migration (levels.foldSceneVersions) folds the duplicates on boot
-			hiddenItems.set(index.hidden ?? []);
+			const seen = localIndex();
+			const disk = readableIndex(await idbGet(INDEX_KEY));
+			// 21-G7: `hidden` is absent in a pre-G7 index, which is exactly right: nothing was
+			// hidden yet, and the migration (levels.foldSceneVersions) folds the duplicates on boot.
+			// Merged, not set: rows this tab added while a failed read was retried are kept.
+			adoptIndex(seen, mergeLibraryIndex(indexBase, seen, disk));
+			indexBase = disk;
+			indexLoadFailed = false;
+			listenForOtherTabs();
+			// an Open project that never finished (the tab closed mid-restore): the old library comes back beside
+			// whatever the open had already written, so neither is lost. The held key goes only once the write landed.
+			const held = await idbGet(DETACHED_KEY);
+			if (held && typeof held === 'object') {
+				const back = mergeIndex(held, localIndex());
+				explorerFolders.set(back.folders);
+				explorerItems.set(back.items);
+				hiddenItems.set(back.hidden);
+				// already on the write queue: write now (persistIndex would wait for this very load)
+				if (await writeIndexNow()) await idbDelete(DETACHED_KEY);
+			}
 		} catch (error) {
-			console.log('explorer load failed', error);
+			// dataloss-index: NOT loaded. The flag goes back down so the next call retries,
+			// and every write reads the disk first (`indexBase` stays null: it can only add).
+			indexLoadFailed = true;
+			loaded = false;
+			log('warn', 'explorer', 'library index load failed', String(error));
 		}
-	})();
+	});
 	return loading;
 }
 
-async function persistIndex() {
+/** two library indexes as one, the first one's rows first; a row id in both is kept once
+ * @param {any} a @param {any} b */
+function mergeIndex(a, b) {
+	const join = (/** @type {any} */ x, /** @type {any} */ y) => {
+		const list = [...(Array.isArray(x) ? x : []), ...(Array.isArray(y) ? y : [])];
+		const seen = new Set();
+		return list.filter((row) => row && !seen.has(String(row.id)) && seen.add(String(row.id)));
+	};
+	return { folders: join(a.folders, b.folders), items: join(a.items, b.items), hidden: join(a.hidden, b.hidden) };
+}
+
+/** @type {BroadcastChannel | null} another tab's write says so here, and this tab re-reads */
+let indexChannel = null;
+function listenForOtherTabs() {
+	if (indexChannel || typeof BroadcastChannel === 'undefined') return;
 	try {
-		await idbPut(INDEX_KEY, {
-			folders: get(explorerFolders),
-			items: get(explorerItems),
-			hidden: get(hiddenItems)
+		indexChannel = new BroadcastChannel('tp-library-index');
+		indexChannel.onmessage = () => void refreshLibraryIndex();
+	} catch {}
+}
+
+/** @type {Promise<any>} writes run one at a time, so `indexBase` always names the last one */
+let indexQueue = Promise.resolve();
+/** @type {ReturnType<typeof setTimeout> | null} */
+let indexRetry = null;
+let indexRetryMs = 0;
+
+async function writeIndexNow() {
+	/** @type {any} */
+	let seen = null;
+	/** @type {any} */
+	let merged = null;
+	try {
+		await idbUpdate(INDEX_KEY, (stored) => {
+			const disk = readableIndex(stored);
+			seen = localIndex();
+			merged =
+				indexBase?.stamp && disk.stamp === indexBase.stamp
+					? { ...seen }
+					: mergeLibraryIndex(indexBase, seen, disk);
+			merged.stamp = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+			return merged;
 		});
+		indexBase = merged;
+		adoptIndex(seen, merged);
+		if (indexLoadFailed) {
+			// the write read the whole disk index: the library is complete again
+			indexLoadFailed = false;
+			loaded = true;
+			loading = null;
+			listenForOtherTabs();
+		}
+		indexWriteFailed = false;
+		indexRetryMs = 0;
+		try {
+			indexChannel?.postMessage('index');
+		} catch {}
+		return true;
 	} catch (error) {
-		console.log('explorer persist failed', error);
+		indexWriteFailed = true;
+		log('warn', 'explorer', 'library index write failed', String(error));
+		// the change is still in this tab's stores: write it again a little later
+		indexRetryMs = Math.min(Math.max(indexRetryMs * 2, 2000), 60_000);
+		if (!indexRetry)
+			indexRetry = setTimeout(() => {
+				indexRetry = null;
+				void persistIndex();
+			}, indexRetryMs);
+		return false;
 	}
+}
+
+/**
+ * Write the index (merged with the disk, see `indexBase`). Never rejects: resolves to
+ * whether the write landed, so a caller about to delete bytes can depend on it.
+ * @returns {Promise<boolean>}
+ */
+function persistIndex() {
+	const run = indexQueue.then(writeIndexNow, writeIndexNow);
+	indexQueue = run;
+	return run;
+}
+
+/** dataloss-index: did the last Library index write fail (or the boot read)? A caller that
+ * would delete old bytes because the index names their replacement checks this first. */
+export function libraryIndexAtRisk() {
+	return indexWriteFailed || indexLoadFailed;
+}
+
+/** dataloss-index: re-read the index another tab wrote (merge, nothing written). */
+export async function refreshLibraryIndex() {
+	if (typeof indexedDB === 'undefined' || !loaded) return;
+	await (indexQueue = indexQueue.then(async () => {
+		try {
+			const seen = localIndex();
+			const disk = readableIndex(await idbGet(INDEX_KEY));
+			if (indexBase?.stamp && disk.stamp === indexBase.stamp) return;
+			adoptIndex(seen, mergeLibraryIndex(indexBase, seen, disk));
+			// rows changed locally since `seen` still differ from this base: the next write keeps them
+			indexBase = disk;
+		} catch {}
+	}));
+}
+
+/** TEST SEAM (unit): forget what this module knows about the stored index. */
+export function resetLibraryIndexForTest() {
+	loaded = false;
+	loading = null;
+	indexBase = null;
+	indexLoadFailed = false;
+	indexWriteFailed = false;
+	indexQueue = Promise.resolve();
+	indexChannel?.close();
+	indexChannel = null;
+	if (indexRetry) clearTimeout(indexRetry);
+	indexRetry = null;
+	indexRetryMs = 0;
 }
 
 // ---- folders ----
@@ -221,7 +587,7 @@ export function isValidName(name) {
 
 /**
  * @param {string} name @param {string | null=} parentId
- * @param {{id?: string, share?: string, owner?: any}} [meta] R22-R1: a SHARED folder's
+ * @param {{id?: string, share?: string, owner?: any, project?: string}} [meta] R22-R1: a SHARED folder's
  *   id is network identity — every peer adopting the row must create the folder under
  *   the SAME uuid so each `folderId` reference resolves everywhere with no remapping.
  *   (That is the one place this differs from a .tp import, which remaps ids precisely
@@ -239,6 +605,8 @@ export function createFolder(name, parentId = null, meta = {}) {
 	const folder = { id: given || crypto.randomUUID(), name: name.trim(), parentId };
 	if (meta.share) folder.share = meta.share;
 	if (meta.owner) folder.owner = meta.owner;
+	// session projects P1: a project root's stamp (sessionProjectCore.validProjectId shape)
+	if (typeof meta.project === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(meta.project)) folder.project = meta.project;
 	explorerFolders.update((list) => [...list, folder]);
 	persistIndex();
 	return folder;
@@ -362,6 +730,61 @@ export async function clearLibrary() {
 	await persistIndex();
 }
 
+/** ids of the library an Open project has taken off the stores; null when none is detached.
+ * A record minted FOR one of these ids meanwhile (a peer's bytes landing) would overwrite that record's bytes.
+ * @type {Set<string> | null} */
+let detachedIds = null;
+
+/**
+ * Open project, failure-safe: take the whole library OFF the stores without deleting any
+ * bytes, so a restore that throws can put it back. `commit` deletes the old bytes once the
+ * new project is in; `rollback` drops whatever the failed restore added and returns the
+ * old library exactly as it was. Same scope as `clearLibrary` (prefabs and packs untouched).
+ * @returns {Promise<{commit: () => Promise<void>, rollback: () => Promise<void>}>}
+ */
+export async function detachLibrary() {
+	if (detachedIds) throw new Error('an Open project is already running');
+	const saved = {
+		items: get(explorerItems),
+		hidden: get(hiddenItems),
+		folders: get(explorerFolders),
+		active: get(activeFolder)
+	};
+	const oldIds = new Set([...saved.items, ...saved.hidden].map((r) => String(r.id)));
+	// kept on disk until commit or rollback: a tab that closes mid-restore gets it back at the next load
+	await idbPut(DETACHED_KEY, { folders: saved.folders, items: saved.items, hidden: saved.hidden });
+	detachedIds = oldIds;
+	explorerItems.set([]);
+	hiddenItems.set([]);
+	explorerFolders.set([]);
+	activeFolder.set(null);
+	await persistIndex();
+	let done = false;
+	return {
+		async commit() {
+			if (done) return;
+			done = true;
+			detachedIds = null;
+			const kept = new Set([...get(explorerItems), ...get(hiddenItems)].map((r) => String(r.id)));
+			for (const id of oldIds) if (!kept.has(id)) await idbDelete(BLOB_KEY + id);
+			await idbDelete(DETACHED_KEY);
+		},
+		async rollback() {
+			if (done) return;
+			done = true;
+			const added = [...get(explorerItems), ...get(hiddenItems)].filter((r) => !oldIds.has(String(r.id)));
+			explorerItems.set(saved.items);
+			hiddenItems.set(saved.hidden);
+			explorerFolders.set(saved.folders);
+			activeFolder.set(saved.active);
+			await persistIndex();
+			detachedIds = null;
+			for (const item of added) await idbDelete(BLOB_KEY + item.id);
+			await idbDelete(DETACHED_KEY);
+		}
+	};
+}
+
 /**
  * R22-R1: patch fields on a library record. The ONE write path for the share flags,
  * so `sharedLibrary.js` never reaches into the store shape itself — and undefined in
@@ -379,7 +802,10 @@ export function patchRecord(id, patch, which = 'item') {
 		/** @type {any} */ (list).map((/** @type {any} */ row) => {
 			if (row.id !== id) return row;
 			const next = { ...row };
-			for (const [k, v] of Object.entries(patch)) {
+			// a sharing decision about an item ends any deletion for everyone it carried, unless the patch sets it
+			const entries = Object.entries(patch);
+			if (which !== 'folder' && 'share' in patch && !('deletedForAll' in patch)) entries.push(['deletedForAll', undefined]);
+			for (const [k, v] of entries) {
 				if (v === undefined) {
 					if (k in next) {
 						delete next[k];
@@ -557,6 +983,32 @@ export function registerDuplicateResolver(fn) {
 }
 
 /**
+ * SESSION PROJECTS P1: where a new file with no folder lands while a session works in a project (the project's
+ * root folder), so guest drops, pastes, AI imports and saved scenes go into the project and never the Library
+ * root. A registration seam for the same reason as the duplicate resolver: sessionProject.js sits above this
+ * leaf. Nothing registered, or no project active = null = the Library root as always.
+ * @type {(() => string | null) | null}
+ */
+let landingFolderFn = null;
+/** @param {(() => string | null) | null} fn */
+export function registerLandingFolder(fn) {
+	landingFolderFn = fn;
+}
+/** @returns {string | null} the working session project's root folder id, or null */
+export function sessionLandingFolder() {
+	return landingFolder();
+}
+/** @returns {string | null} */
+function landingFolder() {
+	try {
+		const id = landingFolderFn?.() ?? null;
+		return id && get(explorerFolders).some((f) => f.id === id) ? id : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
  * Import dropped/picked files into a folder.
  *
  * DEDUPE (loose-scenes fix): this used to write an item unconditionally, so dropping
@@ -574,6 +1026,7 @@ export function registerDuplicateResolver(fn) {
  *   consult the setting and, when it says so, the user
  */
 export async function importFiles(files, folderId = null, opts = {}) {
+	if (folderId == null) folderId = landingFolder();
 	/** @type {any[]} */
 	const created = [];
 	/** @type {any[]} */
@@ -598,8 +1051,8 @@ export async function importFiles(files, folderId = null, opts = {}) {
 			showToast('Unsupported: ' + file.name + ' (images incl. HEIC photos, SVG drawings, audio, text/config, 3D objects, animation clips, Gaussian splats)');
 			continue;
 		}
-		if (file.size > MAX_ITEM_BYTES) {
-			showToast(file.name + ' is over the 25 MB Explorer limit');
+		if (file.size > maxItemBytes(kind)) {
+			showToast(file.name + ' is over the ' + Math.round(maxItemBytes(kind) / 1048576) + ' MB Explorer limit');
 			continue;
 		}
 		let buffer = await file.arrayBuffer();
@@ -698,7 +1151,7 @@ async function writeItem(buffer, name, folderId, meta = {}) {
 
 /** @param {ArrayBuffer} buffer @param {string} name @param {string | null} folderId
  *  @param {{kind?: string, type?: string, imported?: boolean, hash?: string, thumbnail?: string | null,
- *    id?: string, share?: string, owner?: any, sharedBy?: any}} meta
+ *    id?: string, share?: string, owner?: any, sharedBy?: any, heldBytes?: string, asBytes?: boolean}} meta
  *  `thumbnail` (24-C1): a copy carries its source's, so a duplicate costs no decode.
  *  `id` (24-C2): the record is minted under a GIVEN uuid — a shared row's id is network
  *  identity, so a peer materialising the row must hold it under the same one (the
@@ -751,11 +1204,16 @@ async function writeItemNow(buffer, name, folderId, meta) {
 		// where the bytes came from, when that was another participant (shareDownload.js); LOCAL, and
 		// unlike `share`/`owner` nothing later clears it
 		...(meta.sharedBy ? { sharedBy: meta.sharedBy } : {}),
+		// LOCAL: these bytes were copied from a file of ours nobody shared (sharedLibrary.materialiseRow)
+		...(meta.heldBytes ? { heldBytes: meta.heldBytes } : {}),
 		// 39 P4: a model's size (LOCAL — never published in the shared index, which carries
 		// hash/name/kind/folderId only)
 		...(facts.dims ? { dims: facts.dims } : {})
 	};
-	await idbPut(BLOB_KEY + item.id, blob);
+	// kept as an ArrayBuffer (storedBytes), which Safari Private Browsing stores and a Blob it refuses. Every library
+	// write lands here (a drop, an import, a peer pull, a copy, a moment); the caller already holds the buffer, so this
+	// costs no extra read (`asBytes` is still accepted and means the same)
+	await idbPut(BLOB_KEY + item.id, storedBytes(buffer, blob.type, name));
 	explorerItems.update((list) => [...list, item]);
 	return item;
 }
@@ -768,7 +1226,7 @@ async function writeItemNow(buffer, name, folderId, meta) {
  * through `importFiles` / the duplicate resolver instead.
  * @param {ArrayBuffer} buffer @param {string} name
  * @param {string | null} folderId
- * @param {{imported?: boolean, allowDuplicate?: boolean, id?: string, share?: string, owner?: any, sharedBy?: any, thumbnail?: string | null, kind?: string, type?: string}} [opts]
+ * @param {{imported?: boolean, allowDuplicate?: boolean, id?: string, share?: string, owner?: any, sharedBy?: any, thumbnail?: string | null, kind?: string, type?: string, asBytes?: boolean}} [opts]
  *   loose-scenes fix: stamp provenance — see `writeItem`. Absent means "this app minted
  *   it", so nothing already stored changes. `allowDuplicate` (24-C1): skip the hash dedupe
  *   and mint a SECOND record for bytes we already hold — a copy is a record, its bytes are
@@ -814,36 +1272,48 @@ async function mintOnce(id, fn) {
 
 /** the body of addItemFromBytes, once any id lock is held
  * @param {ArrayBuffer} buffer @param {string} name @param {string | null} folderId
- * @param {{imported?: boolean, allowDuplicate?: boolean, id?: string, share?: string, owner?: any, sharedBy?: any, thumbnail?: string | null, kind?: string, type?: string}} opts
+ * @param {{imported?: boolean, allowDuplicate?: boolean, id?: string, share?: string, owner?: any, sharedBy?: any, thumbnail?: string | null, kind?: string, type?: string, asBytes?: boolean}} opts
  * @param {string} wantId */
 async function addItemFromBytesNow(buffer, name, folderId, opts, wantId) {
+	// an Open project holds this id's bytes until it commits or rolls back: the write waits for a later sweep
+	if (wantId && detachedIds?.has(wantId)) return null;
 	if (wantId) {
 		const held = itemById(wantId);
 		if (held) return held;
 	}
 	const hash = await sha256(buffer);
+	// session projects P1: a file with no folder lands in the working project. A same-hash record OUTSIDE it is
+	// not reused (that would hand back a Library record, its name and place, for bytes a guest sent): a project
+	// copy is minted instead, under the name it came with
+	const landing = !wantId ? landingFolder() : null;
+	if (landing && folderId == null) folderId = landing;
+	const sub = landing ? new Set(folderSubtree(landing)) : null;
+	// a write INTO the project (no folder, or a folder inside it) dedupes only against the project's own records
+	const inLanding = sub && sub.has(folderId ?? '') ? sub : null;
 	if (!opts.allowDuplicate && !wantId) {
-		const existing = get(explorerItems).find((item) => item.hash === hash);
+		const existing = get(explorerItems).find((item) => item.hash === hash && (!inLanding || inLanding.has(item.folderId ?? '')));
 		if (existing) return existing;
 		// 21-G7: we may already hold these exact bytes on the hidden shelf — a restored
 		// version being saved again, or a peer pushing back a hash we folded away. Bring
 		// the record back rather than minting a second item for one blob; the caller's
 		// publish then decides whether it stays visible (it is the pointer) or is folded
 		// straight back by the hide sweep.
-		const shelved = get(hiddenItems).find((item) => item.hash === hash);
+		const shelved = get(hiddenItems).find((item) => item.hash === hash && (!inLanding || inLanding.has(item.folderId ?? '')));
 		if (shelved) {
 			setItemHidden(shelved.id, false);
 			return shelved;
 		}
 	}
+	const copyIn = !!inLanding && !opts.allowDuplicate && !wantId && get(explorerItems).some((item) => item.hash === hash);
 	const from = opts.sharedBy ? { sharedBy: opts.sharedBy } : {};
 	const thumb = {
 		...(opts.thumbnail !== undefined ? { thumbnail: opts.thumbnail } : {}),
 		...(opts.kind ? { kind: opts.kind } : {}),
-		...(opts.type ? { type: opts.type } : {})
+		...(opts.type ? { type: opts.type } : {}),
+		...(opts.asBytes ? { asBytes: true } : {})
 	};
 	const item =
-		opts.allowDuplicate || wantId
+		opts.allowDuplicate || wantId || copyIn
 			? await writeItemNow(buffer, name, folderId, {
 					hash,
 					imported: !!opts.imported,
@@ -898,7 +1368,7 @@ function namesIn(folderId) {
  * A second record for an item's bytes — a local blob read, no hashing (the hash is
  * known), the thumbnail carried over, `share` NOT copied. Into the same folder it takes
  * the copy name; into another folder it keeps its name unless that collides.
- * @param {string} id @param {{folderId?: string | null, name?: string, id?: string, share?: string, owner?: any}} [opts]
+ * @param {string} id @param {{folderId?: string | null, name?: string, id?: string, share?: string, owner?: any, heldBytes?: string}} [opts]
  *   `folderId` undefined = the source's folder. `id`/`share`/`owner` (24-C2): the copy is
  *   being made FOR a shared row a peer published — it takes the row's id (network identity)
  *   and its adoption marks, and a record already held under that id is returned as-is.
@@ -913,7 +1383,7 @@ export async function duplicateItem(id, opts = {}) {
 }
 
 /** the body of duplicateItem, once any id lock is held
- * @param {string} id @param {{folderId?: string | null, name?: string, id?: string, share?: string, owner?: any}} opts
+ * @param {string} id @param {{folderId?: string | null, name?: string, id?: string, share?: string, owner?: any, heldBytes?: string}} opts
  * @param {string} wantId */
 async function duplicateItemNow(id, opts, wantId) {
 	if (wantId) {
@@ -938,6 +1408,7 @@ async function duplicateItemNow(id, opts, wantId) {
 		...(wantId ? { id: wantId } : {}),
 		...(opts.share ? { share: opts.share } : {}),
 		...(opts.owner ? { owner: opts.owner } : {}),
+		...(opts.heldBytes ? { heldBytes: opts.heldBytes } : {}),
 		// a copy of somebody else's file is still their bytes; with no stamp (bytes that landed before
 		// stamps existed) it keeps an unnamed one: a row's claimed owner is never copied in as the sender
 		...(/** @type {any} */ (source).sharedBy || source.share === 'peer'
@@ -1003,8 +1474,16 @@ export function setItemHidden(id, hidden = true) {
 	const to = hidden ? hiddenItems : explorerItems;
 	const record = get(from).find((item) => item.id === id);
 	if (!record) return false;
+	// back on the visible shelf by any path (an import of the same bytes, a scene pointer, a restore): a deletion for
+	// everyone it carried is over, so a later row cannot put it back as that deletion's restore
+	/** @type {any} */
+	let moved = record;
+	if (!hidden && /** @type {any} */ (record).deletedForAll) {
+		moved = { ...record };
+		delete moved.deletedForAll;
+	}
 	from.update((list) => list.filter((item) => item.id !== id));
-	to.update((list) => (list.some((item) => item.id === id) ? list : [...list, record]));
+	to.update((list) => (list.some((item) => item.id === id) ? list : [...list, moved]));
 	persistIndex();
 	return true;
 }
@@ -1069,6 +1548,14 @@ export function revealItem(id) {
 	revealItemId.set(String(id ?? '') || null);
 }
 
+/** keyboard-nav: open an item the way its card does (the palette's Ctrl+Enter); the Explorer consumes and clears it.
+ * @type {import('svelte/store').Writable<string | null>} */
+export const openItemRequest = writable(null);
+/** @param {string} id */
+export function requestOpenItem(id) {
+	openItemRequest.set(String(id ?? '') || null);
+}
+
 /**
  * 107 — EXPAND THE TREE DOWN TO A FOLDER (the assistant's show {reveal}, beside revealItem): a request the
  * Explorer consumes and clears, because the tree's expansion is the component's own (`explorerExpanded`) and the
@@ -1087,7 +1574,7 @@ export function expandExplorerTo(folderId) {
 export async function updateItemBytes(id, text) {
 	const buffer = new TextEncoder().encode(text).buffer;
 	const hash = await sha256(buffer);
-	await idbPut(BLOB_KEY + id, new Blob([buffer], { type: 'text/plain' }));
+	await idbPut(BLOB_KEY + id, storedBytes(buffer, 'text/plain', itemById(id)?.name));
 	// 81 X2: typed text is not the sanitiser's output, so a record that was an SVG is one no longer
 	const kindNow = itemById(id)?.kind === 'svg' ? { kind: await svgKindOf(buffer) } : {};
 	explorerItems.update((list) =>
@@ -1098,7 +1585,7 @@ export async function updateItemBytes(id, text) {
 
 /** The stored file bytes @param {string} id @returns {Promise<Blob | null>} */
 export function itemBlob(id) {
-	return idbGet(BLOB_KEY + id).then((blob) => blob ?? null);
+	return idbGet(BLOB_KEY + id).then(blobFromStored);
 }
 
 /**
@@ -1157,8 +1644,8 @@ export async function rekeyItem(oldId, newId) {
 	const swap = (/** @type {any[]} */ list) => list.map((item) => (item.id === from ? { ...item, id: to } : item));
 	explorerItems.update(swap);
 	hiddenItems.update(swap);
-	if (blob) await idbDelete(BLOB_KEY + from);
-	await persistIndex();
+	// the old bytes go only once the index that names the new id is on disk
+	if ((await persistIndex()) && blob) await idbDelete(BLOB_KEY + from);
 	return true;
 }
 
@@ -1183,7 +1670,7 @@ export async function replaceItemBytes(id, buffer, opts = {}) {
 		thumbnailFor(blob, record.name, kind),
 		new Promise((resolve) => setTimeout(() => resolve(svg ? null : (record.thumbnail ?? null)), 4000))
 	]);
-	await idbPut(BLOB_KEY + record.id, blob);
+	await idbPut(BLOB_KEY + record.id, storedBytes(buffer, blob.type, record.name));
 	const patch = (/** @type {any[]} */ list) =>
 		list.map((item) => (item.id === record.id ? { ...item, hash, size: buffer.byteLength, thumbnail, kind } : item));
 	explorerItems.update(patch);

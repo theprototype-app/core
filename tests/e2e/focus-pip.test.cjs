@@ -32,7 +32,7 @@
 // Run: APP_URL=https://localhost:5435/ npm run e2e -- focus-pip
 const h = require('./helpers.cjs');
 const THEME = process.env.THEME || 'dark';
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 const store = (page, path) =>
 	S(page, (path) => {
 		const [mod, name] = path.split('.');

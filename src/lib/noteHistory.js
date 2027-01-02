@@ -15,12 +15,13 @@
 // the difference: a reply the target lacks becomes a tombstone now, a reply the target has
 // that is currently gone comes back now — newer than anything a peer holds, so it wins.
 import { get } from 'svelte/store';
-import { registerHistoryKind, recordEntry } from './history';
+import { recordEntry } from './history';
+import { registerHistoryKind } from './historyKinds';
 import { annotations, setAnnotation, deleteAnnotation } from './annotationsHandler';
 import { restampReplies, changedReplyIds } from './noteReplies';
 
 /** the fields a person edits — a change elsewhere (an author re-stamp) is not an undo step */
-const EDITED = ['text', 'name', 'color', 'label', 'shape', 'camera', 'follow', 'offset', 'objectUuid', 'replies'];
+const EDITED = ['text', 'name', 'color', 'label', 'shape', 'camera', 'follow', 'offset', 'objectUuid', 'replies', 'resolved', 'marks'];
 
 /** @param {any} a @param {any} b */
 function sameNote(a, b) {
@@ -39,7 +40,15 @@ export function recordNoteChange(before, after) {
 	if (sameNote(before, after)) return;
 	const id = (after ?? before)?.id;
 	if (!id) return;
-	const label = !before ? 'Add note' : !after ? 'Delete note' : (after.replies?.length ?? 0) !== (before.replies?.length ?? 0) || JSON.stringify(after.replies) !== JSON.stringify(before.replies) ? 'Reply' : 'Edit note';
+	const label = !before
+		? 'Add note'
+		: !after
+			? 'Delete note'
+			: (after.replies?.length ?? 0) !== (before.replies?.length ?? 0) || JSON.stringify(after.replies) !== JSON.stringify(before.replies)
+				? 'Reply'
+				: !!after.resolved !== !!before.resolved // review-mode (a)
+					? after.resolved ? 'Resolve note' : 'Reopen note'
+					: 'Edit note';
 	recordEntry({ kind: 'annotation', id, label, before: copy(before), after: copy(after) });
 }
 

@@ -5,7 +5,7 @@
 //   M12 Edit positions: right-click / long press a cluster → Move, Reset position, Flip, Rotate 90° (the bar),
 //       Hide cluster / Show all; the unpinned Connect pill's edit outline sits ON the pill (no gap to its "−")
 //   M13 the top-left cluster (the row beside the logo) slides with a pinned left sidebar like the logo, and in
-//       Edit positions beside any open left sidebar; no room on the top row → the Connect pill goes compact
+//       Edit positions beside any open left sidebar; no room on the top row → the Connect pill goes compact (1.92.1: dot + Join + chevron)
 //   M14 Connect's drawer has "Pin to top row" / "Float" — per shell (pinned on the unfolded phone, floating on
 //       desktop), remembered, carried by layouts
 // Desktop 1440×900 with a REAL mouse; the OPPO Find N6 UNFOLDED (770×850, DPR 2.9) with REAL touch (CDP) and
@@ -230,8 +230,8 @@ module.exports = (/** @type {string[]} */ parts) => {
 				await P.waitForTimeout(500);
 				d = await dock(P);
 				const pill = await rect(P, '.connect-pill');
-				h.check(d.squeezed === true && d.docked === false && pill.width <= 120, T + `M13/M14: no room on the top row → compact (dot + chevron), not its own row (${Math.round(pill.width)} px, needs ${Math.round(d.naturalWidth)} in ${Math.round(d.available)})`);
-				h.check((await hits(P)).length === 0 && !(await P.locator('.connect-pill #connect-join, .connect-pill input.cx-input').first().count()), T + `M13: compact, it overlaps nothing (${(await hits(P)).join(',') || 'clear'})`);
+				h.check(d.squeezed === true && d.docked === false && pill.width <= 200 && pill.width < d.naturalWidth / 2, T + `M13/M14: no room on the top row → compact (dot + Join + chevron; 1.92.1 keeps Join), not its own row (${Math.round(pill.width)} px, needs ${Math.round(d.naturalWidth)} in ${Math.round(d.available)})`);
+				h.check((await hits(P)).length === 0 && (await P.locator('.connect-pill #connect-join').isVisible()) && !(await P.locator('.connect-pill input.cx-input').count()), T + `M13: compact, Join still there (1.92.1), field closed, it overlaps nothing (${(await hits(P)).join(',') || 'clear'})`);
 				await shot(P, `m14-compact-${theme}`);
 				// the dot shows the full bar over the row; a press elsewhere puts it back
 				await P.locator('#connect-squeeze-dot').click();
@@ -240,7 +240,7 @@ module.exports = (/** @type {string[]} */ parts) => {
 				await shot(P, `m14-peek-${theme}`);
 				await P.mouse.click(450, 500);
 				await P.waitForTimeout(400);
-				h.check((await dock(P)).squeezed && !(await P.locator('.connect-pill #connect-join, .connect-pill input.cx-input').first().count()), T + 'M14: a press elsewhere folds it back to compact');
+				h.check((await dock(P)).squeezed && !(await P.locator('.connect-pill input.cx-input').count()) && (await P.locator('.connect-pill #connect-join').isVisible()), T + 'M14: a press elsewhere folds it back to compact (Join stays, 1.92.1)');
 				// the chevron still opens the drawer, readable width
 				await P.locator('#connect-info-button').click();
 				await P.waitForTimeout(400);

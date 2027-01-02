@@ -1,8 +1,10 @@
+import { loadVRControls } from './vr/vrControlsLazy.js'; // play-diet-195 (svelte/store + the vrBootKeep.js list)
 import { derived, get, writable } from 'svelte/store';
 import { isLocked, isVRMode, vrOverride, vrPassthrough, globalScene } from '../stores/sceneStore';
 // appStore is a LEAF (svelte/store and nothing else — sceneStore already pulls in more
 // than it does), so this does not widen the cycle surface the note below is about.
-import { showToast } from '../stores/appStore';
+import { showToast, loading } from '../stores/appStore';
+import { sessionHost, snapshotAskedOf } from './connectionState'; // a leaf (stores + storage)
 // 30 P0: the back-button marker goes through SvelteKit's shallow-routing entry, not a raw
 // `history.pushState` — the router patches the raw call in dev with a "will conflict with
 // SvelteKit's router" warning, and it is right: its own popstate handler reads the index
@@ -11,15 +13,16 @@ import { showToast } from '../stores/appStore';
 // sk3: through shallowHistory.js — SvelteKit 3's `goto(..., { shallow: true })`, which is async.
 import { afterShallowPush, currentShallowState, pushShallow } from './shallowHistory.js';
 // 36-export: an exported game is an embed for its whole life too (a leaf, read once at eval)
-import { exportMode } from './export/exportBoot.js';
-import { onPlayOrigin, appUrl } from './playOrigin.js';
-// 94 SP1: the slim play entry (`/play`) is player-only for its whole life too (a leaf)
-import { playEntry } from './play/playEntry.js';
+import { exportConfig } from './export/exportBoot.js';
+import { vrLeadsStartCard } from './hdri/hdriCore.js';
+import { appUrl } from './playOrigin.js';
+import { embedBoot, embedMode } from './playerPage.js';
 import { safeStorage } from './safeStorage';
 // 50 R1: a LEAF (svelte/store only) — the AR table's session is not a Play press
 import { arTableActive } from './arTableState.js';
 // phone-polish: the editor's Back stack steps aside while play owns Back (W4 below)
 import { suspendBack } from './backStack.js';
+import { beforeHeadset } from './cinematic/beforeHeadset.js';
 
 // THE PLAY STATE MACHINE, lifted out of Controls.svelte so the play FAB, the FAB's
 // right-click mode menu and (next) a keyboard shortcut all press the same button.
@@ -74,6 +77,13 @@ export const willEnterXR = derived(
 	([$passthrough, $vr, $ar, $override]) => (($passthrough ? $ar : $vr) && !$override)
 );
 
+// play-diet-195: the VR controls are a lazy chunk (vrControlsLazy). They load the moment this device can enter a
+// headset session -- the Enter VR / AR choice is shown -- so the press, which must stay synchronous for the
+// browser to grant the session, normally finds them loaded (a late or failed load: Scene's onsessionstart).
+willEnterXR.subscribe((xr) => {
+	if (xr) loadVRControls().catch(() => {});
+});
+
 /** ...and that session is the passthrough (immersive-ar) one */
 export const willEnterAR = derived(
 	[willEnterXR, vrPassthrough],
@@ -96,29 +106,10 @@ export const willEnterAR = derived(
  * module evaluates before the plugin loads (it is imported from shortcuts). Absent, or any
  * value but `1`, is exactly the old app — the flag is ADDITIVE.
  */
-function readEmbedBoot() {
-	try {
-		if (typeof location === 'undefined') return { on: false, scene: '', src: '', build: '' };
-		const q = new URLSearchParams(location.search);
-		// 36-community (C4): the frame says where the visit came from (`src` = play | embed) and which
-		// published version it shows (`b` = v<n>) — the badge inside counts both
-		const src = q.get('src') || '';
-		const build = q.get('b') || '';
-		return {
-			on: q.get('embed') === '1',
-			scene: q.get('s') || '',
-			src: /^[a-z]{1,16}$/.test(src) ? src : '',
-			build: /^[A-Za-z0-9_-]{1,64}$/.test(build) ? build : ''
-		};
-	} catch {
-		return { on: false, scene: '', src: '', build: '' };
-	}
-}
-const embedBoot = readEmbedBoot();
 /** true for the whole life of a page opened with `?embed=1` — or of an EXPORTED game (36-export),
  *  which hides the same editor chrome and draws the same player chrome — or of any page on the
  *  separate play origin (69 T4: it is player-only, `$lib/playOrigin`) */
-export const embedMode = writable(embedBoot.on || exportMode || onPlayOrigin || playEntry);
+export { embedMode };
 /** the `?s=<id>` the embed opened with ('' when none) — the corner link's target */
 export const embedSceneId = embedBoot.scene;
 /** 36-community (C4): the visit source and published build the frame was opened with ('' when none) */
@@ -157,23 +148,15 @@ export function embedOpenUrl() {
 let playQueued = false;
 
 /**
- * THE CANONICAL EXIT. Leaving play is two different acts depending on who holds the
- * pointer: with a lock held the exit IS releasing it (the `pointerlockchange` handler
- * in PointerLockControls turns that into `isLocked = false`), and with no lock — the
- * E3 menu substate, and every touch device, where there is no pointer to lock — the
- * store write is the whole of it.
- *
- * That pair is what the Escape branch in PointerLockControls has always done; this is
- * the same decision reachable by anything that is not a keystroke (the touch ✕, the
- * Android back button, and a HUD quit button when one is authored). PLC keeps its own
- * copy on purpose: it is a `lang="ts"` file whose `isLocked` writes are part of the
- * 385 baseline, so rewriting them belongs to the annotation change that fixes the
- * store's type, not to this one.
+ * THE CANONICAL EXIT, for anything that is not a keystroke: the touch X, the Back button, a HUD quit button, the AI.
+ * It ends Play itself and then lets go of the pointer. It used to leave the ending to the lock's own event wherever a
+ * lock was held, but that event ends Play only for the lock Play took (PointerLockControls): with the mouse look of a
+ * possessed object, which locks the page (possess.js), Play went on, and in a game it opened the menu instead.
  */
 export function exitPlay() {
 	if (get(isLocked) !== true) return;
+	isLocked.set(false);
 	if (typeof document !== 'undefined' && document.pointerLockElement) document.exitPointerLock();
-	else isLocked.set(false);
 }
 
 /* ------------------------------------------------------ the back button (W4) --- */
@@ -297,6 +280,11 @@ export function simOnPlay() {
 	maybeSimOnPlay();
 }
 
+/** a scene was travelled into: whoever is still playing gets its world, as pressing Play there gives it */
+export function simOnArrival() {
+	if (get(isLocked) === true || (get(isVRMode) && !arTableActive())) maybeSimOnPlay();
+}
+
 /* ------------------------------------------------------------- sim on play ---- */
 
 /** 78 F11: the "walls will not stop you" notice, once per page */
@@ -320,9 +308,10 @@ function maybeSimOnPlay() {
 			// 78-int: the walker holds still at Play entry until this says whether a world is coming (cc.expectWorld)
 			const start = () => {
 				cc.expectWorld?.('coming');
-				// a start that was refused or failed builds no world: stop holding at once, not after the cap
+				// a start that was refused or failed builds no world: stop holding at once, not after the cap. One that gave
+				// way to another player's start has the query world, as a run found at Play entry
 				return Promise.resolve(ph.toggleSimulation({ play: true })).finally(() => {
-					if (!ph.physicsRuntime()) cc.expectWorld?.('none');
+					if (!ph.physicsRuntime() && !ph.playerWorldRuntime?.()) cc.expectWorld?.('none');
 				});
 			};
 			const none = () => cc.expectWorld?.('none');
@@ -383,7 +372,8 @@ export function xrSessionFailed() {
  * means, and desktop play otherwise.
  *
  * It must stay SYNCHRONOUS on the XR path: `requestSession` is only granted inside
- * the user gesture that asked for it, so nothing here may await.
+ * the user gesture that asked for it, so nothing here may await. The one exception is the
+ * Cinematic view (beforeHeadset): the session cannot start before the view is off.
  */
 // play-start-choice: the EDITOR's start rule (playHere.editorStart: this device's "Play starts from", the "Start at"
 // pick, no start point = where I am) is asked by an ordinary press; registered, so this module does not import playHere
@@ -392,6 +382,20 @@ let editorStart = null;
 /** @param {((opts: {flat?: boolean}) => boolean) | null} fn */
 export function registerEditorStart(fn) {
 	editorStart = fn;
+}
+
+/** the click that asks for the session @param {HTMLElement} aimed */
+function askForSession(aimed) {
+	isVRMode.set(true);
+	// W3: arm the safety net BEFORE the click, so a button that returns without
+	// asking for anything is covered too (see the xr recovery note above).
+	clearXRWatchdog();
+	xrWatchdog = setTimeout(() => {
+		xrWatchdog = null;
+		// a real session cancelled this timer; reaching here means none started
+		if (get(isVRMode) === true) isVRMode.set(false);
+	}, XR_START_TIMEOUT);
+	aimed.click();
 }
 
 export function requestPlay(/** @type {{flat?: boolean, asIs?: boolean}} */ opts = {}) {
@@ -411,16 +415,7 @@ export function requestPlay(/** @type {{flat?: boolean, asIs?: boolean}} */ opts
 		// enter — and to a not-supported text when its own probe says no. The probes
 		// above decide; this refuses a click that would do the wrong thing.
 		if (aimed && (aimed.textContent ?? '').trim().startsWith('Enter')) {
-			isVRMode.set(true);
-			// W3: arm the safety net BEFORE the click, so a button that returns without
-			// asking for anything is covered too (see the xr recovery note above).
-			clearXRWatchdog();
-			xrWatchdog = setTimeout(() => {
-				xrWatchdog = null;
-				// a real session cancelled this timer; reaching here means none started
-				if (get(isVRMode) === true) isVRMode.set(false);
-			}, XR_START_TIMEOUT);
-			aimed.click();
+			beforeHeadset(() => askForSession(aimed), 'Press Play again to enter the headset.');
 			return;
 		}
 	}
@@ -434,6 +429,12 @@ export function requestPlay(/** @type {{flat?: boolean, asIs?: boolean}} */ opts
 		playQueued = true;
 		return;
 	}
+	if (get(isLocked) === null && sceneStillComing()) return playWhenHere(opts);
+	startPlay(opts);
+}
+
+/** the press itself, once nothing stands in its way @param {{flat?: boolean, asIs?: boolean}} opts */
+function startPlay(opts) {
 	// play-start-choice: an ordinary press in the editor may start a round from the view or a picked start instead (it
 	// comes back through here with `asIs`); published, play links, guests, VR and fly scenes say no inside
 	if (!opts.asIs && get(isLocked) === null && editorStart?.({ flat: opts.flat })) return;
@@ -446,6 +447,48 @@ export function requestPlay(/** @type {{flat?: boolean, asIs?: boolean}} */ opts
 	if (get(isLocked) === null) isLocked.set(true);
 }
 
+/** how long a press waits for a host that has not begun to answer (one that withholds its scene never does) */
+const HOST_ANSWER_WAIT = 8000;
+/** a double click is one press; a later one means "start now" */
+const SECOND_PRESS_MS = 1000;
+/** the press that waits for the scene @type {{timer: ReturnType<typeof setInterval>, at: number} | null} */
+let sceneWait = null;
+
+/** the host was asked for its objects and has not begun to send them */
+const hostNotAnswered = () => snapshotAskedOf(get(sessionHost) ?? '');
+/** We joined somebody and their objects are asked for or on their way in. */
+const sceneStillComing = () => get(loading).length > 0 || hostNotAnswered();
+
+/**
+ * A guest's Play in the first moments of a join started the round on half a scene: On Play start fired and Spawn dealt
+ * before their objects were here, so the round never ran. The press is kept and played once the scene is in. (Not the
+ * XR press: a headset session is granted only inside its gesture.) A batch that stops coming closes itself.
+ * The way out of a scene that never finishes: a second press starts with what is here. Leaving the session (or losing
+ * its host) drops the press.
+ * @param {{flat?: boolean, asIs?: boolean}} opts
+ */
+function playWhenHere(opts) {
+	const endWait = () => {
+		clearInterval(sceneWait?.timer);
+		sceneWait = null;
+	};
+	if (sceneWait) {
+		if (Date.now() - sceneWait.at < SECOND_PRESS_MS) return;
+		endWait();
+		return startPlay(opts);
+	}
+	const at = Date.now();
+	const host = get(sessionHost);
+	showToast('The scene is still arriving. Play starts when it is here. Press Play again to start now.');
+	const timer = setInterval(() => {
+		if (get(isLocked) !== null || (host && !get(sessionHost))) return endWait();
+		if (get(loading).length > 0 || (hostNotAnswered() && Date.now() - at < HOST_ANSWER_WAIT)) return;
+		endWait();
+		startPlay(opts);
+	}, 100);
+	sceneWait = { timer, at };
+}
+
 /**
  * fix-play-link — WHAT A SCENE THAT JUST LANDED DOES BY ITSELF (no gesture): a play link's
  * `play=1`, the Welcome card's "Play a game", an exported game. It plays FLAT on a screen — and on
@@ -456,15 +499,34 @@ export function requestPlay(/** @type {{flat?: boolean, asIs?: boolean}} */ opts
  * @returns {Promise<boolean>} true when it started play
  */
 export async function autoPlay() {
+	// the play page's loading screen: no Play before the ground and all near the start stand
+	await autoPlayWait();
 	await Promise.race([vrProbe, new Promise((r) => setTimeout(r, AUTOPLAY_PROBE_WAIT))]);
-	if (get(vrSupported)) return false;
+	if (get(vrSupported) && vrCardWanted()) return false;
 	// 92 (GC1): a game with a title screen opens on it — the start card draws the title, whose Play /
 	// Continue is the gesture (the gate is registered by gameShellWire: playMode stays a leaf)
 	if (autoPlayGate()) return false;
 	requestPlay({ flat: true });
 	return true;
 }
+/** The start card waits for an Enter VR press only where that press is likely: never in an export with its VR
+ * button off, and not on a phone when the game opens on a screen of its own (two menus in a row). */
+function vrCardWanted() {
+	if (exportConfig && !exportConfig.vrButton) return false;
+	return typeof navigator === 'undefined' || vrLeadsStartCard(navigator.userAgent) || !ownStartScreen();
+}
+let ownStartScreen = () => false;
+/** @param {() => boolean} fn does the game's own HUD have a screen for the menu state? (gameShellWire) */
+export function registerOwnStartScreen(fn) {
+	ownStartScreen = typeof fn === 'function' ? fn : () => false;
+}
 const AUTOPLAY_PROBE_WAIT = 2000;
+/** @type {() => Promise<void> | void} */
+let autoPlayWait = () => {};
+/** @param {() => Promise<void>} fn what an automatic Play waits for first (play/playBoot.js: the loading screen) */
+export function registerAutoPlayWait(fn) {
+	autoPlayWait = fn;
+}
 /** 92 (GC1): true = autoPlay stands down (the game opens on its title screen) */
 let autoPlayGate = () => false;
 /** @param {() => boolean} fn */
@@ -514,7 +576,7 @@ export function playAsItems() {
 			label: 'Enter VR',
 			checked: xr && !ar,
 			disabled: !vrOk,
-			tooltip: vrOk ? 'Immersive VR — the scene replaces your view' : 'No immersive-vr support detected',
+			tooltip: vrOk ? 'Immersive VR: the scene replaces your view' : 'No immersive-vr support detected',
 			action: () => {
 				choosePlayAs('vr');
 				requestPlay();
@@ -524,7 +586,7 @@ export function playAsItems() {
 			label: 'Enter AR passthrough',
 			checked: ar,
 			disabled: !arOk,
-			tooltip: arOk ? 'Mixed reality — the scene composites over your room' : 'No immersive-ar (passthrough) support detected',
+			tooltip: arOk ? 'Mixed reality: the scene composites over your room' : 'No immersive-ar (passthrough) support detected',
 			action: () => {
 				choosePlayAs('ar');
 				requestPlay();

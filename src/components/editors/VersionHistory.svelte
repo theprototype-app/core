@@ -15,7 +15,8 @@
 	import Icon from '../ui/Icon.svelte';
 	import { explorerItems, hiddenItems, deleteItem, itemBlob } from '$lib/explorer';
 	import { projectManifest, sceneOfHash, pinSceneVersion } from '$lib/projectManifest';
-	import { restoreSceneVersion, saveSceneVersion, currentLevel, levelSceneName } from '$lib/levels';
+	import { saveSceneVersion, currentLevel, levelSceneName } from '$lib/levels';
+	import { restoreVersionGuarded } from '$lib/sceneOpenGuard';
 	// 21-I5 REVISED: ONE sanitiser and ONE version-date stamp, shared with the Explorer's
 	// "Download all versions" archive so a single row and a bulk export name files alike.
 	import { fileNameBase, versionStamp } from '$lib/saveName';
@@ -86,6 +87,11 @@
 
 	let label = $state('');
 	let busy = $state(false);
+	// 1.99: pin and name existed but nobody found them — a "Pinned" filter lists only the
+	// versions you pinned (the ones the prune never drops)
+	let pinnedOnly = $state(false);
+	const pinnedCount = $derived(rows.filter((r: any) => r.pinned).length);
+	const shownRows = $derived(pinnedOnly ? rows.filter((r: any) => r.pinned) : rows);
 
 	async function saveNamed() {
 		if (!scene || busy) return;
@@ -131,7 +137,7 @@
 		if (!scene || busy) return;
 		busy = true;
 		try {
-			await restoreSceneVersion(scene, hash);
+			await restoreVersionGuarded(scene, hash);
 		} finally {
 			busy = false;
 		}
@@ -153,9 +159,19 @@
 					class="vh-archive"
 					type="button"
 					aria-label="Download all versions (.zip)"
-					title="Every version of this scene as one .zip of .tpscene files — versions whose bytes are no longer here are reported"
+					title="Every version of this scene as one .zip of .tpscene files: versions whose bytes are no longer here are reported"
 					onclick={() => onDownloadAll?.(item)}
 				><Icon name="arrow-down-to-line" size={16} aria-hidden="true" /></button>
+			{/if}
+			{#if rows.length > 1}
+				<button
+					id="version-filter-pinned"
+					class="ui-button-quiet vh-filter"
+					type="button"
+					aria-pressed={pinnedOnly}
+					title="Show only the versions you pinned (a pinned version is never pruned)"
+					onclick={() => (pinnedOnly = !pinnedOnly)}
+				><Icon name="pin" size={16} aria-hidden="true" /> Pinned{pinnedCount ? ' ' + pinnedCount : ''}</button>
 			{/if}
 			<span class="vh-count">{rows.length}</span>
 		</div>
@@ -184,7 +200,10 @@
 		{#if !rows.length}
 			<p id="version-empty" class="vh-hint">No versions recorded yet.</p>
 		{/if}
-		{#each rows as row (row.hash)}
+		{#if pinnedOnly && !shownRows.length}
+			<p id="version-pinned-empty" class="vh-hint">No pinned versions yet. Press Pin on a version to keep it.</p>
+		{/if}
+		{#each shownRows as row (row.hash)}
 			<div class="vh-row" data-hash={row.hash} data-pointer={row.pointer ? '1' : '0'}>
 				{#if row.item?.thumbnail}
 					<img class="vh-thumb" src={row.item.thumbnail} alt="" />
@@ -195,6 +214,7 @@
 					<span class="vh-label">{row.label}</span>
 					<span class="vh-when">{row.when}</span>
 				</span>
+				{#if row.pinned}<span class="vh-badge vh-badge-pinned">Pinned</span>{/if}
 				{#if row.pointer}<span class="vh-badge">Current</span>{/if}
 				{#if row.previous}<span class="vh-badge vh-badge-prev">Previous</span>{/if}
 				{#if !row.item}<span class="vh-badge vh-badge-away">Not held</span>{/if}
@@ -204,30 +224,30 @@
 					aria-label="Download this version (.tpscene)"
 					title={row.item
 						? 'Save this version to your computer as a .tpscene'
-						: 'The bytes of this version are not on this machine — nothing to download'}
+						: 'The bytes of this version are not on this machine: nothing to download'}
 					onclick={() => download(row)}><Icon name="arrow-down-to-line" size={16} aria-hidden="true" /></button
 				>
 				<button
 					class="ui-button-quiet vh-pin shrink-0"
 					aria-pressed={row.pinned}
 					aria-label={row.pinned ? 'Unpin this version' : 'Pin this version so it is never pruned'}
-					title={row.pinned ? 'Pinned — the prune never drops it' : 'Pin so the prune never drops it'}
+					title={row.pinned ? 'Pinned: the prune never drops it' : 'Pin so the prune never drops it'}
 					onclick={() => pinSceneVersion(scene ?? '', row.hash, !row.pinned)}
-					><Icon name="pin" size={16} aria-hidden="true" /></button
+					><Icon name="pin" size={16} aria-hidden="true" /> {row.pinned ? 'Unpin' : 'Pin'}</button
 				>
 				{#if !row.pointer}
 					<button
 						class="ui-button-quiet vh-restore shrink-0"
 						disabled={busy}
 						aria-label="Restore this version"
-						title="Save what is open as a checkpoint, then load this version"
+						title="Load this version. Unsaved changes are checkpointed first; restoring adds no new version"
 						onclick={() => restore(row.hash)}><Icon name="rotate-ccw" size={16} aria-hidden="true" /></button
 					>
 					{#if row.item}
 						<button
 							class="ui-button-quiet vh-delete shrink-0"
 							aria-label="Delete this version's local copy"
-							title="Free the bytes here. The version stays in the project — a peer who still holds it can serve it back"
+							title="Free the bytes here. The version stays in the project. A peer who still holds it can serve it back"
 							onclick={() => deleteItem(row.item.id)}
 							><Icon name="trash-2" size={16} class="ico-danger" aria-hidden="true" /></button
 						>
@@ -334,6 +354,18 @@
 	.vh-hint {
 		font-size: 0.68rem;
 		opacity: 0.65;
+	}
+	.vh-badge-pinned {
+		background: var(--accent-soft);
+	}
+	.vh-filter {
+		font-size: 0.75rem;
+		display: inline-flex;
+		align-items: center;
+		gap: 3px;
+	}
+	.vh-filter[aria-pressed='true'] {
+		outline: 1px solid currentColor;
 	}
 	.vh-badge-prev {
 		background: var(--border-strong);

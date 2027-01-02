@@ -46,6 +46,23 @@ export function rotorAngle(rpm, spinUp, time) {
 }
 
 /**
+ * gaps-logic-nodes: a TURNTABLE is a rotor said the way a product shot is: seconds per full turn (not rpm),
+ * about the up axis unless told otherwise, with an ease-in. Its node data as the rotor data applyRotor reads.
+ * @param {any} data @returns {{axis: string, rpm: number, spinUp: number, torque: number, on: any}}
+ */
+export function turntableAsRotor(data) {
+	const seconds = Number.isFinite(+data?.seconds) && +data.seconds > 0 ? Math.max(0.1, +data.seconds) : 8;
+	const reverse = data?.reverse === true || data?.reverse === 1 || data?.reverse === 'true';
+	return {
+		axis: data?.axis === 'x' || data?.axis === 'z' ? data.axis : 'y',
+		rpm: (reverse ? -60 : 60) / seconds,
+		spinUp: Math.max(0, Number.isFinite(+data?.ease) ? +data.ease : 1),
+		torque: 50,
+		on: data?.on
+	};
+}
+
+/**
  * @param {any} object @param {{pos: number[], rot: number[], scale: number[]}} base @param {any} data node data
  * @param {number} time @param {{suspended: boolean, physics: any, pivot: THREE.Vector3 | null, key: string, now: number}} ctx
  */

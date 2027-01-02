@@ -2,20 +2,22 @@ import { parseCheckedMaterials, isLocalImageUrl, mapPreviewUrl } from './loadGua
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup, pokeScene } from '../stores/sceneStore';
+import { refusePart } from './objectPermissions';
 // D2: shared materials. A leaf (stores + THREE), so importing it here closes no cycle.
 import { fanTargets } from './materialSharing';
 import { peers, showToast } from '../stores/appStore';
 import { heicToJpegFile } from './heic.js';
+import { localTextureMaxSide, capTextureImage, TEXTURE_CAP_SMALL } from './textureCap.js';
 import { checkMaterialParam } from './materialParamRules.js'; // 55: one check for every material parameter
 import {
 	recordEntry,
-	registerHistoryKind,
 	beginHistoryBatch,
 	endHistoryBatch,
 	historyBatchOpen,
 	historyApplying,
 	SNAPSHOT_LIMIT
 } from '$lib/history';
+import { registerHistoryKind } from '$lib/historyKinds';
 import {
 	TEXTURE_PARAMS,
 	copyTextureParams,
@@ -24,7 +26,7 @@ import {
 } from './materialMapTextures.js'; // 72 LK1
 import { objectToJSON, settleSlotGroups } from './slotGroups.js'; // 105: one serializer for slot groups
 // 105-slots: what a slot draws (off, a seated shader) vs what it IS — every read here goes through the own material
-import { ownMaterialsOf, syncSlotDraw, slotIdOf, listOwnOf } from './slotDraw.js';
+import { ownMaterialsOf, syncSlotDraw, slotIdOf, listOwnOf, wholeShaderBase } from './slotDraw.js';
 // 105-slots LINK: a look edit on a linked slot runs on every holder of the link (slotLinks.js)
 import { linkedEdit, linkedOthers, linkHistory } from './slotDraw.js'; // the boot gate of slotLinks.js
 // the fan's history calls (slotLinks.js may not import history: see slotDraw.linkHistory)
@@ -36,7 +38,7 @@ Object.assign(linkHistory, {
 });
 
 // Custom materials and image textures for scene objects, replicated to peers
-// through the existing objectParameters message. Textures travel as dataURLs
+// through the existing objectparams message. Textures travel as dataURLs
 // after client-side downscaling (max 1024px), so messages stay small and late
 // joiners get them for free via the GLTF full-object sync.
 
@@ -97,6 +99,16 @@ export function materialAt(object, slot = 0) {
 }
 
 /**
+ * bake-slot-shader: the material a map write lands on. Under a whole-object shader that is the object's OWN
+ * material (the one a Detach puts back and a save writes), never the compiled material the next recompile
+ * discards; so the undo record reads its old map from the same place.
+ * @param {any} object @param {number} [slot] @returns {any}
+ */
+export function mapMaterialAt(object, slot = 0) {
+	return !slot && wholeShaderBase.has(object?.material) ? wholeShaderBase.get(object.material) : materialAt(object, slot);
+}
+
+/**
  * Send a material message — and, for a SHARED material (D2), the same message again for
  * every other object wearing it.
  *
@@ -138,7 +150,7 @@ registerHistoryKind('material', (entry, state) => {
 		// carries no source — a later image save must not paint over the step it reverted to
 		applyMap(object, state.value, entry.slot ?? 0);
 		broadcast({
-			type: 'objectParameters',
+			type: 'objectparams',
 			parameter: 'map',
 			uuid: entry.uuid,
 			map: state.value,
@@ -219,7 +231,7 @@ export function applyMaterials(object, payload, replicate = false, from = 'devic
 	object.material.needsUpdate ??= true;
 	pokeScene();
 	if (replicate)
-		broadcast({ type: 'objectParameters', parameter: 'materials', uuid: object.uuid, payload });
+		broadcast({ type: 'objectparams', parameter: 'materials', uuid: object.uuid, payload });
 }
 
 /** Does this object wear a real material ARRAY (more than one slot)?
@@ -305,7 +317,7 @@ export function setObjectMaterials(uuid, materials, groups) {
  */
 export function commitMaterialList(uuid, build) {
 	const object = objectOf(uuid);
-	if (!object) return false;
+	if (!object || refusePart(object)) return false;
 	const own = listOwnOf(object);
 	// A COPY: Material.toJSON hands out the live `userData` object by reference, so a build that writes a slot's
 	// userData (off, a removal's survivor) would rewrite the undo snapshot too (measured: undoing "on" stayed on)
@@ -337,7 +349,7 @@ export function commitMaterialList(uuid, build) {
 		before: { value: before },
 		after: { value: after }
 	});
-	broadcast({ type: 'objectParameters', parameter: 'materials', uuid, payload: after });
+	broadcast({ type: 'objectparams', parameter: 'materials', uuid, payload: after });
 	return true;
 }
 
@@ -435,6 +447,26 @@ function autoKeyMaterial(uuid) {
 
 export { copyTextureParams };
 
+/** uv-peer-latency: who hears that a slot's map changed (the paint surface module keeps its decoded canvas in step).
+ * A Set of callbacks, not an import, so this module stays free of the lazy UV editor.
+ * @type {Set<(object: any, slot: number, dataURL: string|null, texture: any) => void>} */
+const mapListeners = new Set();
+/** @param {(object: any, slot: number, dataURL: string|null, texture: any) => void} fn @returns {() => boolean} */
+export function onMapApplied(fn) {
+	mapListeners.add(fn);
+	return () => mapListeners.delete(fn);
+}
+/** @param {any} object @param {number} slot @param {string|null} dataURL @param {any} texture */
+function tellMapListeners(object, slot, dataURL, texture) {
+	for (const fn of mapListeners) {
+		try {
+			fn(object, slot, dataURL, texture);
+		} catch (error) {
+			console.log(error);
+		}
+	}
+}
+
 /**
  * Apply (or remove, with null) a texture dataURL to one material SLOT of an
  * object. The dataURL is kept in material.userData so the UI can show a
@@ -450,7 +482,7 @@ export { copyTextureParams };
  * @param {any} object @param {string | null} dataURL @param {number} [slot] @param {string | null} [source]
  */
 export function applyMap(object, dataURL, slot = 0, source = null) {
-	const material = materialAt(object, slot);
+	const material = mapMaterialAt(object, slot);
 	if (!material || !('map' in material)) return;
 	// only an embedded image: this address is handed to an image loader, an <img> and a canvas, here
 	// and (re-broadcast) on every peer, so anything else would make each of them request it
@@ -463,6 +495,7 @@ export function applyMap(object, dataURL, slot = 0, source = null) {
 		delete material.userData.mapDataUrl;
 		material.needsUpdate = true;
 		pokeScene();
+		tellMapListeners(object, slot, null, null);
 		return;
 	}
 	// set synchronously so the UI thumbnail appears immediately
@@ -478,13 +511,33 @@ export function applyMap(object, dataURL, slot = 0, source = null) {
 		center: previous.center?.clone?.()
 	};
 	new THREE.TextureLoader().load(dataURL, (texture) => {
+		capTextureImage(texture); // a 2048 texture from a desktop peer is redrawn at this device's cap
 		texture.colorSpace = THREE.SRGBColorSpace;
 		if (inherit) copyTextureParams(inherit, texture);
 		adoptTexTransform(material, texture); // 72 LK1: the material's tiling reaches a map set after it
 		material.map?.dispose();
 		material.map = texture;
 		material.needsUpdate = true;
+		fillCopiesMadeWhileLoading(material, dataURL, texture);
 		pokeScene();
+		// only while it is still the slot's map: a newer applyMap may have landed first
+		if (material.userData.mapDataUrl === dataURL) tellMapListeners(object, slot, dataURL, texture);
+	});
+}
+
+/**
+ * A copy made while a map was still loading (a duplicate right after the texture was set: on a peer the duplicate
+ * message can land before the image has decoded) cloned the material with the map's data URL and no map, and drew
+ * white. When the map lands every such copy gets its own texture of it.
+ * @param {any} material the one the load was for @param {string} dataURL @param {any} texture
+ */
+function fillCopiesMadeWhileLoading(material, dataURL, texture) {
+	get(objectsGroup)?.traverse?.((/** @type {any} */ node) => {
+		for (const m of materialsOf(node)) {
+			if (!m || m === material || m.map || m.userData?.mapDataUrl !== dataURL) continue;
+			m.map = texture.clone();
+			m.needsUpdate = true;
+		}
 	});
 }
 
@@ -510,8 +563,10 @@ export async function downscaleImage(file, maxSize, quality = 0.8) {
  * an image a phone can decode at all.
  */
 export const MAX_TEXTURE_SOURCE_BYTES = 64 * 1024 * 1024;
-/** the longest side a texture is stored at (the dataURL rides the wire and every save) */
-export const TEXTURE_MAX_SIDE = 1024;
+/** the longest side a texture is stored at on a phone, tablet or Quest (the dataURL rides the wire and every save);
+ *  desktop stores up to 2048 (textureCap.js, localTextureMaxSide) */
+export const TEXTURE_MAX_SIDE = TEXTURE_CAP_SMALL;
+export { localTextureMaxSide };
 
 /**
  * A picked image as the inline URL a texture stores: size check, HEIC decode, downscale. Null = refused,
@@ -524,7 +579,7 @@ export async function decodeTextureFile(file, quality = 0.8, lossless = false) {
 		showToast(
 			'That image is too big to read (' +
 				Math.round(file.size / 1048576) +
-				' MB) — save it smaller first'
+				' MB). Save it smaller first'
 		);
 		return null;
 	}
@@ -534,7 +589,7 @@ export async function decodeTextureFile(file, quality = 0.8, lossless = false) {
 	if (!decoded) return null;
 	try {
 		// 64-2d: the lossless encoder is a lazy leaf (only a sprite texture needs it)
-		return lossless ? await (await import('./sprite2d/losslessImage.js')).encodeLossless(decoded) : await downscaleImage(decoded, TEXTURE_MAX_SIDE, quality);
+		return lossless ? await (await import('./sprite2d/losslessImage.js')).encodeLossless(decoded) : await downscaleImage(decoded, localTextureMaxSide(), quality);
 	} catch (error) {
 		console.log(error);
 		showToast('Could not read the image file');
@@ -545,7 +600,7 @@ export async function decodeTextureFile(file, quality = 0.8, lossless = false) {
 /**
  * Set one image file as the texture of MANY objects (17-D1) and replicate.
  * The file is decoded and downscaled ONCE and the resulting dataURL applied per
- * uuid — same per-object history entry and `objectParameters` message as the
+ * uuid — same per-object history entry and `objectparams` message as the
  * single-object path, so nothing new goes on the wire. Decoding once is also the
  * robust order: re-reading the same File per object is both wasteful and
  * unreliable (the third `createImageBitmap` of one picked file can reject).
@@ -561,7 +616,13 @@ export async function setObjectsTexture(uuids, file, slot = 0, opts = {}) {
 	const source = opts.source ? String(opts.source) : null;
 	const lossless = opts.lossless ?? uuids.some((uuid) => !!objectOf(uuid)?.userData?.sprite);
 	const dataURL = await decodeTextureFile(file, 0.8, lossless);
-	if (!dataURL) return 0;
+	return dataURL ? putTexture(uuids, dataURL, slot, source) : 0;
+}
+
+/** The write half: one decoded picture as the base colour map of many objects, all at once (nothing awaited).
+ * @param {string[]} uuids @param {string} dataURL @param {number} [slot] @param {string | null} [source] @returns {number} */
+export function putTexture(uuids, dataURL, slot = 0, source = null) {
+	uuids = uuids.filter((uuid) => !refusePart(objectOf(uuid)));
 	let applied = 0;
 	let missingSlot = 0;
 	// 105-slots LINK: a linked slot's other holders take the same image, as ONE undo step with these
@@ -581,7 +642,7 @@ export async function setObjectsTexture(uuids, file, slot = 0, opts = {}) {
 			...linked.map(([u, s]) => [u, s, false])
 		]) {
 			const object = objectOf(/** @type {string} */ (uuid));
-			const material = materialAt(object, /** @type {number} */ (at));
+			const material = mapMaterialAt(object, /** @type {number} */ (at));
 			if (!material) {
 				if (mine && object?.material) missingSlot++;
 				continue;
@@ -596,7 +657,7 @@ export async function setObjectsTexture(uuids, file, slot = 0, opts = {}) {
 			);
 			applyMap(object, dataURL, /** @type {number} */ (at), source);
 			broadcast({
-				type: 'objectParameters',
+				type: 'objectparams',
 				parameter: 'map',
 				uuid: uuid,
 				map: dataURL,
@@ -651,7 +712,7 @@ export function linkTextureSource(uuid, slot, hash) {
 	if (!material || !url || !hash) return false;
 	material.userData.mapSource = String(hash);
 	broadcast({
-		type: 'objectParameters',
+		type: 'objectparams',
 		parameter: 'map',
 		uuid,
 		map: url,
@@ -663,6 +724,7 @@ export function linkTextureSource(uuid, slot, hash) {
 
 /** @param {string} uuid @param {number} [slot] */
 export function removeObjectTexture(uuid, slot = 0) {
+	if (refusePart(objectOf(uuid))) return;
 	linkedEdit(
 		objectOf(uuid),
 		slot,
@@ -676,13 +738,13 @@ export function removeObjectTexture(uuid, slot = 0) {
 function removeObjectTextureOne(uuid, slot) {
 	const object = objectOf(uuid);
 	if (!object) return;
-	const material = materialAt(object, slot);
+	const material = mapMaterialAt(object, slot);
 	if (!material) return;
 	const previous = material.userData?.mapDataUrl ?? null;
 	if (previous) recordMaterialChange(uuid, 'map', null, previous, null, slot);
 	applyMap(object, null, slot);
 	broadcast({
-		type: 'objectParameters',
+		type: 'objectparams',
 		parameter: 'map',
 		uuid: uuid,
 		map: null,
@@ -737,6 +799,7 @@ export function keepSlotIdentity(old, fresh) {
  */
 export function switchMaterialType(uuid, type, replicate = true, slot = 0) {
 	if (!replicate) return switchMaterialTypeOne(uuid, type, false, slot);
+	if (refusePart(objectOf(uuid))) return;
 	linkedEdit(
 		objectOf(uuid),
 		slot,
@@ -804,7 +867,7 @@ function switchMaterialTypeOne(uuid, type, replicate, slot) {
 		autoKeyMaterial(uuid);
 	}
 	if (replicate)
-		broadcast({ type: 'objectParameters', parameter: 'material', uuid: uuid, material: type });
+		broadcast({ type: 'objectparams', parameter: 'material', uuid: uuid, material: type });
 }
 
 /**
@@ -948,6 +1011,7 @@ function restoreTypeSwitch(object, payload) {
  */
 export function setObjectColor(uuid, hex, replicate = true, slot = 0) {
 	const object = objectOf(uuid);
+	if (replicate && refusePart(object)) return;
 	if (isMultiMaterial(object)) {
 		setMaterialParam(uuid, 'color', hex, replicate, slot);
 		return;
@@ -983,12 +1047,12 @@ function setObjectColorOne(uuid, hex, replicate) {
 /**
  * Set a single material parameter (roughness, metalness, shininess, wireframe, ...)
  * 105-slots: `slot` picks the material of a slot list (absent on the wire when 0, so a single-material message is
- * byte-unchanged). A peer on the previous release ignores a value on a multi-slot object; while one is connected,
- * the gesture ends with one whole-list message to it (`healOlderPeers`).
+ * byte-unchanged).
  * @param {string} uuid @param {string} key @param {any} value @param {boolean} replicate @param {number} [slot]
  */
 export function setMaterialParam(uuid, key, value, replicate = true, slot = 0) {
 	if (!replicate) return setMaterialParamOne(uuid, key, value, false, slot);
+	if (refusePart(objectOf(uuid))) return false;
 	return linkedEdit(
 		objectOf(uuid),
 		slot,
@@ -1028,54 +1092,14 @@ function setMaterialParamOne(uuid, key, value, replicate, slot) {
 	pokeScene();
 	if (replicate) {
 		broadcast({
-			type: 'objectParameters',
+			type: 'objectparams',
 			parameter: 'materialParam',
 			uuid: uuid,
 			key: key,
 			value: value,
 			...(slot ? { slot } : {})
 		});
-		if (isMultiMaterial(object)) healOlderPeers(uuid);
 	}
 	return true;
 }
 
-// ---- 105-slots: peers on the previous release ------------------------------------------------------------------
-// A build without the `slots2` cap ignores a per-slot value on a multi-slot object (its setMaterialParam refuses an
-// array, no error). While such a peer is connected, a per-slot gesture ends with ONE whole-list `materials` message
-// to it, 400 ms after the last change, so it does not sit on a stale value. Sent to those peers only: the list
-// message rebuilds every material, which a current peer has no need for.
-
-/** @type {Map<string, any>} */
-const healTimers = new Map();
-
-/** Open links to peers that did not say `slots2`. @param {any} peer @returns {string[]} */
-function peersWithoutSlots2(peer) {
-	const links = peer?.connections ?? {};
-	return Object.keys(links).filter((id) => links[id]?.open && !peer.peerCaps?.get?.(id)?.slots2);
-}
-
-/** @param {string} uuid */
-export function healOlderPeers(uuid) {
-	/** @type {any} */
-	const peer = get(peers);
-	if (typeof peer?.sendReliableTo !== 'function' || !peersWithoutSlots2(peer).length) return;
-	clearTimeout(healTimers.get(uuid));
-	healTimers.set(
-		uuid,
-		setTimeout(() => {
-			healTimers.delete(uuid);
-			const object = objectOf(uuid);
-			const older = peersWithoutSlots2(peer);
-			if (!object || !isMultiMaterial(object) || !older.length) return;
-			const message = {
-				type: 'objectParameters',
-				parameter: 'materials',
-				uuid,
-				payload: materialsPayload(object)
-			};
-			peer.sendReliableTo(message, older);
-			for (const other of fanTargets(uuid)) peer.sendReliableTo({ ...message, uuid: other }, older);
-		}, 400)
-	);
-}

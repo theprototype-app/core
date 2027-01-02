@@ -4,7 +4,7 @@ import { objectsGroup } from '../stores/sceneStore';
 import { isViewer, warnViewerReadOnly } from './objectPermissions';
 import { contentBase, fetchIndex, onContentStale } from './contentBase';
 // 36 F20: a template's load is claimed at the click (a leaf: svelte/store only)
-import { claimLoad, isLive, endLoad, updateLoad } from './sceneLoader';
+import { claimLoad, isLive, endLoad, updateLoad, readWithProgress, noteLoadBytes } from './sceneLoader';
 // 28-A6: the Community source a cloud plugin may install (store-only, no cycle — the
 // objectPermissions import above already reaches cloudHooks' family)
 import { communityProvider, notifyTemplateOpen } from './cloudHooks';
@@ -31,7 +31,7 @@ import { normalizeQuest } from './onboarding/quests.js';
 // clear+rebuild, and the sessionproposal peer-consent flow all come for free.
 
 /** Off-bundle base for curated templates/examples/games. A content release re-points
- * the ref in the scenes repo (`git tag -f format-2 && git push -f origin format-2`,
+ * the ref in the scenes repo (`git tag -f format-3 && git push -f origin format-3`,
  * then purge) — jsDelivr caches a ref for up to 12 hours, so released builds stay
  * stable and the app picks the change up without a redeploy.
  *
@@ -44,11 +44,11 @@ import { normalizeQuest } from './onboarding/quests.js';
  * VERSION (`x-jsd-version-type: version`, `cache-control: immutable` for a year), so a
  * retag of `v2` was a no-op forever and four purges changed nothing — the Games tab
  * shipped three games while the feed had six. A ref jsDelivr cannot parse as a version
- * (`format-2`, tag or branch) is reported as type `branch` with a 12-hour s-maxage,
+ * (`format-3`, tag or branch) is reported as type `branch` with a 12-hour s-maxage,
  * which is what makes the retag-and-purge ritual work. `scenes@v2` is a dead ref, left
  * where jsDelivr first resolved it for the builds that shipped against it;
  * `tests/unit/contentBase.test.js` asserts no semver-looking ref comes back. */
-export const SCENES_BASE = contentBase(import.meta.env.VITE_SCENES_BASE, 'https://cdn.jsdelivr.net/gh/theprototype-app/scenes@format-2');
+export const SCENES_BASE = contentBase(import.meta.env.VITE_SCENES_BASE, 'https://cdn.jsdelivr.net/gh/theprototype-app/scenes@format-3');
 /** Community manifest (raw = fresh + CORS; see header note). */
 export const GALLERY_JSON_URL =
 	'https://raw.githubusercontent.com/theprototype-app/community-gallery/main/gallery.json';
@@ -388,7 +388,7 @@ export async function loadRemoteScene(entry, opts = {}) {
 	// capability gate), which would leave this client desynced. Inert without a
 	// roles plugin (isViewer() is false when no rolesInfo).
 	if (isViewer()) {
-		warnViewerReadOnly('View-only — ask an editor to load a scene.');
+		warnViewerReadOnly('View-only. Ask an editor to load a scene.');
 		return false;
 	}
 	if (!entry?.sceneUrl) return false;
@@ -397,6 +397,8 @@ export async function loadRemoteScene(entry, opts = {}) {
 	// all happen inside it, the bar says so at once (F21), and a scene opened meanwhile
 	// supersedes it: then this one stops at its next await and never replaces anything
 	const job = claimLoad(entry.title || entry.slug || 'scene');
+	// the scene's own picture, when its record has one (the play page's loading screen)
+	if (entry.picture) /** @type {any} */ (job).picture = String(entry.picture);
 	try {
 		const res = await fetch(entry.sceneUrl);
 		if (!isLive(job)) return false;
@@ -405,7 +407,7 @@ export async function loadRemoteScene(entry, opts = {}) {
 			showToast(`Could not fetch "${entry.title}" (${res.status})`);
 			return false;
 		}
-		const bytes = await res.arrayBuffer();
+		const bytes = await readWithProgress(res, (loaded, total) => noteLoadBytes(job, loaded, total));
 		if (!isLive(job)) return false;
 		updateLoad(job, { phase: 'preparing' });
 		const { importSessionZip, requestLoadSession } = await import('./sessions');
@@ -417,6 +419,8 @@ export async function loadRemoteScene(entry, opts = {}) {
 		}
 		const origin = String(opts.origin || '');
 		const isTemplate = origin === 'games' || origin === 'general' || origin === 'examples';
+		// 116: a template or game from the app's own index is the app's content: its code counts as made here
+		if (isTemplate) (await import('./sandbox/madeHere.js')).markAppShipped(payload);
 		primeLoadOrigin(payload.id, { remote: true, keep: opts.keepGameId === true, template: isTemplate ? String(entry.slug || '') : '' });
 		const applied = await requestLoadSession(payload.id, { job });
 		if (applied) templateLoaded.set({ entry, origin, at: Date.now() });
@@ -426,7 +430,7 @@ export async function loadRemoteScene(entry, opts = {}) {
 	} catch {
 		const mine = isLive(job);
 		endLoad(job);
-		if (mine) showToast(`Could not load "${entry.title}" — check your connection`);
+		if (mine) showToast(`Could not load "${entry.title}". Check your connection`);
 		return false;
 	} finally {
 		// a newer click on another card owns the spinner now
@@ -458,10 +462,10 @@ export async function saveRemoteSceneToLibrary(entry) {
 		// refuses in any name (`isValidName`) become dashes before the name is chosen
 		const name = freeSceneName(String(entry.title || entry.slug || 'Scene').replace(/[*\\/]+/g, '-'));
 		const item = await addSceneFromBytes(await res.arrayBuffer(), name, null);
-		if (item) showToast(`Saved to your Library as "${name}" — open it from the Explorer`);
+		if (item) showToast(`Saved to your Library as "${name}". Open it from the Explorer`);
 		return item;
 	} catch {
-		showToast(`Could not save "${entry.title}" — check your connection`);
+		showToast(`Could not save "${entry.title}". Check your connection`);
 		return null;
 	} finally {
 		loadingSlug.set(null);
@@ -497,7 +501,7 @@ export async function saveRemoteSceneToLibrary(entry) {
  */
 export async function confirmClearScene(opts = {}) {
 	if (isViewer()) {
-		warnViewerReadOnly('View-only — ask an editor to clear the scene.');
+		warnViewerReadOnly('View-only. Ask an editor to clear the scene.');
 		return null;
 	}
 	const blank = !!opts.blank;
@@ -511,12 +515,18 @@ export async function confirmClearScene(opts = {}) {
 	const count = get(objectsGroup)?.children.length ?? 0;
 	const parts = sw.sceneSetupParts();
 	const mods = sw.sceneUserModules();
-	const extra = parts.length > 0 || mods.length > 0;
-	const objectsLine = count
-		? count + ' object' + (count === 1 ? '' : 's') + ' will be removed for everyone in the session.'
+	// notes, a panel, a tempo: work with no name in the list below is still asked about, and Undo brings it back
+	const other = !count && !parts.length && !mods.length && (await import('./sessionFormat.js')).sceneHasWork();
+	const extra = parts.length > 0 || mods.length > 0 || other;
+	const notes = sw.sceneNoteCount();
+	const many = (/** @type {number} */ n, /** @type {string} */ word) => n + ' ' + word + (n === 1 ? '' : 's');
+	/** what goes in either answer: the objects and the notes */
+	const goes = [count ? many(count, 'object') : '', notes ? many(notes, 'note') : ''].filter(Boolean).join(' and ');
+	const objectsLine = goes
+		? goes + ' will be removed for everyone in the session.'
 		: 'There are no objects.';
 	const setupLine =
-		[parts.length ? 'Resets ' + parts.join(', ') : '', mods.length ? 'unloads ' + mods.map((m) => m.name).join(', ') : '']
+		[parts.length ? 'Resets ' + parts.join(', ') : other ? 'Removes the notes, panels and settings made for this scene' : '', mods.length ? 'unloads ' + mods.map((m) => m.name).join(', ') : '']
 			.filter(Boolean)
 			.join('; ') + '.';
 	if (blank) {
@@ -555,7 +565,7 @@ export async function confirmClearScene(opts = {}) {
 		return 'everything';
 	}
 	const left = extra ? [...parts, ...mods.map((m) => m.name)] : [];
-	if (!count) {
+	if (!count && !notes) {
 		// nothing to take back: only module content was cleared
 		await clearObjects();
 		if (left.length)
@@ -569,7 +579,7 @@ export async function confirmClearScene(opts = {}) {
 	offerClearUndo(
 		before,
 		[],
-		count + ' object' + (count === 1 ? '' : 's') + ' cleared.' + (left.length ? ' Still here: ' + left.join(', ') + '.' : ''),
+		goes + ' cleared.' + (left.length ? ' Still here: ' + left.join(', ') + '.' : ''),
 		// the old follow-up toast's offer rides the same card, after Undo
 		left.length
 			? [{ label: 'Clear those too', action: () => void clearEverythingUndoable(sw.sceneUserModules(), 'Scene cleared.') }]
@@ -598,7 +608,7 @@ async function snapshotForUndo() {
 			import('./gameSettings')
 		]);
 		const name = get(currentLevel)?.name || sceneFileName() || 'Untitled';
-		return buildSessionPayload(name, { thumbnail: false });
+		return buildSessionPayload(name, { thumbnail: false, fullModels: true });
 	} catch (error) {
 		console.warn('[undo] could not snapshot the scene', error);
 		return null;
@@ -608,17 +618,19 @@ async function snapshotForUndo() {
 /** Clear everything (sceneSwitch's path) and offer the Undo. @param {{id: string, name: string}[]} mods @param {string} text */
 async function clearEverythingUndoable(mods, text) {
 	const before = await snapshotForUndo();
+	const steps = (await import('./history')).holdHistory();
 	await sceneSwitch.clearSceneEverything(mods);
 	// sceneSwitch.unloadModules already says which modules went (with a Modules link)
-	offerClearUndo(before, mods, text);
+	offerClearUndo(before, mods, text, [], steps);
 }
 
 /**
  * @param {any} before the payload to put back (null = nothing to offer)
  * @param {{id: string}[]} mods modules the clear unloaded (re-enabled first)
  * @param {string} text @param {{label: string, action: () => void}[]} [actions]
+ * @param {(() => void) | null} [steps] brings the undo steps of the cleared scene back with it (null = as they are now)
  */
-function offerClearUndo(before, mods, text, actions = []) {
+function offerClearUndo(before, mods, text, actions = [], steps = null) {
 	if (!before) return;
 	offerUndo({
 		id: 'clear-scene',
@@ -628,7 +640,9 @@ function offerClearUndo(before, mods, text, actions = []) {
 		undo: async () => {
 			const { applySession, enableRequired } = await import('./sessions');
 			if (mods.length) await enableRequired(mods, { quiet: true });
+			const putBack = steps ?? (await import('./history')).holdHistory();
 			const ok = await applySession(before, { backup: false, workspace: false, quiet: true });
+			if (ok) putBack();
 			// a load restores notes locally only; the Clear removed them for everyone
 			if (ok) (await import('./annotationsHandler')).broadcastAllAnnotations();
 			return ok;

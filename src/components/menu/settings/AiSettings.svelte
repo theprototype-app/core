@@ -3,7 +3,18 @@
 	import { registerSettingsKeywords } from '$lib/settingsSearch';
 	const ROW_WORDS = {
 		'add chat provider': ['provider', 'api key', 'model', 'ai', 'llm', 'claude', 'openai', 'assistant', 'prompt'],
-		'add mesh provider': ['meshy', 'comfyui', 'provider', 'mesh', 'mesh generation', 'text to 3d', 'trellis']
+		'add mesh provider': ['meshy', 'comfyui', 'provider', 'mesh', 'mesh generation', 'text to 3d', 'trellis'],
+		// 113-show-pace (row 9)
+		thinking: ['reasoning', 'reasoning effort', 'thinking budget', 'think', 'slow reply'],
+		'stop after silence': ['timeout', 'first byte', 'hang', 'no answer', 'give up', 'idle', 'wait for the first reply'],
+		'always show details line': ['reply details', 'tokens', 'stats', 'usage', 'time to first token', 'model', 'cost', 'retries'],
+		pace: ['ai pace', 'show', 'tour', 'calm', 'rate limit', 'guided tour', 'too slow', 'wait'],
+		'camera moves': ['camera speed', 'fly', 'flight', 'instant', 'ai camera', 'view moves'],
+		'unwrap new meshes': ['uv', 'unwrap', 'texture coordinates', 'seams', 'ai', 'mesh'],
+		// ai-trust-toast
+		'show a badge while bypass is on': ['bypass', 'allow everything', 'trust level', 'ask', 'permission', 'without asking', 'badge'],
+		'bypass everything': ['safety', 'still asked', 'credits', 'pictures', 'removing', 'replacing', 'bypass', 'ask before'],
+		'set per connected app': ['permissions', 'your assistant', 'assistant level', 'every ai', 'bypass', 'allow everything', 'safety', 'trust level']
 	};
 	for (const [row, words] of Object.entries(ROW_WORDS)) registerSettingsKeywords(row, words);
 </script>
@@ -28,11 +39,41 @@
 	import Toggle from '../../ui/Toggle.svelte';
 	import Segmented from '../../ui/Segmented.svelte';
 	import Button from '../../ui/Button.svelte';
-	import AiSttSettings from '../AiSttSettings.svelte';
+	import AiSttSettings from './AiSttSettings.svelte';
 	import ToolsHub from './ToolsHub.svelte';
 	import { toolsFocus } from '$lib/tools/toolStatus.js';
 	import ChatPictureSettings from './ChatPictureSettings.svelte'; // 56 C8
 	import ConnectedAppsSettings from './ConnectedAppsSettings.svelte'; // 86 B5, moved here by 89 I2
+	import AiTrustLevels from './AiTrustLevels.svelte'; // ai-trust-toast: Ask / Allow everything / Bypass per AI app
+	// 113-show-pace (row 9): how fast AI apps show you things. PERSON-ONLY rows: never an agent's (tier Never), not in
+	// prefsCore.PREFS, no grant covers them; an agent may only LOWER its own pace (show {action: "pace"})
+	import { PACE_KEY, CAMERA_SPEED_KEY, PACES, readPace, readCameraSpeed } from '$lib/ai/showCore.js';
+	import { safeStorage } from '$lib/safeStorage';
+	import { reducedMotion } from '$lib/motion';
+	/** @param {{burst: number, refillMs: number}} p */
+	const rateWords = (p) => (p.burst > 1 ? p.burst + ' in a row, then one every ' + p.refillMs / 1000 + ' s' : 'one every ' + p.refillMs / 1000 + ' s');
+	const PACE_OPTIONS = [
+		{ value: 'calm', label: 'Calm', title: rateWords(PACES.calm) },
+		{ value: 'normal', label: 'Normal', title: rateWords(PACES.normal) },
+		{ value: 'tour', label: 'Tour', title: rateWords(PACES.tour) }
+	];
+	const CAMERA_OPTIONS = [
+		{ value: 'slow', label: 'Slow', title: 'A 1 s flight' },
+		{ value: 'normal', label: 'Normal', title: 'A 0.6 s flight' },
+		{ value: 'instant', label: 'Instant', title: 'A cut, no flight' }
+	];
+	let showPace = $state(readPace(safeStorage));
+	let cameraSpeed = $state(readCameraSpeed(safeStorage));
+	/** @param {string} v */
+	const setShowPace = (v) => {
+		showPace = /** @type {any} */ (v);
+		safeStorage.setItem(PACE_KEY, v);
+	};
+	/** @param {string} v */
+	const setCameraSpeed = (v) => {
+		cameraSpeed = /** @type {any} */ (v);
+		safeStorage.setItem(CAMERA_SPEED_KEY, v);
+	};
 	import { USE_ANY_AI_DOCS_URL } from '$lib/connector/connectorLinks.js';
 	/** 89 I2: bring a card to the top of the page and move focus to its heading @param {string} id */
 	function jumpTo(id) {
@@ -46,6 +87,7 @@
 	const OTHER = ['desktop'];
 	import { NAV_CONTEXT } from '$lib/settingsNav';
 	import { showToast } from '../../../stores/appStore.js';
+	import { replyStats } from '$lib/ai/aiState.js'; // 197-chat-wait
 	import {
 		aiProviders,
 		aiActiveProvider,
@@ -56,8 +98,12 @@
 		PROVIDER_PRESETS,
 		presetFor,
 		normalizeBaseUrl,
-		chatEndpointFor
+		chatEndpointFor,
+		aiAutoUnwrap,
+		setAiAutoUnwrap
 	} from '$lib/ai/providers';
+	import { chatProfileFor, toolListSetting, corsHint } from '$lib/ai/url.js'; // 197 chat-compact
+	import { findLocalServers } from '$lib/ai/localServers.js';
 	// sk3-int: the chat client is loaded by the Test / model-list actions, not by the Settings boot
 	const aiClient = () => import('$lib/ai/client');
 	import {
@@ -68,7 +114,10 @@
 		updateMeshProvider,
 		removeMeshProvider,
 		MESH_PRESETS,
-		meshPresetFor
+		meshPresetFor,
+		peerMeshLimit,
+		clampPeerMeshLimit,
+		PEER_MESH_LIMIT_MAX
 	} from '$lib/ai/meshProviders';
 
 	const nav = /** @type {any} */ (getContext(NAV_CONTEXT));
@@ -84,7 +133,7 @@
 		else if (kind === 'chat:new') aiStartAdd();
 		else if (kind === 'mesh') meshStartEdit(ref);
 		else if (kind === 'mesh:new') meshStartAdd();
-		else if (kind === 'voice') nav.openSub('ai:stt', 'Voice typing', PAGE);
+		else if (kind === 'voice') nav.openSub('ai:stt', 'Voice', PAGE);
 	}
 	// T5: a missing-tool link lands on the hub, never inside a form left open earlier
 	$effect(() => {
@@ -104,7 +153,24 @@
 	let aiFormModel = $state('');
 	let aiFormStream = $state(true);
 	let aiFormPhysics = $state(false);
+	/** 197 chat-compact: 'auto' | 'compact' | 'full' */
+	let aiFormToolList = $state('auto');
+	const aiFormAutoList = $derived(chatProfileFor({ baseUrl: aiFormBaseUrl, model: aiFormModel }));
 	let aiFormTemp = $state('');
+	// 197-chat-wait: thinking and the silence limit, per provider
+	let aiFormThinking = $state('default');
+	let aiFormBudget = $state('');
+	let aiFormWait = $state('');
+	const THINKING_OPTIONS = [
+		{ value: 'default', label: 'Default' },
+		{ value: 'off', label: 'Off' },
+		{ value: 'low', label: 'Low' },
+		{ value: 'medium', label: 'Medium' },
+		{ value: 'high', label: 'High' }
+	];
+	// 197-anthropic-provider: the Messages API takes no temperature
+	const aiFormIsAnthropic = $derived(aiFormPreset === 'anthropic' || /^(https?:\/\/)?([^/]*\.)?anthropic\.com(\/|$)/i.test(aiFormBaseUrl.trim()));
+	const aiFormIsGemini = $derived(/generativelanguage\.googleapis\.com/i.test(aiFormBaseUrl));
 	let aiTesting = $state(false);
 	/** @type {{ ok: boolean, detail: string, modelOk?: boolean | null, model?: string } | null} */
 	let aiTestResult = $state(null);
@@ -150,11 +216,31 @@
 		aiFormKeys[aiFormPresetPrev] = aiFormKey;
 		aiApplyPreset();
 		aiFormKey = aiFormKeys[aiFormPreset] ?? '';
-		aiFormModels = [];
+		aiFormModels = presetFor(aiFormPreset).models ?? [];
 		aiModelListOpen = false;
 		aiTestResult = null;
 		aiFormPresetPrev = aiFormPreset;
-		if (aiFormKey.trim() || aiFormPreset === 'custom') aiRefreshModels();
+		if (aiFormKey.trim() || aiFormPreset === 'custom' || presetFor(aiFormPreset).local) aiRefreshModels();
+	}
+	// "Find local servers": only on press; the answers are offered, nothing is saved until Save
+	let aiFinding = $state(false);
+	/** @type {import('$lib/ai/localServers.js').FoundServer[] | null} */
+	let aiFound = $state(null);
+	async function aiFindLocal() {
+		aiFinding = true;
+		aiFound = null;
+		const found = await findLocalServers();
+		aiFinding = false;
+		aiFound = found;
+	}
+	/** @param {import('$lib/ai/localServers.js').FoundServer} server */
+	function aiUseFound(server) {
+		aiFormPreset = server.preset;
+		aiPresetChanged();
+		if (server.models.length) {
+			aiFormModels = server.models;
+			aiFormModel = server.models[0];
+		}
 	}
 	function aiStartAdd() {
 		aiEditId = null;
@@ -163,12 +249,17 @@
 		aiFormKey = '';
 		aiFormStream = true;
 		aiFormPhysics = false;
+		aiFormToolList = 'auto';
 		aiFormTemp = '';
+		aiFormThinking = 'default';
+		aiFormBudget = '';
+		aiFormWait = '';
 		aiTestResult = null;
 		aiFormModels = [];
 		aiModelListOpen = false;
 		aiFormKeys = {};
 		aiFormPresetPrev = aiFormPreset;
+		aiFound = null;
 		nav.openSub('ai:provider:new', 'Add chat provider', PAGE);
 	}
 	/** @param {any} p */
@@ -181,12 +272,17 @@
 		aiFormModel = p.model;
 		aiFormStream = p.stream !== false;
 		aiFormPhysics = p.physicsTools === true;
+		aiFormToolList = toolListSetting(p.toolList);
 		aiFormTemp = typeof p.temperature === 'number' ? String(p.temperature) : '';
+		aiFormThinking = p.thinking ?? 'default';
+		aiFormBudget = typeof p.thinkingBudget === 'number' ? String(p.thinkingBudget) : '';
+		aiFormWait = typeof p.idleSec === 'number' ? String(p.idleSec) : '';
 		aiTestResult = null;
 		aiFormModels = Array.isArray(p.models) ? p.models : [];
 		aiModelListOpen = false;
 		aiFormKeys = { [p.preset]: p.apiKey };
 		aiFormPresetPrev = p.preset;
+		aiFound = null;
 		nav.openSub('ai:provider:' + p.id, p.label, PAGE);
 		aiRefreshModels(); // silent; keeps the picker current without a Test click
 	}
@@ -204,7 +300,11 @@
 			model: aiFormModel,
 			stream: aiFormStream,
 			physicsTools: aiFormPhysics,
-			temperature: Number.isFinite(temp) ? temp : undefined,
+			toolList: toolListSetting(aiFormToolList),
+			temperature: aiFormIsAnthropic ? undefined : Number.isFinite(temp) ? temp : undefined,
+			thinking: /** @type {any} */ (aiFormThinking),
+			thinkingBudget: aiFormIsGemini && aiFormBudget.trim() !== '' && Number.isFinite(Number(aiFormBudget)) ? Number(aiFormBudget) : undefined,
+			idleSec: aiFormWait.trim() !== '' && Number.isFinite(Number(aiFormWait)) ? Number(aiFormWait) : undefined,
 			models: aiFormModels
 		};
 		if (aiEditId) updateAiProvider(aiEditId, config);
@@ -230,7 +330,7 @@
 		/** @type {{ ok: boolean, detail: string, models?: string[] | null, modelOk?: boolean | null, modelDetail?: string }} */
 		const result = await aiClient()
 			.then((c) => c.testConnection(config))
-			.catch(() => ({ ok: false, detail: 'Could not load the connection test — check your network and try again', models: null, modelOk: null }));
+			.catch(() => ({ ok: false, detail: 'Could not load the connection test. Check your network and try again', models: null, modelOk: null }));
 		if (result.models && result.models.length) aiFormModels = result.models;
 		// pin the tested model into the result so later typing can't mislabel it
 		aiTestResult = { ok: result.ok, detail: result.detail, modelOk: result.modelOk, modelDetail: result.modelDetail, model: aiFormModel.trim() };
@@ -290,7 +390,7 @@
 			try {
 				JSON.parse(meshFormWorkflow);
 			} catch {
-				showToast('The ComfyUI workflow is not valid JSON — re-export it in API format');
+				showToast('The ComfyUI workflow is not valid JSON. Re-export it in API format');
 				return;
 			}
 		}
@@ -310,8 +410,8 @@
 	}
 
 	const MESH_MODES = [
-		{ value: 'preview', label: 'Preview', title: 'Geometry only — faster, cheaper' },
-		{ value: 'refine', label: 'Refine', title: 'Adds textures — more credits' }
+		{ value: 'preview', label: 'Preview', title: 'Geometry only: faster, cheaper' },
+		{ value: 'refine', label: 'Refine', title: 'Adds textures: more credits' }
 	];
 	/** @param {string} id */
 	function removeAi(id) {
@@ -337,6 +437,32 @@
 					{/each}
 				</select>
 			</SettingRow>
+			<SettingRow id="row-ai-find" label="Local servers" description="Looks for Ollama, LM Studio, llama.cpp and vLLM on this computer at their default ports. Your browser may ask to allow local network access." wide>
+				<Button id="ai-find-local" variant="outline" size="sm" disabled={aiFinding} onclick={aiFindLocal}>{aiFinding ? 'Looking…' : 'Find local servers'}</Button>
+				{#snippet extra()}
+					{#if aiFound}
+						<div id="ai-found" class="ai-found" aria-live="polite">
+							{#each aiFound as server (server.preset)}
+								<div class="ai-found-row" data-server={server.preset} data-state={server.state}>
+									<span>
+										<b>{server.label}</b> <code>{server.baseUrl}</code>
+										{#if server.state === 'ok'}
+											· {server.models.length} {server.models.length === 1 ? 'model' : 'models'}
+										{:else if server.state === 'key'}
+											· needs an API key
+										{:else}
+											· something answers but blocks this site: {corsHint(/** @type {any} */ (server.preset))}
+										{/if}
+									</span>
+									<Button variant="outline" size="sm" onclick={() => aiUseFound(server)}>Use</Button>
+								</div>
+							{:else}
+								<p class="ai-found-none">No local server found. Start one, or pick Custom and type its address.</p>
+							{/each}
+						</div>
+					{/if}
+				{/snippet}
+			</SettingRow>
 			<SettingRow id="row-ai-label" label="Label" wide>
 				<input id="ai-form-label" class="settings-text" placeholder="Label" autocomplete="off" bind:value={aiFormLabel} />
 			</SettingRow>
@@ -352,12 +478,19 @@
 			<SettingRow id="row-ai-key" label="API key" wide>
 				<!-- new-password: keeps Chrome's password manager from saving base-url + key as a login pair -->
 				<input id="ai-form-key" class="settings-text" type="password" placeholder="API key / bearer token" autocomplete="new-password" bind:value={aiFormKey} onchange={aiRefreshModels} />
+				{#snippet extra()}
+					{#if presetFor(aiFormPreset).keyUrl}
+						<a id="ai-key-link" class="ai-key-link" href={presetFor(aiFormPreset).keyUrl} target="_blank" rel="noopener noreferrer">Get a key</a>
+					{:else if presetFor(aiFormPreset).local}
+						<p class="ai-key-link">A local server usually needs no key.</p>
+					{/if}
+				{/snippet}
 			</SettingRow>
 			<SettingRow id="row-ai-model" label="Model" description="Pick from the list or type any id (aliases work)." wide>
 				<input
 					id="ai-model-input"
 					class="settings-text"
-					placeholder={aiModelsFetching ? 'Model id — fetching list…' : aiFormModels.length ? 'Model id — ' + aiFormModels.length + ' available' : 'Model id'}
+					placeholder={aiModelsFetching ? 'Model id (fetching list…)' : aiFormModels.length ? 'Model id (' + aiFormModels.length + ' available)' : 'Model id'}
 					autocomplete="off"
 					bind:value={aiFormModel}
 					onfocus={() => (aiModelListOpen = true)}
@@ -383,7 +516,7 @@
 								>
 							{/each}
 							{#if !aiModelFiltered.length}
-								<div class="ai-model-none">No match — free text works too.</div>
+								<div class="ai-model-none">No match. Free text works too.</div>
 							{/if}
 						</div>
 					{/if}
@@ -392,12 +525,39 @@
 			<SettingRow id="row-ai-stream" label="Stream responses" description="Turn off for a self-hosted server whose tool calls only work unstreamed. The assistant also falls back by itself.">
 				<Toggle id="ai-form-stream" label="Stream responses" bind:checked={aiFormStream} />
 			</SettingRow>
+			<SettingRow
+				id="row-ai-tool-list"
+				label="Tool list"
+				description={'Short sends the everyday tools and lets the assistant look up the rest: about a tenth of the size, for free tiers and small models. Full sends every tool each turn. Automatic is ' +
+					(aiFormAutoList === 'full' ? 'Full' : 'Short') +
+					' for this address.'}
+			>
+				<select id="ai-form-tool-list" class="settings-text" bind:value={aiFormToolList}>
+					<option value="auto">Automatic</option>
+					<option value="compact">Short</option>
+					<option value="full">Full</option>
+				</select>
+			</SettingRow>
 			<SettingRow id="row-ai-physics" label="Physics tools" badge="Advanced">
-				{#snippet desc()}Lets the assistant set physics bodies, joints and the simulation — best with 14B+ or hosted models. <a href="https://docs.theprototype.app/ai/local-models/" target="_blank" rel="noopener">Local &amp; small models guide</a>{/snippet}
+				{#snippet desc()}Lets the assistant set physics bodies, joints and the simulation. Best with 14B+ or hosted models. <a href="https://docs.theprototype.app/ai/local-models/" target="_blank" rel="noopener">Local &amp; small models guide</a>{/snippet}
 				<Toggle id="ai-physics-tools" label="Physics tools" bind:checked={aiFormPhysics} />
 			</SettingRow>
+{#if !aiFormIsAnthropic}
 			<SettingRow id="row-ai-temp" label="Temperature" description="Blank uses the server’s default.">
 				<input id="ai-form-temp" class="settings-num" placeholder="—" bind:value={aiFormTemp} />
+			</SettingRow>
+			{/if}
+			<!-- 197-chat-wait -->
+			<SettingRow id="row-ai-thinking" label="Thinking" description="How much the model thinks before it answers. More is slower and uses more tokens. Default sends nothing; a model without the setting may refuse another value.">
+				<Segmented id="ai-form-thinking" label="Thinking" options={THINKING_OPTIONS} value={aiFormThinking} onchange={(v) => (aiFormThinking = v)} />
+			</SettingRow>
+			{#if aiFormIsGemini}
+				<SettingRow id="row-ai-thinking-budget" label="Thinking budget" description="Gemini: thinking tokens, used in place of the level. Blank uses the level.">
+					<input id="ai-form-thinking-budget" class="settings-num" inputmode="numeric" placeholder="—" bind:value={aiFormBudget} />
+				</SettingRow>
+			{/if}
+			<SettingRow id="row-ai-idle-wait" label="Stop after silence" description="Seconds with nothing at all from the server (no text, no thinking) before the request is ended. Anything that arrives starts the count again, so a model that is thinking is never cut off; the total time has no limit. Blank is 180; 0 waits for ever.">
+				<input id="ai-form-idle-wait" class="settings-num" inputmode="numeric" placeholder="180" bind:value={aiFormWait} />
 			</SettingRow>
 		</Section>
 		<div class="ai-actions">
@@ -419,12 +579,16 @@
 					{#if !aiTestResult.model}
 						<span class="ai-bad"> · no model selected</span>
 					{:else if aiTestResult.modelOk}
-						<span class="ai-ok"> · model <code>{aiTestResult.model}</code> — Configuration OK</span>
+						<span class="ai-ok"> · model <code>{aiTestResult.model}</code>: Configuration OK</span>
 					{:else if aiTestResult.modelOk === false}
-						<span class="ai-bad"> · model “{aiTestResult.model}” did not respond — {aiTestResult.modelDetail || 'pick one from the list'}</span>
+						<span class="ai-bad"> · model “{aiTestResult.model}” did not respond: {aiTestResult.modelDetail || 'pick one from the list'}</span>
 					{/if}
 				{:else}
 					<span class="ai-bad">✗ {aiTestResult.detail}</span>
+					<!-- provider-cors-message: the browser hides the reason, the guide says what the server must send -->
+					{#if /CORS|local-network/.test(aiTestResult.detail)}
+						<a id="ai-test-help" href="https://docs.theprototype.app/ai/local-models/" target="_blank" rel="noopener">Local &amp; small models guide</a>
+					{/if}
 				{/if}
 			</p>
 		{/if}
@@ -453,7 +617,7 @@
 						<textarea class="settings-text ai-workflow" bind:value={meshFormWorkflow}></textarea>
 					{/snippet}
 				</SettingRow>
-				<SettingRow id="row-mesh-output" label="Output node" description="Optional — the SaveGLB node is found by itself." wide>
+				<SettingRow id="row-mesh-output" label="Output node" description="Optional. The SaveGLB node is found by itself." wide>
 					<input class="settings-text" placeholder="node id" bind:value={meshFormOutputNode} />
 				</SettingRow>
 			{:else}
@@ -477,6 +641,8 @@
 			{/if}
 		</div>
 	{:else}
+		<!-- owner change 19 Dec: Permissions is the page's first section (one level for every AI, or per connected app) -->
+		<AiTrustLevels />
 		<!-- 89 I2 (find-it): the page is long, so its two cards are one press away from the top -->
 		{#if !$searching}<p class="ai-jump" id="ai-jump">
 			<span>On this page:</span>
@@ -496,6 +662,18 @@
 					</Section>
 				{/snippet}
 			</ToolsHub>
+			<!-- 197-chat-wait: the details line under each reply -->
+			<Section variant="card" label="Replies" badge="This device">
+				<SettingRow id="row-ai-reply-details" label="Always show details line" description="Under each reply and error: provider and model, tokens in and out, time to the first reply and in total, tool calls, retries, errors, the server and its status code. Off: press Details by a reply to see them, with the provider’s raw answer (keys removed).">
+					<Toggle id="ai-reply-details" label="Always show details line" checked={$replyStats} onchange={(v) => replyStats.set(v)} />
+				</SettingRow>
+			</Section>
+			<!-- owner addition (5 Dec, fw-mesh-features): AI-built meshes get texture coordinates by themselves -->
+			<Section variant="card" label="Meshes the assistant builds" badge="This device">
+				<SettingRow id="row-ai-auto-unwrap" label="Unwrap new meshes" description="A mesh the app's assistant builds from points gets texture coordinates cut at its sharp edges, so a texture sits on it. Meshes that already exist are never re-unwrapped. An AI app working from outside the app unwraps too, unless it asks not to.">
+					<Toggle id="ai-auto-unwrap" label="Unwrap new meshes" checked={$aiAutoUnwrap} onchange={setAiAutoUnwrap} />
+				</SettingRow>
+			</Section>
 			<!-- roadmap 84 (connect any AI) adds its presets and "Test connection" to THIS card; nothing of it is built here -->
 		</div>
 		<div class="ai-card" id="ai-card-in-scene" data-ai-card="in-scene" data-settings-group role="group" aria-labelledby="ai-card-in-scene-title">
@@ -508,7 +686,39 @@
 				</p>
 			</div>
 			<ToolsHub onform={openForm} only={IN_SCENE} footnote={false} />
+			<Section variant="card" label="Showing you things" badge="This device">
+				<SettingRow id="row-ai-pace" label="Pace" description={'How fast an AI may change your screen: Calm, Normal, Tour. Building is never paced. Now: ' + rateWords(PACES[showPace]) + '.'}>
+					<Segmented id="ai-show-pace" label="Pace" options={PACE_OPTIONS} value={showPace} onchange={setShowPace} />
+				</SettingRow>
+				<SettingRow id="row-ai-camera-moves" label="Camera moves" description={$reducedMotion ? 'Camera moves: Slow, Normal, Instant. Your reduce-motion setting makes them Instant.' : 'Camera moves: Slow, Normal, Instant.'}>
+					<Segmented id="ai-camera-moves" label="Camera moves" options={CAMERA_OPTIONS} value={$reducedMotion ? 'instant' : cameraSpeed} disabled={$reducedMotion} onchange={setCameraSpeed} />
+				</SettingRow>
+			</Section>
 			<ConnectedAppsSettings />
+			<!-- 1.92.2: guests' use of this device's mesh provider (the host Allows each guest once per session) -->
+			<Section variant="card" label="Guests and your mesh provider" badge="This device">
+				<SettingRow
+					id="row-peer-mesh-limit"
+					label="Meshes guests may generate, per session"
+					description="People and agents in your session ask first, and you Allow each of them once. 0 = never."
+				>
+					<input
+						id="peer-mesh-limit"
+						aria-label="Meshes guests may generate, per session"
+						class="settings-num"
+						type="number"
+						min="0"
+						max={PEER_MESH_LIMIT_MAX}
+						step="1"
+						value={$peerMeshLimit}
+						onchange={(e) => {
+							const v = clampPeerMeshLimit(e.currentTarget.value);
+							peerMeshLimit.set(v);
+							e.currentTarget.value = String(v);
+						}}
+					/>
+				</SettingRow>
+			</Section>
 		</div>
 		<div class="ai-card" id="ai-card-other" data-ai-card="other" data-settings-group role="group" aria-labelledby="ai-card-other-title">
 			<div class="ai-card-head">
@@ -588,6 +798,29 @@
 	.ai-result {
 		margin: -8px 0 0;
 		font-size: var(--fs-desc);
+	}
+	.ai-key-link {
+		display: inline-block;
+		margin: 0.25rem 0 0;
+		font-size: 0.75rem;
+	}
+	a.ai-key-link {
+		text-decoration: underline;
+	}
+	.ai-found {
+		margin-top: 0.4rem;
+		font-size: 0.8rem;
+	}
+	.ai-found-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		padding: 0.2rem 0;
+		overflow-wrap: anywhere;
+	}
+	.ai-found-none {
+		margin: 0;
 	}
 	.ai-will-call {
 		margin: 0;

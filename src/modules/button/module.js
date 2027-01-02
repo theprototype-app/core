@@ -24,6 +24,41 @@ export default {
 	name: 'Button & door',
 	version: '1.0.0',
 	description: 'Clickable button/actuator that slides a door object through the graph.',
+	sdk: 2,
+	provides: {
+		nodes: [
+			{
+				type: 'buttontrigger',
+				group: 'Modules',
+				label: 'Button trigger',
+				component: ButtonTriggerNode,
+				def: {
+					doc: 'Clicking the chosen object presses the node; the connected object slides up while pressed.',
+					params: { button: '-None-', mode: 'toggle', height: 2, pressed: false, at: 0 },
+					// door effect: slide the connected object up while pressed
+					/** @param {Record<string, any>} _inputs @param {Record<string, any>} params @param {{object: import('three').Object3D, base: {pos: number[], rot: number[], scale: number[]}, time: number}} ctx */
+					run(_inputs, params, { object, base, time }) {
+						const height = params.height ?? 2;
+						const duration = Math.max(Math.abs(height) / 2, 0.15); // ~2 m/s
+						const at = params.at ?? 0;
+						const clamp01 = (/** @type {number} */ value) => Math.min(Math.max(value, 0), 1);
+						let lift;
+						if (params.pressed) {
+							lift = clamp01((time - at) / duration);
+							if (params.mode === 'push') {
+								// spring back after a short hold, no extra message needed
+								const downStart = at + duration + 1.5;
+								if (time >= downStart) lift = 1 - clamp01((time - downStart) / duration);
+							}
+						} else {
+							lift = 1 - clamp01((time - at) / duration);
+						}
+						object.position.y = base.pos[1] + height * lift;
+					}
+				}
+			}
+		]
+	},
 	/** @param {any} api */
 	register(api) {
 		// distinctive squat button shape (base plate + cap), one mesh
@@ -36,20 +71,6 @@ export default {
 				return mergeGeometries([base, cap]);
 			},
 			{ label: 'Button', command: '/create Button' }
-		);
-
-		api.registerNodeGroup(
-			{
-				group: 'Modules',
-				items: [
-					{
-						type: 'buttontrigger',
-						label: 'Button trigger',
-						defaults: { button: '-None-', mode: 'toggle', height: 2, pressed: false, at: 0 }
-					}
-				]
-			},
-			{ buttontrigger: ButtonTriggerNode }
 		);
 
 		// clicking the chosen button object presses the node instead of selecting
@@ -65,26 +86,6 @@ export default {
 			if (!node) return false;
 			pressTriggerNode(node);
 			return true;
-		});
-
-		// door effect: slide the connected object up while pressed
-		api.registerEffect('buttontrigger', /** @param {import('three').Object3D} object @param {{pos: number[], rot: number[], scale: number[]}} base @param {Record<string, any>} data @param {number} time */ (object, base, data, time) => {
-			const height = data.height ?? 2;
-			const duration = Math.max(Math.abs(height) / 2, 0.15); // ~2 m/s
-			const at = data.at ?? 0;
-			const clamp01 = (/** @type {number} */ value) => Math.min(Math.max(value, 0), 1);
-			let lift;
-			if (data.pressed) {
-				lift = clamp01((time - at) / duration);
-				if (data.mode === 'push') {
-					// spring back after a short hold, no extra message needed
-					const downStart = at + duration + 1.5;
-					if (time >= downStart) lift = 1 - clamp01((time - downStart) / duration);
-				}
-			} else {
-				lift = 1 - clamp01((time - at) / duration);
-			}
-			object.position.y = base.pos[1] + height * lift;
 		});
 	}
 };

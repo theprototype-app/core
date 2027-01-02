@@ -5,7 +5,7 @@
 // walker's capsule passes and a crate does not, a PROJECTILE-ONLY barrier, and a
 // WATER trigger a ball falls into (and that reports it) instead of landing on.
 import { describe, test, expect, beforeAll } from 'vitest';
-import RAPIER from '@dimforge/rapier3d-compat';
+import * as RAPIER from '../../src/lib/sim/rapierRuntime.js';
 import {
 	COLLISION_GROUPS,
 	COLLIDES_WITH_GROUPS,

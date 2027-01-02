@@ -11,7 +11,8 @@
 // This file's BODY calls registerHistoryKind, so nothing in history's import subtree may reach it: only the
 // scene areas load it (statically since 107b-int-1, inside the propPaths chunk that tools.js loads lazily).
 import { get } from 'svelte/store';
-import { recordEntry, registerHistoryKind } from '../../../history';
+import { recordEntry } from '../../../history';
+import { registerHistoryKind } from '../../../historyKinds';
 import { setScenePhysics, scenePhysicsState_ } from '../../../scenePhysics';
 
 const NESTED = ['ground', 'bounds', 'material', 'damping', 'play', 'knock'];

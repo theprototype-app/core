@@ -416,7 +416,8 @@ h.run(async () => {
 		`…carrying the same tooltip it had in the menu (${panel?.tooltip?.slice(0, 40)}…)`
 	);
 	h.check(
-		(panel?.btnHeight ?? 99) <= 20 && (panel?.headHeight ?? 0) <= 24,
+		// 1.99 (#1042): the header also holds the Pinned filter, a 32 px quiet button; the archive button must not grow the line past it
+		(panel?.btnHeight ?? 99) <= 20 && (panel?.headHeight ?? 0) <= 32,
 		`…and small enough not to scale up the header line (button ${panel?.btnHeight}px in a ${panel?.headHeight}px head)`
 	);
 	// and it really produces the archive

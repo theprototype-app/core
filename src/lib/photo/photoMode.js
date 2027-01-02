@@ -1,6 +1,6 @@
 // Roadmap 98 P2 (lane 98-photo) — PHOTO MODE, the controller: the panel's state, Start / Stop, Download,
 // "Save to scene shots", and the HAND-OFF (a Quest or a weak phone asks a PC peer to render its view and
-// send the PNG back). Reached by dynamic import only (the Look panel button, the agent's `run {photo}`, a
+// send the PNG back). Reached by dynamic import only (the Look panel button, the agent's `inspect {photo}`, a
 // peer's `photoreq`), so none of it is in the editor's first load; the tracer itself is a further chunk
 // (photoRender.loadTracer).
 //
@@ -26,6 +26,7 @@ import { isPhoneDevice } from '$lib/qualityGovernor.js';
 import { photoOpen, photoPrefs } from './photoOpen.js';
 import { cinematicState } from '$lib/cinematic/cinematicStore.js';
 import { photoPlace, photoPlan, photoFileName, isQuestUa, isPng, validPhotoRequest, validPhotoResult, personName } from './photoCore.js';
+import { sendToPeer } from '../wire/send.js';
 
 /**
  * @typedef {{
@@ -125,6 +126,7 @@ export async function startPhoto(req = {}) {
 			});
 			patch({ status: 'done', samples: r.samples, fraction: 1, reason: r.reason, ms: r.ms, notes: r.notes, blob: r.blob, url: setResult(r.blob), width: r.width, height: r.height });
 		} else if (where.place === 'view') {
+			await (await import('$lib/render/lightArrival.js')).lightsSettled(); // a light that is being prepared is in the still
 			const { viewStill } = await import('$lib/cinematic/cinematicView.js');
 			const blob = await viewStill(plan);
 			if (!blob) throw new Error('The Cinematic view is not drawing.');
@@ -196,7 +198,7 @@ function sendTo(peerId, msg) {
 	const p = get(peers);
 	const conn = p?.connections?.[peerId];
 	if (!conn?.open) return false;
-	p.sendTo ? p.sendTo(peerId, conn, msg) : conn.send(msg);
+	p.sendTo ? p.sendTo(peerId, conn, msg) : sendToPeer(conn, msg);
 	return true;
 }
 

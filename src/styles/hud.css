@@ -658,6 +658,41 @@
 .hud-edit-connect .hud-edit-grip {
 	cursor: default;
 }
+.hud-edit-connect-more {
+	pointer-events: none;
+}
+.hud-edit-cm-remove {
+	position: absolute;
+	right: -6px;
+	bottom: -6px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 18px;
+	height: 18px;
+	padding: 0;
+	border: 1.5px solid var(--surface-1);
+	border-radius: 50%;
+	background: var(--danger);
+	color: var(--on-danger);
+	cursor: pointer;
+	pointer-events: auto;
+	z-index: 1;
+}
+.hud-edit-cm-remove svg {
+	width: 12px;
+	height: 12px;
+}
+.hud-edit-connect-more-add {
+	position: fixed;
+	z-index: calc(var(--z-chrome-top) + 1);
+	width: auto;
+	height: var(--hud-icon-button);
+	padding: 0 10px;
+	gap: 4px;
+	border-radius: var(--radius-pill);
+	font: 500 var(--fs-body) var(--font-ui);
+}
 .hud-edit-connect-add {
 	position: fixed;
 	top: 8px;
@@ -858,4 +893,40 @@
 	top: 72px;
 	left: 50%;
 	z-index: calc(var(--z-chrome-top) + 3);
+}
+
+/* AI trust level: the "<App>: bypass" badge (components/ai/AiBypassBadge.svelte), under the Preview pill; a toolbar
+   cluster (`bypass`): placed in Edit positions = where put, hidden = off (Edit positions' "−", Customize's switch) */
+.ai-bypass-badge {
+	position: fixed;
+	top: calc(var(--connect-bottom, 0px) + 108px);
+	right: calc(var(--hud-inset) + var(--sb-free-right, 0px));
+	z-index: var(--z-chrome);
+	min-height: 28px;
+	padding: 0 12px;
+	border-radius: var(--radius-pill);
+	border: 1px solid var(--border);
+	background: var(--surface-1);
+	color: var(--warn-text);
+	box-shadow: var(--shadow-window);
+	font-size: 12px;
+	white-space: nowrap;
+	cursor: pointer;
+}
+/* a11y-250: on touch the pill is a full finger press tall */
+@media (pointer: coarse) {
+	.ai-bypass-badge {
+		min-height: 44px;
+	}
+}
+:root.cl-bypass-placed .ai-bypass-badge {
+	left: var(--cl-bypass-x);
+	top: var(--cl-bypass-y);
+	right: auto;
+}
+:root:not(.hud-edit-on).cl-bypass-hidden .ai-bypass-badge {
+	display: none !important;
+}
+:root.hud-edit-on.cl-bypass-hidden .ai-bypass-badge {
+	opacity: 0.35;
 }

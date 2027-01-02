@@ -1,5 +1,6 @@
 import { get } from 'svelte/store';
 import { isStartPointObject } from './playStart';
+import { normalizeStartMark, MAX_TEAMS } from './startSettings';
 import { objectsGroup, lockedObjects } from '../stores/sceneStore';
 import { mutedFlowObjects, graphOf } from '../stores/flowStore';
 import { renamingObject } from '../stores/appStore';
@@ -13,10 +14,11 @@ import {
 	convertToMesh,
 	selectObject,
 	applySelectionSet,
-	selectionUuids
+	selectionUuids,
+	setStartMark
 } from './objectActions';
-import { requestControl, nameOf, letGoOf } from './lockControl';
-import { heldByMe, touchMyLock } from './lockHeld'; // 80a K6
+import { requestControl, nameOf } from './lockControl';
+import { busyMenuRows } from './busyMarkers.js'; // plan 90 A9
 import { isVectorObject } from './vector/vectorGate.js'; // 64-vector (a boot leaf)
 // 102-boot-diet-4: the vector rows (VR radial, pen / point keys) ride this chunk: one lazy file for both (the export is at
 // its 900-file ceiling); vector/vectorKeys.js loads them through loadObjectMenu on first vector use
@@ -26,8 +28,9 @@ import { addParticlesPreset, removeObjectParticles, burstObjectParticles } from 
 import { PARTICLE_PRESETS } from './particlePresets';
 import { SAVE_AS_FORMATS, saveSelectionAs } from './saveAs';
 import { restRowsOf, hasAnimatedImport } from './animatedImports';
-import { openApplyClip, openDownload, openSkeleton } from './characterUi.js';
+import { openAnimations, openDownload, openSkeleton } from './characterUi.js';
 import { enterEditMode } from './meshEdit';
+import { gizmoControlRows } from './gizmo/gizmoMenu.js'; // the gizmo menu's controls: Transform > ends with them
 // 24-E3: a group's origin from its context menu, and the set's pivot point
 import { originPreset, resetOrigin } from './objectOrigin';
 import { pivotMode, reseatPivot, pivotParentAvailable } from './multiTransform';
@@ -38,7 +41,7 @@ import { hasOriginal } from './decimate';
 import { linkOf } from './prefabSync';
 import { prefabById } from './prefabs';
 import { isReplaceableModel } from './modelTarget'; // 59 T1/T2
-import { moduleObjectActions, ENEMY_ACTION_KEY } from './moduleWorldItems.js'; // 61-nav (G10: npcEntry.js loads on the press)
+import { moduleObjectActions, ENEMY_ACTION_KEY, objectActionsFor, runModuleCallback } from './moduleWorldItems.js'; // 61-nav (G10: npcEntry.js loads on the press)
 
 /** @param {any} object */
 function hasMesh(object) {
@@ -92,7 +95,7 @@ function prefabInstanceMenu(object, group) {
 							{
 								label: 'Update from prefab',
 								icon: 'refresh-cw',
-								tooltip: 'Take the prefab’s newer version — this copy keeps its own changes',
+								tooltip: 'Take the prefab’s newer version. This copy keeps its own changes',
 								action: () => void links().then((m) => m.syncInstance(uuid))
 							}
 						]
@@ -106,7 +109,7 @@ function prefabInstanceMenu(object, group) {
 				{
 					label: 'Reset overrides',
 					icon: 'rotate-ccw',
-					tooltip: 'Make this copy match the prefab again — where it stands is kept (one undo)',
+					tooltip: 'Make this copy match the prefab again. Where it stands is kept (one undo)',
 					action: () => void links().then((m) => m.resetInstance(uuid))
 				},
 				{
@@ -121,7 +124,7 @@ function prefabInstanceMenu(object, group) {
 		label: 'Unlink from prefab',
 		icon: 'unlink',
 		tooltip: entry
-			? 'Make this an ordinary object — prefab updates will not reach it'
+			? 'Make this an ordinary object. Prefab updates will not reach it'
 			: 'This copy came from a prefab that is not in your library; unlinking makes it an ordinary object',
 		action: () => void links().then((m) => m.unlinkInstance(uuid))
 	});
@@ -142,24 +145,18 @@ function prefabInstanceMenu(object, group) {
  * @param {string} uuid @returns {any[]}
  */
 function objectActionRows(uuid) {
-	const list = get(moduleObjectActions).filter((a) => {
-		try {
-			return !a.when || a.when(uuid);
-		} catch {
-			return false;
-		}
-	});
+	const list = objectActionsFor(get(moduleObjectActions), uuid, 'menu');
 	const enemy = list.find((a) => a.key === ENEMY_ACTION_KEY);
 	return [
 		{
 			label: enemy?.label || 'Make this an enemy…',
 			icon: enemy?.icon || 'swords',
-			tooltip: enemy?.tooltip || 'It patrols a Path, sees and hears the player, chases, attacks and gives up — set it up in one sheet',
+			tooltip: enemy?.tooltip || 'It patrols a Path, sees and hears the player, chases, attacks and gives up. Set it up in one sheet',
 			action: () => void import('./npcEntry.js').then((m) => m.openMakeEnemy(uuid))
 		},
 		...list
 			.filter((a) => a !== enemy)
-			.map((a) => ({ label: a.label, icon: a.icon || 'box', tooltip: a.tooltip || '', action: () => a.open(uuid) }))
+			.map((a) => ({ label: a.label, icon: a.icon || 'box', tooltip: a.tooltip || '', action: () => runModuleCallback(a.label, a.open, uuid) }))
 	];
 }
 
@@ -288,6 +285,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 	// 36 U9: a kit piece still loading is an empty Group (its stub) — not a group to ungroup
 	const loadingStub = !!(object?.userData?.packStub && object?.userData?.packRef && !object.children?.length);
 	const isGroup = object?.type === 'Group' && !loadingStub;
+	const rigged = !multi && !!object && restRowsOf(uuid).length > 0;
 
 	/** run a per-object action across the target set */
 	const forEach = (/** @type {(u: string) => void} */ fn) => () => targets.forEach(fn);
@@ -301,29 +299,10 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 	// 15-Q still holds: no Show/Hide (the object-list eye owns visibility), lucide kebab icons
 	// (ui/Icon.svelte), shortcut hints as the dimmed right column.
 
-	// 80a K6: what we hold, we can let go of (or say we are still on it, which restarts the idle count).
-	// Owner 2026-11-21: its own group AFTER the act-on-it group, so Properties stays the first action (NOTES-38 #5)
-	/** @type {any[]} */
-	const held = [
-		...(!locked && targets.some((u) => heldByMe(u))
-			? [
-					{
-						label: 'Release' + suffix,
-						icon: 'lock-open',
-						tooltip: 'Let go so others can edit it',
-						action: () => letGoOf(targets.filter((u) => heldByMe(u)))
-					},
-					{
-						label: 'Keep holding',
-						icon: 'lock',
-						tooltip: 'You are still editing: do not let go when idle',
-						action: () => targets.forEach((u) => touchMyLock(u))
-					}
-				]
-			: []),
-	];
+	// 2.0: Release / Keep holding left this menu (deselecting already lets go; the idle 'Still editing?' toast keeps its own two buttons)
 	/** @type {any[]} the act-on-it group: what a right-click is most often for */
 	const primary = [
+		...busyMenuRows(uuid), // plan 90 A9: Cancel / failed: why, Keep block-out, Retry
 		...(locked
 			? [
 					{
@@ -398,7 +377,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 					{
 						label: 'Retry loading',
 						icon: 'refresh-cw',
-						tooltip: "Fetch this piece's file again — every copy of the same piece comes back with it",
+						tooltip: "Fetch this piece's file again. Every copy of the same piece comes back with it",
 						action: () => import('./packRefs').then((m) => m.retryPlaceholder(object))
 					},
 					{
@@ -589,7 +568,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 							label: 'Sculpt terrain',
 							icon: 'brush',
 							disabled: locked,
-							tooltip: locked ? lockedTooltip : 'Brush raise/lower/smooth/flatten, paint layers and scatter models — drag on the terrain',
+							tooltip: locked ? lockedTooltip : 'Brush raise/lower/smooth/flatten, paint layers and scatter models. Drag on the terrain',
 							action: () => import('./terrainSculpt').then((m) => m.enterSculpt(uuid))
 						}
 					]
@@ -625,6 +604,18 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 							selectObject(uuid, false);
 							import('./shaderGraph').then((m) => m.openShaderEditor());
 						}
+					}
+				]),
+		// 205: a still model gets bones (four legs). A made primitive and a model that has bones are no candidates
+		...(multi || !object || rigged || object.isLight || object.isCamera || (object.isMesh ? !!object.userData?.geometryParams : !isGroup)
+			? []
+			: [
+					{
+						label: 'Add skeleton…',
+						icon: 'bone',
+						disabled: locked,
+						tooltip: locked ? lockedTooltip : 'Give a still four-legged animal bones, so that it can move: the app guesses the joints and you correct them',
+						action: () => import('./rig/addSkeletonOpen.js').then((m) => m.openAddSkeleton(uuid))
 					}
 				])
 	];
@@ -722,7 +713,10 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 						]
 					}
 				]
-			: [])
+			: []),
+		// 1.99.1: the gizmo menu's controls, the same list (its 'Object ›' is this menu; Drop to ground is the first row above)
+		{ section: ' ' },
+		...gizmoControlRows({ drop: false })
 	];
 
 	/** @type {any[]} Mesh ▸ — operations that rebuild geometry */
@@ -737,7 +731,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 						disabled: locked,
 						tooltip: locked
 							? lockedTooltip
-							: 'Pick a model file — the object keeps its place, name, links, flows, physics and behaviours (one undo)',
+							: 'Pick a model file. The object keeps its place, name, links, flows, physics and behaviours (one undo)',
 						action: () => import('./modelReplace').then((m) => m.pickReplacementFile(uuid))
 					},
 					{
@@ -758,7 +752,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 						label: 'Convert to mesh' + suffix,
 						icon: 'combine',
 						disabled: locked,
-						tooltip: locked ? lockedTooltip : 'Merge into a single mesh — every material is kept as a slot',
+						tooltip: locked ? lockedTooltip : 'Merge into a single mesh. Every material is kept as a slot',
 						action: () => convertToMesh(targets)
 					}
 				]
@@ -780,7 +774,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 								['intersect', 'Intersect', 'Keep only where they overlap']
 							].map(([op, label, tooltip]) => ({
 								label,
-								tooltip: tooltip + ' — the second object is removed (Ctrl+Z brings both back)',
+								tooltip: tooltip + '. The second object is removed (Ctrl+Z brings both back)',
 								action: () =>
 									import('./meshBoolean').then((m) => m.booleanObjects(targets[0], targets[1], /** @type {any} */ (op)))
 							})),
@@ -831,7 +825,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 			label: 'Simplify…',
 			icon: 'shrink',
 			disabled: locked,
-			tooltip: locked ? lockedTooltip : 'Fewer triangles, same look — pick a percentage or a count, preview, apply (Ctrl+Alt+D)',
+			tooltip: locked ? lockedTooltip : 'Fewer triangles, same look. Pick a percentage or a count, preview, apply (Ctrl+Alt+D)',
 			action: () => import('./meshSimplifyAction').then((m) => m.openSimplify(uuid))
 		}));
 
@@ -852,7 +846,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 										{
 											label: 'Weld together',
 											icon: 'tool:joint-weld',
-											tooltip: 'Fixed joint — they move as one during simulations',
+											tooltip: 'Fixed joint. They move as one during simulations',
 											action: () => createJoint('fixed', targets[0], targets[1])
 										},
 										...['x', 'y', 'z'].map((axis) => ({
@@ -866,7 +860,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 										{
 											label: 'Ball joint',
 											icon: 'tool:joint-ball',
-											tooltip: 'Ball and socket — the second object swings and twists freely about its own origin',
+											tooltip: 'Ball and socket. The second object swings and twists freely about its own origin',
 											action: () => createJoint('spherical', targets[0], targets[1])
 										},
 										{
@@ -882,7 +876,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 										{
 											label: 'Spring',
 											icon: 'tool:joint-spring',
-											tooltip: 'Pulls the two origins back to the distance they have now — tune stiffness in Properties',
+											tooltip: 'Pulls the two origins back to the distance they have now. Tune stiffness in Properties',
 											action: () => createJoint('spring', targets[0], targets[1])
 										},
 										{
@@ -920,7 +914,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 					? [
 							{
 								label: 'Burst now' + suffix,
-								tooltip: 'Fire the burst emitters — every peer sees it',
+								tooltip: 'Fire the burst emitters. Every peer sees it',
 								action: forEach((u) => burstObjectParticles(u))
 							}
 						]
@@ -957,7 +951,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 						label: 'Add flow to Scene graph',
 						icon: 'git-branch-plus',
 						disabled: locked,
-						tooltip: locked ? lockedTooltip : 'Embed this object’s flow as a node with its declared inputs/outputs — creates the flow if it has none',
+						tooltip: locked ? lockedTooltip : 'Embed this object’s flow as a node with its declared inputs/outputs. Creates the flow if it has none',
 						action: () =>
 							Promise.all([import('./flowGraphs'), import('../stores/appStore'), import('./objectActions')]).then(
 								([flowGraphs, appStore, objectActions]) => {
@@ -1014,7 +1008,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 					{
 						label: 'Use as scatter source',
 						icon: 'boxes',
-						tooltip: 'Scatter this model with a terrain\u2019s Scatter brush — its look only (model + materials), not its logic',
+						tooltip: 'Scatter this model with a terrain\u2019s Scatter brush. Its look only (model + materials), not its logic',
 						action: () => import('./scatterSources').then((m) => m.useAsScatterSource(uuid))
 					}
 				]),
@@ -1024,15 +1018,14 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 	];
 
 	// 57: a RIGGED model (bones captured at registration) gets Character ▸ — its clips and its skeleton
-	const rigged = !multi && !!object && restRowsOf(uuid).length > 0;
 	/** @type {any[]} */
 	const character = rigged
 		? [
 				{
-					label: 'Apply clip…',
+					label: 'Animations…',
 					icon: 'person-standing',
-					tooltip: 'Play a clip from another model or the built-in motions on this character (fitted to its skeleton)',
-					action: () => openApplyClip({ targets: [uuid] })
+					tooltip: 'Every movement this figure can do, shown moving on it: find one, try it, use it',
+					action: () => openAnimations({ targets: [uuid] })
 				},
 				{
 					label: 'Skeleton…',
@@ -1049,6 +1042,8 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 		{ label: 'Transform', icon: 'move-3d', children: transform },
 		...(mesh.length ? [{ label: 'Mesh', icon: 'box', children: mesh }] : []),
 		{ label: 'Physics & effects', icon: 'atom', children: behaviour },
+		// roadmap 112: a start point is made here (players start on it by the scene's start rule) and given a team
+		...(!multi ? [{ label: 'Start point', icon: 'flag', children: startPointRows(object, locked) }] : []),
 		// 37 R4 (1.26): a placed prefab copy's "Prefab: <name> ▸" sits beside Save as… ▸
 		...(multi ? [] : prefabInstanceMenu(object, group)),
 		// 57 M9: a model that rides its bytes (a rig, an animated import) downloads WITH its clips
@@ -1057,7 +1052,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 					{
 						label: 'Download…' + suffix,
 						icon: 'arrow-down-to-line',
-						tooltip: 'Download the model with the clips you pick: one GLB, model + .tpanim clips, or the model only — or one clip as .tpanim / .vrma / .bvh',
+						tooltip: 'Download the model with the clips you pick: one GLB, model + .tpanim clips, or the model only. Or one clip as .tpanim / .vrma / .bvh',
 						action: () => openDownload(targets.filter((t) => hasAnimatedImport(t)))
 					}
 				]
@@ -1081,7 +1076,13 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 		}
 	];
 
-	const groups = [loading, primary, held, view, edit, more].filter((g) => g.length);
+	// 2.0: 'Edit & add' folds the editing entry points and the pin-something rows into one submenu (full names kept, so search still finds each)
+	const EDIT_ADD = ['Edit mesh', 'Edit shader', 'Edit spline', 'Sculpt terrain', 'Sculpt mesh', 'Add skeleton…', 'Add note', 'Add decal here'];
+	const editAddRows = [...edit, ...primary, ...view].filter((it) => EDIT_ADD.includes(it.label)).sort((p, q) => EDIT_ADD.indexOf(p.label) - EDIT_ADD.indexOf(q.label));
+	const editAddAt = editAddRows.findIndex((it) => it.label === 'Add note' || it.label === 'Add decal here');
+	if (editAddRows.length) more.unshift({ label: 'Edit & add', icon: 'pen-tool', children: editAddAt > 0 ? [...editAddRows.slice(0, editAddAt), { section: ' ' }, ...editAddRows.slice(editAddAt)] : editAddRows });
+	const out = (/** @type {any[]} */ g) => g.filter((it) => !EDIT_ADD.includes(it.label));
+	const groups = [loading, out(primary), out(view), out(edit), more].filter((g) => g.length);
 	return [
 		{
 			header: {
@@ -1145,4 +1146,37 @@ function flowFamilySize(object, uuid) {
 		if (o !== group && (o.uuid === root || o.userData?.flowFrom === root)) n++;
 	});
 	return n;
+}
+
+/**
+ * roadmap 112: the "Start point" rows of one object: make it one / remove it, and whose start it is. Three rows
+ * however many teams: Any team, Team (a submenu of all MAX_TEAMS, the current one noted beside it), Remove.
+ * @param {any} object @param {boolean} locked @returns {any[]}
+ */
+export function startPointRows(object, locked) {
+	const mark = normalizeStartMark(object?.userData?.spawnPoint);
+	/** @param {any} next */
+	const write = (next) => () => void setStartMark(object.uuid, next);
+	const why = locked ? 'Someone else holds this object' : undefined;
+	if (!mark)
+		return [{ label: 'Make start point', icon: 'flag', disabled: locked, tooltip: why ?? 'Players start here in Play. With several start points the scene\'s start rule deals them out.', action: write(true) }];
+	const order = mark.order != null ? { order: mark.order } : {};
+	return [
+		{ label: 'Any team', checked: !mark.team, disabled: locked, tooltip: why, action: write({ ...order }) },
+		{
+			label: 'Team',
+			icon: 'users',
+			checked: !!mark.team,
+			note: mark.team ? String(mark.team) : undefined,
+			tooltip: why ?? 'Under the team start rule only this team starts here',
+			children: Array.from({ length: MAX_TEAMS }, (_, i) => ({
+				label: 'Team ' + (i + 1),
+				checked: mark.team === i + 1,
+				disabled: locked,
+				tooltip: why ?? 'Under the team start rule only team ' + (i + 1) + ' starts here',
+				action: write({ team: i + 1, ...order })
+			}))
+		},
+		{ label: 'Remove start point', icon: 'x', disabled: locked, tooltip: why, action: write(null) }
+	];
 }

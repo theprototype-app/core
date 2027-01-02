@@ -42,7 +42,7 @@ export const FLY_SECONDS = 1.5;
  */
 /** @type {import('svelte/store').Writable<TakeUi>} */
 export const take = writable(idleUi());
-// 104 B2: the leaf flag where_are_users reads (the take store lives in this lazy chunk)
+// 104 B2: the leaf flag status {users: true} reads (the take store lives in this lazy chunk)
 take.subscribe((t) => filmRecording.set(t.state === 'recording'));
 
 function idleUi() {
@@ -114,7 +114,7 @@ export function record() {
 	const live = liveState();
 	if (!live.uuid) return false;
 	if (isViewer()) {
-		showToast('Only editors can record — ask the host for editor access');
+		showToast('Only editors can record. Ask the host for editor access');
 		return false;
 	}
 	let seqId = get(activeSequence);
@@ -266,7 +266,7 @@ async function commitSegment(s, seg) {
 	const uniform = uniformSamples(seg.frames, 30);
 	const object = findCameraObject(s.camera);
 	if (!object) {
-		showToast('The camera was deleted — the take is gone');
+		showToast('The camera was deleted. The take is gone');
 		return;
 	}
 	// prop tracks are LOCAL to the marker's parent (the pose was filmed in world space)

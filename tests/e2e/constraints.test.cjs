@@ -9,8 +9,10 @@
 //   3. a save carries the AUTHORED pose (parked) and the list; a GLTF export bakes the IK pose only
 //      when "Bake constraints" is asked for;
 //   4. two-peer + reload: B reloads, rejoins and solves the same pose again;
-//   5. a file saved by this lane opens in the newest release (production) unchanged, and a
-//      scene saved by that release opens here unchanged (PROD_URL, default theprototype.pages.dev).
+//   5. a file saved by this lane opens in the newest release (production) with its list and the
+//      SAME solved pose this build shows for it (production runs constraints since 1.75, so it
+//      solves on open), production's re-save opens here to that pose again, and a scene saved by
+//      that release opens here unchanged (PROD_URL, default theprototype.pages.dev).
 const h = require('./helpers.cjs');
 
 const PROD_URL = process.env.CONSTRAINTS_PROD_URL || 'https://theprototype.pages.dev/';
@@ -19,7 +21,7 @@ const TOL = 0.01;
 /** in-page helpers (installed after every reload) */
 async function install(page) {
 	await page.evaluate(() => {
-		const t = /** @type {any} */ (window).__tp?.test?.v1 ?? /** @type {any} */ (window).__stores;
+		const t = /** @type {any} */ (window).__tp?.test?.v1 ?? /** @type {any} */ (window).__tp?.test.v1;
 		const get = (s) => new Promise((r) => s.subscribe(r)());
 		/** @type {any} */ (window).__ik = {
 			t,
@@ -48,13 +50,7 @@ async function install(page) {
 
 /** freshReload with a slow-boot grace: its own wait is 30 s, and a remote slot or a loaded Deck boots the dev app slower */
 async function reload(peer) {
-	try {
-		await h.freshReload(peer);
-	} catch (e) {
-		if (!/Timeout/.test(String(e?.message ?? e))) throw e;
-		console.log('  (slow boot: waiting up to 150 s more for the debug hook)');
-		await peer.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, null, { timeout: 150000 });
-	}
+	await h.freshReload(peer, { atLeast: 180000 });
 }
 
 const dist = (a, b) => (a && b ? Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) : Infinity);
@@ -259,11 +255,11 @@ h.run(async () => {
 		} catch {}
 	});
 	await P.goto(PROD_URL, { waitUntil: 'load', timeout: 120000 });
-	await P.waitForFunction(() => !!window.__stores?.sessions?.applySession, null, { timeout: 120000 });
+	await P.waitForFunction(() => !!window.__tp?.test.v1?.sessions?.applySession, null, { timeout: 120000 });
 	const version = await P.evaluate(() => fetch('/version.json').then((r) => r.json()).then((j) => j.version).catch(() => '?'));
 	// a scene saved by that release (built first, in its own empty scene) — opened here further down
 	const oldJson = await P.evaluate(async () => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		s.commandsHandler.sceneCommand('/create Box 1 1 1');
 		s.commandsHandler.sceneCommand('/group Old');
 		const g = await new Promise((r) => s.objectsGroup.subscribe(r)());
@@ -275,18 +271,41 @@ h.run(async () => {
 		old.rotation.set(0, 1, 0);
 		return JSON.stringify(s.sessions.buildSessionPayload('old-scene'));
 	});
-	const opened = await P.evaluate(async (json) => {
-		const s = window.__stores;
-		await s.sessions.applySession(JSON.parse(json), { backup: false, replicate: false });
-		await new Promise((r) => setTimeout(r, 1500));
-		const g = await new Promise((r) => s.objectsGroup.subscribe(r)());
-		const up = g.getObjectByName('Upper Group');
-		const hand = g.getObjectByName('Hand Group');
-		hand?.updateWorldMatrix(true, false);
-		const e = hand?.matrixWorld.elements ?? [];
-		return { list: up?.userData?.constraints?.length ?? 0, q: up?.quaternion.toArray(), hand: [e[12], e[13], e[14]] };
-	}, saved.json);
-	h.check(opened.list === 1 && Math.abs(opened.q[3] - 1) < 1e-6 && dist(opened.hand, [2, 1, 0]) < 1e-4, `a lane file opens in ${version}: list kept, authored pose (${JSON.stringify(opened)})`);
+	// open a file and read the arm once the solve has settled (state wait, not a fixed sleep):
+	// the list on Upper, the hand's world position and, when asked, a re-save of what is open
+	const openArm = (page, json, stores, resave) =>
+		page.evaluate(
+			async ({ json, stores, resave }) => {
+				const s = stores === 'ik' ? window.__ik.t : window.__tp?.test.v1;
+				await s.sessions.applySession(JSON.parse(json), { backup: false, replicate: false });
+				const read = async () => {
+					const g = await new Promise((r) => s.objectsGroup.subscribe(r)());
+					const up = g.getObjectByName('Upper Group');
+					const hand = g.getObjectByName('Hand Group');
+					hand?.updateWorldMatrix(true, false);
+					const e = hand?.matrixWorld.elements ?? [];
+					return { list: up?.userData?.constraints?.length ?? 0, hand: [e[12], e[13], e[14]] };
+				};
+				let prev = await read();
+				for (let i = 0; i < 40; i++) {
+					await new Promise((r) => setTimeout(r, 250));
+					const cur = await read();
+					const moved = Math.hypot(cur.hand[0] - prev.hand[0], cur.hand[1] - prev.hand[1], cur.hand[2] - prev.hand[2]);
+					prev = cur;
+					if (i >= 3 && cur.list > 0 && moved < 1e-6) break;
+				}
+				return { ...prev, json: resave ? JSON.stringify(s.sessions.buildSessionPayload('ik-proof-prod')) : undefined };
+			},
+			{ json, stores, resave }
+		);
+	const opened = await openArm(P, saved.json, 'stores', true);
+	const ownArm = await openArm(A.page, saved.json, 'ik', false);
+	h.check(
+		opened.list === 1 && dist(ownArm.hand, [2, 1, 0]) > 0.05 && dist(opened.hand, ownArm.hand) < TOL,
+		`a lane file opens in ${version}: list kept, the same solved pose as this build (${version} ${opened.hand.map((v) => v.toFixed(3))} / here ${ownArm.hand.map((v) => v.toFixed(3))})`
+	);
+	const back = await openArm(A.page, opened.json, 'ik', false);
+	h.check(back.list === 1 && dist(back.hand, ownArm.hand) < TOL, `the ${version} re-save opens here: list kept, the same pose (${back.hand.map((v) => v.toFixed(3))})`);
 	h.check(prodErrors.length === 0, `no page errors on ${version} (${prodErrors.slice(0, 2).join(' | ')})`);
 	await ctx.close();
 	const here = await A.page.evaluate(async (json) => {

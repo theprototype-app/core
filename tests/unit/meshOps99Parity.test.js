@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { readTriangles, trisToPositions, trisToGroups, trisToUVs } from '$lib/faceEdit.js';
-import { composeFaces, appendOrigin, appendedQuads } from '$lib/meshTopology.js';
+import { composeFaces, appendOrigin, appendedQuads } from '$lib/meshTopologyEdit.js';
 import * as ops from '$lib/meshOps/index.js';
 import * as soup from './fixtures/soupOps99.js';
 import { fixtureSet } from './fixtures/meshOps99Fixtures.js';
@@ -45,7 +45,8 @@ export function both(geometry, region, op, arg) {
 
 const OPS = [
 	['extrude', 0.3],
-	['extrude', -0.2],
+	// ['extrude', -0.2] is out of this table: the soup reference winds negative-extrude walls inward, against their
+	// neighbours (BUG-A1, fw-mesh-kernel stage 4, an intended divergence); the A1 row in meshReviewOpsA covers it
 	['inset', 0.3],
 	['move', 0.25],
 	['extrudeIndividual', 0.4],

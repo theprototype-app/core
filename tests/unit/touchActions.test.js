@@ -15,6 +15,9 @@ import {
 	savedLayoutFor,
 	touchLayouts,
 	touchWanted,
+	exitButtonWanted,
+	TOUCH_AUTOHIDE_MS,
+	DEFAULT_TOUCH_PREFS,
 	coerceTouchPrefs,
 	setTouchPrefs,
 	touchPrefs,
@@ -202,10 +205,41 @@ describe('prefs and visibility', () => {
 		expect(touchWanted('never', true, true)).toBe(false);
 	});
 	it('prefs coerce and persist', () => {
-		expect(coerceTouchPrefs({ visibility: 'sometimes', haptics: 'yes' })).toEqual({ visibility: 'auto', showInEdit: false, haptics: true, scope: 'game' });
+		expect(coerceTouchPrefs({ visibility: 'sometimes', haptics: 'yes' })).toEqual({ visibility: 'auto', showInEdit: false, showExit: true, showDot: true, haptics: true, scope: 'game' });
 		setTouchPrefs({ visibility: 'never' });
 		expect(get(touchPrefs).visibility).toBe('never');
 		setTouchPrefs({ visibility: 'auto' });
+	});
+	// play-hud-options (owner, 6 Dec)
+	it('Auto-hide is a stored choice that wants the controls where Shown does', () => {
+		expect(coerceTouchPrefs({ visibility: 'autohide' }).visibility).toBe('autohide');
+		expect(touchWanted('autohide', true, false)).toBe(true);
+		expect(touchWanted('autohide', false, true)).toBe(true);
+		expect(touchWanted('autohide', false, false)).toBe(false);
+		expect(TOUCH_AUTOHIDE_MS).toBe(4000);
+	});
+	it('the old on/off reads as Shown / Hidden, and nothing stored is rewritten', () => {
+		// the old values, as they sit in touchControlsPrefs on a device today (the row shows 'always' as Shown: e2e play-hud-options)
+		for (const old of ['auto', 'always', 'never', 'autohide']) expect(coerceTouchPrefs({ visibility: old, showInEdit: true }).visibility, old).toBe(old);
+		expect(coerceTouchPrefs({}).visibility).toBe('auto');
+		expect(touchWanted(coerceTouchPrefs({ visibility: 'always' }).visibility, false, false)).toBe(true);
+	});
+	it('an old saved prefs object gains the exit button and the centre dot, both shown', () => {
+		const old = { visibility: 'never', showInEdit: true, haptics: false, scope: 'global' };
+		expect(coerceTouchPrefs(old)).toEqual({ ...old, showExit: true, showDot: true });
+		expect(DEFAULT_TOUCH_PREFS.showExit).toBe(true);
+		expect(DEFAULT_TOUCH_PREFS.showDot).toBe(true);
+		expect(coerceTouchPrefs({ showExit: false, showDot: false })).toMatchObject({ showExit: false, showDot: false });
+		expect(coerceTouchPrefs({ showExit: 'no', showDot: 0 })).toMatchObject({ showExit: true, showDot: true });
+	});
+	it('the X is its own choice: Hidden touch controls keep it on a touch screen', () => {
+		expect(exitButtonWanted({ visibility: 'never', showExit: true }, true, false)).toBe(true);
+		expect(exitButtonWanted({ visibility: 'never', showExit: true }, false, true)).toBe(true);
+		expect(exitButtonWanted({ visibility: 'autohide', showExit: true }, true, false)).toBe(true);
+		expect(exitButtonWanted({ visibility: 'auto', showExit: false }, true, true)).toBe(false);
+		// a plain mouse device has no X (it has Esc and the Play banner), unless the old Always was chosen
+		expect(exitButtonWanted({ visibility: 'auto', showExit: true }, false, false)).toBe(false);
+		expect(exitButtonWanted({ visibility: 'always', showExit: true }, false, false)).toBe(true);
 	});
 });
 

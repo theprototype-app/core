@@ -127,7 +127,7 @@ h.run(async () => {
 	// ---------------------------------------------------------------- section 5
 	console.log('\n=== 5. knobs ===');
 	const knob = await vp(page, HELPERS + "const o = obj(arg.osc); const k = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.02, 12), new THREE.MeshStandardMaterial({ color: '#ccc' })); k.name = 'vrknob:freq'; k.position.set(0, 0.2, 0); o.add(k);" +
-		'window.__sent = 0; let peerRef; s.peers.subscribe((p) => (peerRef = p))(); const orig = peerRef.send.bind(peerRef); peerRef.send = (d) => { if (d?.type === "objectParameters" && d.parameter === "device") window.__sent++; return orig(d); };' +
+		'window.__sent = 0; let peerRef; s.peers.subscribe((p) => (peerRef = p))(); const orig = peerRef.send.bind(peerRef); peerRef.send = (d) => { if (d?.type === "objectparams" && d.parameter === "device") window.__sent++; return orig(d); };' +
 		'const info = vp.knobAt(rayAt(k)); const before = undoLen(); const start = ad.deviceOf(o).params.freq;' +
 		'const began = vp.beginKnobDrag(info, poseAt(0, 1, 0), { index: 0 }); const suppressed = vp.vrPatchSuppressed();' +
 		'const values = []; for (let i = 1; i <= 20; i++) { vp.updateKnobDrag(poseAt(0, 1 + i * 0.005, 0)); values.push(vp.vrPatchState().knob.value); await new Promise((r) => setTimeout(r, 20)); }' +

@@ -158,6 +158,19 @@ h.run(async () => {
 	await h.eventually(() => F.page.evaluate(() => /** @type {any} */ (window).__toastLog), (t) => t.some((/** @type {string} */ x) => x.includes('is editing')), 'the sender hears from the holder that the change was not kept');
 	if (!(await toasts(F.page)).some((x) => x.includes('is editing'))) for (const p of [H, E, F]) console.log('[diag reject]', JSON.stringify(await dump(p, made)));
 	await h.eventually(() => posOf(F.page, X), (p) => JSON.stringify(p) === JSON.stringify(xBefore), "and the sender's copy is put back as the holder has it");
+
+	// --- 2b. the same edits inside an envelope, with a type that is a list of one name ----
+	// (a table lookup would read the list as the name; every item is read as a message of its own, by a string type)
+	const listed = { type: 'batch', items: [{ type: ['name'], uuid: X, name: 'stolen2' }, { type: ['move'], uuid: X, pos: [7, 7, 7], rot: [0, 0, 0], scale: [1, 1, 1] }, { type: ['batch'], items: [forgedName] }] };
+	await sendRaw(F, H.id, [listed]);
+	await sendRaw(F, E.id, [listed]);
+	await fence(H, 'H (envelope)');
+	await fence(E, 'E (envelope)');
+	for (const [who, label] of /** @type {[any, string][]} */ ([[H, 'H'], [E, 'the holder']])) {
+		const name = await who.page.evaluate((u) => new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe((g) => r(g.getObjectByProperty('uuid', u)?.name))()), X);
+		h.check(name !== 'stolen2' && name !== 'stolen', `2b ${label}: an item whose type is not a string is not applied (name "${name}")`);
+		h.check(JSON.stringify(await posOf(who.page, X)) === JSON.stringify(xBefore), `2b ${label}: nor its move`);
+	}
 	// positive control: the holder's own edit applies everywhere
 	await E.page.evaluate((u) => {
 		const s = window.__tp.test.v1;

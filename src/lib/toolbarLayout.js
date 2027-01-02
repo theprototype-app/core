@@ -44,6 +44,7 @@
 //                `hidden` (never the bar: Play lives there). Absent = at home, as before. See $lib/clusterPlace.
 //                48 F1: the budget chip is a cluster too (`budget`) — placed = drawn where put, unplaced = its
 //                measured spot beside the bar; `hidden` = off (Edit positions' "−", Customize's switch); never rotated.
+//                AI trust level: the AI Bypass badge (`bypass`, components/ai/AiBypassBadge.svelte) is one the same way.
 //
 // 42 I9 — FIVE REGIONS, ONE RECORD. The bar and four STACKS (the two bottom corners, the
 // top-right group, the touch tools). A stack holds at most SIDE_MAX (four — the user's "if I
@@ -85,14 +86,15 @@ export const isHole = (id) => typeof id === 'string' && id.startsWith(HOLE + ':'
  * @property {string[]} seen
  * @property {boolean} more
  * @property {boolean} connect
+ * @property {boolean} connectMore
  * @property {Record<string, ClusterState>} [clusters]
  */
 /** @typedef {{ a?: string, x?: number, y?: number, rotated?: boolean, hidden?: boolean }} ClusterState */
 
 /** 44 M12b: the clusters a person can place, rotate and hide, in the order overlaps are settled */
-export const CLUSTERS = ['bar', 'left', 'right', 'touch', 'top', 'connect', 'budget'];
-/** 48 F1: the clusters that never turn 90° (the Connect pill, the budget chip) */
-export const UNROTATED = ['connect', 'budget'];
+export const CLUSTERS = ['bar', 'left', 'right', 'touch', 'top', 'connect', 'budget', 'bypass'];
+/** 48 F1: the clusters that never turn 90° (the Connect pill, the budget chip, the AI Bypass badge) */
+export const UNROTATED = ['connect', 'budget', 'bypass'];
 /** the nine anchors, by the fraction along each axis */
 export function anchorOf(/** @type {number} */ x, /** @type {number} */ y) {
 	const h = x < 1 / 3 ? 'left' : x > 2 / 3 ? 'right' : 'center';
@@ -145,6 +147,7 @@ export function normalizeClusters(/** @type {unknown} */ raw) {
  * @property {Record<string, Region>} [home]  42: the home-only ids (copied from the config)
  * @property {boolean} [more]  43 J2: the trailing "…" is on the bar (absent = keep the record's)
  * @property {boolean} [connect]  43 K3: the Connect pill is shown (absent = keep the record's)
+ * @property {boolean} [connectMore]  1.99.1: the Connect pill's "⌄" (More) shows (absent = keep the record's)
  * @property {Record<string, ClusterState>} [clusters]  44 M12b: the clusters' placement (absent = keep the record's)
  */
 
@@ -175,6 +178,7 @@ export function defaultLayout(cfg) {
 		seen: uniq([...cfg.order, ...STACKS.flatMap((s) => cfgStack(cfg, s))]),
 		more: true,
 		connect: true,
+		connectMore: true,
 		clusters: {}
 	};
 }
@@ -222,6 +226,7 @@ export function normalizeLayout(raw, cfg) {
 	const collapsed = saved.collapsed === true;
 	const more = saved.more !== false;
 	const connect = saved.connect !== false;
+	const connectMore = saved.connectMore !== false;
 	const clusters = normalizeClusters(saved.clusters);
 	// 33 E1: a record that is still a SHIPPED default migrates to today's default bar (the
 	// corner stacks and `seen` it carries are kept — they are not part of the legacy rows)
@@ -235,6 +240,7 @@ export function normalizeLayout(raw, cfg) {
 				posX,
 				more,
 				connect,
+				connectMore,
 				clusters,
 				...(keepSides ? { left: saved.left ?? fresh.left, right: saved.right ?? fresh.right, seen: saved.seen } : {})
 			},
@@ -284,7 +290,7 @@ export function normalizeLayout(raw, cfg) {
 	const spacerIndex = Number.isFinite(saved.spacerIndex)
 		? clamp(Math.round(saved.spacerIndex), 0, room)
 		: Math.min(cfg.spacer, room);
-	return { order, hidden, spacerIndex, collapsed, posX, left, right, top, touch, seen: [...seen].filter(known), more, connect, clusters };
+	return { order, hidden, spacerIndex, collapsed, posX, left, right, top, touch, seen: [...seen].filter(known), more, connect, connectMore, clusters };
 }
 
 /** the bar buttons actually ON the bar, in bar order (Play's well is not one) */
@@ -399,6 +405,7 @@ export function placements(/** @type {ToolbarLayout} */ l, /** @type {Record<str
 		touch: [...stackOf(l, 'touch')],
 		more: l.more !== false,
 		connect: l.connect !== false,
+		connectMore: l.connectMore !== false,
 		clusters: normalizeClusters(l.clusters),
 		...(home ? { home } : {})
 	};
@@ -422,7 +429,7 @@ export function fromPlacements(/** @type {ToolbarLayout} */ l, /** @type {Placem
 	const hidden = l.hidden.filter((id) => !placed.includes(id));
 	const order = [...shown, ...hidden];
 	const spacerIndex = clamp(bar.indexOf(PLAY), 0, shown.length);
-	return { ...l, order, hidden, spacerIndex, ...stacks, seen: uniq([...l.seen, ...placed]), more: typeof p.more === 'boolean' ? p.more : l.more !== false, connect: typeof p.connect === 'boolean' ? p.connect : l.connect !== false, clusters: normalizeClusters(p.clusters ?? l.clusters) };
+	return { ...l, order, hidden, spacerIndex, ...stacks, seen: uniq([...l.seen, ...placed]), more: typeof p.more === 'boolean' ? p.more : l.more !== false, connect: typeof p.connect === 'boolean' ? p.connect : l.connect !== false, connectMore: typeof p.connectMore === 'boolean' ? p.connectMore : l.connectMore !== false, clusters: normalizeClusters(p.clusters ?? l.clusters) };
 }
 
 /** @param {Placements} p @param {string} id @returns {Placements} */

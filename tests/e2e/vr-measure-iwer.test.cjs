@@ -376,7 +376,21 @@ h.run(async () => {
 		h.check(await stickRun(null), 'the centred stick press takes the hub (Selected)');
 		const offered = await g(() => window.__tp.test.v1.vrRadialMenu.ringEntries('object').map((e) => e.id));
 		h.check(offered.includes('obj:editmeasure') && !offered.includes('obj:editmesh'), `a measurement offers Edit measurement, not Edit mesh (${offered.join(', ')})`);
+		// vr-teleport-recentre: "Edit measurement" is an up-pointing sector of the teleport stick's ring; picking it and
+		// letting go must not teleport (iwer 2.9 honours offset spaces, as a headset does: it moved the head ~4 m)
+		const headAt = () =>
+			g(() => {
+				let r;
+				window.__tp.test.v1.globalRenderer.subscribe((v) => (r = v))();
+				const p = new window.__tp.test.v1.THREE.Vector3().setFromMatrixPosition(r.xr.getCamera().matrixWorld);
+				return [p.x, p.y, p.z];
+			});
+		const head0 = await headAt();
 		h.check(await stickRun('obj:editmeasure'), 'the stick picks Edit measurement');
+		await settle(10);
+		const head1 = await headAt();
+		const tp = await g(() => window.__tp.test.v1.vrControls.teleportState());
+		h.check(dist(head0, head1) < 0.05 && !tp.engaged, `...and letting the stick go does not teleport (head moved ${dist(head0, head1).toFixed(3)} m, aiming ${tp.engaged})`);
 		let s = await dbg();
 		h.check(!!s.editing && s.editing.uuid === itemId && s.active, `editing the item from the headset (${JSON.stringify(s.editing)})`);
 		const d0 = await depth();

@@ -3,11 +3,13 @@ import { selectedObject } from '../stores/sceneStore';
 import { peers, meshGenModalOpen, showSidebar, inspectorClose } from '../stores/appStore';
 import { sceneCommand } from './commandsHandler.svelte';
 import { primitivesCatalog } from './primitivesCatalog';
+import { moduleAddItems, addItemGroups, runModuleCallback } from './moduleWorldItems.js';
 import { meshGenReady } from './ai/meshProviders';
 import { featureStatus } from './tools/toolStatus.js';
 import { explainMissing } from './tools/toolLinks.js'; // 59 T5
 import { addParticlesPreset } from './particleActions';
 import { PARTICLE_PRESETS } from './particlePresets';
+import { loadSoft, softNow } from './softbody/softProps.js';
 import { ARCH_TYPES, snapToMetre } from './arch/archGeometry.js';
 // 36-water: a PRIMED dynamic import — waterActions reaches history (the TDZ-cycle family)
 /** @type {any} */ let waterRef = null;
@@ -25,6 +27,7 @@ import('./audioDevices').then((m) => (devicesRef = m));
 
 /** @param {string} command @param {number[] | null | undefined} point */
 export function spawnAtPoint(command, point) {
+	if (/^\/create (Cloth|Rope|Breakable) /.test(command) && !softNow()) return void loadSoft().then(() => spawnAtPoint(command, point));
 	sceneCommand(command);
 	const object = get(selectedObject);
 	// 37 R3: architecture lands on the 1 m grid (a wall's origin is its end, a door's and a
@@ -96,6 +99,11 @@ export function buildAddChildren(pointOf) {
 				action: () => spawnAtPoint(item.command, pointOf())
 			}))
 		})),
+		// parametric-part-12: a module's Add items (api.registerAddItem), one group per module
+		...addItemGroups(get(moduleAddItems)).map((g) => ({
+			label: g.group,
+			children: g.items.map((item) => ({ label: item.label, tooltip: item.tooltip, action: () => runModuleCallback(item.label, item.place, pointOf()) }))
+		})),
 		{ label: 'Group', tooltip: 'Create an empty group', action: () => spawnAtPoint('/group New', null) },
 		// 64 D1: flat vector shapes (a toJSON create, never /create — the record carries the colours; a lazy chunk)
 		{
@@ -123,7 +131,7 @@ export function buildAddChildren(pointOf) {
 		// and saves like any object)
 		{
 			label: 'Effects',
-			children: PARTICLE_PRESETS.map((preset) => ({
+			children: [...PARTICLE_PRESETS.map((preset) => ({
 				label: preset.name,
 				tooltip: 'Place a ' + preset.name + ' particle emitter',
 				action: () => {
@@ -137,11 +145,11 @@ export function buildAddChildren(pointOf) {
 					// keeps the opt-out through GLTF sync, V-1)
 					object.castShadow = false;
 					object.userData.shadow = false;
-					if (peer) peer.send({ type: 'objectParameters', parameter: 'castShadow', uuid: object.uuid, castShadow: false });
+					if (peer) peer.send({ type: 'objectparams', parameter: 'castShadow', uuid: object.uuid, castShadow: false });
 					// nor join simulations (primitives spawn dynamic by default now —
 					// an emitter marker must stay scenery, not tumble away)
 					delete object.userData.physics;
-					if (peer) peer.send({ type: 'objectParameters', parameter: 'physics', uuid: object.uuid, physics: null });
+					if (peer) peer.send({ type: 'objectparams', parameter: 'physics', uuid: object.uuid, physics: null });
 					addParticlesPreset(object.uuid, preset.key);
 					// 36 B3: a weather emitter hangs at cloud height over the clicked ground
 					const fall = Number(/** @type {any} */ (preset.config).fall) || 0;
@@ -150,7 +158,24 @@ export function buildAddChildren(pointOf) {
 						if (peer) peer.send({ type: 'move', uuid: object.uuid, pos: object.position.toArray(), rot: object.rotation.toArray(), scale: object.scale.toArray() });
 					}
 				}
-			}))
+			})),
+			// scene wind: an object that blows. The recipe module reaches this one, so it loads on the press
+			...(/** @type {const} */ ([['fan', 'Fan'], ['windtunnel', 'Wind tunnel']])).map(([id, label]) => ({
+				label,
+				tooltip: 'Place a ' + label.toLowerCase() + ': flags, plants, hair, smoke and rain that follow the scene wind move in it',
+				action: () => {
+					const point = pointOf();
+					void import('./starterRecipes.js').then((m) => m.placeWindMaker(id, point));
+				}
+			})),
+			...(/** @type {const} */ ([['furball', 'Fur ball', 'its coat'], ['grass', 'Tall grass', 'the blades']])).map(([id, label, what]) => ({
+				label,
+				tooltip: 'Place a ' + label.toLowerCase().replace('tall', 'patch of tall') + ': wind moves ' + what + '. Any object can have it: Inspector, Material, Fur and grass',
+				action: () => {
+					const point = pointOf();
+					void import('./starterRecipes.js').then((m) => m.placeCoat(id, point));
+				}
+			}))]
 		},
 		// 93 LP1 / LP3: the level-change doorway and the save point (records on userData, gameLevels/objects.js)
 		{

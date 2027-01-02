@@ -150,9 +150,12 @@ h.run(async () => {
 		return s.animatedImports.animatedImportsSnapshot(g).find((e) => e.uuid === uuid);
 	}, uuid);
 	h.check(saved?.clipRefs?.length === 1 && saved.clipRefs[0].hash === walk.hash && !!saved.bytes, 'M1: the save entry carries clipRefs beside the model bytes');
-	await A.page.waitForTimeout(700); // the manifest recomputes on a 400 ms debounce
-	const manifest = await A.page.evaluate(() => window.__tp.test.v1.sceneAssets.sceneAssetList());
-	h.check(manifest.some((a) => a.hash === walk.hash && a.kind === 'anim'), 'M1: the scene asset manifest lists the clip (bundled in a .tpscene)');
+	// poll: the manifest recomputes on a 400 ms debounce, later on a loaded slot
+	await h.eventually(
+		() => A.page.evaluate(() => window.__tp.test.v1.sceneAssets.sceneAssetList()),
+		(manifest) => manifest.some((a) => a.hash === walk.hash && a.kind === 'anim'),
+		'M1: the scene asset manifest lists the clip (bundled in a .tpscene)'
+	);
 
 	// restore from that entry on B (a reload stand-in): the clip is bound again from its hash
 	await B.page.evaluate(async (entry) => {

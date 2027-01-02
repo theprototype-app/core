@@ -86,9 +86,18 @@ const press = async (page, key, times = 1, ms = 90) => {
 		await page.waitForTimeout(ms);
 	}
 };
-/** Tab (or `key`) until `want(active)`; returns the presses it took, or -1 */
+/** how many Tab stops the panel holds right now (it grows when a closed section opens on the way) */
+const panelStops = (page) =>
+	page.evaluate((sel) => {
+		const panel = document.querySelector(sel);
+		if (!panel) return 0;
+		const all = /** @type {HTMLElement[]} */ ([...panel.querySelectorAll('a[href], button, input, select, textarea, [tabindex]')]);
+		return all.filter((e) => e.tabIndex >= 0 && !(/** @type {any} */ (e).disabled) && e.getClientRects().length > 0).length;
+	}, PANEL);
+/** Tab (or `key`) until `want(active)`; returns the presses it took, or -1. `max` 'panel' = as many presses as
+ * the panel has stops (counted again at each press) plus a few: a fixed number went stale when sections grew */
 const tabUntil = async (page, want, max = 60, key = 'Tab') => {
-	for (let i = 1; i <= max; i++) {
+	for (let i = 1; i <= (max === 'panel' ? (await panelStops(page)) + 10 : max); i++) {
 		await press(page, key, 1, 70);
 		const a = await active(page);
 		if (want(a)) return i;
@@ -273,6 +282,11 @@ h.run(async () => {
 	const env0 = await store(page, 's => s.environment.environment');
 	await press(page, 'Tab');
 	a = await active(page);
+	// the header's (i) docs link (202 G3) is its own stop after the header: step past it
+	if (a.tag === 'a' && /help/i.test(a.lbl || '')) {
+		await press(page, 'Tab');
+		a = await active(page);
+	}
 	h.check(a.rowSize >= 4 && a.rowStops === 1 && a.tag === 'button', `Tab lands on the preset row as ONE stop (${a.lbl}, ${a.rowStops} of ${a.rowSize})`);
 	const firstPill = a.lbl;
 	await shoot(page, 'pill');
@@ -352,7 +366,7 @@ h.run(async () => {
 	a = await active(page);
 	h.check(a.id === 'physics-play-interaction' && a.lbl !== m0, `Enter, ArrowDown, Enter picks another option and hands focus back (${m0} -> ${a.lbl})`);
 	// switch: Grid ▸ Show grid
-	const sw = await tabUntil(page, (x) => x.id === 'grid-show', 120);
+	const sw = await tabUntil(page, (x) => x.id === 'grid-show', 'panel');
 	h.check(sw > 0, `Tab reaches Grid ▸ Show grid (${sw} presses)`);
 	await shoot(page, 'switch');
 	const sg0 = await store(page, 's => s.showGrid');

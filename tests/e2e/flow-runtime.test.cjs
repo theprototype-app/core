@@ -63,7 +63,7 @@ h.run(async () => {
 	await A.page.evaluate(() => {
 		window.__tp.test.v1.flowNodes.update((nodes) => [
 			...nodes,
-			{ id: 'n4', type: 'switcher', position: { x: 0, y: 300 }, data: { shape: 'pyramid' } }
+			{ id: 'n4', type: 'switcher', position: { x: 0, y: 300 }, data: { items: ['cube', 'pyramid'], index: 1 } }
 		]);
 		window.__tp.test.v1.flowEdges.update((edges) => [...edges, { id: 'e3', source: 'n4', target: 'n2' }]);
 	});

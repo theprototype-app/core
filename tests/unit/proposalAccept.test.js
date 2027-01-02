@@ -17,7 +17,13 @@ vi.mock('../../src/stores/appStore', () => ({
 	showToast: (/** @type {string} */ text) => h.toasts.push(text),
 	showToastById: (/** @type {string} */ id, /** @type {string} */ text, /** @type {any[]} */ actions) => h.byId.push({ id, text, actions }),
 	dismissToastById: (/** @type {string} */ id) => h.dismissed.push(id),
-	pushNotification: (/** @type {string} */ text) => h.history.push(text)
+	pushNotification: (/** @type {string} */ text) => h.history.push(text),
+	// decision-toasts-sweep-2: the proposal is an ask (sticky, its buttons on the bell: the history line is the store's)
+	showAskToast: (/** @type {string} */ id, /** @type {string} */ text, /** @type {any[]} */ actions, /** @type {any} */ onDismiss, /** @type {any} */ opts) => {
+		h.cards.push({ id, text, actions, onDismiss, opts });
+		h.history.push(text);
+	},
+	withdrawAskToast: (/** @type {string} */ id, /** @type {string=} */ notice) => (h.dismissed.push(id), notice && h.byId.push({ id, text: notice, actions: [] }))
 }));
 
 import {
@@ -39,6 +45,7 @@ import {
 	proposalAskStopped,
 	askIdFor
 } from '../../src/lib/proposalAccept.js';
+import { wireSource } from './helpers/wireSource.js';
 
 const last = () => /** @type {any} */ (h.cards.at(-1));
 
@@ -149,9 +156,9 @@ describe('session proposal, receiver side: the proposer stopped (141.186, sweep 
 	});
 });
 
-describe('sessions.js wiring (141.186)', () => {
-	const src = readFileSync(new URL('../../src/lib/sessions.js', import.meta.url), 'utf8');
-	const recv = src.slice(src.indexOf('export function applySessionProposal('), src.indexOf('// ---- share-or-stash on connect'));
+describe('sessionApply.js wiring (141.186)', () => {
+	const src = readFileSync(new URL('../../src/lib/sessionApply.js', import.meta.url), 'utf8');
+	const recv = src.slice(src.indexOf('export function applySessionProposal('), src.indexOf('async function applyAcceptedProposal('));
 	const ans = src.slice(src.indexOf('export function applySessionAnswer('));
 	it('Accept goes through acceptProposal with the "Backup before" save, never a bare answer(true)', () => {
 		expect(recv).toMatch(/askProposal\(\{[\s\S]*?\n\t\taccept,\n/);
@@ -237,9 +244,9 @@ describe('#768 row 2: the name a peer sent is plain text, 80 characters, no cont
 		expect(cleanName(undefined)).toBe('scene');
 		expect(cleanName(String.fromCharCode(0x202e, 0x202e))).toBe('scene');
 	});
-	it('sessions.js cleans the name before the prompt and the backup see it', () => {
-		const src = readFileSync(new URL('../../src/lib/sessions.js', import.meta.url), 'utf8');
-		const recv = src.slice(src.indexOf('export function applySessionProposal('), src.indexOf('// ---- share-or-stash on connect'));
+	it('sessionApply.js cleans the name before the prompt and the backup see it', () => {
+		const src = readFileSync(new URL('../../src/lib/sessionApply.js', import.meta.url), 'utf8');
+		const recv = src.slice(src.indexOf('export function applySessionProposal('), src.indexOf('async function applyAcceptedProposal('));
 		expect(recv).toMatch(/const name = cleanName\(data\.name\);/);
 		expect(recv).toMatch(/wants to load session "' \+ name \+ '"/);
 		expect(recv).not.toMatch(/data\.name \+/);
@@ -279,19 +286,19 @@ describe('#768 row 3: a stopped load deletes the backup it took; an applied one 
 		expect(last().actions.map((/** @type {any} */ a) => a.label)).toEqual(['Restore backup']);
 	});
 	it('the peer handler settles the accept on the proposer\'s scene clear', () => {
-		const ph = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
-		expect(ph).toMatch(/applyClearScene\(conn\.peer\);\s*noteSceneClearedBy\(conn\.peer\);/);
+		const ph = wireSource();
+		expect(ph).toMatch(/applyClearScene\(conn\.peer\);\s*noteSceneClearedBy\(conn\.peer, held\);/);
 		expect(ph).toMatch(/applySessionProposal\(data, conn\.peer\)/);
 		expect(ph).toMatch(/applySessionAnswer\(data, conn\.peer\)/);
 	});
 });
 
 describe('#768 row 4: a decline stops the load for everyone; the accepters are told the same', () => {
-	const src = readFileSync(new URL('../../src/lib/sessions.js', import.meta.url), 'utf8');
+	const src = readFileSync(new URL('../../src/lib/sessionApply.js', import.meta.url), 'utf8');
 	const ans = src.slice(src.indexOf('export function applySessionAnswer('));
 	it('the stop message is the sessionanswer stop with no `to`', () => {
-		const m = stopMessage({ from: 'A', pid: 'p1', name: 'Arena', peers: ['B'] });
-		expect(m).toEqual({ type: 'sessionanswer', stopped: true, pid: 'p1', name: 'Arena', from: 'A', peers: ['B'] });
+		const m = stopMessage({ pid: 'p1', name: 'Arena', peers: ['B'] });
+		expect(m).toEqual({ type: 'sessionanswer', stopped: true, pid: 'p1', name: 'Arena', peers: ['B'] });
 		expect('to' in m).toBe(false);
 	});
 	it('a closed proposal is remembered (for a late accept), at most 8', () => {
@@ -305,7 +312,7 @@ describe('#768 row 4: a decline stops the load for everyone; the accepters are t
 		const dec = ans.slice(ans.indexOf('if (!data.accept) {'));
 		expect(dec).toMatch(/if \(!pendingProposal\.needed\.includes\(link\)\) return;/);
 		// #768-3: every peer the proposal asked except the one who declined: the accepters are told, an open prompt closes
-		expect(dec).toMatch(/closeProposal\(pid, name\);\s*(?:\/\/[^\n]*\s*)?const others = needed\.filter\(\(id\) => id !== link\);\s*if \(others\.length\) peer\.send\(stopMessage\(\{ from: peer\.peer\.id, pid, name, peers: others \}\)\);\s*pendingProposal = null;/);
+		expect(dec).toMatch(/closeProposal\(pid, name\);\s*(?:\/\/[^\n]*\s*)?const others = needed\.filter\(\(id\) => id !== link\);\s*if \(others\.length\) peer\.send\(stopMessage\(\{ pid, name, peers: others \}\)\);\s*pendingProposal = null;/);
 	});
 	it('an accept that arrives after the proposal closed is answered with the stop, and never counted', () => {
 		const late = ans.slice(ans.indexOf('if (data.accept && typeof data.pid'), ans.indexOf('if (!pendingProposal) return;'));
@@ -314,8 +321,8 @@ describe('#768 row 4: a decline stops the load for everyone; the accepters are t
 		expect(late).toMatch(/return;\s*\}\s*$/);
 	});
 	it('the proposal names itself (pid) and the receiver echoes it on its answer', () => {
-		expect(src).toMatch(/type: 'sessionproposal',[\s\S]{0,80}pid,/);
-		expect(src).toMatch(/peer\.send\(\{ type: 'sessionanswer', accept, pid, from: peer\.peer\.id, to: data\.from \}\)/);
+		expect(src).toMatch(/type: 'sessionproposal',[\s\S]{0,80}pid\n/);
+		expect(src).toMatch(/peer\.send\(\{ type: 'sessionanswer', accept, pid, to: data\.from \}\)/);
 	});
 });
 
@@ -347,6 +354,8 @@ describe('#768-3: the proposal prompt waits for the person', () => {
 		expect(card.actions.map((/** @type {any} */ a) => a.label)).toEqual(['Accept', 'Decline']);
 		expect(h.toasts).not.toContain('A wants to load session "Arena"');
 		expect(h.history).toEqual(['A wants to load session "Arena"']);
+		// an ask an agent page may answer: the explicit kind session-load (claude:9), still mirrored into Play
+		expect(card.opts).toEqual({ play: 'hand', offer: 'session-load' });
 	});
 	it('a stop from a third peer, or naming another proposal, leaves the card alone', () => {
 		ask(L('A'), 'p7');
@@ -356,9 +365,10 @@ describe('#768-3: the proposal prompt waits for the person', () => {
 		expect(h.byId).toEqual([]);
 		expect(h.dismissed).toEqual([]);
 	});
-	it('the proposer\'s own stop for that pid replaces the card in place with the notice, once', () => {
+	it('the proposer\'s own stop for that pid withdraws the card with the notice, once', () => {
 		ask(L('A'), 'p8');
 		expect(proposalAskStopped({ pid: 'p8' }, L('A'))).toBe(true);
+		expect(h.dismissed).toEqual([askIdFor(L('A'), 'p8')]);
 		expect(h.byId).toEqual([{ id: askIdFor(L('A'), 'p8'), text: peerStoppedText('Arena'), actions: [] }]);
 		expect(proposalAskStopped({ pid: 'p8' }, L('A'))).toBe(false);
 		expect(h.byId.length).toBe(1);
@@ -385,9 +395,9 @@ describe('#768-3: the proposal prompt waits for the person', () => {
 		expect(card.id).toBe(askIdFor(L('A'), undefined));
 		expect(proposalAskStopped({ pid: undefined }, L('A'))).toBe(false);
 	});
-	it('sessions.js asks through askProposal (no plain showToast), and a stop that is not for an accept goes to the prompt', () => {
-		const src = readFileSync(new URL('../../src/lib/sessions.js', import.meta.url), 'utf8');
-		const prop = src.slice(src.indexOf('export function applySessionProposal('), src.indexOf('// ---- share-or-stash on connect'));
+	it('sessionApply.js asks through askProposal (no plain showToast), and a stop that is not for an accept goes to the prompt', () => {
+		const src = readFileSync(new URL('../../src/lib/sessionApply.js', import.meta.url), 'utf8');
+		const prop = src.slice(src.indexOf('export function applySessionProposal('), src.indexOf('async function applyAcceptedProposal('));
 		expect(prop).toMatch(/askProposal\(\{/);
 		expect(prop).not.toMatch(/showToast\(/);
 		const ans = src.slice(src.indexOf('export function applySessionAnswer('));

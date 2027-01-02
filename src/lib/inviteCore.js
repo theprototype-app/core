@@ -117,7 +117,7 @@ export function dialInvite(token, joinerId, hostId) {
 }
 
 /**
- * @typedef {{ peerId: string, name: string, at: number, kind: string }} InviteUse
+ * @typedef {{ peerId: string, name: string, at: number, kind: string, review?: boolean, namedAt?: number }} InviteUse
  * @typedef {{ id: string, key: string, kind: 'person'|'agent', role: 'edit'|'view', createdAt: number,
  *   expiresAt: number, maxUses: number, uses: InviteUse[], revoked: boolean, revokedAt?: number }} InviteRecord
  */
@@ -174,7 +174,7 @@ export function checkInvite(records, meta, peerId, hostId, now = Date.now()) {
 
 /**
  * Spend one use (a fresh peer only — `checkInvite` said `again:false`). Returns a NEW record.
- * @param {InviteRecord} r @param {string} peerId @param {{ name?: string, kind?: string }} [who] @param {number} [now]
+ * @param {InviteRecord} r @param {string} peerId @param {{ name?: string, kind?: string, review?: boolean }} [who] @param {number} [now]
  * @returns {InviteRecord}
  */
 export function spendUse(r, peerId, who = {}, now = Date.now()) {
@@ -182,19 +182,83 @@ export function spendUse(r, peerId, who = {}, now = Date.now()) {
 	if (r.uses.some((u) => u.peerId === id)) return r;
 	const name = String(who.name ?? '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
 	const kind = who.kind === 'agent' ? 'agent' : 'person';
-	return { ...r, uses: [...r.uses, { peerId: id, name, at: now, kind }] };
+	// 1.92.1: a use the HOST gave from Review (the link itself was used up) says so; it may pass maxUses
+	return { ...r, uses: [...r.uses, { peerId: id, name, at: now, kind, ...(who.review ? { review: true } : {}) }] };
 }
+
+/**
+ * 1.92.1 (owner, 4 Dec): THE ROLE a failed invite dial is let in with from Review. The host
+ * pressing Let in is the decision to admit; this decides only WHICH role, and it is the
+ * invite's own, never more: only when the dial's proof is the real one for this joiner and
+ * this host (it holds the link), the link was not revoked, and it had not expired when the
+ * dial arrived — so in practice a used-up link. Anything else (a forged or replayed proof, a
+ * revoked or expired link, no record) is null: the plain approval and its default role. The
+ * same facts the cloud roles check re-verifies before it makes anybody an editor.
+ * @param {InviteRecord | undefined | null} record @param {any} meta the dial's `invite` metadata
+ * @param {string} peerId @param {string} hostId @param {number} dialAt when the dial arrived
+ * @returns {'edit' | 'view' | null}
+ */
+export function reviewInviteRole(record, meta, peerId, hostId, dialAt) {
+	const m = meta && typeof meta === 'object' ? meta : null;
+	if (!record || !m || m.v !== 1 || typeof m.p !== 'string' || m.i !== record.id) return null;
+	if (record.revoked || !(dialAt < record.expiresAt)) return null;
+	if (!sameHex(m.p, inviteProof(record.key, peerId, hostId))) return null;
+	return record.role === 'edit' ? 'edit' : 'view';
+}
+
+/** the short id the failed-invite toast and the Users invite list both show @param {any} id */
+export const inviteShortId = (id) => (typeof id === 'string' ? id.slice(0, 4).toUpperCase() : '');
 
 /** @param {InviteRecord} r @param {number} [now] @returns {InviteRecord} */
 export const revokeRecord = (r, now = Date.now()) => (r.revoked ? r : { ...r, revoked: true, revokedAt: now });
 
-/** a used-by name for an earlier use, filled in when the joiner's profile arrives @param {InviteRecord} r @param {string} peerId @param {string} name */
-export function nameUse(r, peerId, name) {
+/** a used-by name for an earlier use, filled in when the joiner's profile arrives @param {InviteRecord} r @param {string} peerId @param {string} name @param {number} [now] */
+export function nameUse(r, peerId, name, now = Date.now()) {
 	const id = String(peerId).toLowerCase();
 	const clean = String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
 	if (!clean || !r.uses.some((u) => u.peerId === id && u.name !== clean)) return r;
-	return { ...r, uses: r.uses.map((u) => (u.peerId === id ? { ...u, name: clean } : u)) };
+	return { ...r, uses: r.uses.map((u) => (u.peerId === id ? { ...u, name: clean, namedAt: now } : u)) };
 }
+
+/** one use as two tabs hold it: the first time it was seen, the newest name @param {InviteUse} a @param {InviteUse} b @returns {InviteUse} */
+function joinUse(a, b) {
+	const [x, y] = [a.namedAt ?? 0, b.namedAt ?? 0];
+	const newer = x !== y ? (x > y ? a : b) : String(a.name) > String(b.name) ? a : b;
+	return {
+		...newer,
+		at: Math.min(a.at, b.at),
+		kind: a.kind === 'agent' || b.kind === 'agent' ? 'agent' : 'person',
+		...(a.review || b.review ? { review: true } : {})
+	};
+}
+
+/**
+ * The same invite as two tabs of this browser hold it, made one: the stricter word wins on every field, whichever
+ * tab asks. Revoked stays revoked, the earlier end counts, every use of either tab is spent. Gives back `b` itself when
+ * `b` already says it all. @param {InviteRecord} a @param {InviteRecord} b @returns {InviteRecord}
+ */
+export function joinRecords(a, b) {
+	if (a === b) return b;
+	const usesA = Array.isArray(a.uses) ? a.uses : [];
+	const uses = new Map((Array.isArray(b.uses) ? b.uses : []).map((u) => [u.peerId, u]));
+	for (const u of usesA) uses.set(u.peerId, uses.has(u.peerId) ? joinUse(u, /** @type {InviteUse} */ (uses.get(u.peerId))) : u);
+	const revoked = !!(a.revoked || b.revoked);
+	const ends = [a.revokedAt, b.revokedAt].filter((t) => Number.isFinite(t)).map(Number);
+	/** @type {InviteRecord} */
+	const out = {
+		...b,
+		role: a.role === 'edit' && b.role === 'edit' ? 'edit' : 'view',
+		expiresAt: Math.min(a.expiresAt, b.expiresAt),
+		maxUses: Math.min(a.maxUses, b.maxUses),
+		uses: [...uses.values()].sort((x, y) => x.at - y.at || (x.peerId < y.peerId ? -1 : 1)),
+		revoked,
+		...(ends.length ? { revokedAt: Math.min(...ends) } : {})
+	};
+	return sameRecord(out, b) ? b : out;
+}
+const fieldsOf = (/** @type {any} */ o) => JSON.stringify(Object.entries(o).sort(([x], [y]) => (x < y ? -1 : 1)));
+const sameRecord = (/** @type {InviteRecord} */ x, /** @type {InviteRecord} */ y) =>
+	fieldsOf({ ...x, uses: x.uses.map(fieldsOf) }) === fieldsOf({ ...y, uses: (Array.isArray(y.uses) ? y.uses : []).map(fieldsOf) });
 
 /** drop records nobody needs to see any more (ended more than KEEP_AFTER_MS ago) @param {InviteRecord[]} list @param {number} [now] */
 export function pruneRecords(list, now = Date.now()) {
@@ -268,8 +332,9 @@ export function playInviteLink(playBase, hostId, token, srvTail = '') {
 	return inviteLink(playBase, hostId, token, 'person', srvTail);
 }
 
-/** the ready MCP command for an agent link (55 F1: `@theprototype/agent`) @param {string} link */
-export const mcpCommand = (link) => "claude mcp add theprototype -- npx -y @theprototype/agent mcp '" + link + "'";
+/** the ready MCP command for an agent link (55 F1: `@theprototype/agent`). The link rides in the environment
+ * (TP_AGENT_LINK), never as an argument: an argument sits in every process list on the machine. @param {string} link */
+export const mcpCommand = (link) => "claude mcp add theprototype -e TP_AGENT_LINK='" + link + "' -- npx -y @theprototype/agent mcp";
 
 /** one sentence for any chat @param {string} link @param {'person'|'agent'} kind */
 export const chatSentence = (link, kind) =>

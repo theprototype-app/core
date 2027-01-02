@@ -1,0 +1,14 @@
+{
+  "name": "voice-hf-room-lab",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run test/unit",
+    "e2e": "node test/e2e/lab-e2e.mjs",
+    "serve": "node serve.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.64.1",
+    "vitest": "5.0.5"
+  }
+}

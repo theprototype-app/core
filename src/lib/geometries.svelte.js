@@ -1,9 +1,12 @@
 import * as THREE from 'three';
-import { toggleExpand, fixLight } from '../stores/appStore.js';
+import { get } from 'svelte/store';
+import { toggleExpand, fixLight, peers } from '../stores/appStore.js';
 import { customGeometryBuilders } from '$lib/customGeometries';
 import { stampGeometryParams } from '$lib/geometryEdit';
+import { propLook, restampPropLook, neonLightTail } from '$lib/arch/propGeometry.js';
 import { GEOMETRY_PARAMS, boundCreateArgs } from '$lib/geometryParams';
 import { paletteColorFor } from '$lib/palette';
+import { loadSoft, softNow } from '$lib/softbody/softProps.js'; // cloth and ropes
 import { stampFluidTank } from '$lib/sim/fluidTank.js';
 import { stampFluidEmitter } from '$lib/sim/fluidEmitterObject.js';
 import { stampFlowPath } from '$lib/sim/flowPathObject.js';
@@ -14,6 +17,7 @@ import { stampPortal, stampCheckpoint } from '$lib/gameLevels/objects.js'; // 93
 // RectAreaLight renders black on Standard/Physical materials until the
 // uniforms lib initializes — once per session is enough (79; lightSnapshot.js)
 import { ensureRectAreaUniforms as initRectAreaUniforms } from '$lib/lightSnapshot';
+import { holdLight } from '$lib/render/lightSet.js';
 import { notifyExternalMove, noteObjectPose } from '$lib/flowRuntime';
 import { globalScene, objectsGroup, TControls, lockedObjects, selectedObject, selectedObjects, pokeScene } from '../stores/sceneStore.js';
 // 27-A: a transform off the wire is sanitised before it reaches the scene graph
@@ -76,10 +80,20 @@ export function createGeometry(command, uuid) {
     // is decided here on every peer and the params are stamped as they were built
     const archSpec = GEOMETRY_PARAMS[geometry]?.fromArgs ? GEOMETRY_PARAMS[geometry] : null;
     const archParams = archSpec?.fromArgs?.(options) ?? null;
-    if (archSpec || customGeometryBuilders[geometry] || geometryList.includes(geometry)) {
+    // `/create Cloth flag`, `/create Rope chain`: the third word is a preset
+    const soft = /^(Cloth|Rope|Breakable)$/.test(geometry) ? geometry : null;
+    const make = soft && softNow();
+    // (a caller that needs the object at once awaits loadSoft() first)
+    if (soft && !make) {
+        loadSoft().then(() => createGeometry(command, uuid), () => {});
+        return null;
+    }
+    if (make || archSpec || customGeometryBuilders[geometry] || geometryList.includes(geometry)) {
         /** @type {any} */
         let mesh;
-        if (archSpec?.build) {
+        if (make) {
+            mesh = make.softGeometry(THREE, soft, command.split(' ')[2]);
+        } else if (archSpec?.build) {
             mesh = archSpec.build(archParams);
         } else if (customGeometryBuilders[geometry]) {
             // Custom builders (Stairs/Wedge/Arch/Corner/Terrain, + SDK ones) bake
@@ -133,6 +147,21 @@ export function createGeometry(command, uuid) {
             object.userData.shadow = false;
             object.castShadow = false;
         }
+        if (geometry === 'SectionCut') {
+            // section-cut: a SECTION CUT is this marker plus userData.sectionCut (sectionCutCore.js),
+            // the camera trick: it rides toJSON / GLTF extras, so peers, saves and undo need nothing new.
+            // Literal here for the same reason as the camera's (sectionCuts.js reaches history).
+            object.name = 'Section cut';
+            object.material.color.set('#e5484d');
+            object.material.transparent = true;
+            object.material.opacity = 0.25;
+            object.material.depthWrite = false;
+            object.material.side = THREE.DoubleSide;
+            object.userData.sectionCut = { on: true, flip: false, visitors: true };
+            object.userData.shadow = false;
+            object.castShadow = false;
+            object.receiveShadow = false;
+        }
         if (geometry === 'Sprite') {
             // 64-2d: a SPRITE = an unlit, alpha-tested plane + userData.sprite (sprite2d/spriteCore.js
             // documents the block). White, so the image shows its own colours; no shadow (a quad's
@@ -151,6 +180,7 @@ export function createGeometry(command, uuid) {
         if (geometry === 'Checkpoint') stampCheckpoint(object); // 93 LP3
         if (geometry === 'Text') stampTextPath(object, command.split(' ')[2] ?? ''); // 64-text: '' | solid | path (a word, not a number)
         if (geometry === 'Path') stampPathObject(object); // 78 F4: the Path object
+        if (make) make.stampSoft(object, soft, command.split(' ')[2], THREE);
         // PFX-C follow-up: standard primitives are DYNAMIC by default (mass 1) so
         // a fresh cube falls, collides and THROWS the moment a sim runs — fun by
         // default. Explicit allow-list: Terrain + module-registered primitives
@@ -164,6 +194,36 @@ export function createGeometry(command, uuid) {
         // for a static body (36 X2); a window is a slab -> its box. A door's frame collider is
         // stamped by the 33 behaviour runtime when its leaf registers (arch/archParts.js).
         if (archSpec?.colliderHint) object.userData.colliderHint = archSpec.colliderHint;
+        // gaps-kits: a prop's parts carry their own colours (vertex rgba); the material is white, see-through
+        // where the parts are (lab glass), a neon tube glows in its colour. Same on every peer (the /create).
+        const look = archSpec ? propLook(geometry, archParams) : null;
+        if (look) {
+            object.material.color.set(look.color);
+            object.material.vertexColors = true;
+            object.material.roughness = look.roughness;
+            object.material.metalness = look.metalness;
+            if (look.transparent) object.material.transparent = true;
+            if (look.doubleSide) object.material.side = THREE.DoubleSide;
+            if (look.emissive) {
+                object.material.emissive.set(look.emissive);
+                object.material.emissiveIntensity = look.emissiveIntensity ?? 1;
+            }
+            if (!look.shadow) {
+                object.userData.shadow = false;
+                object.castShadow = false;
+            }
+            // a neon tube lights what is near it in its own colour: a child point light whose uuid comes from
+            // the tube's, so every peer that runs this /create makes the same one (restampPropLook keeps it in step)
+            if (look.light) {
+                const glow = new THREE.PointLight(look.light, 1.5, 4, 2);
+                glow.uuid = object.uuid.slice(0, -12) + neonLightTail(object.uuid);
+                glow.name = 'Neon glow';
+                glow.castShadow = false;
+                glow.userData.neonLight = true;
+                object.add(glow);
+                restampPropLook(object, geometry, archParams);
+            }
+        }
         // 15-A3: the baked building blocks have no geometryParams to infer a
         // collider from — stamp an explicit hint (rides toJSON/GLTF extras like
         // the terrain flag) so a rename can't flip their inferred hull to a box.
@@ -236,6 +296,7 @@ export function createLight(command, uuid) {
             }
         }
         if (uuid) light.uuid = uuid
+        holdLight(light);
         sceneObjects.add(light);
         //Trigger reactivity for UI list of objects
         pokeScene();
@@ -260,6 +321,11 @@ export function createLight(command, uuid) {
  */
 export function createGroup(command, uuid, groupuuid, name, groupparent, pos, rot, scale, override) {
     let group;
+    // the objects group is the container, never a group a message names (it would be found by id below)
+    if (uuid && uuid === sceneObjects?.uuid) {
+        noteWireError('?', 'refused:group', 'names the objects group');
+        return;
+    }
     if (groupuuid) {
         let group = sceneObjects.getObjectByProperty('uuid', groupuuid);
         let mesh = sceneObjects.getObjectByProperty('uuid', uuid);
@@ -306,6 +372,10 @@ export function createGroup(command, uuid, groupuuid, name, groupparent, pos, ro
         if (command?.split(' ')[1]) group.name = command.split(' ')[1] + ' Group';
         else group.name = name ?? 'Group'
         if (uuid) group.uuid = uuid
+        // a group made here (a command, never a peer's record or an opened scene) collides per part, not as
+        // one box around everything in it; the stamp rides userData to peers and into saves, so a group
+        // from before it keeps its one box
+        if (command) group.userData.colliderHint = 'compound';
         sceneObjects.add(group);
         if(pos && rot && scale) {
             group.position.set(pos[0], pos[1], pos[2]);
@@ -335,6 +405,44 @@ export function createGroup(command, uuid, groupuuid, name, groupparent, pos, ro
         return group.uuid
     }
 
+}
+
+/**
+ * Protocol 2 (NET-10): the ONE way a thing just made here reaches the peers. The wire carries what was made (the
+ * object as JSON, a group as its record), never the command that made it, so every peer holds the same name,
+ * parameters and data whatever its own defaults are. Sent at once, in the caller's order: the lock, the pose and the
+ * edits that follow find the object there. A fresh object is unedited, so `toJSON` is exact for every kind (a
+ * parametric geometry rides as its parameters, a built one as its arrays). `made: true` marks it as one thing a
+ * person or an agent just made (counted by the edit limit and the build pacer, like every other edit); the same
+ * types without it are full state (a join, a paste, a heal) and are not counted.
+ * @param {string | null | undefined} uuid the object made
+ * @param {(message: any) => void} [send] the sender to use; default every peer
+ * @returns {boolean} sent
+ */
+export function sendCreated(uuid, send) {
+    const element = uuid ? sceneObjects?.getObjectByProperty('uuid', uuid) : null;
+    /** @type {any} */
+    const peer = get(peers);
+    const out = send ?? (peer ? (/** @type {any} */ message) => peer.send(message) : null);
+    if (!element || !out) return false;
+    const inside = element.parent && element.parent !== sceneObjects ? element.parent.uuid : undefined;
+    const pose = { pos: element.position.toArray(), rot: [element.rotation.x, element.rotation.y, element.rotation.z], scale: element.scale.toArray() };
+    if (element.type === 'Group') {
+        out({
+            type: 'group',
+            made: true,
+            name: element.name,
+            uuid: element.uuid,
+            groupparent: inside ?? null,
+            ...pose,
+            ...(element.userData && Object.keys(element.userData).length ? { userData: element.userData } : {}),
+            ...(element.visible === false ? { visible: false } : {})
+        });
+    } else {
+        // a fresh object has no revision stamps yet, so the message needs no `revs`
+        out({ type: 'object', made: true, element: element.toJSON(), groupuuid: inside, ...pose });
+    }
+    return true;
 }
 
 export function changeName(uuid, name) {
@@ -454,13 +562,12 @@ export function lockGeometry(uuid, peerId, uuids, ats) {
     /** @type {Map<string, any>} */
     const prev = new Map(locked.filter((/** @type {any} */ l) => l[0] == peerId).map((/** @type {any} */ l) => [l[1], l[2]]));
     const now = sessionNow();
-    /** @type {Set<string>} */
-    const inScene = new Set();
-    sceneObjects.traverse((/** @type {any} */ o) => { inScene.add(o.uuid); });
+    // an object that is not here YET counts too: a peer selects what it just added while our copy is still being read,
+    // and a handshake's locks come before its objects. Skipped, the peer's old lock stayed and the new one was unknown.
     /** @type {Set<string>} */
     const seen = new Set();
     const wanted = stampedRows(peerId, list, uuids && uuids.length ? ats : undefined)
-        .filter((/** @type {any} */ row) => typeof row[1] === 'string' && inScene.has(row[1]) && !seen.has(row[1]) && !!seen.add(row[1]))
+        .filter((/** @type {any} */ row) => typeof row[1] === 'string' && !!row[1] && !seen.has(row[1]) && !!seen.add(row[1]))
         .map((/** @type {any} */ row) => {
             const at = claimStamp({ claimed: row[2], prev: prev.get(row[1]), contested: !!holderOf(othersOf.get(row[1]) ?? [], row[1], myClaim(row[1])), now, floor: raceFloor(peerId, now) });
             return at === undefined ? [row[0], row[1]] : [row[0], row[1], at];

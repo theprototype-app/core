@@ -69,9 +69,13 @@ h.run(async () => {
 			return group.getObjectByProperty('uuid', id)?.rotation.y ?? null;
 		}, uuid);
 
+	// poll, not one read 500 ms apart: a slow CI runner can draw no frame in that gap (0 -> 0, 18 Dec)
 	const spinBefore = await readRot();
-	await page.waitForTimeout(500);
-	const spinAfter = await readRot();
+	let spinAfter = spinBefore;
+	for (const end = Date.now() + 10000; Date.now() < end && spinAfter === spinBefore; ) {
+		await page.waitForTimeout(400);
+		spinAfter = await readRot();
+	}
 	h.check(
 		spinBefore !== null && spinAfter !== null && spinBefore !== spinAfter,
 		`premise: the spin node is animating (${spinBefore} -> ${spinAfter})`

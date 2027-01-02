@@ -6,18 +6,15 @@
 //      front: ONE align_objects {along: wall}; on the host the five stand at one distance in front of the wall,
 //      1.2 m apart, in order; drop: true rests lifted ones on the ground (row 7)
 //   3  architecture by name: StairsL, WallDoor with a length, DoubleDoor (row 14)
-//   4  a live array: duplicate {array: {shape: circle, count: 6}} reaches the host; undo_last takes it back
+//   4  a live array: duplicate {array: {shape: circle, count: 6}} reaches the host; history takes it back
 //   5  the paper cuts: (a) select.mode edges refused, host unchanged; (b) rotation [0, 90, 0] refused with rotationDeg,
 //      rotationDeg [0, 90, 0] turns it a quarter; (c) edges-only create_flow_nodes wires existing nodes on the host;
 //      (d) describe_node_types toggleanim says what poses hold; (e) inset {distance: 0.25} on a 2 m top = 1.5 m inside
 // Run: e2e-slot --dev <tree> <port> -- node tests/e2e/agent-arrange-110.test.cjs
 const path = require('path');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 
 /** what the HOST holds for one object @param {any} page @param {string} uuid */
@@ -55,23 +52,6 @@ const hostEdges = (page) =>
 		return JSON.parse(JSON.stringify((gs?.scene?.edges ?? []).map((e) => ({ s: e.source, t: e.target, h: e.targetHandle }))));
 	});
 
-async function startBridge(args, onChanged) {
-	const { Client } = await sdk('client/index.js');
-	const { StdioClientTransport } = await sdk('client/stdio.js');
-	const { ToolListChangedNotificationSchema } = await sdk('types.js');
-	const transport = new StdioClientTransport({
-		command: process.execPath,
-		args: [path.join(agentDir, 'src/cli.js'), 'mcp', ...args, '--verbose'],
-		env: { ...process.env },
-		stderr: 'pipe'
-	});
-	const client = new Client({ name: 'claude-code', version: 'e2e' });
-	client.setNotificationHandler(ToolListChangedNotificationSchema, () => onChanged && onChanged());
-	await client.connect(transport);
-	return { client, transport };
-}
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 const short = (v) => JSON.stringify(v ?? null).slice(0, 200);
 const near = (a, b, eps = 0.01) => Math.abs(a - b) < eps;
 
@@ -80,7 +60,6 @@ setTimeout(() => {
 	console.error('SCRIPT FAILED: agent-arrange-110 passed its ' + CAP_MS / 60000 + ' min cap');
 	process.exit(2);
 }, CAP_MS).unref();
-const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms).unref())]);
 
 h.run(async () => {
 	const browser = await h.launch();
@@ -119,7 +98,7 @@ h.run(async () => {
 		const [wall, ...lamps] = ids;
 		await h.eventually(() => onHost(A.page, lamps[4]), (o) => !!o, 'premise: the host has the lamps', 20000);
 		// THE request, in one call
-		const al = json(await call(B.client, 'align_objects', { objects: lamps, along: wall, side: 'front', spread: 'even' }));
+		const al = json(await call(B.client, 'align_objects', { verbose: true, objects: lamps, along: wall, side: 'front', spread: 'even' }));
 		h.check(al.moved === 5 && al.side === 'front', '2. one align_objects call moved the five, in front: ' + short(al));
 		h.check(JSON.stringify(al.row?.steps) === '[1.2,1.2,1.2,1.2]' && al.row?.out?.length === 1, '2. the answer says the row: one distance out, 1.2 m steps: ' + short(al.row));
 		h.check(!!al.changed?.bounds?.before && !!al.changed?.bounds?.after, '2. the answer carries changed {bounds before, after}');
@@ -160,9 +139,9 @@ h.run(async () => {
 		const ar = json(await call(B.client, 'duplicate', { uuid: post, array: { shape: 'circle', count: 6, radius: 2 } }));
 		h.check(ar.summary === '6 in a circle' && ar.changed?.copiesDrawn === 5, '4. duplicate {array} answers the array: ' + short(ar));
 		await h.eventually(() => onHost(A.page, post), (o) => o?.array?.mode === 'circle' && o.array.count === 6 && o.array.radius === 2, '4. the host draws the live array (circle of 6)', 20000);
-		const un = json(await call(B.client, 'undo_last', {}));
-		h.check(!un.error, '4. undo_last: ' + short(un));
-		await h.eventually(() => onHost(A.page, post), (o) => o && o.array === null, '4. undo_last takes the array back on the host', 20000);
+		const un = json(await call(B.client, 'history', { action: 'undo' }));
+		h.check(!un.error, '4. history: ' + short(un));
+		await h.eventually(() => onHost(A.page, post), (o) => o && o.array === null, '4. history takes the array back on the host', 20000);
 
 		console.log('\n=== 5. the paper cuts ===');
 		const cube = json(await call(B.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', params: [2, 1, 2], name: 'Block', position: [-6, 0.5, 0] }] })).created?.[0]?.uuid;
@@ -178,10 +157,10 @@ h.run(async () => {
 		const b2 = json(await call(B.client, 'update_objects', { updates: [{ uuid: cube, rotationDeg: [0, 90, 0] }] }));
 		h.check(!/error/.test(JSON.stringify(b2)), '5b. rotationDeg [0, 90, 0] is taken: ' + short(b2));
 		await h.eventually(() => onHost(A.page, cube), (o) => near(o?.r?.[1], Math.PI / 2, 1e-3), '5b. the host block is turned a quarter', 20000);
-		const fl = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', nodes: [{ ref: 'k', type: 'keypress' }, { ref: 'c', type: 'counter' }] }));
+		const fl = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', text: 'k = keypress\nc = counter' }));
 		const [k, c] = (fl.created ?? []).map((x) => x.id);
 		h.check(!!k && !!c, 'premise: two flow nodes made: ' + short(fl));
-		const ce = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', edges: [{ from: k, to: c, toHandle: 'pulse' }] }));
+		const ce = json(await call(B.client, 'create_flow_nodes', { graph: 'scene', text: `${k} -> ${c}.pulse` }));
 		h.check(!ce.error, '5c. an edges-only create_flow_nodes is taken: ' + short(ce));
 		await h.eventually(() => hostEdges(A.page), (es) => es.some((e) => e.s === k && e.t === c), '5c. the host has the new wire', 20000);
 		const dn = json(await call(B.client, 'describe_node_types', { types: ['toggleanim'] }));

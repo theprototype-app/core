@@ -90,7 +90,7 @@ h.run(async () => {
 	const box = await createBox(page);
 	h.check(!!box, '1.1 premise: a box exists');
 	await select(page, box);
-	for (const key of ['normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap'])
+	for (const key of ['normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'bumpMap'])
 		h.check((await page.locator('#map-slot-' + key).count()) === 1, '1.2 a row for ' + key);
 	h.check((await page.locator('#map-transform').count()) === 0, '1.3 no tiling rows with no map to tile');
 

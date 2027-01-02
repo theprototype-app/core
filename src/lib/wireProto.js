@@ -1,32 +1,39 @@
-// 101 F1 — THE SESSION PROTOCOL NUMBER, and what a link does when two ends disagree on it.
+// THE SESSION PROTOCOL NUMBER, the FEATURES list, and what a link does when two ends disagree.
 //
-// Every dial carries `proto` (an integer) and `caps` (a plain object of capability flags) in its
-// metadata, and the `modules` handshake message carries the same two fields. A build that sends
-// no `proto` speaks protocol 1 (every release up to 1.65). Two ends with the same number behave
-// exactly as before; two ends with different numbers never exchange scene data: the LOWER one is
-// told to reload, the HIGHER one shows the other as "needs to reload".
+// Every dial carries `proto` (an integer) and `features` (a sorted array of short ids) in its
+// metadata, and the `modules` handshake message carries the same two fields. Two ends with the
+// same number behave the same; two ends with different numbers never exchange scene data: the
+// LOWER one is told to reload, the HIGHER one shows the other as "needs to reload". A build that
+// sends no `proto` speaks protocol 1 (every 1.x release), so it is refused like any other 1.
 //
-// WIRE_PROTO goes up only when a release changes the meaning of a message in a way an older
-// build would apply wrongly. Additive fields and new message types do NOT bump it (an older build
-// counts and drops a type it does not know, which is safe) — they become a `caps` flag instead.
+// PROTOCOL 2 (2.0) is the one wire break: every 1.x capability flag is plain behaviour now, with
+// no fallback toward a peer that lacks it, because no such peer can hold a link.
+//
+// WIRE_PROTO goes up only when a release changes something BOTH ends must understand. Anything
+// optional is a FEATURE instead: an id in FEATURE_IDS below, its row in wireFeatures.js. A new form of a
+// feature gets a new id (`x2`), never a changed meaning. An id this build does not know is kept
+// in that link's set and otherwise ignored: no error, no refusal, no notice.
 //
 // A LEAF (svelte/store + safeStorage only), so peerHandler, the People list and tests can all
 // import it without closing a module cycle.
 import { writable, get } from 'svelte/store';
 import { safeStorage } from './safeStorage';
 
-/** what a peer that says nothing speaks (every build up to 1.65) */
+/** what a peer that says nothing speaks (a 1.x build) */
 export const PROTO_ABSENT = 1;
 
-/** test hook: `localStorage.debugWireProto = '2'` (honoured only beside `debugStores`) makes this page speak another
- * protocol from boot, so the refusal path can be proven while production stays on 1 */
+/** the protocol of this release */
+const RELEASE_PROTO = 2;
+
+/** test hook: `localStorage.debugWireProto = '1'` (honoured only beside `debugStores`) makes this page speak another
+ * protocol from boot, so the refusal path can be proven both ways */
 function bootProto() {
 	try {
-		if (!safeStorage.getItem('debugStores')) return 1;
+		if (!safeStorage.getItem('debugStores')) return RELEASE_PROTO;
 		const raw = Number(safeStorage.getItem('debugWireProto'));
-		return Number.isInteger(raw) && raw >= 1 && raw <= 1000 ? raw : 1;
+		return Number.isInteger(raw) && raw >= 1 && raw <= 1000 ? raw : RELEASE_PROTO;
 	} catch {
-		return 1;
+		return RELEASE_PROTO;
 	}
 }
 
@@ -60,44 +67,74 @@ export function protoVerdict(theirs, mine = WIRE_PROTO) {
 	return theirs > mine ? 'stale' : 'older';
 }
 
+/** THE FEATURES: everything optional on the wire, by id. What each one is, since when, and what a sender does without
+ * it: wireFeatures.js, one row each (a unit test keeps the two alike). */
+export const FEATURE_IDS = Object.freeze(['fc', 'getstate', 'askprogram', 'getmissed']);
+
+export const FEATURES_MAX = 64;
+export const FEATURE_ID_MAX = 32;
+
 /**
- * The capability flags this build advertises. `wb` (batch envelopes) and `fc` (the fast movement
- * channel) are the two that already exist as top-level `modules` fields, `dev` says the `modules`
- * message carries a device row. New flags are added here and documented in OPEN-CORE.md.
- * @param {{fc?: boolean}} [opts] @returns {Record<string, number>}
+ * The features this build announces on a link, sorted. `fc` is on only where the fast channel is enabled; every
+ * other row is always on.
+ * @param {{fc?: boolean}} [opts] @returns {string[]}
  */
-export function myCaps(opts = {}) {
-	/** @type {Record<string, number>} */
-	// 80a K3 `lk`: stamped lock rows (`ats`, a third element in `locked`), the receiving-side lock
-	// gate and its `lockreject`, the whole held set in the handshake
-	// 105-slots `slots2`: per-slot material values (`slot` on materialParam / material), the slot draw layer (off).
-	// A peer without it gets a whole-list `materials` after a per-slot gesture (materialsHandler.healOlderPeers).
-	// 105-slot-shaders `slotShaders`: a shader document keyed `<uuid>/<slotId>` draws on that slot. A peer without it
-	// keeps and forwards the document but draws the slot's own material (People says so: #peers-older-slots).
-	// `rj` (1.78.1): a returning link proves itself (rejoinLinks: the `rjs` secret, the `rjc`/`rjp` exchange)
-	// 64-extrude `vs`: vector shapes and their solids — a peer without it gets an extruded shape as a plain mesh
-	// 108 M3 `lf`: sweep and loft — a peer without it gets a loft as a plain mesh (`loftFallback`)
-	// 108 clip-keys `ck` (1.89): an authored clip on a model root may key its nodes ('@<node>/' channels). A peer
-	// without it keeps such a clip and does not pose it; Edit as keys says so (clipEdit.olderKeyPeers)
-	const caps = { wb: 1, dev: 1, lk: 1, rj: 1, slots2: 1, slotShaders: 1, vs: 1, lf: 1, ck: 1 };
-	if (opts.fc) caps.fc = 1;
-	// test seam: `localStorage.debugCapsOff = 'slots2'` dials as a build without that flag (the heal path)
+export function myFeatures(opts = {}) {
+	const on = new Set(FEATURE_IDS);
+	if (!opts.fc) on.delete('fc');
+	// test seam: `localStorage.debugFeaturesOff = 'fc'` dials as a build without that feature
 	try {
-		for (const flag of String(globalThis.localStorage?.getItem('debugCapsOff') ?? '').split(',')) if (flag) delete caps[flag];
+		for (const id of String(globalThis.localStorage?.getItem('debugFeaturesOff') ?? '').split(',')) if (id) on.delete(id);
 	} catch {
-		/* storage blocked: every flag stays */
+		/* storage blocked: every feature stays */
 	}
-	return caps;
+	return [...on].sort();
 }
 
-/** A peer's caps as a plain object of flags (anything else = none). @param {unknown} v @returns {Record<string, any>} */
-export function capsOf(v) {
-	if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
-	/** @type {Record<string, any>} */
+/**
+ * A peer's features as a set of ids. Anything that is not an array of strings counts as an empty list;
+ * at most FEATURES_MAX ids of FEATURE_ID_MAX characters are kept. Unknown ids are KEPT (and read by nobody).
+ * @param {unknown} v @returns {Set<string>}
+ */
+export function featuresOf(v) {
+	/** @type {Set<string>} */
+	const out = new Set();
+	if (!Array.isArray(v) || !v.every((id) => typeof id === 'string')) return out;
+	for (const id of v.slice(0, FEATURES_MAX)) if (id.length >= 1 && id.length <= FEATURE_ID_MAX) out.add(id);
+	return out;
+}
+
+/** each link's set, by peer id. LOCAL, never replicated. @type {Map<string, Set<string>>} */
+const linkFeatures = new Map();
+
+/** A link said its features (dial metadata, then `modules`, which is the one that counts). @param {string} peerId @param {unknown} v */
+export function setPeerFeatures(peerId, v) {
+	linkFeatures.set(peerId, featuresOf(v));
+}
+
+/** THE ONLY READER: does that peer's link have the feature? @param {string} peerId @param {string} id @returns {boolean} */
+export function peerHas(peerId, id) {
+	return linkFeatures.get(peerId)?.has(id) === true;
+}
+
+/** @param {string} peerId */
+export function dropPeerFeatures(peerId) {
+	linkFeatures.delete(peerId);
+}
+
+/** Keep at most `keep` sets: the oldest go first, never a live link's. @param {number} keep @param {(peerId: string) => boolean} live */
+export function prunePeerFeatures(keep, live) {
+	for (const id of [...linkFeatures.keys()]) {
+		if (linkFeatures.size <= keep) break;
+		if (!live(id)) linkFeatures.delete(id);
+	}
+}
+
+/** test hook (debugHooks): every link's list, sorted @returns {Record<string, string[]>} */
+export function peerFeaturesForTest() {
+	/** @type {Record<string, string[]>} */
 	const out = {};
-	// flags only: small primitives, so a peer's dial cannot park arbitrary data here
-	for (const [k, val] of Object.entries(v).slice(0, 64))
-		if (k.length <= 32 && (typeof val === 'number' || typeof val === 'boolean' || (typeof val === 'string' && val.length <= 32))) out[k] = val;
+	for (const [id, set] of linkFeatures) out[id] = [...set].sort();
 	return out;
 }
 
@@ -136,4 +173,5 @@ export const staleNotice = writable(/** @type {{peerId: string, theirs: number, 
 /** Leaving the session: nothing here outlives it. */
 export function resetWireProto() {
 	olderPeers.set([]);
+	linkFeatures.clear();
 }

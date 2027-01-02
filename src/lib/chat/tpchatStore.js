@@ -33,6 +33,7 @@ import { get, writable, derived } from 'svelte/store';
 import { peers, showToast } from '../../stores/appStore';
 import { sessionNow } from '../sessionClock';
 import { rolesInfo } from '../cloudHooks';
+import { retryUntilOpen } from '../netBackoff.js';
 import {
 	normalizeChat,
 	normalizeImage,
@@ -47,6 +48,7 @@ import {
 	keyOf,
 	TPCHAT_EXT
 } from './tpchatCore.js';
+import { sendToPeer } from '../wire/send.js';
 
 /** @type {import('svelte/store').Writable<Record<string, any>>} id -> chat (pictures as keys) */
 export const chats = writable({});
@@ -57,6 +59,8 @@ const imageCache = new Map();
 const sentKeys = new Set();
 /** id -> stamp of a delete, so a stale document cannot resurrect it this session */
 const deletedAt = new Map();
+/** how many removals are remembered (a full-state reply carries at most 500 chats) */
+const DELETED_KEPT = 2000;
 
 /** C10: the list the AI window's history icon reads — newest first */
 export const chatList = derived(chats, ($chats) =>
@@ -284,6 +288,8 @@ export function applyRemoteTpchatDelete(data) {
 	const mine = get(chats)[id];
 	if (mine && mine.changedAt > at) return;
 	deletedAt.set(id, Math.max(at, deletedAt.get(id) ?? 0));
+	// a bounded memory of removals: the oldest goes first (a chat that old is not sent again by a current peer)
+	while (deletedAt.size > DELETED_KEPT) deletedAt.delete(/** @type {string} */ (deletedAt.keys().next().value));
 	if (mine) put(id, null);
 }
 
@@ -303,13 +309,13 @@ export function sendTpchats(peerId, tries = 0) {
 	const conn = peer?.connections?.[peerId];
 	if (!conn) return;
 	if (!conn.open) {
-		if (tries < 40) setTimeout(() => sendTpchats(peerId, tries + 1), 250);
+		retryUntilOpen(tries, 40, 250, (n) => sendTpchats(peerId, n));
 		return;
 	}
 	const all = Object.values(get(chats));
 	const refs = get(chatRefs);
 	if (!all.length && !refs.list.length) return; // nothing to say: the handshake stays quiet
-	conn.send({ type: 'tpchats', chats: all.map((d) => wireDoc(d, true)), refs });
+	sendToPeer(conn, { type: 'tpchats', chats: all.map((d) => wireDoc(d, true)), refs });
 }
 
 // ---- C8: Keep in Explorer → References -----------------------------------------------------------
@@ -342,7 +348,7 @@ function bytesOf(b64) {
  */
 export async function keepImage(image, ctx = {}) {
 	if (viewer()) {
-		showToast('View-only — ask an editor to keep this picture.');
+		showToast('View-only. Ask an editor to keep this picture.');
 		return null;
 	}
 	const img = normalizeImage(image);
@@ -576,15 +582,23 @@ function download(name, text, type) {
 
 /** C10 "Download as Markdown" @param {string} id @param {{images?: 'inline' | 'names'}} [opts] */
 export function downloadChatMarkdown(id, opts = {}) {
-	const doc = readChat(id);
+	return downloadDocMarkdown(readChat(id), opts);
+}
+
+/** the chat as its own `.tpchat` file (self-contained: kept pictures embedded too) @param {string} id */
+export function downloadTpchat(id) {
+	return downloadDocTpchat(readChat(id));
+}
+
+/** chat-menu-s1: the same two downloads for a chat that is not in the store (a provider chat kept on this device) @param {any} doc a normalized chat, pictures joined @param {{images?: 'inline' | 'names'}} [opts] */
+export function downloadDocMarkdown(doc, opts = {}) {
 	if (!doc) return false;
 	download(chatFileName(doc, '.md'), chatToMarkdown(doc, opts), 'text/markdown');
 	return true;
 }
 
-/** the chat as its own `.tpchat` file (self-contained: kept pictures embedded too) @param {string} id */
-export function downloadTpchat(id) {
-	const doc = readChat(id);
+/** @param {any} doc a normalized chat, pictures joined */
+export function downloadDocTpchat(doc) {
 	if (!doc) return false;
 	const self = { ...doc, messages: doc.messages.map((/** @type {any} */ m) => (m.images ? { ...m, images: m.images.map((/** @type {any} */ i) => { const { ref, ...rest } = i; void ref; return rest; }) } : m)) };
 	download(chatFileName(doc), serializeTpchat(self), 'application/json');

@@ -12,7 +12,7 @@
 //     and the VR walker in place (look still works) until Resume or the world restarting frees them
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import * as THREE from 'three';
-import RAPIER from '@dimforge/rapier3d-compat';
+import * as RAPIER from '../../src/lib/sim/rapierRuntime.js';
 import { get } from 'svelte/store';
 
 /** the world the mocked physics module answers with (null = no simulation) */

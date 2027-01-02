@@ -169,8 +169,8 @@
 			<label class="check">
 				<input id="problem-perf" type="checkbox" class="tp-check" bind:checked={includePerf} />
 				<span id="problem-stats"
-					>Include the last {Math.round((stats?.durationMs ?? 30000) / 1000)} s — {stats?.frames ?? 0} frames, {stats?.fpsP50 ?? '—'} fps, {stats?.stalls ?? 0}
-					stall{stats?.stalls === 1 ? '' : 's'}</span
+					>Include the last {Math.round((stats?.durationMs ?? 30000) / 1000)} s ({stats?.frames ?? 0} frames, {stats?.fpsP50 ?? '—'} fps, {stats?.stalls ?? 0}
+					stall{stats?.stalls === 1 ? '' : 's'})</span
 				>
 			</label>
 		{/if}

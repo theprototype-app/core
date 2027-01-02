@@ -24,9 +24,11 @@ const LONGTASK_MS = Number(process.env.LJ_LONGTASK_MS || 200);
 const REPORT = process.env.REPORT === '1';
 // PROFILE=1: a CPU profile of B over the measured join, top self time by function
 const PROFILE = process.env.PROFILE === '1';
+// LJ_TRACE=1: send / receive / held stamps per object message (the LJ-TRACE line)
+const TRACE = process.env.LJ_TRACE === '1';
 
-/** the profile's top self-time functions @param {any} profile */
-function printProfile(profile) {
+/** the profile's top self-time functions @param {any} profile @param {number[][]} [longtaskAt] */
+function printProfile(profile, longtaskAt = []) {
 	const byId = new Map(profile.nodes.map((n) => [n.id, n]));
 	const self = new Map();
 	const dt = profile.timeDeltas;
@@ -86,6 +88,45 @@ function printProfile(profile) {
 		console.log(`PROFILE ${w}-${w + 2} s: busy ${Math.round(busy)} ms`);
 		for (const [k, ms] of [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)) console.log(`    ${String(Math.round(ms)).padStart(5)} ms  ${k.slice(0, 260)}`);
 	}
+	// …and by LONG TASK: the page ran __ljMark0 (a named 3 ms spin) at t0, so its first sample puts the observer's
+	// long tasks (start:duration ms after t0) on the profile's clock; each task over LJ_ATTR_MS with what filled it
+	// ((program) = native work outside JS: GL calls, style/layout, message decode)
+	let t0 = -1;
+	let ts = 0;
+	const at = [];
+	for (let i = 0; i < profile.samples.length; i++) {
+		ts += (dt[i] ?? 0) / 1000;
+		at.push(ts);
+		if (t0 < 0 && byId.get(profile.samples[i]).callFrame.functionName === '__ljMark0') t0 = ts;
+	}
+	const attrMs = Number(process.env.LJ_ATTR_MS || 80);
+	if (t0 < 0) console.log('PROFILE task: no __ljMark0 sample, cannot align');
+	else for (const lt of longtaskAt.filter((x) => x[1] > attrMs)) {
+		const by = new Map();
+		const owners = new Map();
+		let busy = 0;
+		for (let i = 0; i < profile.samples.length; i++) {
+			const rel = at[i] - t0;
+			if (rel < lt[0] || rel > lt[0] + lt[1]) continue;
+			const n = byId.get(profile.samples[i]);
+			const name = n.callFrame.functionName || '(anon)';
+			if (name === '(idle)') continue;
+			const d = (dt[i] ?? 0) / 1000;
+			busy += d;
+			const key = name.startsWith('(') ? name : `${name} [${appCaller(n.id)}]`;
+			by.set(key, (by.get(key) ?? 0) + d);
+			// the first frame of the app's own code (outside peerjs, three and svelte's runtime): who asked for it
+			let owner = '(none)';
+			for (let c = n.id, k = 0; c !== undefined && k < 80; c = parent.get(c), k++) {
+				const f = byId.get(c).callFrame;
+				if (f.url && !/peerjs|three\.|runtime-|client-|dist-/.test(f.url)) { owner = `${f.functionName || '(anon)'}@${String(f.url).split('/').pop()}:${f.lineNumber + 1}`; break; }
+			}
+			owners.set(owner, (owners.get(owner) ?? 0) + d);
+		}
+		console.log(`PROFILE task at ${lt[0]} ms, ${lt[1]} ms long (${Math.round(busy)} ms sampled busy):`);
+		for (const [k, ms] of [...by.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8)) console.log(`    ${String(Math.round(ms)).padStart(5)} ms  ${k.slice(0, 260)}`);
+		console.log('  by app owner: ' + [...owners.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, ms]) => `${Math.round(ms)} ms ${k}`).join(' | '));
+	}
 }
 
 // LJ_GPU=d3d12 (the pc host, WSL): the real GPU through Mesa's d3d12 driver (docs/pc-host.md ▸ The GPU). The plain
@@ -104,7 +145,7 @@ h.run(async () => {
 		const s = /** @type {any} */ (window).__tp.test.v1;
 		const THREE = await s.THREE;
 		let g;
-		/** @type {any} */ (window).__stores.objectsGroup.subscribe((v) => (g = v))();
+		/** @type {any} */ (window).__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 		const geos = [new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.SphereGeometry(0.3, 16, 12), new THREE.CylinderGeometry(0.2, 0.2, 0.6, 16)];
 		const canvas = document.createElement('canvas');
 		canvas.width = canvas.height = 64;
@@ -167,7 +208,7 @@ h.run(async () => {
 		body.visible = false;
 		orig.add(body);
 		g.add(orig);
-		/** @type {any} */ (window).__stores.pokeScene?.();
+		/** @type {any} */ (window).__tp.test.v1.pokeScene?.();
 		s.commandsHandler.pokeScene?.();
 		// a Spawn node that copies the coin template (the scene graph)
 		const spawnId = 'lj-spawn';
@@ -179,7 +220,7 @@ h.run(async () => {
 			],
 			edges: [{ id: 'lj-e1', source: selId, sourceHandle: 'out', target: spawnId, targetHandle: 'source' }]
 		};
-		const st = /** @type {any} */ (window).__stores;
+		const st = /** @type {any} */ (window).__tp?.test.v1;
 		st.setActiveGraph?.('scene');
 		st.flowGraphs.update((all) => ({ ...all, scene: graph }));
 		st.flowNodes.set(graph.nodes);
@@ -204,7 +245,7 @@ h.run(async () => {
 	const peerObjects = (page) =>
 		page.evaluate(() => {
 			let g;
-			/** @type {any} */ (window).__stores.objectsGroup.subscribe((v) => (g = v))();
+			/** @type {any} */ (window).__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 			const out = [];
 			g.traverse((o) => { if (o !== g) out.push({ uuid: o.uuid, name: o.name, visible: o.visible, parent: o.parent === g ? null : o.parent.uuid }); });
 			return out;
@@ -217,7 +258,7 @@ h.run(async () => {
 		await B.page.evaluate((want) => {
 			const w = /** @type {any} */ (window);
 			const wanted = new Set(want);
-			w.__lj = { on: false, t0: 0, conn: -1, first: -1, all: -1, longtasks: [], frames: 0, links: [] };
+			w.__lj = { on: false, t0: 0, conn: -1, first: -1, all: -1, longtasks: [], ltAt: [], frames: 0, links: [] };
 			// every shader program this page links while the scene lands (a compile is the costliest thing a join does)
 			for (const C of [w.WebGL2RenderingContext, w.WebGLRenderingContext]) {
 				if (!C || C.prototype.__ljWrapped) continue;
@@ -228,17 +269,74 @@ h.run(async () => {
 				};
 				C.prototype.__ljWrapped = true;
 			}
+			// joiner-avatar-precompile: what the FIRST frame that draws the host's avatar (and, later, a lock
+			// highlight) has to link. `fr` counts animation frames; a link or a program's first use (three reads
+			// its info log once, at first use: the sync wait for the link) is stamped with the frame it ran in.
+			w.__ljF = { fr: 0, links: [], uses: [], marks: {} };
+			for (const C of [w.WebGL2RenderingContext, w.WebGLRenderingContext]) {
+				if (!C || C.prototype.__ljFWrapped) continue;
+				const link = C.prototype.linkProgram;
+				C.prototype.linkProgram = function (prog) {
+					w.__ljF.links.push(w.__ljF.fr);
+					return link.call(this, prog);
+				};
+				const info = C.prototype.getProgramInfoLog;
+				C.prototype.getProgramInfoLog = function (prog) {
+					w.__ljF.uses.push(w.__ljF.fr);
+					return info.call(this, prog);
+				};
+				C.prototype.__ljFWrapped = true;
+			}
+			/** stamp the first frame any renderable under `root` draws, as marks[key] */
+			w.__ljHookFirstDraw = (key, root) => {
+				root?.traverse?.((o) => {
+					if (o.__ljHooked || !(o.isMesh || o.isSprite || o.isLine || o.isPoints)) return;
+					o.__ljHooked = true;
+					const prev = o.onBeforeRender;
+					o.onBeforeRender = function (...a) {
+						const F = w.__ljF;
+						if (!F.marks[key]) F.marks[key] = { progCount: F.progNow, fr: F.fr, t: Math.round(performance.now() - (w.__lj?.t0 ?? 0)), by: o.name || o.type, drew: [] };
+						const mk = F.marks[key];
+						if (mk.fr === F.fr && mk.drew.length < 12) mk.drew.push((o.name || o.type) + '|' + (Array.isArray(o.material) ? 'multi' : o.material?.type));
+						return prev.apply(this, a);
+					};
+				});
+			};
+			const frTick = () => {
+				w.__ljF.fr++;
+				let scene;
+				w.__tp?.test?.v1?.globalScene?.subscribe((x) => (scene = x))();
+				if (scene && w.__ljHost && !w.__ljF.marks.avatar) w.__ljHookFirstDraw('avatar', scene.getObjectByName(w.__ljHost + '-avatar'));
+				if (scene && !w.__ljF.marks.lock) w.__ljHookFirstDraw('lock', scene.getObjectByName('lock-highlights'));
+				// the programs that appeared over the frame a mark was set in, and how their keys differ from
+				// the other programs of the same name (which variant a warm missed)
+				let rr;
+				w.__tp?.test?.v1?.globalRenderer?.subscribe((x) => (rr = x))();
+				const progs = rr?.info?.programs ?? [];
+				for (const m of Object.values(w.__ljF.marks)) {
+					if (m.newProgs || m.fr !== w.__ljF.fr - 1) continue;
+					const fresh = progs.slice(m.progCount ?? progs.length);
+					m.newProgs = fresh.map((p) => {
+						const k = String(p.cacheKey).split(',');
+						const diffs = progs.filter((q) => q !== p && q.name === p.name).map((q) => String(q.cacheKey).split(',')).map((o) => k.map((v, i) => (v !== o[i] ? i + '=' + String(v).slice(0, 24) : '')).filter(Boolean).slice(0, 8).join(';'));
+						return (p.name || '?') + ' {' + diffs.slice(0, 3).join(' | ') + '}';
+					});
+				}
+				w.__ljF.progNow = progs.length;
+				requestAnimationFrame(frTick);
+			};
+			requestAnimationFrame(frTick);
 			new PerformanceObserver((l) => {
-				if (w.__lj.on) for (const e of l.getEntries()) w.__lj.longtasks.push(Math.round(e.duration));
+				if (w.__lj.on) for (const e of l.getEntries()) { w.__lj.longtasks.push(Math.round(e.duration)); w.__lj.ltAt.push(Math.round(e.startTime - w.__lj.t0) + ":" + Math.round(e.duration)); }
 			}).observe({ type: 'longtask', buffered: false });
 			const tick = () => {
 				const r = w.__lj;
 				if (r.on && r.all < 0) {
 					r.frames++;
 					let g;
-					w.__stores.objectsGroup.subscribe((v) => (g = v))();
+					w.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 					let n = 0;
-					g.traverse((o) => { if (wanted.has(o.uuid)) n++; });
+					g.traverse((o) => { if (wanted.has(o.uuid)) { n++; if (w.__ljG?.has(o.uuid) && !w.__ljSeen[o.uuid]) w.__ljSeen[o.uuid] = Date.now(); } });
 					const t = Math.round(performance.now() - r.t0);
 					if (r.conn < 0) {
 						let p;
@@ -269,10 +367,17 @@ h.run(async () => {
 			await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
 			await cdp.send('Profiler.start');
 		}
+		await B.page.evaluate((id) => { /** @type {any} */ (window).__ljHost = id; }, A.id);
 		await (await h.openDial(B.page)).fill(A.id);
 		await B.page.getByRole('button', { name: 'Connect', exact: true }).click();
 		await h.approveButton(A.page).waitFor({ timeout: 30000 });
-		await B.page.evaluate(() => { const w = /** @type {any} */ (window); w.__lj.on = true; w.__lj.t0 = performance.now(); });
+		await B.page.evaluate(() => { const w = /** @type {any} */ (window); w.__lj.on = true; w.__lj.t0 = performance.now(); w.__lj.sent = 0; let p; w.__tp.test.v1.peers.subscribe((v) => (p = v))(); for (const c of Object.values(p?.connections ?? {})) { const proto = c && Object.getPrototypeOf(c); if (!proto || proto.__ljSend) continue; const send = proto.send; proto.__ljSend = true; proto.send = function (m, ...rest) { if (w.__lj.on && ['object', 'group', 'objectfile'].includes(m?.type)) w.__lj.sent++; return send.call(this, m, ...rest); }; } (function __ljMark0() { const e = performance.now() + 3; while (performance.now() < e); })(); });
+		// LJ_TRACE=1: each object message stamped at A's send and B's receive (epoch ms, both pages share the machine's
+		// clock), and each glTF one when B holds it: says whether a slow object waits on the sender, the wire or the joiner
+		if (TRACE) {
+			await A.page.evaluate(() => { const w = /** @type {any} */ (window); w.__ljS = []; let p; w.__tp.test.v1.peers.subscribe((v) => (p = v))(); for (const c of Object.values(p?.connections ?? {})) { const proto = c && Object.getPrototypeOf(c); if (!proto || proto.__ljTS) continue; proto.__ljTS = true; const send = proto.send; proto.send = function (m, ...rest) { if (m?.type === 'object') w.__ljS.push([Date.now(), m.uuids ? 1 : 0, m.uuids?.[0] ?? m.element?.object?.uuid]); return send.call(this, m, ...rest); }; } });
+			await B.page.evaluate(() => { const w = /** @type {any} */ (window); w.__ljR = []; w.__ljG = new Set(); w.__ljSeen = {}; let p; w.__tp.test.v1.peers.subscribe((v) => (p = v))(); for (const c of Object.values(p?.connections ?? {})) { const proto = c && Object.getPrototypeOf(c); if (!proto || proto.__ljTR) continue; proto.__ljTR = true; const emit = proto.emit; proto.emit = function (ev, d, ...rest) { if (ev === 'data' && d?.type === 'object') { const u = d.uuids?.[0] ?? d.element?.object?.uuid; w.__ljR.push([Date.now(), d.uuids ? 1 : 0, u]); if (d.uuids) w.__ljG.add(u); } return emit.call(this, ev, d, ...rest); }; } });
+		}
 		await h.approveButton(A.page).click();
 		const done = await h.eventually(
 			() => B.page.evaluate(() => /** @type {any} */ (window).__lj),
@@ -280,7 +385,7 @@ h.run(async () => {
 			'B holds every host object',
 			90000
 		);
-		if (PROFILE) printProfile((await cdp.send('Profiler.stop')).profile);
+		if (PROFILE) printProfile((await cdp.send('Profiler.stop')).profile, (await B.page.evaluate(() => /** @type {any} */ (window).__lj.ltAt)).map((s) => s.split(":").map(Number)));
 		// the STEADY frame of the landed scene at the same throttle: the floor under any long-task gate (a join
 		// cannot draw a 500-object frame faster than the scene draws one)
 		const steady = await B.page.evaluate(async () => {
@@ -301,6 +406,24 @@ h.run(async () => {
 			const q = (f) => Math.round(frames[Math.min(frames.length - 1, Math.floor(f * frames.length))] ?? -1);
 			return { frames: frames.length, p50: q(0.5), p95: q(0.95), maxLongtask: longs.length ? Math.max(...longs) : 0 };
 		});
+		// joiner-avatar-precompile: the first frame that draws A's avatar on B, then the first that draws a lock
+		// highlight (A takes an object): how many programs each had to link / first-use in that very frame
+		const firstOf = async (key) => {
+			await h.eventually(() => B.page.evaluate((k) => !!(/** @type {any} */ (window).__ljF.marks[k]), key), (v) => v, `B draws its first ${key} frame`, 20000).catch(() => {});
+			return B.page.evaluate((k) => {
+				const F = /** @type {any} */ (window).__ljF;
+				const m = F.marks[k];
+				if (!m) return { drawn: false };
+				const lt = (/** @type {any} */ (window).__lj?.ltAt ?? []).map((x) => x.split(':').map(Number)).find(([s0, d]) => s0 <= m.t && m.t <= s0 + d);
+				return { drawn: true, t0: Math.round((/** @type {any} */ (window).__lj?.t0) ?? 0), t: m.t, lt: lt ? lt[1] : 0, by: m.by, drew: m.drew.join(' '), newProgs: m.newProgs, warmed: (() => { try { return Object.values(window.__tp.test.v1.avatars.avatarsDebug()).map((a) => a?.warmed); } catch { return 'n/a'; } })(), links: F.links.filter((f) => f === m.fr).length, firstUses: F.uses.filter((f) => f === m.fr).length, linksBefore: F.links.filter((f) => f < m.fr).length };
+			}, key);
+		};
+		const avatarFirst = await firstOf('avatar');
+		const lockTarget = built.all.find((o) => o.visible && !o.parent && /^Made /.test(o.name))?.uuid ?? built.all.find((o) => o.visible && !o.parent)?.uuid;
+		await A.page.evaluate((u) => /** @type {any} */ (window).__tp.test.v1.objectActions.selectObject(u), lockTarget);
+		const lockFirst = await firstOf('lock');
+		await A.page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.objectActions.deselectObject());
+		console.log('LJ-FIRST ' + JSON.stringify({ avatar: avatarFirst, lock: lockFirst }));
 		await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
 		const r = await B.page.evaluate(() => { const w = /** @type {any} */ (window); w.__lj.on = false; return w.__lj; });
 		const metric = {
@@ -315,6 +438,8 @@ h.run(async () => {
 			longtasks: r.longtasks.length,
 			maxLongtaskMs: r.longtasks.length ? Math.max(...r.longtasks) : 0,
 			over200: r.longtasks.filter((d) => d > 200).length,
+			// each long task as start:duration ms after the approval (to match a PROFILE span)
+			longtaskAt: r.ltAt.join(" "),
 			frames: r.frames,
 			// programs linked during the join, and when (0.5 s buckets)
 			// objects held at each second after the approval (the arrival curve)
@@ -322,11 +447,21 @@ h.run(async () => {
 			steadyFrame: steady,
 			maxBacklog: r.maxBacklog ?? -1,
 			maxDrawGap: r.maxGap ?? -1,
+			// object / group / objectfile messages B sent while the host's scene landed (an empty joiner holds none)
+			sentObjects: r.sent ?? -1,
 			programs: r.links.length,
 			programBuckets: Object.entries(r.links.reduce((m, t) => ((m[Math.floor(t / 500) * 500] = (m[Math.floor(t / 500) * 500] ?? 0) + 1), m), {})).map(([k, v]) => k + ':' + v).join(' '),
 			url: h.URL
 		};
 		console.log('LJ-METRIC ' + JSON.stringify(metric));
+		if (TRACE) {
+			const sent = await A.page.evaluate(() => /** @type {any} */ (window).__ljS);
+			const got = await B.page.evaluate(() => { const w = /** @type {any} */ (window); return { r: w.__ljR, seen: w.__ljSeen }; });
+			const t0 = sent.length ? sent[0][0] : 0;
+			const sentAt = Object.fromEntries(sent.map(([t, , u]) => [u, t - t0]));
+			const gl = got.r.filter((x) => x[1]);
+			console.log('LJ-TRACE ' + JSON.stringify({ sent: sent.length, glSent: sent.filter((x) => x[1]).length, recv: got.r.length, glRecv: gl.length, lastJsonRecv: Math.max(...got.r.filter((x) => !x[1]).map((x) => x[0] - t0)), gl: gl.map(([t, , u]) => (sentAt[u] ?? '?') + '>' + (t - t0) + '>' + (got.seen[u] ? got.seen[u] - t0 : '?')).join(' ') }));
+		}
 		// which programs B holds, and what tells its MeshStandardMaterial programs apart (the compile per object hunt)
 		const programs = await B.page.evaluate(() => {
 			let r;
@@ -365,7 +500,7 @@ h.run(async () => {
 		}
 		const graph = await B.page.evaluate(() => {
 			let g;
-			/** @type {any} */ (window).__stores.flowGraphs.subscribe((v) => (g = v))();
+			/** @type {any} */ (window).__tp.test.v1.flowGraphs.subscribe((v) => (g = v))();
 			return (g.scene?.nodes ?? []).map((n) => n.type);
 		});
 		h.check(graph.includes('spawn') && graph.includes('objectselector'), `${label}: B holds the spawner graph (${graph.join(',')})`);
@@ -375,6 +510,10 @@ h.run(async () => {
 	if (want(1) || want(2)) {
 		B = await h.setupPageQuiet(browser, 'B', [A]);
 		const { metric } = await measuredJoin(B);
+		// late-joiner-longtask: B joined EMPTY, so its reply to the host's getobjects has nothing in it. It used to send
+		// the host's own objects back (the reply walked the scene after they had landed): ~480 messages, the long task.
+		// Counted on the connection CLASS: the reply leaves on the host's dial-back link, which does not exist at t0.
+		h.check(metric.sentObjects === 0, `row 1: B, joining empty, sends no objects back while the host's land (${metric.sentObjects} sent)`);
 		if (!REPORT) {
 			h.check(metric.applyMs >= 0 && metric.applyMs <= MAX_MS, `row 1: B holds all ${metric.objects} objects within ${MAX_MS} ms of its link opening, at CPU x${CPU} (${metric.applyMs} ms; link ${metric.connMs}, first ${metric.firstMs}, all ${metric.allMs} ms after the approval)`);
 			h.check(metric.maxLongtaskMs <= LONGTASK_MS, `row 1: no long task over ${LONGTASK_MS} ms while it lands (max ${metric.maxLongtaskMs} ms, ${metric.longtasks} long tasks)`);

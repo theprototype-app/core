@@ -22,12 +22,17 @@ import {
 	smoothEmitterVelocity
 } from './particleStrips';
 import { PARTICLE_DEFAULTS } from './particlePresets';
-import { qualityOverrides } from './qualityGovernor';
+import { windRt } from './wind/windField.js';
+import { qualityOverrides, qualityPreset } from './qualityGovernor';
+import { particleCap } from './particlePresets';
 
 // 26-D: the governor's particle step caps every emitter at the VR count (roadmap 26 Stage 3's
 // third bullet). Read through a subscription — this runs per frame per emitter.
 let particlesCapped = false;
 qualityOverrides.subscribe((o) => (particlesCapped = o.particlesCapped));
+/** gaps-kits: this device's quality preset (weather emitters may draw more on high) */
+let devicePreset = 'auto';
+qualityPreset.subscribe((v) => (devicePreset = v));
 
 // Particle emitter runtime (PFX-A). flowRuntime hands over the live emitters
 // each tick — `particle` NODE pairs (like sound) plus every object carrying
@@ -49,6 +54,8 @@ export const VR_MAX_COUNT = 200; // drawRange cap while presenting
 
 /** @type {Map<string, any>} entry key ('ud:'+uuid or nodeId) -> entry */
 const entries = new Map();
+/** 1.93 B6: how many emitters run now (the quality notice names particles only when there are some) */
+export const particleEmitterCount = () => entries.size;
 /** @type {any} scene-root group the Points live under (set by Scene.svelte) */
 let root = null;
 /** @type {any} last objectsGroup seen (for applyBurst outside the tick) */
@@ -183,6 +190,8 @@ function buildEntry(key, count, render = 'points', segs = 1) {
 			// 36 B3: weather areas (rain / snow)
 			uArea: { value: new THREE.Vector2(1, 1) },
 			uWind: { value: new THREE.Vector3() },
+			uBlow: { value: new THREE.Vector3() },
+			uGust: { value: new THREE.Vector3() },
 			uFall: { value: 0 },
 			uGround: { value: 0 },
 			uQuat: { value: new THREE.Vector4(0, 0, 0, 1) },
@@ -423,7 +432,7 @@ export function updateParticles(pairs, sceneObjects, time) {
 	candidates.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 	if (candidates.length > MAX_EMITTERS && !capToasted) {
 		capToasted = true;
-		showToast(`Particle emitter cap (${MAX_EMITTERS}) reached — extra emitters are not rendered`);
+		showToast(`Particle emitter cap (${MAX_EMITTERS}) reached. Extra emitters are not rendered`);
 	}
 	const live = candidates.slice(0, MAX_EMITTERS);
 
@@ -439,7 +448,8 @@ export function updateParticles(pairs, sceneObjects, time) {
 	for (const { key, uuid, data, object } of live) {
 		wanted.add(key);
 		const cfg = configOf(data);
-		cfg.count = Math.min(Math.max(Math.round(cfg.count), 1), MAX_COUNT);
+		// gaps-kits: rain and snow over an area may hold more drops on a high-quality device (particleCap)
+		cfg.count = Math.min(Math.max(Math.round(cfg.count), 1), particleCap(cfg, devicePreset, vr));
 		const render = renderModeOf(cfg);
 		const segs = segmentsOf(cfg, render);
 		let entry = entries.get(key);
@@ -458,6 +468,7 @@ export function updateParticles(pairs, sceneObjects, time) {
 		entry.uuid = uuid;
 		refreshLifeCache(entry, cfg);
 		applyUniforms(entry, cfg);
+		windRt?.applyBlow(entry, cfg, object, time);
 		const u = entry.material.uniforms;
 		u.uTime.value = tw;
 		u.uSizeScale.value = sizeScale;

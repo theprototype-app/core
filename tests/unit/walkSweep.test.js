@@ -14,7 +14,7 @@
 // and the walk on a raised floor sank into it the same way (4.2)
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import * as THREE from 'three';
-import RAPIER from '@dimforge/rapier3d-compat';
+import * as RAPIER from '../../src/lib/sim/rapierRuntime.js';
 
 /** the world the mocked physics module answers with (null = no simulation) */
 let rt = null;

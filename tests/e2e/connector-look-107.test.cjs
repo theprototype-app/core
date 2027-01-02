@@ -135,9 +135,14 @@ h.run(async () => {
 
 	// ---- 2: control_simulation says what start did ---------------------------------------------------------------
 	console.log('\n=== 2. control_simulation start warnings ===');
-	await call('clear_scene', { confirm: true });
+	// 102b: the AI's confirm no longer clears; the person presses Clear in the tab
+	const clr = await call('clear_scene', { confirm: true });
+	if (clr?.needsConfirm) {
+		await A.page.evaluate(() => window.__tp.test.v1.personAsk.answerNewestAsk('Clear'));
+		await call('clear_scene', { confirm: true, confirmId: clr.confirmId, wait: 5 });
+	}
 	const spinner = await mk('Spinner', [0, 2, 0]);
-	await call('create_flow_nodes', { graph: spinner, nodes: [{ type: 'spin', data: { axis: 'y', speed: 40 } }] });
+	await call('create_flow_nodes', { graph: spinner, text: 'n1 = spin {axis: "y", speed: 40}' });
 	await A.page.evaluate((id) => window.__tp.test.v1.objectActions.selectObject(id, false), spinner);
 	const st = await call('control_simulation', { action: 'start' });
 	console.log('   start: ' + short(st));
@@ -148,7 +153,7 @@ h.run(async () => {
 	} else h.check(false, '2. the simulation started on the selection: ' + short(st));
 	// a spinning object with dynamic physics, nothing selected
 	const wheel = await mk('Wheel', [3, 2, 0]);
-	await call('create_flow_nodes', { graph: wheel, nodes: [{ type: 'spin', data: { axis: 'y', speed: 40 } }] });
+	await call('create_flow_nodes', { graph: wheel, text: 'n1 = spin {axis: "y", speed: 40}' });
 	await call('set_physics', { updates: [{ uuid: wheel, mode: 'dynamic', mass: 2 }] });
 	await A.page.evaluate(() => window.__tp.test.v1.objectActions.deselectObject());
 	const st2 = await call('control_simulation', { action: 'start' });
@@ -195,7 +200,7 @@ h.run(async () => {
 	h.check(/while a round is playing/.test(s1?.shows?.play ?? '') && /not over the editor view/.test(s1?.shows?.editor ?? ''), '5. a playing-only screen says so: ' + short(s1));
 	h.check(/the HUD editor is closed/.test(hud1.hudEditor ?? ''), '5. a closed HUD Editor is a note: ' + hud1.hudEditor);
 	// 107-int (claude:9): the note names the panel the way the panel registry does, so show {panel} takes the same word
-	h.check(/show \{action: "panel", name: "HUD editor"\}/.test(hud1.hudEditor ?? ''), '5. the note names the panel by its registry title: ' + hud1.hudEditor);
+	h.check(/show \{action: "panel", panel: \{name: "HUD editor"\}\}/.test(hud1.hudEditor ?? ''), '5. the note names the panel by its registry title: ' + hud1.hudEditor);
 	await A.page.evaluate(() => window.__tp.test.v1.hudDocs.openHudEditor());
 	await A.page.locator('.hud-screen-row').first().waitFor({ timeout: 20000 });
 	const hud2 = await call('create_hud', { screens: [{ name: 'Pause card', active: false, elements: [{ kind: 'text', text: 'Paused' }] }] });

@@ -113,7 +113,31 @@ export function sinceAnswer(who, since, full) {
 
 /** count one tool call of this caller (any tool), for "N calls ago" @param {string} who */
 export function countCall(who) {
-	callerState(who).calls++;
+	const c = callerState(who);
+	c.calls++;
+	/** @type {any} */ (c).lastAt = Date.now();
+}
+
+/**
+ * fw-mcp-enhance M6: who called tools on this page and how long ago, for status (a stalled agent shows as an old
+ * last call). The KIND only (`connector`, `assistant`, `agent`): never an app's or a person's name.
+ * @param {number} [now] @returns {{kind: string, calls: number, lastCallAgo: number}[]}
+ */
+export function callerAges(now = Date.now()) {
+	/** @type {Map<string, {kind: string, calls: number, lastCallAgo: number}>} */
+	const byKind = new Map();
+	for (const [who, c] of callers) {
+		const at = /** @type {any} */ (c).lastAt;
+		if (!c.calls || !at) continue;
+		const kind = /^(connector|assistant)\b/.exec(who)?.[1] ?? 'agent';
+		const ago = Math.max(0, Math.round((now - at) / 1000));
+		const row = byKind.get(kind);
+		if (row) {
+			row.calls += c.calls;
+			row.lastCallAgo = Math.min(row.lastCallAgo, ago);
+		} else byKind.set(kind, { kind, calls: c.calls, lastCallAgo: ago });
+	}
+	return [...byKind.values()];
 }
 
 /**

@@ -57,7 +57,6 @@ describe('quest text', () => {
 		];
 		const tpls = [
 			'level-blockout',
-			'physics-playground',
 			'architecture-shell',
 			'castle-courtyard',
 			'forest-clearing',

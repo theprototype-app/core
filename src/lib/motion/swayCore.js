@@ -49,13 +49,49 @@ export function gustAt(time, gust) {
 	return 1 + g * 0.6 * w;
 }
 
+/** the wind speed (m/s) at which an object that follows the scene wind moves as much as its own numbers say */
+export const WIND_REF = 5;
+/** how hard it moves in this wind, 0..4: a gale bends a plant, it does not stretch it away @param {number[]} v m/s */
+export const windRatio = (v) => Math.min(4, Math.hypot(v[0], v[1], v[2]) / WIND_REF);
+
+/** the sway numbers of an object that follows the scene wind, for the wind `v` where it stands. The gust is
+ * already in `v`. @param {any} data @param {number[]} v */
+export function blownSway(data, v) {
+	return { ...data, gust: 0, strength: clampNum(data?.strength, SWAY_DEFAULTS.strength, 0, 5) * windRatio(v) };
+}
+
+/**
+ * Where the wind holds the free end of a cloth, as an offset in the object's frame: a hanging one (washing, a banner)
+ * swings downwind and lifts, one on a pole stands out in a strong wind and droops in a light one. The cloth keeps its
+ * length. @param {number[]} axis anchor to free end @param {number[]} side the cloth's flat side @param {number} len
+ * @param {number[]} wind unit heading @param {number} speed m/s @param {number[]} up world up, all in the object's frame
+ * @returns {number[]}
+ */
+export function clothBlow(axis, side, len, wind, speed, up) {
+	const dot = (/** @type {number[]} */ a, /** @type {number[]} */ b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+	const push = (speed * speed) / (speed * speed + 49); // half way at 7 m/s
+	const rise = dot(axis, up);
+	if (rise > 0.7) return [0, 0, 0]; // held from below: nothing to swing
+	if (rise < -0.7) {
+		// it catches the wind with its flat side; along its own line it can only skew
+		const n = dot(wind, side);
+		const to = [0, 1, 2].map((i) => (wind[i] - side[i] * n) * 0.5 + side[i] * n);
+		const a = 1.3 * push;
+		const lift = (1 - Math.cos(a)) * Math.hypot(to[0], to[1], to[2]);
+		return [0, 1, 2].map((i) => len * (Math.sin(a) * to[i] + lift * up[i]));
+	}
+	const a = (1 - push) * (1 - push);
+	return [0, 1, 2].map((i) => len * ((Math.cos(a) - 1) * axis[i] - Math.sin(a) * up[i]));
+}
+
 /**
  * The wind sway's uniforms for one object: the anchor axis and range along it from local bounds,
  * the bend direction in the object's frame, and the per-frame drive. `windLocal` = the wind's
  * heading already turned into the object's frame by the caller (a unit 3-vector).
  * @param {any} data @param {{min: number[], max: number[]}} box @param {number[]} windLocal @param {number} time
+ * @param {{speed: number, up: number[], seed?: number}} [air] the scene wind it follows: a cloth then hangs in it (clothBlow)
  */
-export function swayParams(data, box, windLocal, time) {
+export function swayParams(data, box, windLocal, time, air) {
 	const d = SWAY_DEFAULTS;
 	const mode = data?.mode === 'flag' ? 'flag' : 'plant';
 	const anchor = ANCHORS[data?.anchor] ? data.anchor : mode === 'flag' ? 'left' : 'bottom';
@@ -90,7 +126,16 @@ export function swayParams(data, box, windLocal, time) {
 	}
 	// phase wraps on the shared clock so float precision holds on a large session time
 	const phase = (time * frequency) % 1000;
-	return { mode: mode === 'flag' ? 1 : 0, axis, base, len, bend, strength: strength * g, k, phase, flutter };
+	const cloth = mode === 'flag' && !!air;
+	const seed = air?.seed ?? 0; // also how heavy this piece is: a row of washing does not lift as one
+	const cross = [0, 0, 0];
+	cross[3 - ai - thin] = 1;
+	return {
+		mode: mode === 'flag' ? 1 : 0, axis, base, len, bend, k, phase, flutter, cross,
+		// a cloth in the scene wind never waves wider than it is long enough for
+		strength: cloth ? Math.min(strength * g, len * 0.22) : strength * g,
+		blow: cloth ? [...clothBlow(axis, side, len, windLocal, air.speed * (0.7 + 0.6 * ((seed * 7.3) % 1)) * (1 + 0.22 * Math.sin(2 * Math.PI * ((time * 0.23) % 1000 + seed * 5))), air.up), 1 + seed] : [0, 0, 0, 0]
+	};
 }
 
 /**

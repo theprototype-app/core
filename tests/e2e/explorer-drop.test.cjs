@@ -128,6 +128,43 @@ h.run(async () => {
 	);
 	h.check(bMap, 'texture replicated to B');
 
+	// 81 round 2: an image dropped on EMPTY space becomes a picture plane (min side 0.05 m for a 1 px image), replicated
+	await A.page.evaluate(async () => {
+		let items = [];
+		window.__tp.test.v1.explorer.explorerItems.subscribe((v) => (items = v))();
+		const img = items.find((i) => i.name === 'checker.png');
+		await window.__tp.test.v1.explorerDrop.dropExplorerItem({ id: img.id, kind: 'image', name: img.name }, 12, 12);
+	});
+	const planeOn = (page) =>
+		page.evaluate(
+			() =>
+				new Promise((resolve) => {
+					window.__tp.test.v1.objectsGroup.subscribe((group) => {
+						const m = group.children.find((c) => c.name === 'checker' && c.geometry?.type === 'PlaneGeometry');
+						resolve(m ? { w: m.geometry.parameters.width, h: m.geometry.parameters.height, map: !!m.material.userData.mapDataUrl } : null);
+					})();
+				})
+		);
+	await h.eventually(() => planeOn(A.page), (p) => !!p && p.map, 'image dropped on empty space makes a textured plane', 8000);
+	const plane = await planeOn(A.page);
+	h.check(plane && plane.w === 0.05 && plane.h === 0.05, `plane keeps 1 px = 1 cm with a 5 cm floor (${plane?.w}x${plane?.h})`);
+	await B.page.waitForTimeout(1500);
+	const bPlane = (page) =>
+		page.evaluate(
+			() =>
+				new Promise((resolve) => {
+					window.__tp.test.v1.objectsGroup.subscribe((g) => {
+						let found = null;
+						g.traverse((o) => {
+							if (!found && o.geometry?.type === 'PlaneGeometry' && o.parent && (o.name === 'checker' || o.parent.name === 'checker'))
+								found = { map: !!o.material?.userData?.mapDataUrl };
+						});
+						resolve(found);
+					})();
+				})
+		);
+	await h.eventually(() => bPlane(B.page), (p) => !!p && p.map, 'picture plane (textured) replicated to B', 15000);
+
 	// window-level DOM drop routes Explorer payloads (App.handleDrop)
 	await A.page.evaluate(() => {
 		let items = [];

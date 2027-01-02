@@ -356,10 +356,12 @@ export function chatToMarkdown(doc, opts = {}) {
 		const head = '**' + who(m) + '**' + (tags.length ? ' (' + tags.join(', ') + ')' : '') + (m.at ? ' · ' + stamp(m.at) : '');
 		const body = [head, '', m.text || (m.ask ? m.ask.question : '')];
 		if (m.ask?.options?.length) body.push('', m.ask.options.map((/** @type {string} */ o) => '- ' + o).join('\n'));
+		// chat-menu-s1: a provider reply's figures (model, tokens, time), when the chat carries them
+		if (typeof m.details === 'string' && m.details) body.push('', '_' + m.details + '_');
 		for (const img of m.images ?? []) {
 			const label = img.name || 'image';
 			if (inline && img.data) body.push('', '![' + label + '](data:' + img.mimeType + ';base64,' + img.data + ')');
-			else if (img.ref) body.push('', '_[picture: ' + label + ' — kept in the scene’s References]_');
+			else if (img.ref) body.push('', '_[picture: ' + label + ', kept in the scene’s References]_');
 			else body.push('', '_[picture: ' + label + (img.thumb ? ', thumbnail' : '') + ']_');
 		}
 		rows.push({ at: m.at, md: body.join('\n') });

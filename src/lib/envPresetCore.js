@@ -18,6 +18,7 @@ export const PRESET_WHY = Object.freeze({
 	meadow: 'A green meadow under clouds: soft natural outdoor light.',
 	sunrise: 'Early sun low over the horizon: long warm shadows.',
 	starlight: 'A starry night sky: dark, with a cool glow.',
+	space: 'Stars all around on black, no ground and no landscape: for ships, stations and night interiors.',
 	photostudio: 'Studio softboxes light a plain backdrop: clean reflections for objects.',
 	product: 'Softbox light, neutral colour and gentle contact shadows: for product stills.',
 	cinematic: 'Low warm sun through haze, film grain and ACES colour: for trailers and stills.',
@@ -97,4 +98,35 @@ export function basedOnOf(state, presets) {
 	if (state?.preset && state.preset !== 'custom') return presets[state.preset] ? state.preset : undefined;
 	const b = state?.customPreset?.basedOn;
 	return typeof b === 'string' && presets[b] ? b : undefined;
+}
+
+/** gaps-look-perf: a custom payload (or the Space preset) may ask for stars over its background colour.
+ * @param {any} preset */
+export function skyStarsOf(preset) {
+	return preset?.stars === true;
+}
+
+/** how many stars */
+const STAR_COUNT = 2600;
+
+/**
+ * Where the stars are: the same every time (a fixed seed), spread evenly over the whole sphere.
+ * @param {number} [count] @returns {{u: number, v: number, size: number, light: number, tint: number}[]}
+ */
+export function starField(count = STAR_COUNT) {
+	let seed = 0x2f6e2b1;
+	const rnd = () => {
+		seed = (seed + 0x6d2b79f5) | 0;
+		let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+		t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	};
+	const stars = [];
+	for (let i = 0; i < count; i++) {
+		const u = rnd();
+		const v = Math.acos(1 - 2 * rnd()) / Math.PI; // even over the sphere, not crowded at the poles
+		const big = rnd();
+		stars.push({ u, v, size: big > 0.985 ? 1.5 : big > 0.9 ? 1 : 0.65, light: 0.35 + 0.65 * rnd() * rnd(), tint: rnd() });
+	}
+	return stars;
 }

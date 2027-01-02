@@ -1,6 +1,6 @@
 // 107b-props (I1): area `layer` — which Configure Scene layer the object is on, by NAME (update_objects'
 // `layer` rule: a new name makes the layer), and whether that layer is locked or hidden here (read-only:
-// the table itself is a scene setting). tidyActions.setObjectsLayer: a `props` entry, objectParameters 'layer'.
+// the table itself is a scene setting). tidyActions.setObjectsLayer: a `props` entry, objectparams 'layer'.
 import { get } from 'svelte/store';
 import { registerArea } from '../core.js';
 import { scenePhysicsState_ } from '$lib/scenePhysics';

@@ -4,7 +4,7 @@
 // so every family runs on the same cube / n-gon / scan / split-normals / skinned meshes.
 import * as THREE from 'three';
 import { readTriangles, trisToPositions, trisToGroups, trisToUVs } from '$lib/faceEdit.js';
-import { composeFaces } from '$lib/meshTopology.js';
+import { composeFaces } from '$lib/meshTopologyEdit.js';
 import { storedPartition } from '$lib/meshKernel/index.js';
 import { cube, ngonPrism, scan67k, splitNormalsUv, skinned, facing, near } from './meshOps99Fixtures.js';
 

@@ -8,9 +8,9 @@ import {
 	isMapSlotKey,
 	isMapSlotImage,
 	normalizeTexTransform,
-	isIdentityTexTransform,
-	guessMapSlot
+	isIdentityTexTransform
 } from '../../src/lib/materialParamRules.js';
+import { guessMapSlot } from '../../src/lib/materialMapSet.js';
 import { validateWireMessage } from '../../src/lib/wireValidate.js';
 
 // 55 (41's research, round 6): validate material parameters — a texture slot handed a string broke
@@ -48,7 +48,7 @@ describe('checkMaterialParam', () => {
 });
 
 describe('the receiving side', () => {
-	const msg = (/** @type {string} */ key, /** @type {any} */ value) => ({ type: 'objectParameters', parameter: 'materialParam', uuid: 'u1', key, value });
+	const msg = (/** @type {string} */ key, /** @type {any} */ value) => ({ type: 'objectparams', parameter: 'materialParam', uuid: 'u1', key, value });
 	it('drops a bad replicated material parameter, passes a good one', () => {
 		expect(validateWireMessage(msg('map', 'https://example.com/a.png'))).toBe(false);
 		expect(validateWireMessage(msg('notAKey', 1))).toBe(false);
@@ -61,8 +61,8 @@ describe('the receiving side', () => {
 
 // 72 LK1: map slots
 describe('map slot rules', () => {
-	it('knows the five slots, and only those', () => {
-		expect(MAP_SLOTS.map((slot) => slot.key)).toEqual(['normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap']);
+	it('knows the six slots, and only those', () => {
+		expect(MAP_SLOTS.map((slot) => slot.key)).toEqual(['normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'bumpMap']);
 		expect(isMapSlotKey('map')).toBe(false);
 		expect(isMapSlotKey('__proto__')).toBe(false);
 		expect(MAP_SLOTS.filter((slot) => slot.srgb).map((slot) => slot.key)).toEqual(['emissiveMap']);
@@ -107,7 +107,7 @@ describe('map slot rules', () => {
 	});
 	it('the wire refuses a bad slot message and lets a good one through', () => {
 		const uuid = '11111111-1111-4111-8111-111111111111';
-		const check = (/** @type {any} */ m) => validateWireMessage({ type: 'objectParameters', uuid, ...m });
+		const check = (/** @type {any} */ m) => validateWireMessage({ type: 'objectparams', uuid, ...m });
 		expect(check({ parameter: 'mapSlot', key: 'normalMap', map: 'data:image/png;base64,AA' })).toBe(true);
 		expect(check({ parameter: 'mapSlot', key: 'normalMap', map: null })).toBe(true);
 		expect(check({ parameter: 'mapSlot', key: 'normalMap', map: 'http://attacker.example/x.png' })).toBe(false);

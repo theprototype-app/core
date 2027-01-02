@@ -54,6 +54,25 @@ export const primitivesCatalog = [
 		]
 	},
 	{
+		// gaps-kits: prop kits (arch/propGeometry.js documents the /create argument codes); one mesh each,
+		// every choice (hat, shape, liquid, colour) editable in the Inspector afterwards
+		group: 'Props',
+		items: [
+			{ label: 'Room', command: '/create Room 5 4 2.8 1' },
+			{ label: 'Mannequin', command: '/create Mannequin 1.75 0' },
+			{ label: 'Character with hat', command: '/create Mannequin 1.75 1' },
+			{ label: 'Beaker', command: '/create LabGlass 0 0.15' },
+			{ label: 'Round flask', command: '/create LabGlass 1 0.2' },
+			{ label: 'Test tube', command: '/create LabGlass 2 0.15' },
+			{ label: 'Measuring cylinder', command: '/create LabGlass 3 0.25' },
+			{ label: 'Test tube rack', command: '/create LabGlass 4 0.15' },
+			{ label: 'Bunsen burner', command: '/create LabGlass 5 0.18' },
+			{ label: 'Cyclorama', command: '/create Cyclorama 8 6 4 1.5' },
+			{ label: 'Neon tube', command: '/create NeonTube 0 1.5' },
+			{ label: 'Neon ring', command: '/create NeonTube 2 3 1' }
+		]
+	},
+	{
 		group: 'Ground',
 		items: [{ label: 'Terrain', command: '/create Terrain 24 48' }]
 	},
@@ -78,6 +97,35 @@ export const primitivesCatalog = [
 		items: [{ label: 'Fluid tank', command: '/create FluidTank 1.2 0.8 0.8' }]
 	},
 	{
+		// softbody/softPresets.js: each peer moves its own; the settings replicate
+		group: 'Cloth and rope',
+		items: [
+			{ label: 'Flag', command: '/create Cloth flag' },
+			{ label: 'Curtain', command: '/create Cloth curtain' },
+			{ label: 'Awning', command: '/create Cloth awning' },
+			{ label: 'Cape', command: '/create Cloth cape' },
+			{ label: 'Tablecloth', command: '/create Cloth tablecloth' },
+			{ label: 'Sail', command: '/create Cloth sail' },
+			{ label: 'Banner', command: '/create Cloth banner' },
+			{ label: 'Rope', command: '/create Rope rope' },
+			{ label: 'Hanging rope', command: '/create Rope hanging' },
+			{ label: 'Chain', command: '/create Rope chain' },
+			{ label: 'Cable', command: '/create Rope cable' }
+		]
+	},
+	{
+		// breaking/breakPresets.js: things that break while the game runs
+		group: 'Breakable',
+		items: [
+			{ label: 'Glass pane', command: '/create Breakable pane' },
+			{ label: 'Brick wall', command: '/create Breakable brick' },
+			{ label: 'Stone pillar', command: '/create Breakable stone' },
+			{ label: 'Wooden gate', command: '/create Breakable gate' },
+			{ label: 'Crate', command: '/create Breakable crate' },
+			{ label: 'Vase', command: '/create Breakable vase' }
+		]
+	},
+	{
 		// 64-2d: a sprite (image / sprite sheet on a plane — sprite2d/spriteCore.js); 2D layers are
 		// groups made one in the Inspector, and the 2D scene template sets both up
 		group: '2D',
@@ -91,6 +139,11 @@ export const primitivesCatalog = [
 			{ label: 'Perspective', command: '/create Camera' },
 			{ label: 'Orthographic', command: '/create CameraOrtho' }
 		]
+	},
+	{
+		// section-cut: a clipping plane through the scene (the marker carries userData.sectionCut)
+		group: 'Section cut',
+		items: [{ label: 'Section cut', command: '/create SectionCut' }]
 	},
 	{
 		group: 'Light',

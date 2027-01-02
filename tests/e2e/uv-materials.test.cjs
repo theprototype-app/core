@@ -289,7 +289,7 @@ h.run(async () => {
 		const w = window.__tp?.test.v1;
 		const peer = await new Promise((r) => w.peers.subscribe(r)());
 		const url = /** @type {any} */ (window).__mkDataUrl('#ffaa00');
-		peer.send({ type: 'objectParameters', parameter: 'map', uuid, map: url });
+		peer.send({ type: 'objectparams', parameter: 'map', uuid, map: url });
 	}, netUuid);
 	await h.eventually(
 		() => slotMaps(B.page, netUuid),

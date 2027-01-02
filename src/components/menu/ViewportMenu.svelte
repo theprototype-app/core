@@ -11,11 +11,12 @@
 	import { measureMode, toggleMeasure } from '$lib/measure';
 	import { measurementItems, deleteAllMeasurements } from '$lib/measureItems'; // 48 B2
 	import { bookmarks, saveBookmark, recallBookmark, clearBookmarks, SHORTCUT_SLOTS } from '$lib/cameraBookmarks';
-	import { showGrid, globalScene, globalCamera, globalRenderer, selectedObject, selectedObjects, lockedObjects, sceneRevision } from '../../stores/sceneStore';
+	import { showGrid, selectedObject, selectedObjects, lockedObjects, sceneRevision } from '../../stores/sceneStore';
 	import { viewportMenu, objectSearch, objectSearchEnabled, openSceneSection } from '../../stores/appStore';
 	import { buildAddChildren } from '$lib/addObjects';
 	import { loadObjectMenu, objectMenuNow, objectMenuReady } from '$lib/objectMenuLazy.js'; // 102-boot-diet-4 (a lazy chunk)
 	import { sendPing } from '$lib/ping';
+	import { addAnnotation, SCENE_NOTE_ANCHOR } from '$lib/annotationsHandler'; // review-mode (c): Add note here
 	import { moduleToolboxes, openToolboxes, buildToolboxItems } from '$lib/moduleToolboxes';
 	import { moduleViewToggles } from '$lib/moduleWorldItems.js'; // 61-nav: module overlays (navmesh, NPC debug)
 	import { togglePanel } from '$lib/panelToggles';
@@ -30,6 +31,7 @@
 	import { openRecording } from '$lib/recording/recordingStores.js';
 	import { underlayWindowOpen, underlays } from '$lib/underlays'; // 60 Q5
 	import { playHere } from '$lib/playHere'; // 60 Q1
+	import { showToast } from '../../stores/appStore';
 
 	// Scene.svelte routes right-TAPS here (77): empty viewport → this menu with
 	// the clicked ground point; an object under the cursor → its own context
@@ -37,22 +39,22 @@
 	$: menu = $viewportMenu;
 	const close = () => viewportMenu.set(null);
 
-	function screenshot() {
-		const renderer = get(globalRenderer) as any;
-		const scene = get(globalScene) as any;
-		const camera = get(globalCamera) as any;
-		if (!renderer || !scene || !camera) return;
-		// explicit render right before capture — the drawing buffer is not preserved
-		renderer.render(scene, camera);
-		renderer.domElement.toBlob((blob: Blob | null) => {
-			if (!blob) return;
+	async function screenshot() {
+		try {
+			const { viewPicture } = await import('$lib/render/cover.js');
+			const picture = await viewPicture({ asSeen: true });
+			const blob = picture && (await new Promise<Blob | null>((done) => picture.toBlob(done)));
+			if (!blob) return showToast('No screenshot: the view has no picture right now.');
 			const a = document.createElement('a');
 			a.href = URL.createObjectURL(blob);
 			a.download = `ThePrototype-${new Date().toISOString().replace(/[T:.Z]/g, '-')}.png`;
 			a.click();
 			URL.revokeObjectURL(a.href);
-		});
+		} catch (error) {
+			showToast(String((error as any)?.message ?? error));
+		}
 	}
+
 
 	// 16-P3: the active choice is `checked` (bold + accent) instead of a '● ' label
 	// prefix, which shifted the label sideways as it appeared and read as a glitch.
@@ -152,6 +154,13 @@
 			tooltip: 'Everyone sees a pulse at this spot (or Ctrl+Alt+click anywhere)',
 			action: () => sendPing(menu?.point ?? [0, 0, 0])
 		},
+		// review-mode (c): a note at the clicked spot on no object (the AI's update_objects "note:new" with at)
+		{
+			label: 'Add note here',
+			icon: 'sticky-note',
+			tooltip: 'Pin a synced note at this spot',
+			action: () => addAnnotation(SCENE_NOTE_ANCHOR, menu?.point ?? [0, 0, 0])
+		},
 		// 124: everything that acts on the CURRENT SELECTION lives in one submenu.
 		// Fixed "Selected" label (object names get very long — the renderer adds the
 		// ▸ chevron itself) + the SAME items as the direct object right-click menu
@@ -214,7 +223,7 @@
 					// 60 Q5: trace over a plan, a sketch or a photo (locked, hidden in Play, never exported)
 					label: 'Reference images…' + ($underlays.length ? ` (${$underlays.length})` : ''),
 					icon: 'image-up',
-					tooltip: 'Lay an image in the scene to build over — see-through, unclickable, hidden in Play, never exported',
+					tooltip: 'Lay an image in the scene to build over: see-through, unclickable, hidden in Play, never exported',
 					action: () => underlayWindowOpen.set(true)
 				},
 				{
@@ -222,7 +231,7 @@
 					label: 'Play here',
 					icon: 'map-pin',
 					hint: 'Ctrl+Shift+Enter',
-					tooltip: 'Start Play from this view — leaving Play brings the view back',
+					tooltip: 'Start Play from this view. Leaving Play brings the view back',
 					action: () => playHere()
 				},
 				{
@@ -238,7 +247,7 @@
 					? [
 							{
 								label: `Delete measurements (${measureCount})`,
-								tooltip: 'Delete every measurement in the scene for everyone — Ctrl+Z brings them back',
+								tooltip: 'Delete every measurement in the scene for everyone. Ctrl+Z brings them back',
 								action: () => deleteAllMeasurements()
 							}
 						]
@@ -314,7 +323,7 @@
 							{
 								label: 'Pick snap origin',
 								icon: 'crosshair',
-								tooltip: 'Click a point on the selected object — drags snap that point',
+								tooltip: 'Click a point on the selected object. Drags snap that point',
 								action: () => startSnapAnchorPick()
 							}
 						]
@@ -457,7 +466,7 @@
 					hint: index < SHORTCUT_SLOTS ? `⇧${index + 1}` : '',
 					tooltip: bookmark.lens
 						? `Restores the view and its lens (${Math.round(bookmark.lens.fov)}° FOV)`
-						: 'Saved before lenses were stored — restores the view only',
+						: 'Saved before lenses were stored. It restores the view only',
 					action: () => recallBookmark(index)
 				})),
 				{ section: ' ' },

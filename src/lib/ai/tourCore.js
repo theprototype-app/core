@@ -1,3 +1,4 @@
+import { sayCall } from '../agent/toolFamilies.js'; // result-hints-profile
 // 110-tour: a guided tour as a sequence — the pure part (no stores), unit-tested. It rides the timeline chunk
 // (timelineRun.js, timelineShow.js), so it adds no build file.
 //   create_sequence {tour: [{camera, caption?, hold?, glide?}]} turns the stops into ordinary tracks:
@@ -27,7 +28,7 @@ export function tourTracks(tour) {
 		const where = 'tour[' + i + ']';
 		if (!s || typeof s !== 'object') return { problem: where + ': a stop is {camera, caption?, hold?, glide?}' };
 		const camera = typeof s.camera === 'string' ? s.camera.trim() : '';
-		if (!camera) return { problem: where + '.camera: a camera object (uuid or name); create_objects {type: "camera", position, lookAt} makes one' };
+		if (!camera) return { problem: where + '.camera: a camera object (uuid or name); ' + sayCall('create_objects', ' {type: "camera", position, lookAt}') + ' makes one' };
 		const hold = s.hold === undefined ? TOUR_HOLD : Number(s.hold);
 		if (!Number.isFinite(hold) || hold < 0.5 || hold > 60) return { problem: where + '.hold: seconds at the stop, 0.5 to 60 (default ' + TOUR_HOLD + ')' };
 		const last = i === tour.length - 1;

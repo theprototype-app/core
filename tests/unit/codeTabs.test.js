@@ -188,7 +188,6 @@ describe("G1's OpenCodeRequest shape", () => {
 		expect(normalizeCodeRequest({ source: 'behaviour', ref: 'n2' }).ref).toEqual({ nodeId: 'n2' });
 		expect(normalizeCodeRequest({ source: 'module', ref: 'towers/levels.js', readonly: true }).ref).toEqual({ moduleId: 'towers', name: 'levels.js' });
 		expect(normalizeCodeRequest({ source: 'module', ref: 'towers' }).ref).toEqual({ moduleId: 'towers' });
-		expect(normalizeCodeRequest({ source: 'customnode', ref: 'def-1' }).ref).toEqual({ defId: 'def-1' });
 		expect(normalizeCodeRequest({ source: 'script', ref: { itemId: 'i' } }).ref).toEqual({ itemId: 'i' });
 		expect(normalizeCodeRequest({ source: 'graph', ref: {}, graphId: 'g' }).ref).toEqual({ graphId: 'g' });
 	});

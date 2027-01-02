@@ -30,13 +30,27 @@ import { objectsGroup, pokeScene } from '../stores/sceneStore';
 //
 // A single move — a gizmo nudge, an undo, a module write — has no cadence and
 // snaps exactly as before, so nothing outside a live stream changes.
+//
+// SR2 (2.0.2): DEAD-RECKONING across a late packet. The ease lands on the newest
+// pose exactly when the NEXT one is due, so any packet that arrives late (jitter,
+// a lost fast-channel frame) used to STOP a flying crate dead until it came: a
+// stop-start stutter on exactly the throws this module exists for. Now a body that
+// is really moving (COAST_MIN_SPEED, measured from its last two authority poses)
+// keeps going on that velocity and spin for up to COAST_MS. The next packet eases
+// on from wherever the coast had it, as before. If none comes in time, the body
+// SETTLES back onto the last authority pose over SETTLE_MS, so the guarantee
+// above holds: smoothing changes WHEN a pose is reached, never WHICH pose.
 
 /** @typedef {{pos: THREE.Vector3, quat: THREE.Quaternion}} Pose */
-/** @typedef {{from: Pose, to: Pose, t0: number, dur: number, object?: any, drawn?: Pose}} Ease
- * `drawn` is the pose this module last WROTE onto the object (the rewind, then each frame's step). */
+/** @typedef {{from: Pose, to: Pose, t0: number, dur: number, object?: any, drawn?: Pose,
+ *   vel?: THREE.Vector3|null, spin?: {axis: THREE.Vector3, rate: number}|null, coast?: number}} Ease
+ * `drawn` is the pose this module last WROTE onto the object (the rewind, then each frame's step).
+ * SR2: `vel` (m per ms) and `spin` (rad per ms about `axis`) are the body's motion between its last
+ * two authority poses; `coast` is how long (ms) it may keep moving on them after `to` (0 = it stops). */
 /** @type {Map<string, Ease>} */
 const eases = new Map();
-/** @type {Map<string, {last: number, interval: number}>} */
+/** @type {Map<string, {last: number, interval: number, pos?: THREE.Vector3, quat?: THREE.Quaternion, vel?: THREE.Vector3|null}>}
+ * `pos` / `quat`: the last AUTHORITY pose (SR2: the velocity is measured between two of them); `vel` the step before */
 const cadence = new Map();
 /** @type {Map<string, any>} the belt-and-braces landing timers */
 const landings = new Map();
@@ -48,6 +62,14 @@ const MAX_MS = 250;
 const SNAP_DISTANCE = 3;
 /** two moves closer together than this are a STREAM, not a one-off write */
 const STREAM_MS = 400;
+/** SR2: how far past the newest pose a moving body may coast while the next one is late */
+export const COAST_MS = 150;
+/** SR2: below this a body is placed or settling, not thrown: it stops on its pose as before (m/s) */
+const COAST_MIN_SPEED = 0.5;
+/** SR2: a measured speed above this is a teleport the SNAP rule missed, never coasted on (m/s) */
+const COAST_MAX_SPEED = 60;
+/** SR2: a coast that ran out with no packet eases back onto the last authority pose in this long */
+const SETTLE_MS = 80;
 
 /**
  * A remote `move` has just been applied to `object`. `before` is the pose it had
@@ -68,7 +90,13 @@ export function noteRemoteMove(uuid, object, before) {
 	const interval = beat
 		? Math.min(MAX_MS, Math.max(MIN_MS, beat.interval * 0.7 + gap * 0.3))
 		: MAX_MS / 2;
-	cadence.set(uuid, { last: now, interval });
+	const target = { pos: object.position.clone(), quat: object.quaternion.clone() };
+	// SR2: the motion of THIS step, and whether it agrees with the step before. One step is not a flight: a
+	// park or a respawn under SNAP_DISTANCE is a single jump, and coasting on it would carry the body past
+	// where it was put (knock-node 3.1: the parked ball drifted off the probe's line)
+	const motion = gap < STREAM_MS && beat?.pos && beat.quat ? motionBetween(beat.pos, beat.quat, target, gap) : null;
+	const steady = !!motion && !!beat?.vel && sameFlight(beat.vel, motion.vel);
+	cadence.set(uuid, { last: now, interval, pos: target.pos, quat: target.quat, vel: motion?.vel ?? null });
 	// Gate on the STREAM itself, not on a session flag. remoteSimulating is the
 	// obvious test and the wrong one: a late joiner is never told that a sim is
 	// already running, so the peer most in need of this would be the one peer
@@ -95,11 +123,14 @@ export function noteRemoteMove(uuid, object, before) {
 	}
 	eases.set(uuid, {
 		from,
-		to: { pos: object.position.clone(), quat: object.quaternion.clone() },
+		to: target,
 		t0: now,
 		dur: interval,
 		object,
-		drawn: { pos: from.pos.clone(), quat: from.quat.clone() }
+		drawn: { pos: from.pos.clone(), quat: from.quat.clone() },
+		vel: steady && motion ? motion.vel : null,
+		spin: steady && motion ? motion.spin : null,
+		coast: steady ? COAST_MS : 0
 	});
 	// rewind: the ease starts where the eye should see it now
 	object.position.copy(from.pos);
@@ -121,9 +152,40 @@ export function noteRemoteMove(uuid, object, before) {
 			object.quaternion.copy(pending.to.quat);
 			eases.delete(uuid);
 			pokeScene();
-		}, interval + 60)
+		}, interval + coastSpan(/** @type {Ease} */ (eases.get(uuid))) + 60)
 	);
 	return true;
+}
+
+/** SR2: the velocity and spin between two authority poses `gap` ms apart, or null when the body is
+ * not really moving (a place-down, a settle) or the jump is no motion at all (a teleport).
+ * @param {THREE.Vector3} pos @param {THREE.Quaternion} quat @param {Pose} to @param {number} gap */
+function motionBetween(pos, quat, to, gap) {
+	if (!(gap > 0)) return null;
+	const vel = new THREE.Vector3().subVectors(to.pos, pos).divideScalar(gap);
+	const speed = vel.length() * 1000;
+	if (speed < COAST_MIN_SPEED || speed > COAST_MAX_SPEED) return null;
+	// the rotation from the older pose to the newer, as an axis and a rate
+	const delta = new THREE.Quaternion().multiplyQuaternions(to.quat, quat.clone().invert());
+	if (delta.w < 0) delta.set(-delta.x, -delta.y, -delta.z, -delta.w); // the short way round
+	const angle = 2 * Math.acos(Math.min(1, delta.w));
+	const s = Math.sqrt(Math.max(0, 1 - delta.w * delta.w));
+	const spin = angle > 1e-4 && s > 1e-6 ? { axis: new THREE.Vector3(delta.x / s, delta.y / s, delta.z / s), rate: angle / gap } : null;
+	return { vel, spin };
+}
+
+/** SR2: two consecutive steps of one flight: the same way (within ~45 degrees) at a similar speed (within 2x)
+ * @param {THREE.Vector3} a @param {THREE.Vector3} b */
+function sameFlight(a, b) {
+	const la = a.length();
+	const lb = b.length();
+	if (!(la > 0 && lb > 0)) return false;
+	return a.dot(b) / (la * lb) > 0.7 && lb / la < 2 && la / lb < 2;
+}
+
+/** SR2: how long after its ease an entry may still move (coast, then settle back) @param {Ease|undefined} ease */
+function coastSpan(ease) {
+	return ease?.coast ? ease.coast + SETTLE_MS : 0;
 }
 
 const SAME_EPS = 1e-6;
@@ -132,14 +194,51 @@ function samePose(a, b) {
 	return a.pos.distanceToSquared(b.pos) <= SAME_EPS * SAME_EPS && Math.abs(Math.abs(a.quat.dot(b.quat)) - 1) <= SAME_EPS;
 }
 
+const spinQuat = new THREE.Quaternion();
+
+/** Where an ease puts its body at time `now`, frame or no frame, written into `out`. Returns false once
+ * the entry is over (the body sits on `to`). SR2: past `dur` a moving body coasts on, and a coast that
+ * ran out settles back onto `to`.
+ * @param {Ease} ease @param {number} now @param {Pose} out */
+function evalEase(ease, now, out) {
+	const e = now - ease.t0;
+	if (e < ease.dur) {
+		const t = ease.dur > 0 ? Math.max(0, e / ease.dur) : 1;
+		out.pos.lerpVectors(ease.from.pos, ease.to.pos, t);
+		out.quat.slerpQuaternions(ease.from.quat, ease.to.quat, t);
+		return true;
+	}
+	const coast = ease.coast ?? 0;
+	const past = e - ease.dur;
+	if (!coast || past >= coast + SETTLE_MS) {
+		out.pos.copy(ease.to.pos);
+		out.quat.copy(ease.to.quat);
+		return false;
+	}
+	coastPose(ease, Math.min(past, coast), out);
+	if (past > coast) {
+		// the coast ran out with no packet: back onto the authority pose
+		const t = (past - coast) / SETTLE_MS;
+		out.pos.lerp(ease.to.pos, t);
+		out.quat.slerp(ease.to.quat, t);
+	}
+	return true;
+}
+
+/** `to` carried on for `ms` at the measured velocity and spin @param {Ease} ease @param {number} ms @param {Pose} out */
+function coastPose(ease, ms, out) {
+	out.pos.copy(ease.to.pos);
+	if (ease.vel) out.pos.addScaledVector(ease.vel, ms);
+	out.quat.copy(ease.to.quat);
+	if (ease.spin) out.quat.premultiply(spinQuat.setFromAxisAngle(ease.spin.axis, ease.spin.rate * ms));
+}
+
 /** where an ease puts its body at time `now`, frame or no frame
  * @param {Ease} ease @param {number} now @returns {Pose} */
 function poseAt(ease, now) {
-	const t = ease.dur > 0 ? Math.min(1, Math.max(0, (now - ease.t0) / ease.dur)) : 1;
-	return {
-		pos: new THREE.Vector3().lerpVectors(ease.from.pos, ease.to.pos, t),
-		quat: new THREE.Quaternion().slerpQuaternions(ease.from.quat, ease.to.quat, t)
-	};
+	const out = { pos: new THREE.Vector3(), quat: new THREE.Quaternion() };
+	evalEase(ease, now, out);
+	return out;
 }
 
 /** Per frame, from Scene's useTask. Writes the exact target pose on the last
@@ -165,15 +264,10 @@ export function tickMoveSmoothing() {
 			eases.delete(uuid);
 			continue;
 		}
-		const t = ease.dur > 0 ? (now - ease.t0) / ease.dur : 1;
-		if (t >= 1) {
-			object.position.copy(ease.to.pos);
-			object.quaternion.copy(ease.to.quat);
+		if (!evalEase(ease, now, { pos: object.position, quat: object.quaternion })) {
 			eases.delete(uuid);
 			continue;
 		}
-		object.position.lerpVectors(ease.from.pos, ease.to.pos, t);
-		object.quaternion.slerpQuaternions(ease.from.quat, ease.to.quat, t);
 		ease.drawn?.pos.copy(object.position);
 		ease.drawn?.quat.copy(object.quaternion);
 	}
@@ -200,5 +294,8 @@ export function clearMoveSmoothing() {
 
 /** test/debug view */
 export function moveSmoothingDebug() {
-	return { active: eases.size, intervals: [...cadence.values()].map((c) => Math.round(c.interval)) };
+	let coasting = 0;
+	const now = performance.now();
+	for (const ease of eases.values()) if (ease.coast && now - ease.t0 > ease.dur) coasting++;
+	return { active: eases.size, coasting, intervals: [...cadence.values()].map((c) => Math.round(c.interval)) };
 }

@@ -149,9 +149,10 @@ h.run(async () => {
 	const g3 = await T(P, () => {
 		let st;
 		window.__tp?.test.v1?.cinematicState?.cinematicState?.subscribe((x) => (st = x))();
-		return { groups: [...document.querySelectorAll('#preview-menu .pm-g')].map((g) => g.textContent.trim()), cine: !!st?.offered || (!!st?.disabled && st?.mode === 'off'), st: { offered: !!st?.offered, disabled: st?.disabled ?? null, mode: st?.mode } };
+		return { groups: [...document.querySelectorAll('#preview-menu .pm-g')].map((g) => g.textContent.trim()), cine: !!st?.offered || (!!st?.disabled && st?.mode === 'off') || !!st?.why, st: { offered: !!st?.offered, disabled: st?.disabled ?? null, mode: st?.mode } };
 	});
 	const groups = g3.groups;
+	// (a device where the view is not offered keeps the group as one disabled row with the reason: cinematic-why-row)
 	// 106 S2b: the Look group (Contact shadows) sits after the Cinematic view group, always
 	const wantGroups = (g3.cine ? ['Cinematic view'] : []).concat(['Look', 'Draw as', 'Quality', 'Judge for']);
 	h.check(JSON.stringify(groups) === JSON.stringify(wantGroups), `3. groups in order: ${groups.join(' · ')} (${JSON.stringify(g3.st)})`);

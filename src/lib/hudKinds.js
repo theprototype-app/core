@@ -28,6 +28,15 @@
 //   preview AND the fallback, not a second source of truth.
 
 import { moduleHudKindDef, moduleHudKindList } from './moduleHudKinds';
+import { registerAppCode } from './sandbox/madeHere.js';
+
+// 116: the app's own starter text counts as made here on every device
+const CUSTOM_HUD_STARTER =
+	'// (el, runtime, container) -> void. Runs on every peer; keep it deterministic.\n' +
+				'// el = the element (your own fields too), runtime = what a node is driving,\n' +
+				'// container = your own div. Plain DOM, no imports, no network.\n' +
+				"container.textContent = String(runtime?.text ?? el.label ?? 'custom');";
+registerAppCode(CUSTOM_HUD_STARTER);
 
 /** Palette groups, in display order. `Input` kinds are the ones that hold a VALUE. */
 export const HUD_KIND_GROUPS = ['Display', 'Input', 'Layout'];
@@ -111,6 +120,8 @@ export const HUD_KIND_DEFS = [
 			{ key: 'enabled', kind: 'toggle', label: 'enabled', hint: 'A disabled button dims and ignores presses.' },
 			// 102b-hud (row 14): a press sound for the one who pressed it, and a value the HUD Button node passes on
 			{ key: 'sound', kind: 'select', label: 'sound', options: BUTTON_SOUNDS, hint: 'Plays for the player who presses it.' },
+			// a menu page of the app itself (gameShell.openFromHud); the press still fires, so an older app can answer it
+			{ key: 'opens', kind: 'select', label: 'opens', options: ['', 'menu', 'settings', 'accessibility', 'help'], hint: 'Opens that page of the game menu for the player who presses it. On a screen shown while paused, a button that opens the menu also makes the Menu button and Esc pause into your screen.' },
 			{ key: 'value', kind: 'text', label: 'value', placeholder: 'e.g. 3', hint: 'Passed on by the HUD Button node (its value output): one node for a whole level grid.' }
 		],
 		style: [...TEXT_STYLE, STYLE.bg, STYLE.border, STYLE.radius, STYLE.pad]
@@ -168,7 +179,7 @@ export const HUD_KIND_DEFS = [
 		group: 'Display',
 		icon: 'list',
 		defaultSize: { w: 200, h: 140 },
-		summary: 'Rows, one per line — a leaderboard, standings, an inventory. Type them here, push them from a HUD Rows node, or from a module.',
+		summary: 'Rows, one per line: a leaderboard, standings, an inventory. Type them here, push them from a HUD Rows node, or from a module.',
 		// 21-E7.1: `rowsText` is the AUTHORED row list, one row per line - the third door
 		// onto one store and the one that was missing. A list could ONLY be filled through
 		// `setHudRows`, which lived in flowRuntime and was reachable from neither the editor
@@ -234,7 +245,7 @@ export const HUD_KIND_DEFS = [
 		group: 'Display',
 		icon: 'bug',
 		defaultSize: { w: 250, h: 26 },
-		summary: 'Level, game state, round, variables, players, module lines and fps — a pill that expands on click.',
+		summary: 'Level, game state, round, variables, players, module lines and fps: a pill that expands on click.',
 		defaults: { compact: true },
 		styleDefaults: { size: 11, bg: 'rgb(10 12 16 / 0.85)', border: 'rgb(75 85 99 / 0.7)', radius: 6 },
 		fields: [{ key: 'compact', kind: 'toggle', label: 'start collapsed' }],
@@ -372,11 +383,7 @@ export const HUD_KIND_DEFS = [
 		defaultSize: { w: 200, h: 64 },
 		summary: 'You write the render function. Double-click it on the board to edit the code; it replicates with the document and hot-applies.',
 		defaults: {
-			code:
-				'// (el, runtime, container) -> void. Runs on every peer; keep it deterministic.\n' +
-				'// el = the element (your own fields too), runtime = what a node is driving,\n' +
-				'// container = your own div. Plain DOM, no imports, no network.\n' +
-				"container.textContent = String(runtime?.text ?? el.label ?? 'custom');"
+			code: CUSTOM_HUD_STARTER
 		},
 		styleDefaults: { size: 13 },
 		fields: [
@@ -660,7 +667,7 @@ export function paletteGroups() {
 		items: HUD_KIND_DEFS.filter((def) => def.group === group)
 	})).filter((entry) => entry.items.length > 0);
 	// 21-E7.4: a module's kinds come AFTER the built-ins, grouped under the module's own
-	// name — the registerNodeGroup convention, so a user reads "Racing HUD" rather than
+	// name — the module node group convention, so a user reads "Racing HUD" rather than
 	// finding a stranger's element filed under Display.
 	/** @type {{group: string, items: any[]}[]} */
 	const mods = [];
@@ -717,7 +724,7 @@ export const HUD_STYLE_PRESETS = [
 		label: 'Minimal',
 		// an EMPTY border is how HudElement is told to draw none, so this really does strip
 		// the chrome rather than painting a transparent one over it
-		hint: 'No boxes at all — just the text.',
+		hint: 'No boxes at all, just the text.',
 		style: { bg: 'transparent', border: '', color: '#f3f4f6', radius: 0, pad: 0, font: '', weight: '400' }
 	},
 	{

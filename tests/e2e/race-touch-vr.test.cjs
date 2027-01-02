@@ -41,7 +41,7 @@ const shoot = async (page, name) => {
 
 // OPPO Find N6 folded (the touch suite's researched CSS viewport)
 const N6_FOLDED = { hasTouch: true, isMobile: true, deviceScaleFactor: 3, viewport: { width: 380, height: 792 } };
-const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep: nap } = require('./helpers.cjs');
 
 async function loadScene(page, file) {
 	await page.evaluate(async (arr) => {
@@ -243,7 +243,7 @@ h.run(async () => {
 	await wp.evaluate(() => window.__race.claim('Race car 1'));
 	// the round starts through the kit api (the DOM HUD's Start is not drawn in a headset)
 	await wp.evaluate(async () => {
-		await window.__tp.test.v1.moduleSDK.initModules([{ id: 'racekit', name: 'kit handle', version: '1.0.0', description: '', register(api) { window.__raceKit = api.kit; } }]);
+		await window.__tp.test.v1.moduleSDK.initModules([{ id: 'racekit', name: 'kit handle', version: '1.0.0', description: '', sdk: 2, register(api) { window.__raceKit = api.kit; } }]);
 		window.__raceKit.round.start();
 	});
 	await h.eventually(() => phaseOf(wp), (p) => p === 'playing', 'the race runs', 15000);

@@ -1,12 +1,12 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
-import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
 import { writable, get } from 'svelte/store';
 import { globalScene, objectsGroup } from '../stores/sceneStore';
-import { peers } from '../stores/appStore';
+import { createSingletonSync, nextStamp } from './singletonSync.js'; // NET-08
 // The 'patch' history kind. A static import for the same reason scenePost's and
 // musicClock's are: history's own subtree never reaches this module.
-import { registerHistoryKind, recordEntry } from './history';
+import { recordEntry } from './history';
+import { registerHistoryKind } from './historyKinds';
 import { ensureAudioContext } from './audioEngine';
 import { deviceHandle, deviceSpec, isDeviceObject } from './audioDevices';
 import { wireframeActive } from './viewMode';
@@ -19,7 +19,7 @@ import { safeStorage } from './safeStorage';
 //
 //   { cables: [{ id, from: {uuid, port}, to: {uuid, port}, gain }], changedAt }
 //
-// — ONE normalizePatch at every boundary, the monotonic stamp, `patch`/`getpatch`
+// — ONE normalizePatch at every boundary, the monotonic stamp, `patch`
 // on the wire, a 'patch' history kind, and a snapshot/restore pair for the four
 // save paths. It is fork 3 of the roadmap made concrete: cables are their OWN
 // store, not flow edges, because `graphOutputs` is a tick stale by design and an
@@ -120,7 +120,7 @@ let applyingHistory = false;
 function commit(fn, opts = {}) {
 	const before = get(patch);
 	const next = normalizePatch(fn(before));
-	next.changedAt = Math.max(sessionNow(), (before.changedAt || 0) + 1);
+	next.changedAt = nextStamp(before.changedAt || 0);
 	patch.set(next);
 	if (opts.record !== false && !applyingHistory) recordPatchEntry(before, next);
 	broadcastPatch();
@@ -244,38 +244,23 @@ export function copyCablesWithin(uuidMap) {
 // ---- replication ------------------------------------------------------------------
 
 /** Handshake payload (singleton push, like scenePhysicsState / transportState). */
+const patchSync = createSingletonSync({ type: 'patch', state: () => get(patch), equalWins: true });
+
 export function patchState() {
-	return { type: 'patch', ...get(patch) };
+	return patchSync.message();
 }
 
 export function broadcastPatch() {
-	/** @type {any} */
-	const peer = get(peers);
-	if (peer) peer.send(patchState());
+	patchSync.broadcast();
 }
 
 /** Remote/handshake apply: newest wins; only a STRICTLY older document is refused
  * (an equal stamp arrived later on the ordered channel). @param {any} data */
 export function applyRemotePatch(data) {
 	const incoming = normalizePatch(data);
-	if (incoming.changedAt < (get(patch).changedAt || 0)) return false;
+	if (!patchSync.newer(incoming.changedAt, get(patch).changedAt || 0)) return false;
 	patch.set(incoming);
 	return true;
-}
-
-/** Answer a `getpatch` re-pull, retrying until the conn opens. A never-touched patch
- * says nothing. @param {string} peerId */
-export function sendPatch(peerId, attempt = 0) {
-	/** @type {any} */
-	const peer = get(peers);
-	if (!peer) return;
-	if (!(get(patch).changedAt > 0)) return;
-	const conn = peer.connections[peerId];
-	if (!conn || !conn.open) {
-		if (attempt < 20) setTimeout(() => sendPatch(peerId, attempt + 1), 500);
-		return;
-	}
-	conn.send(patchState());
 }
 
 // ---- persistence ------------------------------------------------------------------
@@ -309,7 +294,7 @@ export function patchSnapshot(opts = {}) {
  */
 export function patchRestore(payload, replicate = false) {
 	const next = normalizePatch(payload);
-	next.changedAt = Math.max(sessionNow(), (get(patch).changedAt || 0) + 1);
+	next.changedAt = nextStamp(get(patch).changedAt || 0);
 	patch.set(next);
 	if (replicate) broadcastPatch();
 	return next;

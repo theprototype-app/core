@@ -75,7 +75,7 @@ function isLoopback(name) {
 
 // ------------------------------------------------------------------- utils
 /** @param {number} ms */
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep } = require('./helpers.cjs');
 /** @param {number[]} xs */
 function stats(xs) {
 	if (!xs.length) return { n: 0, p50: NaN, p95: NaN, max: NaN, mean: NaN };

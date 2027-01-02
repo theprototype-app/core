@@ -17,7 +17,7 @@ import { safeStorage } from './safeStorage';
 export const DOUBLE_CLICK_ACTIONS = [
 	{ value: 'properties', label: 'Open properties', hint: 'The panel for that object (default)' },
 	{ value: 'meshedit', label: 'Edit mesh', hint: 'Jump straight into vertex/edge/face editing' },
-	{ value: 'isolate', label: 'Focus and isolate', hint: 'Frame it and hide everything else until Esc' },
+	{ value: 'isolate', label: 'Focus and isolate', hint: 'Frame it and hide everything else until you leave it' },
 	{ value: 'sametype', label: 'Select same type', hint: 'Select every object of the same kind' }
 ];
 

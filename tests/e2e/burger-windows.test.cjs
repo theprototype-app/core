@@ -69,7 +69,8 @@ h.run(async () => {
 	const want = ['#open-command-palette', 'L:File', 'L:Scene', '#clear-scene', 'L:Versions', '#open-sessions-manager', 'L:Window', '#open-layouts', '#open-windows-menu', 'L:Help', '#report-bug', '#open-settings', '#open-version'];
 	h.check(JSON.stringify(order) === JSON.stringify(want), `0.1 search, File, Scene (Clear scene… last), Versions, Window (Layouts above Windows, uir-polish C1), Help, footer (${JSON.stringify(order)})`);
 	const lastScene = await page.evaluate(() => {
-		const rows = [...document.querySelectorAll('#sidebar70 > *')];
+		// 1.99.1 (menu-fade-2): the rows live in the scroll area between the pinned Search row and footer
+		const rows = [...document.querySelectorAll('#sidebar70 .side-scroll > *')];
 		const i = rows.findIndex((e) => e.id === 'clear-scene');
 		return { prev: rows[i - 1]?.className ?? '', next: rows[i + 1]?.className ?? '', text: rows[i]?.textContent.trim() };
 	});
@@ -112,11 +113,12 @@ h.run(async () => {
 	await openBurger(page);
 	const foot = await page.evaluate(() => {
 		const nav = document.querySelector('#sidebar70');
-		nav.scrollTop = 0;
+		const sc = nav.querySelector('.side-scroll');
+		sc.scrollTop = 0;
 		const n = nav.getBoundingClientRect();
 		const f = document.querySelector('#sidebar70 .side-foot').getBoundingClientRect();
 		const last = document.querySelector('#report-bug').getBoundingClientRect();
-		return { scrolls: nav.scrollHeight > nav.clientHeight + 8, navBottom: Math.round(n.bottom), footBottom: Math.round(f.bottom), footTop: Math.round(f.top), lastTop: Math.round(last.top) };
+		return { scrolls: sc.scrollHeight > sc.clientHeight + 8, navBottom: Math.round(n.bottom), footBottom: Math.round(f.bottom), footTop: Math.round(f.top), lastTop: Math.round(last.top) };
 	});
 	h.check(foot.scrolls && foot.lastTop > foot.footTop, `0.5 (premise) on a short window the menu scrolls and the last Help row is hidden below (${JSON.stringify(foot)})`);
 	h.check(Math.abs(foot.footBottom - foot.navBottom) <= 12 && foot.footTop < foot.navBottom, `0.6 ...while the Settings footer stays at the menu's bottom, in view (${JSON.stringify(foot)})`);
@@ -124,16 +126,17 @@ h.run(async () => {
 	const strip = await page.evaluate(() => {
 		const nav = document.querySelector('#sidebar70');
 		const out = [];
+		// 1.99.1 (menu-fade-2): the footer is pinned and the rows clip at the scroll area's edge, so no row can show in the
+		// menu's bottom padding: the scroll area must end at the footer's top, at every scroll position
+		const sc = nav.querySelector('.side-scroll');
 		for (const top of [0, 40, 99999]) {
-			nav.scrollTop = top;
-			// the menu's INNER bottom edge (its own border is not a gap)
-			const n = nav.getBoundingClientRect().bottom - parseFloat(getComputedStyle(nav).borderBottomWidth);
+			sc.scrollTop = top;
 			const f = document.querySelector('#sidebar70 .side-foot').getBoundingClientRect();
-			out.push(Math.round(n - f.bottom));
+			out.push(Math.round(sc.getBoundingClientRect().bottom - f.top));
 		}
 		return out;
 	});
-	h.check(strip.every((g) => Math.abs(g) <= 1), `0.7 C3 the footer covers the menu's bottom padding at every scroll position (gaps ${JSON.stringify(strip)})`);
+	h.check(strip.every((g) => Math.abs(g) <= 1), `0.7 C3 no row shows under the pinned footer: the scroll area ends at the footer's top at every scroll position (overlap ${JSON.stringify(strip)})`);
 	await page.evaluate(() => window.__tp.test.v1.closeMenu.set(true));
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await openBurger(page);

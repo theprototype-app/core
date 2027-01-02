@@ -19,8 +19,8 @@
 		resumeRendering();
 		showToast(
 			n
-				? 'Set aside the ' + n + ' newest object' + (n === 1 ? '' : 's') + ' on this device only — nothing was deleted, and peers still see them.'
-				: 'Nothing to set aside — the scene is already inside the budget. Rendering resumed.',
+				? 'Set aside the ' + n + ' newest object' + (n === 1 ? '' : 's') + ' on this device only. Nothing was deleted, and peers still see them.'
+				: 'Nothing to set aside: the scene is already inside the budget. Rendering resumed.',
 			n ? [{ label: 'Show them again', action: () => restoreReduced() }] : undefined
 		);
 	}
@@ -31,7 +31,7 @@
 		<div class="rp-card">
 			<h2 id="rp-title">Rendering paused</h2>
 			<p>
-				The scene is too heavy for this device — the last frames each took longer than a
+				The scene is too heavy for this device: the last frames each took longer than a
 				quarter of a second, so drawing has stopped to give the window back.
 				<strong>Nothing is lost</strong>, and autosave keeps running while this is open.
 			</p>

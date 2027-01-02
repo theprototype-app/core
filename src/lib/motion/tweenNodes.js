@@ -276,8 +276,3 @@ export function noteTweenRead(key, read) {
 export function tweenNodesDebug() {
 	return { opens: opens.size, reads: Object.fromEntries([...reads].map(([k, r]) => [k, { pos: r.pos, moving: r.moving, dir: r.dir }])) };
 }
-
-export function resetTweenNodes() {
-	opens.clear();
-	reads.clear();
-}

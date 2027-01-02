@@ -35,7 +35,7 @@ h.run(async () => {
 				name: 'Deep-read probe',
 				version: '1.0.0',
 				description: 'a module group carrying a getter-counting probe',
-				register(api) {
+				sdk: 2, register(api) {
 					const THREE = api.THREE;
 					class Probe {
 						get touched() {

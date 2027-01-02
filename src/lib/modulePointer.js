@@ -30,7 +30,7 @@ const entries = [];
 let owner = null;
 
 /**
- * Register a handler (api.registerPointerHandler). `modes` default ['interact', 'play'] —
+ * Register a handler (core only since 2.0: the vector tools). `modes` default ['interact', 'play'] —
  * the registerClickHandler default: a game piece is quiet in Edit, where a press selects.
  * @param {PointerHandler} handler @param {{modes?: PointerMode[]}} [opts] @returns {() => void} off
  */
@@ -163,9 +163,4 @@ export function modulePointerCancel(ray, event) {
 /** suites: how many handlers, and whether one owns a gesture */
 export function modulePointerDebug() {
 	return { handlers: entries.length, modes: entries.map((e) => [...e.modes]), owned: !!owner };
-}
-
-/** a scratch Raycaster for callers that have none @returns {THREE.Raycaster} */
-export function freshRay() {
-	return new THREE.Raycaster();
 }

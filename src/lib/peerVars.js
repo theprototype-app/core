@@ -127,7 +127,7 @@ export function broadcastPeerVars(force = false) {
 	const id = peer?.peer?.id;
 	if (!id) return false;
 	sentAt = Math.max(sessionNow(), sentAt + 1);
-	peer.send({ type: 'peervars', peerId: id, vars: { ...vars }, at: sentAt });
+	peer.send({ type: 'peervars', vars: { ...vars }, at: sentAt });
 	return true;
 }
 
@@ -320,7 +320,7 @@ export function leaderboardRows(name, opts = {}) {
  * @returns {string[]}
  */
 export function leaderboardText(name, opts = {}) {
-	const format = String(opts.format ?? '{name} — {v}');
+	const format = String(opts.format ?? '{name}: {v}');
 	const decimals = Math.max(0, Math.min(3, Math.round(Number(opts.decimals) || 0)));
 	const limit = Math.max(1, Math.min(NAME_LIMIT, Math.round(Number(opts.limit) || 20)));
 	return leaderboardRows(name, opts)
@@ -361,7 +361,7 @@ export function clearPeerVars(announce = true) {
 		if (id) {
 			sentJson = '{}';
 			sentAt = Math.max(sessionNow(), sentAt + 1);
-			peer.send({ type: 'peervars', peerId: id, vars: {}, at: sentAt });
+			peer.send({ type: 'peervars', vars: {}, at: sentAt });
 			return;
 		}
 	}

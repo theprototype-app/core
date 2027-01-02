@@ -32,7 +32,7 @@ export function cleanFlowNode(node) {
 	const badClass = node.class !== undefined && !/^[\w\s[\]:/.-]*$/.test(String(node.class));
 	// 2.0-n3c: `v` (its definition's version) and a Script node's `convertedFrom` marker
 	const badV = node.v !== undefined && !nodeVersionOk(node.v);
-	const badMark = node.data?.convertedFrom !== undefined && !convertedFromOk(node.data.convertedFrom);
+	const badMark = node.data?.convertedFrom !== undefined && !convertedFromOk(node.data.convertedFrom, typeof node.data.use === 'string' && node.data.use !== '');
 	if (!STYLE_KEYS.some((key) => key in node) && !badClass && !badV && !badMark && SIZE_KEYS.every((key) => okSize(node[key]))) return node;
 	const out = { ...node };
 	if (badV) delete out.v;

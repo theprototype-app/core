@@ -15,7 +15,7 @@
 	// unchanged (SPEC §0).
 	import PropRow from './PropRow.svelte';
 
-	/** @type {{label?: string, value?: number, min?: number, max?: number, step?: number, decimals?: number, id?: string, mixed?: boolean, onchange?: (next: number) => void, onrelative?: ((apply: (old: number) => number) => void) | null, resetValue?: number, clipKey?: string, resetLabel?: string, onreset?: (() => void) | null}} */
+	/** @type {{label?: string, value?: number, min?: number, max?: number, step?: number, decimals?: number, id?: string, mixed?: boolean, onchange?: (next: number) => void, onrelative?: ((apply: (old: number) => number) => void) | null, resetValue?: number, clipKey?: string, animate?: ((axis?: number) => void) | null, resetLabel?: string, onreset?: (() => void) | null}} */
 	let {
 		label = '',
 		value = 0,
@@ -33,6 +33,8 @@
 		// 43 J3: the default the field menu's Reset puts back, and the row's name in a copied section
 		resetValue = undefined,
 		clipKey = undefined,
+		// AA2: the field menu's "Animate this"
+		animate = null,
 		// 78-int PL12: the changed mark names a preset / takes its own reset path
 		resetLabel = '',
 		onreset = null
@@ -55,6 +57,7 @@
 	{resetLabel}
 	{onreset}
 	{clipKey}
+	{animate}
 	onchange={(next) => onchange(next)}
 	{onrelative}
 />

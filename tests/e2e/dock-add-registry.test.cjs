@@ -16,7 +16,7 @@ const PHONE = { viewport: { width: 390, height: 896 }, hasTouch: true, isMobile:
 const DESK = { viewport: { width: 1440, height: 900 } };
 const STORAGE = { flowDocked: 'true', explorerDocked: 'true', timelineDocked: 'false' };
 
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 
 async function openDock(page) {
 	await S(page, async () => {

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { T, useTask, useThrelte } from '@threlte/core';
 	import { OrbitControls } from '@threlte/extras';
 	import * as THREE from 'three';
@@ -60,6 +61,12 @@
 		camera.top = halfH;
 		camera.bottom = -halfH;
 		camera.updateProjectionMatrix();
+	});
+
+	// starting a preview always puts its camera on screen: entering Play takes the view for the player's own
+	// camera, and asking for a preview that is already mounted would otherwise mount, and change, nothing
+	$effect(() => {
+		if ($cameraPreview && cameraRef) untrack(() => (activeCamera as any).current !== cameraRef && (activeCamera as any).set(cameraRef));
 	});
 
 	// pose sync, both directions

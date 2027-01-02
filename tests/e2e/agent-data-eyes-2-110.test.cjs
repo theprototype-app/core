@@ -9,12 +9,9 @@
 //   5  edit_mesh ops: [] previews go narrow: count, summary, rows, from / limit paging
 // Run: e2e-slot --dev <tree> 6150 -- node tests/e2e/agent-data-eyes-2-110.test.cjs
 const path = require('path');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 
 /** what the HOST holds for one object: its position, its world box, its triangles, a measurement's points
@@ -47,18 +44,6 @@ const onHost = (page, uuid) =>
 		return { name: o.name, position: o.position.toArray().map(r), min: min.map(r), max: max.map(r), triangles, measure: o.userData?.measure?.points ?? null };
 	}, uuid);
 
-async function startBridge(args, onChanged) {
-	const { Client } = await sdk('client/index.js');
-	const { StdioClientTransport } = await sdk('client/stdio.js');
-	const { ToolListChangedNotificationSchema } = await sdk('types.js');
-	const transport = new StdioClientTransport({ command: process.execPath, args: [path.join(agentDir, 'src/cli.js'), 'mcp', ...args, '--verbose'], env: { ...process.env }, stderr: 'pipe' });
-	const client = new Client({ name: 'claude-code', version: 'e2e' });
-	client.setNotificationHandler(ToolListChangedNotificationSchema, () => onChanged && onChanged());
-	await client.connect(transport);
-	return { client, transport };
-}
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 const short = (v) => JSON.stringify(v ?? null).slice(0, 300);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const near = (a, b, eps = 0.002) => typeof a === 'number' && Math.abs(a - b) <= eps;
@@ -70,7 +55,6 @@ setTimeout(() => {
 	process.exit(2);
 }, CAP_MS).unref();
 /** a promise that gives up after `ms` @param {Promise<any>} p @param {number} ms */
-const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms).unref())]);
 
 h.run(async () => {
 	const browser = await h.launch();
@@ -86,7 +70,11 @@ h.run(async () => {
 		const tools = (await B.client.listTools()).tools;
 		const tool = (/** @type {string} */ n) => tools.find((t) => t.name === n);
 		h.check(tool('list_scene')?.inputSchema?.properties?.near?.properties?.object?.type === 'string', '1. list_scene lists near.object');
-		h.check(['compare', 'words'].every((k) => tool('screenshot')?.inputSchema?.properties?.[k]) && /compare: "undo"/.test(tool('screenshot')?.description ?? '') && /words: true/.test(tool('screenshot')?.description ?? ''), '1. screenshot lists compare and words, and its text says each');
+		// 2.0: the listed text is the short form; compare: "undo" in full is what_can_you_do's
+		const shot = tool('screenshot');
+		const shotHelp = json(await call(B.client, 'what_can_you_do', { tool: 'screenshot' }));
+		h.check(['compare', 'words'].every((k) => shot?.inputSchema?.properties?.[k] && shotHelp.fields?.properties?.[k]) && /compare "undo"/.test(shot?.description ?? '') && /words: true/.test(shot?.description ?? ''), '1. screenshot lists compare and words, and its text says each');
+		h.check(/compare: "undo"/.test(shotHelp.help ?? '') && /words: true/.test(shotHelp.help ?? ''), '1. ...and what_can_you_do says both in full');
 		h.check(['from', 'limit'].every((k) => tool('edit_mesh')?.inputSchema?.properties?.[k]?.type === 'integer'), '1. edit_mesh lists from and limit (a preview\'s page)');
 		const instructions = String(B.client.getInstructions?.() ?? '');
 		h.check(instructions.length > 100 && !/use screenshot to look at the result/.test(instructions) && /changed block/.test(instructions) && /when the look matters/.test(instructions), '1. the bridge\'s instructions: check an edit by its changed block, a picture when the look matters: ' + short(instructions.slice(instructions.indexOf('call list_scene'), instructions.indexOf('call list_scene') + 220)));
@@ -123,7 +111,7 @@ h.run(async () => {
 
 		console.log('\n=== 3. screenshot {compare: "undo"} ===');
 		const before = await onHost(A.page, chairId);
-		const moved = await ask('update_objects', { updates: [{ uuid: chairId, position: [3, 0.5, 1] }] });
+		const moved = await ask('update_objects', { verbose: true, updates: [{ uuid: chairId, position: [3, 0.5, 1] }] });
 		h.check(moved.changed?.objects?.some((/** @type {any} */ o) => o.uuid === chairId), 'premise: the move answered changed');
 		await h.eventually(() => onHost(A.page, chairId), (o) => near(o?.position?.[0], 3), 'premise: the host has the chair at x 3', 20000);
 		const after = await onHost(A.page, chairId);

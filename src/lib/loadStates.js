@@ -311,7 +311,7 @@ export function describeLoadError(error) {
 	}
 	if (error instanceof StallError || error?.name === 'StallError') return { status: 0, reason: 'the download stalled (' + error.message + ')', retryable: true };
 	if (error?.name === 'TypeError' || /failed to fetch|networkerror|load failed/i.test(String(error?.message))) {
-		return { status: 0, reason: 'network error — offline, or blocked by CORS', retryable: true };
+		return { status: 0, reason: 'network error: offline, or blocked by CORS', retryable: true };
 	}
 	if (error?.name === 'AbortError') return { status: 0, reason: 'the download was cancelled', retryable: true };
 	return { status: 0, reason: 'the file could not be read (' + String(error?.message || error || 'unknown').slice(0, 80) + ')', retryable: false };
@@ -323,7 +323,7 @@ export function describeLoad(load) {
 	if (load.phase === 'failed' && load.error)
 		return 'Failed: ' + load.error.reason + (load.error.status ? ' (HTTP ' + load.error.status + ')' : '') + ' — ' + load.url;
 	if (load.phase === 'waiting' && load.error)
-		return 'Retrying (' + load.error.reason + ') — attempt ' + (load.attempt + 2) + ' of ' + (RETRY_DELAYS.length + 1);
+		return 'Retrying (' + load.error.reason + '), attempt ' + (load.attempt + 2) + ' of ' + (RETRY_DELAYS.length + 1);
 	if (load.phase === 'parsing') return 'Preparing…';
 	const pct = progressOf(load);
 	return 'Loading ' + (pct >= 0 ? Math.round(pct * 100) + '%' : formatBytes(load.loaded)) + ' — ' + load.url;

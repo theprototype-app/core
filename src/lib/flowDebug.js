@@ -113,11 +113,6 @@ export function setDebugPaused(on) {
 	rearm();
 }
 
-/** @param {string} id */
-export function hasBreakpoint(id) {
-	return dbg.breakpoints.has(id);
-}
-
 /** Toggle a breakpoint (or force it with `on`). Returns whether it is set now.
  * @param {string} id @param {boolean} [on] */
 export function toggleBreakpoint(id, on) {

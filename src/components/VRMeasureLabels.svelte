@@ -4,7 +4,7 @@
 	// @ts-ignore - the Text typing re-exports a const enum that clashes with verbatimModuleSyntax
 	import { Text } from '@threlte/extras'
 	import { chainLabels, layoutLabels } from '$lib/measureCore'
-	import { labelWorldHeight, labelPxMetrics } from '$lib/vrMeasureCore'
+	import { labelWorldHeight, labelPxMetrics } from '$lib/vr/vrMeasureCore'
 
 	// 52 V1: the measure labels in a HEADSET — the desktop's labels are DOM pills (MeasureLabels), which a
 	// headset cannot see, so here every length / angle / total is a troika text on a dark plate in the scene.

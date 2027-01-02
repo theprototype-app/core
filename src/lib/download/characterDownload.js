@@ -16,6 +16,7 @@ import { objectsGroup } from '../../stores/sceneStore';
 import {
 	animatedImportPayload,
 	animatedImportKind,
+	animatedRecordOf,
 	animatedObjects,
 	runtimeClipNames,
 	clipOf,
@@ -50,6 +51,10 @@ function rootOf(uuid) {
 	return /** @type {any} */ (get(objectsGroup))?.getObjectByProperty('uuid', uuid) ?? null;
 }
 
+/** the clips that are NOT in the model's own bytes: retargeted ones, and clip files (one named as an own clip plays, and
+ * is saved, in its place) @param {string} uuid @returns {Set<string>} */
+const addedClips = (uuid) => new Set([...runtimeClipNames(uuid), ...Object.keys(animatedRecordOf(uuid)?.assets ?? {})]);
+
 /** a file-name stem @param {string} name */
 export function stem(name) {
 	return (
@@ -69,7 +74,7 @@ export async function downloadPlan(uuid) {
 	const root = rootOf(uuid);
 	const bytes = animatedImportPayload(uuid);
 	const kind = animatedImportKind(uuid);
-	const runtime = new Set(runtimeClipNames(uuid));
+	const runtime = addedClips(uuid);
 	const all = get(animatedObjects)[uuid]?.clips ?? [];
 	const { humanoidOf } = await import('../humanoid/humanoidRig.js');
 	const h = humanoidOf(uuid);
@@ -103,7 +108,7 @@ export async function modelFile(uuid, clips) {
 	const bytes = animatedImportPayload(uuid);
 	if (!root || !bytes) throw new Error('not a downloadable model');
 	const kind = animatedImportKind(uuid);
-	const runtime = new Set(runtimeClipNames(uuid));
+	const runtime = addedClips(uuid);
 	const extra = clips
 		.filter((c) => runtime.has(c))
 		.map((c) => clipOf(uuid, c))
@@ -116,6 +121,8 @@ export async function modelFile(uuid, clips) {
 		const out = glbWithClips(bytes, extra, keep, {
 			provenance: provenanceFor(root, clips.length ? 'model + clips' : 'model')
 		});
+		const missing = clips.length - keep.length - extra.length;
+		if (missing > 0) notes.push(missing + ' clip(s) could not be read and were left out.');
 		if (out.dropped)
 			notes.push(out.dropped + ' track(s) named bones the file does not have and were left out.');
 		return { name: stem(root.name) + (kind === 'vrm' ? '.vrm' : '.glb'), bytes: out.bytes, notes };

@@ -1,5 +1,6 @@
 // VR controls — the radial menu: menu raycast + stick selection, executeVRMenuAction, spawning primitives, ping.
-// 34 R4 (A5): one concern of src/lib/vrControls.js, which re-exports the public names unchanged.
+// 34 R4 (A5): one concern of src/lib/vr/vrControls.js, which re-exports the public names unchanged.
+import { loadSoft, softNow } from '../softbody/softProps.js';
 import * as THREE from 'three';
 import { get, writable } from 'svelte/store';
 import {
@@ -36,7 +37,7 @@ import {
 	peerHandStyle,
 	pokeScene
 } from '../../stores/sceneStore';
-import { activeRing, findMenuEntry, pushRing, popRing, vrMenuPressed, archCatalogItems } from '../vrRadialMenu';
+import { activeRing, findMenuEntry, pushRing, popRing, vrMenuPressed, archCatalogItems, primeSculptRef } from './vrRadialMenu';
 import { registerSettingsRings } from './settingsRings.js';
 import { activateVRSetting, vrSettingsPage, openVRSettingsPage, cycleBinding, vrSettingsCursor, openVRSettingsSearch } from './settingsSchema.js';
 import { perfStatsShown } from '../fpsMeter';
@@ -56,6 +57,7 @@ import { faceEditObject, faceEditAmount, vrFaceEditable, vrFaceCap, triangleCoun
 import { faceEditNow, withFaceEdit } from '../faceEditLazy';
 import { peers, showToast, pendingApprovals } from '../../stores/appStore';
 import { approvePeer, denyPeer } from '../peerApproval';
+import { shownArmed, armPassed } from '../askArm.js';
 import { perfWatch, answerPerfAsk } from '../perfWatchStore.js'; // a leaf: the detailed-recording ask
 import { undo, redo, recordTransform } from '../history';
 import { snapSettings } from '../snapping';
@@ -68,13 +70,13 @@ import {
 	focusObject,
 	ungroupObject
 } from '../objectActions';
-import { openVRKeyboard, pressVRKey } from '../vrKeyboard';
+import { openVRKeyboard, pressVRKey } from './vrKeyboard';
 import { sceneCommand } from '../commandsHandler.svelte';
 import { sendPing } from '../ping';
 import { drawMode, toggleDrawMode } from '../drawMode';
 import { cycleMicMode } from '../voiceChat';
 import { safeStorage } from '../safeStorage';
-import { resetWindowPoses } from '../vrWindowPoses';
+import { resetWindowPoses } from './vrWindowPoses';
 import { meshPathSelect } from '../meshToolParams'; // 99 K8
 import { S } from './state.js';
 import { renderer, tempVector } from './core.js';
@@ -94,6 +96,7 @@ import { controllerRay } from './pointer.js';
 import { boxSelectEnd, beginStretch, commitStretch } from './tools.js';
 import { handleAiAction } from './aiPanel.js';
 import { closeDollhouse } from './dollhouse.js';
+import * as sculptNs from './sculpt.js';
 import { startVRSculpt } from './sculpt.js';
 import { playEntry } from '../play/playEntry.js';
 import { pointerHand } from './bindings.js'; // 53 (A7): the one controller when one-handed
@@ -119,6 +122,8 @@ export function radialStickSelection() {
 /** Spawn a primitive ~2m in front of the VR camera and replicate its position */
 /** @param {string} command @param {number} [ahead] metres in front (37: a terrain lands further out) */
 function spawnPrimitive(command, ahead = 2) {
+	// nothing is made until the cloth code is here: the lines below would move the object selected before
+	if (/^\/create (Cloth|Rope)\b/i.test(command) && !softNow()) return void loadSoft().then(() => spawnPrimitive(command, ahead), () => {});
 	sceneCommand(command);
 	const object = get(selectedObject);
 	const camera = get(globalCamera);
@@ -215,7 +220,7 @@ export function executeVRMenuAction(name) {
 					vertexCount(object) +
 					' verts of ' +
 					get(vrVertexCap) +
-					') — raise them in Settings ▸ VR'
+					'). Raise them in Settings ▸ VR'
 			);
 			return;
 		}
@@ -315,7 +320,7 @@ export function executeVRMenuAction(name) {
 						vertexCount(object) +
 						' of ' +
 						get(vrVertexCap) +
-						' verts) — raise it in Settings ▸ VR'
+						' verts). Raise it in Settings ▸ VR'
 				);
 		} else if (mode === 'stretch') {
 			exitEditMode();
@@ -411,7 +416,7 @@ export function executeVRMenuAction(name) {
 			const next = !get(vrPassthrough);
 			vrPassthrough.set(next);
 			try { safeStorage.setItem('vrPassthrough', String(next)); } catch {}
-			showToast('Passthrough ' + (next ? 'on' : 'off') + ' — takes effect on the next VR entry');
+			showToast('Passthrough ' + (next ? 'on' : 'off') + '. Takes effect on the next VR entry');
 		} else if (key === 'sleeve') {
 			// K1: experimental forearm sleeve palette (default off)
 			vrSleeveEnabled.update((v) => !v);
@@ -479,12 +484,13 @@ export function executeVRMenuAction(name) {
 		const action = name.slice('approve:'.length);
 		const first = /** @type {any} */ (get(pendingApprovals))[0];
 		if (first) {
-			if (action === 'yes') approvePeer(first.peerId);
-			else if (action === 'no') denyPeer(first.peerId);
+			if (action === 'yes') {
+				if (shownArmed('join:' + first.peerId) && armPassed(first)) approvePeer(first.peerId);
+			} else if (action === 'no') denyPeer(first.peerId);
 		} else {
 			// the same card asks about a detailed performance recording when no join waits
 			const askFrom = get(perfWatch).asks[0];
-			if (askFrom && (action === 'yes' || action === 'no')) answerPerfAsk(askFrom.peerId, action === 'yes');
+			if (askFrom && (action === 'no' || (action === 'yes' && shownArmed('perf:' + askFrom.peerId)))) answerPerfAsk(askFrom.peerId, action === 'yes');
 		}
 		return;
 	}
@@ -661,7 +667,7 @@ export function executeVRMenuAction(name) {
 		} catch {}
 		showToast(
 			next === 'rigid'
-				? 'Grab: rigid (controller is the handle — stick reels + scales)'
+				? 'Grab: rigid (controller is the handle: stick reels + scales)'
 				: 'Grab: legacy ' + next
 		);
 	} else if (name === 'snap') {
@@ -827,3 +833,4 @@ function handleSettingsPanelAction(key) {
 // 36: the Settings rings (built from the settings table) — registered here, where the settings' own
 // modules (faceEdit, meshEdit, voiceChat…) are already loaded
 registerSettingsRings();
+primeSculptRef(sculptNs); // vr-editor-chunk: the brush wheels' synchronous reads (vrRadialMenu no longer primes it)

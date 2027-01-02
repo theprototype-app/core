@@ -127,7 +127,7 @@ async function route(files, source) {
 			showToast(
 				'Cannot open ' +
 					result.skipped.join(', ') +
-					' — theprototype takes .tpscene, .glb, .gltf and images'
+					'. Theprototype takes .tpscene, .glb, .gltf and images'
 			);
 		lastLaunch.value = { source, ...result };
 		return result;
@@ -144,7 +144,7 @@ async function route(files, source) {
 		result.scene = scene.name;
 		if (c.scenes.length > 1)
 			showToast(
-				`Opened ${scene.name} — one scene at a time, so the other ${c.scenes.length - 1} stayed closed`
+				`Opened ${scene.name}, one scene at a time, so the other ${c.scenes.length - 1} stayed closed`
 			);
 	}
 	if (c.models.length) {
@@ -170,7 +170,7 @@ async function route(files, source) {
 					: `${created.length} images are in your Library`;
 			showInfoToast(
 				`launch-images-${Date.now()}`,
-				`${label} — drag one onto an object to texture it.`,
+				`${label}. Drag one onto an object to texture it.`,
 				[
 					{
 						label: 'Show in Library',

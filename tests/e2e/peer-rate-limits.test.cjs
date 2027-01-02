@@ -12,8 +12,8 @@ const inPage = (peer, body, arg) =>
 	peer.page.evaluate(
 		([src, a]) => {
 			let pc = null;
-			window.__stores.peers.subscribe((v) => (pc = v))();
-			return Object.getPrototypeOf(async function () {}).constructor('s', 'pc', 'arg', src)(window.__stores, pc, a);
+			window.__tp.test.v1.peers.subscribe((v) => (pc = v))();
+			return Object.getPrototypeOf(async function () {}).constructor('s', 'pc', 'arg', src)(window.__tp?.test.v1, pc, a);
 		},
 		[body, arg ?? null]
 	);
@@ -21,7 +21,8 @@ const sendN = (peer, make, n) => inPage(peer, `for (let i = 0; i < arg.n; i++) p
 const chatCount = (peer, tag) => inPage(peer, `let v; s.messages.subscribe((x) => (v = x))(); return (v || []).filter((m) => String(m.text).startsWith(arg)).length;`, tag);
 const objects = (peer) => inPage(peer, `let g; s.objectsGroup.subscribe((v) => (g = v))(); return g.children.length;`);
 const toast = (peer, re) => peer.page.evaluate((r) => [...document.querySelectorAll('.tp-toast')].some((t) => new RegExp(r).test(t.textContent || '')), re);
-const box = (base) => `(i) => ({ type: 'create', command: '/create box', uuid: '${base}' + String(i).padStart(4, '0') + '-0000-4000-8000-000000000000' })`;
+// protocol 2: a new object travels as itself (`object` + `made`, geometries.sendCreated), counted as one edit
+const box = (base) => `(i) => { const id = (k) => '${base}' + String(i).padStart(4, '0') + '-000' + k + '-4000-8000-000000000000'; return { type: 'object', made: true, element: { metadata: { version: 4.7, type: 'Object', generator: 'Object3D.toJSON' }, geometries: [{ uuid: id(1), type: 'BoxGeometry', width: 1, height: 1, depth: 1 }], materials: [{ uuid: id(2), type: 'MeshStandardMaterial', color: 16777215 }], object: { uuid: id(0), type: 'Mesh', name: 'Box', layers: 1, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], geometry: id(1), material: id(2) } }, pos: [0, 0, 0], rot: [0, 0, 0], scale: [1, 1, 1] }; }`;
 
 h.run(async () => {
 	const browser = await h.launch();
@@ -32,7 +33,7 @@ h.run(async () => {
 	h.check(hostOfA === B.id, `setup: B hosts (${hostOfA})`);
 
 	// ---- 1 chat
-	const chat = (tag) => `(i) => ({ type: 'sent', message: '${tag}' + i, sender: 'A', id: '${tag}' + i, at: Date.now() })`;
+	const chat = (tag) => `(i) => ({ type: 'chat', message: '${tag}' + i, sender: 'A', id: '${tag}' + i, at: Date.now() })`;
 	await sendN(A, chat('flood-'), 60);
 	await h.eventually(() => chatCount(B, 'flood-'), (n) => n >= 12, '1.1 the burst of chat arrives');
 	await B.page.waitForTimeout(1500);
@@ -96,13 +97,27 @@ h.run(async () => {
 	// per Group; on Strict they used to be refused past 120, so children landed at the root and hidden ones reappeared.
 	await inPage(B, `s.peerRateGate.peerRateLimits.set('strict');`);
 	await A.page.waitForTimeout(100);
+	// the receiver knows a transfer by its announcement (`loading` + the uuids, commandsHandler.sendObjects): what it
+	// lists is not counted, the announcement itself is one edit
+	await A.page.waitForTimeout(1000);
+	await sendN(A, `() => ({ type: 'loading', count: 300, uuids: Array.from({ length: 300 }, (_, i) => 'abcd' + String(i).padStart(4, '0') + '-0000-4000-8000-000000000000') })`, 1);
 	const groupsBefore = await objects(B);
 	const groupGateBefore = await inPage(B, `return s.peerRateGate.rateGateStats().byType.group ?? { ok: 0, refused: 0 };`);
 	await sendN(A, `(i) => ({ type: 'group', name: 'xfer-' + i, uuid: 'abcd' + String(i).padStart(4, '0') + '-0000-4000-8000-000000000000', groupparent: null, pos: [i * 0.01, 0, 0], rot: [0, 0, 0, 'XYZ'], scale: [1, 1, 1] })`, 300);
 	await h.eventually(() => objects(B), (n) => n === groupsBefore + 300, '5b.1 on Strict, 300 groups of a shared scene all land', 60000);
 	const groupGate = await inPage(B, `return s.peerRateGate.rateGateStats().byType.group ?? { ok: 0, refused: 0 };`);
 	h.check(groupGate.refused === groupGateBefore.refused, `5b.2 …and the gate refused none of them (${groupGate.refused - groupGateBefore.refused} refused)`);
+	// ---- 5c every new object a peer sends counts toward its edit rate: the same Groups with NO announcement, and
+	// new objects that leave the `made` mark out, run into Strict's limit like any other edit
+	const looseBefore = await inPage(B, `return s.peerRateGate.rateGateStats().byType.group ?? { ok: 0, refused: 0 };`);
+	await sendN(A, `(i) => ({ type: 'group', name: 'loose-' + i, uuid: 'abce' + String(i).padStart(4, '0') + '-0000-4000-8000-000000000000', groupparent: null, pos: [i * 0.01, 0, 0], rot: [0, 0, 0, 'XYZ'], scale: [1, 1, 1] })`, 300);
+	await h.eventually(async () => (await inPage(B, `return s.peerRateGate.rateGateStats().byType.group ?? { ok: 0, refused: 0 };`)).refused - looseBefore.refused, (n) => n > 0, '5c.1 on Strict, 300 Groups nobody announced are counted as edits (some refused)', 30000);
+	await A.page.waitForTimeout(8000); // Strict's bucket fills again
+	const plainBefore = await inPage(B, `return s.peerRateGate.rateGateStats().refused;`);
+	await sendN(A, `(i) => { const m = (${box('bbbb')})(i); delete m.made; return m; }`, 300);
+	await h.eventually(async () => (await inPage(B, `return s.peerRateGate.rateGateStats().refused;`)) - plainBefore, (n) => n > 0, '5c.2 ...and 300 new objects without the made mark are counted too', 30000);
 	await inPage(B, `s.peerRateGate.peerRateLimits.set('normal');`);
+	await A.page.waitForTimeout(6000); // Normal's bucket fills again before the rows below
 
 	// ---- 6 the host is exempt
 	await sendN(B, chat('host-'), 60);

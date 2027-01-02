@@ -10,7 +10,7 @@ const shapes = (page) =>
 	page.evaluate(
 		() =>
 			new Promise((resolve) => {
-				window.__stores.objectsGroup.subscribe((g) => {
+				window.__tp.test.v1.objectsGroup.subscribe((g) => {
 					const out = [];
 					g?.traverse((o) => {
 						const gp = o.userData?.geometryParams;
@@ -39,7 +39,7 @@ const shapes = (page) =>
 			})
 	);
 const byUuid = async (page, uuid) => (await shapes(page)).find((s) => s.uuid === uuid) ?? null;
-const undoDepth = (page) => page.evaluate(() => new Promise((r) => window.__stores.history.undoStack.subscribe((s) => r(s.length))()));
+const undoDepth = (page) => page.evaluate(() => new Promise((r) => window.__tp.test.v1.history.undoStack.subscribe((s) => r(s.length))()));
 const near = (a, b, tol) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
 
 /** a real press-drag-release between two world points */
@@ -60,11 +60,11 @@ h.run(async () => {
 	await h.connect(B, A);
 
 	// ---- arm from the toolbar's entry point -------------------------------
-	await A.page.evaluate(() => window.__stores.vectorTool.armVectorTool('rect'));
+	await A.page.evaluate(() => window.__tp.test.v1.vectorTool.armVectorTool('rect'));
 	await A.page.waitForTimeout(300);
 	// 64-vector restart: the toolbar is a lazy chunk mounted on arming — wait for it, never a fixed 300 ms
 	h.check(await A.page.locator('#vector-toolbar').waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false), 'the vector toolbar appears when a tool is armed');
-	const armed = await A.page.evaluate(() => window.__stores.vectorTool.vectorToolDebug());
+	const armed = await A.page.evaluate(() => window.__tp.test.v1.vectorTool.vectorToolDebug());
 	h.check(armed.tool === 'rect' && armed.armed, 'Rectangle is armed and the pointer seam is registered');
 
 	// ---- each parametric kind from a real drag on the ground ---------------
@@ -75,7 +75,7 @@ h.run(async () => {
 	const [rx, rz] = await A.page.evaluate(
 		() =>
 			new Promise((r) =>
-				window.__stores.globalCamera.subscribe((c) => {
+				window.__tp.test.v1.globalCamera.subscribe((c) => {
 					const e = c.matrixWorld.elements;
 					const l = Math.hypot(e[0], e[2]) || 1;
 					r([e[0] / l, e[2] / l]);
@@ -94,7 +94,7 @@ h.run(async () => {
 	};
 	for (const [kind, [from, to]] of Object.entries(drags)) {
 		// a button press on the ARMED tool disarms it (the toggle), so rect — armed above — is not pressed again
-		if ((await A.page.evaluate(() => window.__stores.vectorTool.vectorToolDebug().tool)) !== kind) await A.page.locator(`#vector-tool-${kind}`).click();
+		if ((await A.page.evaluate(() => window.__tp.test.v1.vectorTool.vectorToolDebug().tool)) !== kind) await A.page.locator(`#vector-tool-${kind}`).click();
 		const before = (await shapes(A.page)).length;
 		const depth = await undoDepth(A.page);
 		await dragWorld(A.page, from, to);
@@ -136,7 +136,7 @@ h.run(async () => {
 	await A.page.mouse.click(p2.x, p2.y);
 	await A.page.waitForTimeout(400);
 	h.check((await A.page.locator('#vector-pen-count').textContent())?.trim() === '3 points', 'the pen placed three points');
-	const draft = await A.page.evaluate(() => window.__stores.vectorTool.vectorToolDebug().pen);
+	const draft = await A.page.evaluate(() => window.__tp.test.v1.vectorTool.vectorToolDebug().pen);
 	h.check(draft?.[1]?.smooth && Math.hypot(draft[1].ox, draft[1].oy) > 0.2 && Math.abs(draft[1].ox + draft[1].ix) < 1e-6, 'the click-dragged point is smooth with mirrored handles');
 	const penDepth = await undoDepth(A.page);
 	await A.page.mouse.click(p0.x, p0.y);
@@ -147,7 +147,7 @@ h.run(async () => {
 	h.check((await undoDepth(A.page)) === penDepth + 1, 'the finished path is one undo entry');
 	await h.eventually(() => byUuid(B.page, path?.uuid), (s) => s?.kind === 'path' && s.params.paths[0].nodes.length === 3, 'B sees the pen path');
 	if (!(await byUuid(B.page, path?.uuid)))
-		console.log('  B has: ' + JSON.stringify((await shapes(B.page)).map((s) => [s.uuid.slice(0, 8), s.kind, s.error ?? 'ok'])) + ' A path ' + path?.uuid.slice(0, 8) + ' json ' + (await A.page.evaluate((u) => new Promise((r) => window.__stores.objectsGroup.subscribe((g) => r(JSON.stringify(g.getObjectByProperty('uuid', u)?.toJSON() ?? null).length))()), path?.uuid)) + ' bytes');
+		console.log('  B has: ' + JSON.stringify((await shapes(B.page)).map((s) => [s.uuid.slice(0, 8), s.kind, s.error ?? 'ok'])) + ' A path ' + path?.uuid.slice(0, 8) + ' json ' + (await A.page.evaluate((u) => new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe((g) => r(JSON.stringify(g.getObjectByProperty('uuid', u)?.toJSON() ?? null).length))()), path?.uuid)) + ' bytes');
 
 	// an open path: Enter finishes it
 	const q0 = await h.projectPoint(A.page, [2, 0, 2.4]);
@@ -169,14 +169,14 @@ h.run(async () => {
 	// ---- the live corner radius (Inspector row = applyGeometry) ------------
 	const rect = made.rect;
 	const cornerDepth = await undoDepth(A.page);
-	await A.page.evaluate((uuid) => window.__stores.vectorActions.setVectorParams(uuid, { corner: 0.2 }), rect.uuid);
+	await A.page.evaluate((uuid) => window.__tp.test.v1.vectorActions.setVectorParams(uuid, { corner: 0.2 }), rect.uuid);
 	await h.eventually(() => byUuid(B.page, rect.uuid), (s) => s?.params.corner === 0.2 && s.verts !== rect.verts, 'B sees the corner radius change');
 	h.check((await undoDepth(A.page)) === cornerDepth + 1, 'the corner radius edit is one undo entry');
-	await A.page.evaluate(() => window.__stores.history.undo());
+	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
 	await h.eventually(() => byUuid(B.page, rect.uuid), (s) => s?.params.corner === 0, 'undo puts the square corners back on B');
 
 	// the Inspector shows the shape's rows and colours
-	await A.page.evaluate((uuid) => window.__stores.objectActions.selectObject(uuid, true), made.star.uuid);
+	await A.page.evaluate((uuid) => window.__tp.test.v1.objectActions.selectObject(uuid, true), made.star.uuid);
 	// the Inspector opens on a timer that takes 0.5-1.5 s under e2e load: poll, never sleep
 	const readInspector = () =>
 		A.page.evaluate(() => ({
@@ -189,15 +189,15 @@ h.run(async () => {
 	const inspector = await readInspector();
 	h.check(inspector.section && inspector.fill, 'the Inspector shows the Shape section with a fill colour');
 	h.check(/Points/.test(inspector.rows) && /Corner radius/.test(inspector.rows) && !/Width/.test(inspector.rows), 'the Geometry rows are the star\'s own (Points, Corner radius — no Width)');
-	await A.page.evaluate((uuid) => window.__stores.vectorActions.setVectorParams(uuid, { fill: '#ff0000' }), made.star.uuid);
+	await A.page.evaluate((uuid) => window.__tp.test.v1.vectorActions.setVectorParams(uuid, { fill: '#ff0000' }), made.star.uuid);
 	await h.eventually(() => byUuid(B.page, made.star.uuid), (s) => s?.params.fill === '#ff0000', 'a fill colour change reaches B');
 
 	// ---- edit points: a real drag on an anchor ------------------------------
-	await A.page.evaluate((uuid) => window.__stores.vectorEdit.enterVectorEdit(uuid), path.uuid);
+	await A.page.evaluate((uuid) => window.__tp.test.v1.vectorEdit.enterVectorEdit(uuid), path.uuid);
 	await A.page.waitForTimeout(400);
 	// 64-vector restart: the toolbar is a lazy chunk mounted on arming — wait for it, never a fixed 300 ms
 	h.check(await A.page.locator('#vector-edit-toolbar').waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false), 'the edit-points strip appears');
-	const dbg = await A.page.evaluate(() => window.__stores.vectorEdit.vectorEditDebug());
+	const dbg = await A.page.evaluate(() => window.__tp.test.v1.vectorEdit.vectorEditDebug());
 	const anchor = dbg.screen[0][0];
 	const editDepth = await undoDepth(A.page);
 	await A.page.mouse.move(anchor[0], anchor[1]);
@@ -205,7 +205,7 @@ h.run(async () => {
 	await A.page.mouse.move(anchor[0] - 40, anchor[1] + 30, { steps: 6 });
 	await A.page.mouse.up();
 	await A.page.waitForTimeout(400);
-	const after = await A.page.evaluate(() => window.__stores.vectorEdit.vectorEditDebug());
+	const after = await A.page.evaluate(() => window.__tp.test.v1.vectorEdit.vectorEditDebug());
 	h.check(after.pick?.index === 0 && Math.hypot(after.paths[0].nodes[0].x - dbg.paths[0].nodes[0].x, after.paths[0].nodes[0].y - dbg.paths[0].nodes[0].y) > 0.05, 'dragging an anchor moves it');
 	h.check((await undoDepth(A.page)) === editDepth + 1, 'the point drag is ONE undo entry');
 	await h.eventually(
@@ -217,18 +217,18 @@ h.run(async () => {
 	const s0 = after.screen[0][0];
 	const s1 = after.screen[0][1];
 	const mid = await A.page.evaluate(() => {
-		const d = window.__stores.vectorEdit.vectorEditDebug();
+		const d = window.__tp.test.v1.vectorEdit.vectorEditDebug();
 		const sub = d.paths[0];
-		const { segmentControls, cubicAt } = window.__stores.vectorPath;
+		const { segmentControls, cubicAt } = window.__tp.test.v1.vectorPath;
 		return cubicAt(segmentControls(sub.nodes[0], sub.nodes[1]), 0.5);
 	});
 	h.check(!!s0 && !!s1 && !!mid, 'the outline midpoint is computable');
-	await A.page.evaluate(() => window.__stores.vectorEdit.insertPoint(0, 0, 0.5));
+	await A.page.evaluate(() => window.__tp.test.v1.vectorEdit.insertPoint(0, 0, 0.5));
 	await A.page.waitForTimeout(300);
-	h.check((await A.page.evaluate(() => window.__stores.vectorEdit.vectorEditDebug())).paths[0].nodes.length === 4, 'inserting on the outline adds a point');
+	h.check((await A.page.evaluate(() => window.__tp.test.v1.vectorEdit.vectorEditDebug())).paths[0].nodes.length === 4, 'inserting on the outline adds a point');
 	await A.page.keyboard.press('Delete');
 	await A.page.waitForTimeout(300);
-	const afterDel = await A.page.evaluate(() => window.__stores.vectorEdit.vectorEditDebug());
+	const afterDel = await A.page.evaluate(() => window.__tp.test.v1.vectorEdit.vectorEditDebug());
 	h.check(afterDel.paths[0].nodes.length === 3, 'Delete removes the picked point (and not the shape)');
 	h.check(!!(await byUuid(A.page, path.uuid)), 'the shape itself is still there');
 	await A.page.keyboard.press('Escape');
@@ -236,11 +236,11 @@ h.run(async () => {
 	h.check(!(await A.page.locator('#vector-edit-toolbar').isVisible()), 'Esc ends the edit session');
 
 	// ---- undo removes a created shape everywhere, redo brings it back -------
-	const spawned = await A.page.evaluate(() => window.__stores.vectorActions.placeVectorShape('polygon', [0, 0, -2])?.uuid);
+	const spawned = await A.page.evaluate(() => window.__tp.test.v1.vectorActions.placeVectorShape('polygon', [0, 0, -2])?.uuid);
 	await h.eventually(() => byUuid(B.page, spawned), (s) => !!s, 'Add ▸ Vector ▸ Polygon reaches B');
-	await A.page.evaluate(() => window.__stores.history.undo());
+	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
 	await h.eventually(() => byUuid(B.page, spawned), (s) => !s, 'one undo removes it from B');
-	await A.page.evaluate(() => window.__stores.history.redo());
+	await A.page.evaluate(() => window.__tp.test.v1.history.redo());
 	await h.eventually(() => byUuid(B.page, spawned), (s) => s?.kind === 'polygon', 'redo brings it back on B');
 
 	// ---- a late joiner gets the records -------------------------------------
@@ -259,7 +259,7 @@ h.run(async () => {
 					await C.page.evaluate(
 						(u) =>
 							new Promise((r) =>
-								window.__stores.objectsGroup.subscribe((g) => {
+								window.__tp.test.v1.objectsGroup.subscribe((g) => {
 									const o = g?.getObjectByProperty('uuid', u);
 									r({ children: g?.children.length, star: o ? { type: o.type, keys: Object.keys(o.userData ?? {}), gp: o.userData?.geometryParams?.gtype } : null });
 								})()
@@ -268,7 +268,7 @@ h.run(async () => {
 					)
 				)
 		);
-	const lateEdit = await C.page.evaluate((uuid) => window.__stores.vectorActions.setVectorParams(uuid, { points: 7 }), made.star.uuid);
+	const lateEdit = await C.page.evaluate((uuid) => window.__tp.test.v1.vectorActions.setVectorParams(uuid, { points: 7 }), made.star.uuid);
 	h.check(lateEdit, 'the late joiner can edit the shape');
 	await h.eventually(() => byUuid(A.page, made.star.uuid), (s) => s?.params.points === 7, 'A sees the late joiner\'s edit');
 

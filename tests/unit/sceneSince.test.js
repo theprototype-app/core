@@ -88,3 +88,18 @@ describe('repeat note', () => {
 		expect(noteRepeat('agent', 'list_scene', { flow: 'q' }, err)).toBe(err);
 	});
 });
+
+describe('fw-mcp-enhance M6: who called, how long ago', () => {
+	it('answers the kind only, the newest call per kind', async () => {
+		const { countCall, callerAges } = await import('../../src/lib/ai/sceneSince.js');
+		countCall('connector:Some App');
+		countCall('connector:Other App');
+		countCall('');
+		const rows = callerAges(Date.now() + 12_000);
+		const conn = rows.find((r) => r.kind === 'connector');
+		expect(conn?.calls).toBeGreaterThanOrEqual(2);
+		expect(conn?.lastCallAgo).toBe(12);
+		expect(rows.some((r) => r.kind === 'agent')).toBe(true);
+		expect(JSON.stringify(rows)).not.toMatch(/Some App|Other App/);
+	});
+});

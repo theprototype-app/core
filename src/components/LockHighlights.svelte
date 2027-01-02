@@ -3,7 +3,8 @@
 	import { T, useTask } from '@threlte/core';
 	import { lockedObjects, objectsGroup } from '../stores/sceneStore';
 	import { peers, userdata } from '../stores/appStore';
-	import { peerColor, nameOf } from '$lib/lockControl';
+	import { peerColor } from '$lib/lockControl';
+	import { holderAvatarMaterial, holderAvatarSprite } from '$lib/holderAvatar';
 	// 30b P1: who-holds-what boxes are editor information - none in Interact/Play
 	import { editorHelpersShown } from '$lib/helperLayer';
 
@@ -25,48 +26,7 @@
 	const helpers = new Map();
 	/** @type {Map<string, THREE.Sprite>} lock key -> avatar sprite */
 	const avatars = new Map();
-	/** @type {Map<string, THREE.SpriteMaterial>} holder + initial -> material (textures are per person) */
-	const avatarMats = new Map();
-	const AVATAR_SIZE = 0.045; // of the viewport height
 	const avatarAt = new THREE.Vector3();
-
-	/** @param {string} holder */
-	function initialOf(holder) {
-		const label = String(nameOf(holder) || '').trim();
-		const g = /^Guest (\d+)$/.exec(label);
-		if (g) return g[1].slice(0, 2);
-		return label.charAt(0).toUpperCase() || '?';
-	}
-
-	/** @param {string} holder */
-	function avatarMaterial(holder) {
-		const initial = initialOf(holder);
-		const key = holder + '\n' + initial;
-		let mat = avatarMats.get(key);
-		if (mat) return mat;
-		const canvas = document.createElement('canvas');
-		canvas.width = canvas.height = 64;
-		const ctx = canvas.getContext('2d');
-		if (ctx) {
-			ctx.fillStyle = peerColor(holder);
-			ctx.beginPath();
-			ctx.arc(32, 32, 28, 0, Math.PI * 2);
-			ctx.fill();
-			ctx.lineWidth = 4;
-			ctx.strokeStyle = 'rgba(0,0,0,0.55)'; // tokens-ok: drawn into a canvas texture (the avatar's rim)
-			ctx.stroke();
-			ctx.fillStyle = '#10131a'; // tokens-ok: drawn into a canvas texture, not UI chrome
-			ctx.font = '600 30px system-ui, sans-serif';
-			ctx.textAlign = 'center';
-			ctx.textBaseline = 'middle';
-			ctx.fillText(initial, 32, 34);
-		}
-		const tex = new THREE.CanvasTexture(canvas);
-		tex.colorSpace = THREE.SRGBColorSpace;
-		mat = new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, sizeAttenuation: false, transparent: true });
-		avatarMats.set(key, mat);
-		return mat;
-	}
 
 	useTask(() => {
 		group.visible = $editorHelpersShown;
@@ -110,15 +70,10 @@
 			}
 			helper.box.setFromObject(target);
 			let sprite = avatars.get(key);
-			const mat = avatarMaterial(holder);
+			const mat = holderAvatarMaterial(holder);
 			if (!sprite) {
-				sprite = new THREE.Sprite(mat);
-				sprite.name = 'lock-avatar';
+				sprite = holderAvatarSprite(holder, 'lock-avatar');
 				sprite.userData.lockAvatar = holder;
-				sprite.renderOrder = 999;
-				sprite.center.set(0.5, 0);
-				sprite.scale.set(AVATAR_SIZE, AVATAR_SIZE, 1);
-				sprite.raycast = () => {}; // never picked: a click goes to the object under it
 				avatars.set(key, sprite);
 				group.add(sprite);
 			} else if (sprite.material !== mat) sprite.material = mat;

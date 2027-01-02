@@ -122,8 +122,7 @@ h.run(async () => {
 		await S.loadEnded(A.page, 'restore: the scene loads first');
 		await A.page.waitForTimeout(1500);
 		await A.page.evaluate(() => window.__tp.test.v1.autosave.saveNow());
-		await A.page.reload({ waitUntil: 'domcontentloaded' });
-		await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, { timeout: 60000 });
+		await h.freshReload(A, { atLeast: 60000 });
 		await h.eventually(
 			() => A.page.evaluate(() => { let v; window.__tp.test.v1.autosave.restoreAvailable.subscribe((x) => (v = x))(); return !!v; }),
 			(v) => v,

@@ -115,7 +115,7 @@ async function importModel(row, res, key) {
 	const plan = /** @type {any} */ (phFilePlan(files, 'models', res));
 	if (!plan) throw refuse('This model has no glTF download.', 'format');
 	if (plan.total > MAX_ITEM_BYTES)
-		throw refuse(`${row.name} is ${mb(plan.total)} at ${plan.res} — over the Library's 25 MB limit. Pick 1k.`);
+		throw refuse(`${row.name} is ${mb(plan.total)} at ${plan.res}. Over the Library's 25 MB limit. Pick 1k.`);
 	const p = progress(key, plan.total);
 	const gltfBytes = await fetchBytes(plan.gltf.url, p.file('Downloading the model…'));
 	p.add(gltfBytes.byteLength);
@@ -134,7 +134,7 @@ async function importModel(row, res, key) {
 	setJob(key, { phase: 'Packing…' });
 	const source = sourceRecord(row);
 	const glb = packGlb(gltf, (u) => resources.get(u), { source });
-	if (glb.byteLength > MAX_ITEM_BYTES) throw refuse(`${row.name} packs to ${mb(glb.byteLength)} — over the 25 MB limit. Pick 1k.`);
+	if (glb.byteLength > MAX_ITEM_BYTES) throw refuse(`${row.name} packs to ${mb(glb.byteLength)}. Over the 25 MB limit. Pick 1k.`);
 	const file = new File([/** @type {any} */ (glb)], assetFileName(row.name, 'glb'), { type: 'model/gltf-binary' });
 	setJob(key, { phase: 'Adding to the Library…' });
 	return landInLibrary(file, row, source);
@@ -145,7 +145,7 @@ async function importHdri(row, res, key, applySky) {
 	const files = (await phFiles(row.id)).data;
 	const plan = /** @type {any} */ (phFilePlan(files, 'hdris', res));
 	if (!plan) throw refuse('This HDRI has no .hdr download.', 'format');
-	if (plan.size > MAX_ITEM_BYTES) throw refuse(`${row.name} is ${mb(plan.size)} at ${plan.res} — over the 25 MB limit peers can receive. Pick 1k.`);
+	if (plan.size > MAX_ITEM_BYTES) throw refuse(`${row.name} is ${mb(plan.size)} at ${plan.res}. Over the 25 MB limit peers can receive. Pick 1k.`);
 	const p = progress(key, plan.size);
 	const bytes = await fetchBytes(plan.url, p.file('Downloading the sky…'));
 	const source = sourceRecord(row);
@@ -276,7 +276,7 @@ async function applyToSelected(mp, preset) {
 	if (target) {
 		assetBrowserTarget.set(null);
 		const ok = mp.applyMaterialPreset(target.uuid, preset, target.slot);
-		if (!ok) showToast('That slot is gone — pick it again');
+		if (!ok) showToast('That slot is gone. Pick it again');
 		return ok ? 1 : 0;
 	}
 	const uuids = get(selectedObjects)

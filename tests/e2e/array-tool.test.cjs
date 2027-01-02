@@ -1,5 +1,5 @@
 // 102b-arrange row 1 — the Array tool on two connected peers through the real Inspector:
-//   1. "Make an array" on a box: ONE objectParameters message, both peers draw the copies
+//   1. "Make an array" on a box: ONE objectparams message, both peers draw the copies
 //      (one InstancedMesh per mesh = one draw call for the whole array), no object is added;
 //   2. count / shape edits: both peers follow, ONE undo puts the previous array back on both;
 //   3. the copies sit where the record says on both peers (same poses), circle + grid;
@@ -28,7 +28,7 @@ async function spyWire(page) {
 	});
 }
 const wire = (page) => page.evaluate(() => (window.__wire = window.__wire ?? []).splice(0));
-const SCENE_TYPES = new Set(['objectParameters', 'duplicate', 'move', 'batch', 'create', 'object', 'delete']);
+const SCENE_TYPES = new Set(['objectparams', 'duplicate', 'move', 'batch', 'create', 'object', 'delete']);
 const sceneMsgs = (list) => list.filter((m) => SCENE_TYPES.has(m.type));
 
 const drawn = (peer, uuid) => peer.page.evaluate((id) => window.__tp.test.v1.arrayRuntime.arraysDebug().copies[id] ?? 0, uuid);
@@ -87,7 +87,7 @@ h.run(async () => {
 	await A.page.locator('#array-start').click();
 	await A.page.waitForTimeout(600);
 	const sent1 = sceneMsgs(await wire(A.page));
-	h.check(sent1.length === 1 && sent1[0].type === 'objectParameters' && sent1[0].parameter === 'array', 'ONE objectParameters message for the whole array' + ' | ' + JSON.stringify(sent1));
+	h.check(sent1.length === 1 && sent1[0].type === 'objectparams' && sent1[0].parameter === 'array', 'ONE objectparams message for the whole array' + ' | ' + JSON.stringify(sent1));
 	const recA = await record(A, uuid);
 	h.check(recA?.mode === 'line' && recA?.count === 5, 'A: the object holds a 5-in-a-line record' + ' | ' + JSON.stringify(recA));
 	await h.eventually(() => record(B, uuid), (r) => !!r && r.count === 5, 'B: the record arrived', 10000);

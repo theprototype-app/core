@@ -11,7 +11,7 @@
 //   APP_URL=https://theprototype.app:5800/ node tests/e2e/trigger-why-78.test.cjs
 const h = require('./helpers.cjs');
 
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 const why = (page, id) => S(page, (id) => window.__tp.test.v1.flowRuntime.triggerWhyOf(id), id);
 
 h.run(async () => {

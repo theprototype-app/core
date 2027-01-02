@@ -9,9 +9,11 @@
 //           to build before it can bake (the autosave-export case in applyRemoteBake's JSDoc)
 // Each: B holds a mesh (no record, A's vertex count) within 20 s; one undo on A brings the text back on B.
 // A red prints B's probe rows for that bake. Proof: 10/10.
+// Then three Bake + Undo in ONE task on A (text-bake-undo-race): the next Bake must still succeed.
 const h = require('./helpers.cjs');
 
 const ROUNDS = Number(process.env.BAKE_ROUNDS || 10);
+const ONE_TICK = Number(process.env.BAKE_ONE_TICK || 3);
 
 /** @param {any} page */
 const dbg = (page) => page.evaluate(() => window.__tp.test.v1.textPath.textPathDebug());
@@ -85,5 +87,32 @@ h.run(async () => {
 		await untilBuilt(A.page, uuid, `${tag}: A's solid again`);
 	}
 	h.check(good === ROUNDS, `G5: ${good}/${ROUNDS} bakes landed on B${reds.length ? ' — ' + reds.join(' | ') : ''}`);
+
+	// text-bake-undo-race (#856): Bake then Undo with NO FRAME between (one evaluate: microtasks only). The 1.92
+	// runtime left the baked copy on the restored text, so the NEXT Bake said "still being built" — the suite's
+	// own rounds hit it only when A's page skipped a frame between them (3/6 with opentype 2 on one host)
+	for (let i = 0; i < ONE_TICK; i++) {
+		const tag = `one-tick ${i + 1}/${ONE_TICK}`;
+		await untilBuilt(A.page, uuid, `${tag}: A's solid is built`);
+		const r = await A.page.evaluate(async (u) => {
+			const v1 = window.__tp.test.v1;
+			const b = await v1.textPathEdit.bakeTextToMesh(u);
+			v1.history.undo();
+			return b;
+		}, uuid);
+		h.check(r.ok, `${tag}: Bake then Undo in one task (${r.error ?? 'ok'})`);
+		await A.page.waitForTimeout(500); // frames run: the runtime sees the text again
+		const a = await untilBuilt(A.page, uuid, `${tag}: A shows its solid again`);
+		const again = await A.page.evaluate((u) => window.__tp.test.v1.textPathEdit.bakeTextToMesh(u), uuid);
+		h.check(again.ok, `${tag}: the NEXT Bake succeeds (${again.error ?? 'ok'})`);
+		let c = null;
+		for (const until = Date.now() + 20000; Date.now() < until; await B.page.waitForTimeout(250)) {
+			c = await carrier(B.page, uuid);
+			if (c && !c.text && c.verts === a.solid.triangles * 3) break;
+		}
+		h.check(!!c && !c.text && c.verts === a.solid.triangles * 3, `${tag}: B holds that bake (${c?.verts} verts vs ${a.solid.triangles * 3})`);
+		await A.page.evaluate(() => window.__tp.test.v1.history.undo());
+		await h.eventually(() => carrier(B.page, uuid), (x) => !!x && x.text, `${tag}: undo brings the text back on B`, 20000);
+	}
 	await h.finish(browser);
 });

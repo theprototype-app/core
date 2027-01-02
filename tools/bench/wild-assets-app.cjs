@@ -66,7 +66,7 @@ function pickSet(rows) {
 
 /** in-page: frame the object at uuid (three-quarter view) @param {{uuid: string}} a */
 function frame({ uuid }) {
-	const s = window.__stores;
+	const s = window.__tp?.test.v1;
 	const get = (/** @type {any} */ st) => {
 		let v;
 		st.subscribe((/** @type {any} */ x) => (v = x))();
@@ -98,7 +98,7 @@ async function importOne(page, row) {
 	await deliver(page, locate, row.path);
 	return page.evaluate(
 		async ({ name }) => {
-			const s = window.__stores;
+			const s = window.__tp?.test.v1;
 			s.commandsHandler.clearSceneLocal();
 			const t0 = performance.now();
 			const uuid = await s.fileHandler.importFile(new File([/** @type {any} */ (window).__wildFiles.a], name), name);
@@ -163,7 +163,7 @@ h.run(async () => {
 			const A = await openWildPage(browser, locate, { 'This model is heavy': 'load' }, { context: { viewport: { width: 1280, height: 720 } }, storage: { lodEnabled: 'true' } });
 			const page = A.page;
 			try {
-				await page.evaluate(() => window.__stores.qualityGovernor?.pinQuality?.());
+				await page.evaluate(() => window.__tp.test.v1.qualityGovernor?.pinQuality?.());
 				const imp = await importOne(page, row);
 				Object.assign(out, imp);
 				if (!imp.uuid) throw new Error('not imported');
@@ -177,7 +177,7 @@ h.run(async () => {
 				await fx.install(page);
 				await fx.installSpace(page, { head: [view.center[0], view.center[1], view.center[2] + view.dist] });
 				await page.evaluate(() => {
-					const s = window.__stores;
+					const s = window.__tp?.test.v1;
 					s.viewMode.set('shaded');
 					s.viewportOverrides.setRenderLayer('post', false);
 					s.lightParams.shadowQuality.set('off');

@@ -52,7 +52,7 @@ import {
 } from './codeFilesCore.js';
 
 /** why a viewer cannot change files, word for word what the sidebar shows */
-export const VIEWER_REASON = 'View only — files can be changed by editors (ask the host for editor access)';
+export const VIEWER_REASON = 'View only: files can be changed by editors (ask the host for editor access)';
 
 /** why nothing here can change, or null when it can @returns {string | null} */
 export function refusal() {
@@ -108,7 +108,7 @@ function refuse(reason, quiet = false) {
 }
 
 /** @param {string} name */
-const takenReason = (name) => 'A file called "' + name + '" already exists — two files with one name would share one editor';
+const takenReason = (name) => 'A file called "' + name + '" already exists. Two files with one name would share one editor';
 
 /** the library's text-file names, for the uniqueness rule */
 const textItems = () => get(explorerItems).filter((i) => isTextFileName(i.name));
@@ -321,7 +321,7 @@ function undoOp(op) {
 			const c = deleteCounts({ kind: 'folder', id: op.id });
 			// files put in it since are the person's work: an undo of "New folder" must not bin them
 			if (c.files) {
-				refuse('"' + op.name + '" has files in it now — delete it instead');
+				refuse('"' + op.name + '" has files in it now. Delete it instead');
 				return false;
 			}
 			ok = deleteCodeEntry({ kind: 'folder', id: op.id }, { undoing: true }).ok;
@@ -331,7 +331,7 @@ function undoOp(op) {
 	else if (op.kind === 'folder') ok = restoreDeletedFolder(op.id).folders > 0;
 	else ok = restoreDeletedItem(op.id) || !!itemById(op.id);
 	if (ok) debug.undone++;
-	else showToast('Could not undo — ' + describe(op).toLowerCase());
+	else showToast('Could not undo: ' + describe(op).toLowerCase());
 	return ok;
 }
 
@@ -340,7 +340,7 @@ export function undoLastFileOp() {
 	const op = stack[stack.length - 1];
 	if (!op) return false;
 	const ok = undoOp(op);
-	if (ok) showToast('Undone — ' + describe(op).replace(/^\w/, (c) => c.toLowerCase()));
+	if (ok) showToast('Undone: ' + describe(op).replace(/^\w/, (c) => c.toLowerCase()));
 	return ok;
 }
 

@@ -53,7 +53,7 @@ h.run(async () => {
 		[spinner, base, rotor].forEach((o) => {
 			peer.send({ type: 'move', uuid: o.uuid, pos: o.position.toArray(), rot: [0, 0, 0], scale: [1, 1, 1] });
 			if (o.userData.physics)
-				peer.send({ type: 'objectParameters', parameter: 'physics', uuid: o.uuid, physics: o.userData.physics });
+				peer.send({ type: 'objectparams', parameter: 'physics', uuid: o.uuid, physics: o.userData.physics });
 		});
 		// hinge Rotor to Base about y (replicated jointcreate inside createJoint)
 		const joint = window.__tp.test.v1.joints.createJoint('revolute', base.uuid, rotor.uuid, 'y');

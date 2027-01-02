@@ -1,8 +1,7 @@
 // The browser engine (roadmap 55 A3, the default): a headless Chromium opens the session link
 // and drives the app's own agent API, `window.tpAgent` (55 A2). The agent IS the app, so it
 // reads the whole scene, builds flows / behaviours / physics, and always speaks the live app's
-// version — the wire engine's hardcoded catalogs are gone. Signaling, TURN and the app's
-// replication rules all come with the page (test flight 2 T3/T4).
+// version. Signaling, TURN and the app's replication rules all come with the page.
 //
 // The contract this codes against (55-page's tpAgent, semver'd by `version`):
 //   tools() → [{name, description, parameters}] (or OpenAI {type:'function', function:{…}})
@@ -12,90 +11,31 @@
 //   leave()? (optional: a graceful goodbye before the page closes)
 // Every call is feature-detected, so a newer or older page degrades to a clear message.
 //
-// `compat` runs against an app WITHOUT tpAgent (1.40-1.47): it turns the debug hook on and
-// builds the same object over `__stores.aiTools` — the test-flight recipe — so the bridge can
-// be tested before 55-page lands and still reaches an older self-hosted build.
 import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
-import { parseLink, pageUrl, redactLink, isLocalOrigin } from './link.js';
+import { lookup } from 'node:dns/promises';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { withDeadline, EXEC_DEADLINE_MS, READ_DEADLINE_MS } from './callDeadline.js';
+import { parseLink, pageUrl, redactLink, redactText, isLocalOrigin, isLoopbackHost, isProductionHost, checkOrigin } from './link.js';
 
 const BOOT_TIMEOUT = 90000;
 
-/** Runs IN THE PAGE (addInitScript): `window.tpAgent` over the debug hook, for apps < 1.48. */
-function compatShim() {
-	const w = /** @type {any} */ (window);
-	const read = (/** @type {any} */ s) => {
-		let v;
-		s.subscribe((/** @type {any} */ x) => (v = x))();
-		return v;
-	};
-	let appVersion = null;
-	fetch('/version.json', { cache: 'no-store' })
-		.then((r) => r.json())
-		.then((j) => (appVersion = j.version || null))
-		.catch(() => {});
-	const install = () => {
-		const S = w.__stores;
-		if (w.tpAgent) return true;
-		if (!S || !S.aiTools || !S.peers || typeof S.aiTools.executeAiTool !== 'function') return false;
-		const T = S.aiTools;
-		const sig = () => {
-			try {
-				return JSON.stringify(T.summarizeScene());
-			} catch {
-				return '';
-			}
-		};
-		w.tpAgent = {
-			version: '0.0.0-compat',
-			compat: true,
-			tools: () => T.getAiTools(),
-			systemPrompt: () => T.buildSystemPrompt(),
-			exec: (/** @type {string} */ n, /** @type {any} */ a) => T.executeAiTool(n, a),
-			snapshot: () => T.summarizeScene(),
-			status: () => {
-				const p = read(S.peers);
-				return {
-					peerId: p?.peer?.id ?? null,
-					peers: p?.openedPeers ? [...p.openedPeers] : [],
-					role: null,
-					appVersion,
-					compat: true
-				};
-			},
-			waitForEdit: (ms = 30000) =>
-				new Promise((res) => {
-					const a = sig();
-					const t0 = Date.now();
-					const tick = () => {
-						if (sig() !== a) return res({ changed: true });
-						if (Date.now() - t0 >= ms) return res({ changed: false, timedOut: true });
-						setTimeout(tick, 400);
-					};
-					setTimeout(tick, 400);
-				})
-		};
-		return true;
-	};
-	const iv = setInterval(() => {
-		if (install()) clearInterval(iv);
-	}, 250);
-}
-
 /** Runs IN THE PAGE: prefs a fresh agent profile needs before the app boots. */
-export function agentStorage(/** @type {{name: string, compat: boolean}} */ o) {
+export function agentStorage(/** @type {{name: string, shareImports?: boolean}} */ o) {
 	const set = (/** @type {string} */ k, /** @type {string} */ v) => {
 		try {
 			localStorage.setItem(k, v);
 		} catch {}
 	};
 	// A profile THIS PACKAGE made (empty storage at its first load, marked from then on) holds only what the
-	// agent brings, so its own files setting is "share what I add". A profile with anything in it that we did
-	// not mark is somebody's browser: its setting is left as it is (start() says so in the log).
+	// agent brings. Its files setting is "ask" (nobody presses in a headless page, so nothing it imports leaves
+	// this device) unless the person running the bridge chose `--share-imports`. A profile with anything in it
+	// that we did not mark is somebody's browser: its setting is left as it is (start() says so in the log).
 	try {
 		if (localStorage.length === 0) localStorage.setItem('tpAgent:profile', '1');
-		if (localStorage.getItem('tpAgent:profile') === '1' && localStorage.getItem('shared:shareNewFiles') === null) localStorage.setItem('shared:shareNewFiles', 'always');
+		if (localStorage.getItem('tpAgent:profile') === '1' && localStorage.getItem('shared:shareNewFiles') === null) localStorage.setItem('shared:shareNewFiles', o.shareImports === true ? 'always' : 'ask');
 	} catch {}
 	set('agentApi', '1'); // 55 A2: the in-page agent API (the `&agent` hash says the same)
 	set('hasSeenDisclaimer', 'true');
@@ -104,7 +44,6 @@ export function agentStorage(/** @type {{name: string, compat: boolean}} */ o) {
 		set('username', o.name);
 		set('usernameCustom', '1');
 	}
-	if (o.compat) set('debugStores', 'true');
 }
 
 /** Runs IN THE PAGE: whether this profile is one the package made, and its files setting. */
@@ -125,7 +64,7 @@ function agentFilesSetting() {
 export function filesSettingNote(f) {
 	if (!f || f.setting === 'always') return '';
 	if (!f.ours) return 'this browser profile was not made by the agent package, so its files setting is left as it is: files the agent imports stay on this device unless that setting shares them';
-	return 'files the agent imports stay on this device: this profile\'s files setting is "' + (f.setting ?? 'ask') + '"';
+	return 'files the agent imports stay on this device: this profile\'s files setting is "' + (f.setting ?? 'ask') + '" (start the bridge with --share-imports to share them with the session)';
 }
 
 /** The `window.tpAgent` contract major this bridge speaks (plans review #34: a breaking change to the
@@ -168,7 +107,8 @@ export async function launchChromium(opts = {}) {
 	const log = opts.log || (() => {});
 	const { chromium } = await import('playwright-core');
 	const args = ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'];
-	const base = { headless: opts.headless !== false, args };
+	// the page is a web page from the network: Chromium's own sandbox stays on (Playwright turns it off by default)
+	const base = { headless: opts.headless !== false, args, chromiumSandbox: true };
 	/** @type {any[]} */
 	const tries = [];
 	if (process.env.TP_AGENT_BROWSER) tries.push({ executablePath: process.env.TP_AGENT_BROWSER });
@@ -179,35 +119,123 @@ export async function launchChromium(opts = {}) {
 			return await chromium.launch({ ...base, ...t });
 		} catch (e) {
 			last = e;
+			if (!sandboxRefused(e)) continue;
+			// the OS forbids the sandbox (some containers, CI): run without it, and say so once
+			try {
+				const b = await chromium.launch({ ...base, ...t, chromiumSandbox: false });
+				console.error(NO_SANDBOX_LINE);
+				return b;
+			} catch (e2) {
+				last = e2;
+			}
 		}
 	}
 	if (opts.install === false) {
-		throw new Error('no Chromium found (' + firstLine(last) + '). Install one with: npx playwright install chromium');
+		throw new Error('no Chromium found (' + firstLine(last) + '). Install one with: ' + installCommand(base.headless));
 	}
-	log('no Chromium found — downloading Playwright\'s headless shell (one time, ~100 MB)…');
-	await installHeadlessShell(log);
-	return chromium.launch(base);
+	log(base.headless ? 'no Chromium found — downloading Playwright\'s headless shell (one time, ~100 MB)…' : 'no Chromium found — downloading Playwright\'s Chromium for --headed (one time, ~170 MB)…');
+	await installBrowser(log, base.headless);
+	try {
+		return await chromium.launch(base);
+	} catch (e) {
+		if (!sandboxRefused(e)) throw e;
+		console.error(NO_SANDBOX_LINE);
+		return chromium.launch({ ...base, chromiumSandbox: false });
+	}
 }
 
-/** @param {(m: string) => void} log */
-function installHeadlessShell(log) {
-	const require = createRequire(import.meta.url);
-	const cli = require.resolve('playwright-core/cli.js');
+const NO_SANDBOX_LINE = '[agent] this system does not allow Chromium\'s sandbox; the agent browser runs without it';
+
+/** a launch that failed because the OS refuses Chromium's sandbox @param {any} e */
+export function sandboxRefused(e) {
+	return /no usable sandbox|setuid sandbox|namespace sandbox|sandbox_host_linux|--no-sandbox/i.test(String((e && e.message) || e || ''));
+}
+
+/**
+ * Whether the link's server is this machine, so its local certificate is accepted: a loopback host, or one
+ * of theprototype.app's own names on an explicit port that this machine's hosts file points at itself (a
+ * dev server). Any other server keeps the certificate check.
+ * @param {string} origin @param {(h: string) => Promise<{address: string}[]>} [resolve]
+ */
+export async function localServer(origin, resolve = (h) => lookup(h, { all: true })) {
+	let u;
+	try {
+		u = new URL(origin);
+	} catch {
+		return false;
+	}
+	if (isLoopbackHost(u.hostname)) return true;
+	if (!u.port || !isProductionHost(u.hostname)) return false;
+	try {
+		const addrs = await resolve(u.hostname);
+		return addrs.length > 0 && addrs.every((a) => /^127\./.test(a.address) || a.address === '::1');
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Where playwright-core's CLI lives. Found through the package root, NOT by resolving the subpath playwright-core/cli.js:
+ * playwright-core's exports map does not list ./cli.js (1.64), so that subpath throws
+ * ERR_PACKAGE_PATH_NOT_EXPORTED and the bridge died at launch on a machine without Chromium.
+ * ./package.json is exported; its "bin" names the CLI.
+ * @param {{resolve: (id: string) => string}} [req] injectable for tests
+ */
+export function playwrightCli(req = createRequire(import.meta.url)) {
+	const pkgPath = req.resolve('playwright-core/package.json');
+	const root = dirname(pkgPath);
+	/** @type {any} */
+	let pkg = {};
+	try {
+		pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+	} catch {
+		// unreadable package.json: fall back to the conventional cli.js
+	}
+	const bin = typeof pkg.bin === 'string' ? pkg.bin : (pkg.bin && pkg.bin['playwright-core']) || 'cli.js';
+	const cli = join(root, bin);
+	if (!existsSync(cli)) {
+		throw new Error('playwright-core ' + (pkg.version || '?') + ' has no CLI at ' + cli + ', so no browser can be downloaded: install one with: ' + installCommand(true, pkg.version));
+	}
+	return cli;
+}
+
+/** @param {any} [req] */
+function playwrightVersion(req = createRequire(import.meta.url)) {
+	try {
+		return String(JSON.parse(readFileSync(req.resolve('playwright-core/package.json'), 'utf8')).version || '');
+	} catch {
+		return '';
+	}
+}
+
+/**
+ * The command a person runs by hand. Pinned to the installed playwright-core: an unpinned npx fetches the
+ * latest, whose browser build this bridge's playwright-core may not launch.
+ * @param {boolean} headless the headless shell is enough; --headed needs the full Chromium
+ * @param {string} [version]
+ */
+export function installCommand(headless, version = playwrightVersion()) {
+	return 'npx -y playwright-core' + (version ? '@' + version : '') + ' install ' + (headless ? '--only-shell ' : '') + 'chromium';
+}
+
+/** @param {(m: string) => void} log @param {boolean} headless */
+function installBrowser(log, headless) {
+	const cli = playwrightCli();
 	return new Promise((resolve, reject) => {
-		const child = spawn(process.execPath, [cli, 'install', '--only-shell', 'chromium'], { stdio: ['ignore', 2, 2] });
+		const child = spawn(process.execPath, [cli, 'install', ...(headless ? ['--only-shell'] : []), 'chromium'], { stdio: ['ignore', 2, 2] });
 		child.on('error', reject);
 		child.on('exit', (code) => {
 			if (code === 0) {
 				log('browser installed');
 				resolve(undefined);
-			} else reject(new Error('browser install failed (exit ' + code + '): run npx playwright install chromium'));
+			} else reject(new Error('browser install failed (exit ' + code + '): run ' + installCommand(headless)));
 		});
 	});
 }
 
 /** @param {any} e */
 function firstLine(e) {
-	return String((e && e.message) || e || 'unknown').split('\n')[0];
+	return redactText(String((e && e.message) || e || 'unknown').split('\n')[0]);
 }
 
 export class BrowserEngine extends EventEmitter {
@@ -215,24 +243,30 @@ export class BrowserEngine extends EventEmitter {
 	 * @param {Object} opts
 	 * @param {string} opts.link a session link or a bare peer id
 	 * @param {string} [opts.name] display name in the session
-	 * @param {boolean} [opts.compat] drive `__stores.aiTools` (apps without tpAgent)
 	 * @param {boolean} [opts.headless] default true
 	 * @param {boolean} [opts.insecure] accept any TLS certificate (auto for local dev origins)
 	 * @param {boolean} [opts.install] download a browser when none is found (default true)
 	 * @param {number} [opts.bootTimeout] ms to wait for the agent API
 	 * @param {boolean} [opts.verbose]
+	 * @param {string[]} [opts.allowOrigins] servers beyond theprototype.app and this machine the bridge may open
+	 * @param {boolean} [opts.shareImports] the agent profile shares what the agent imports (default: asks = stays here)
 	 * @param {(o: any) => Promise<any>} [opts.launch] injectable for tests
 	 */
 	constructor(opts) {
 		super();
 		this.kind = 'browser';
 		this.link = parseLink(opts.link);
+		checkOrigin(this.link, opts.allowOrigins);
+		this.shareImports = opts.shareImports === true;
 		this.name = opts.name || 'Claude';
-		this.compat = !!opts.compat;
 		this.headless = opts.headless !== false;
-		this.insecure = opts.insecure ?? isLocalOrigin(this.link.origin);
+		/** @type {boolean | undefined} undefined = decided at start (localServer) */
+		this.insecure = opts.insecure ?? (isLocalOrigin(this.link.origin) ? true : undefined);
 		this.install = opts.install !== false;
 		this.bootTimeout = opts.bootTimeout || BOOT_TIMEOUT;
+		/** how long a tool call waits for the page (above the page's own 155 s); injectable for tests */
+		this.execDeadlineMs = opts.execDeadlineMs ?? EXEC_DEADLINE_MS;
+		this.toolsLoadMs = opts.toolsLoadMs; // flow-text-newlines: the wait for tools a module adds late (default 10 s)
 		this.verbose = !!opts.verbose;
 		this._launch = opts.launch || ((o) => launchChromium(o));
 		/** @type {'idle'|'launching'|'loading'|'ready'|'failed'|'closed'} */
@@ -249,7 +283,7 @@ export class BrowserEngine extends EventEmitter {
 
 	/** @param {string} m */
 	log(m) {
-		if (this.verbose) console.error('[browser] ' + m);
+		if (this.verbose) console.error('[browser] ' + redactText(m));
 	}
 
 	get hostId() {
@@ -261,24 +295,26 @@ export class BrowserEngine extends EventEmitter {
 		if (this.state === 'ready') return;
 		try {
 			this.state = 'launching';
+			if (this.insecure === undefined) this.insecure = await localServer(this.link.origin);
 			this.browser = await this._launch({ headless: this.headless, install: this.install, log: (m) => console.error('[agent] ' + m) });
 			const ctx = await this.browser.newContext({ ignoreHTTPSErrors: this.insecure, viewport: { width: 1280, height: 720 } });
-			await ctx.addInitScript(agentStorage, { name: this.name, compat: this.compat });
-			if (this.compat) await ctx.addInitScript(compatShim);
+			await ctx.addInitScript(agentStorage, { name: this.name, shareImports: this.shareImports });
 			// a diagnostic / test seam: one more init script in the agent page (the e2e gives it roles this way)
 			if (process.env.TP_AGENT_INIT_SCRIPT) await ctx.addInitScript({ path: process.env.TP_AGENT_INIT_SCRIPT });
 			this.page = await ctx.newPage();
 			this.page.on('pageerror', (/** @type {any} */ e) => this.log('page error: ' + firstLine(e)));
 			if (this.verbose) this.page.on('console', (/** @type {any} */ m) => this.log('console.' + m.type() + ': ' + m.text().slice(0, 300)));
-			this.page.on('close', () => {
-				if (this.state !== 'closed') {
-					this.state = 'failed';
-					this.error = 'the agent page closed';
-					this.emit('closed');
-				}
-			});
+			const gone = (/** @type {string} */ why) => {
+				if (this.state === 'closed' || this.state === 'failed') return;
+				this.state = 'failed';
+				this.error = why + ': call connect again with the session link';
+				this.emit('closed');
+			};
+			this.page.on('close', () => gone('the agent page closed'));
+			// a crashed page stays open and never answers again: Playwright says 'crash', not 'close'
+			this.page.on('crash', () => gone('the agent page crashed'));
 			this.state = 'loading';
-			const url = pageUrl(this.link, { compat: this.compat });
+			const url = pageUrl(this.link);
 			this.log('opening ' + redactLink(url));
 			await this.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
 			try {
@@ -287,11 +323,7 @@ export class BrowserEngine extends EventEmitter {
 					return !!(a && typeof a.exec === 'function' && typeof a.tools === 'function');
 				}, null, { timeout: this.bootTimeout });
 			} catch {
-				throw new Error(
-					this.compat
-						? 'the app never exposed its AI tools (is this a theprototype.app session link?)'
-						: 'this app build has no agent API (window.tpAgent needs theprototype 1.48+); for an older build retry with --compat'
-				);
+				throw new Error('this app build has no agent API (window.tpAgent): is this a theprototype.app session link?');
 			}
 			this.apiVersion = await this.page.evaluate(() => String(/** @type {any} */ (window).tpAgent.version ?? ''));
 			this.contractNote = contractNote(this.apiVersion);
@@ -299,6 +331,7 @@ export class BrowserEngine extends EventEmitter {
 			const files = await this.page.evaluate(agentFilesSetting).catch(() => null);
 			const filesNote = filesSettingNote(files);
 			if (filesNote) console.error('[agent] ' + filesNote);
+			await this._waitToolsLoaded();
 			this.state = 'ready';
 			this.log('agent API ' + this.apiVersion + ' ready');
 			this.emit('ready');
@@ -306,7 +339,27 @@ export class BrowserEngine extends EventEmitter {
 			this.state = 'failed';
 			this.error = firstLine(e);
 			await this._closeBrowser();
-			throw e;
+			throw new Error(this.error); // the first line, token redacted: a navigation error names the URL
+		}
+	}
+
+	/**
+	 * flow-text-newlines: the page adds some tools once a module loads (create_behaviour / edit_behaviour); a client
+	 * that reads tools/list once (claude.ai, a lab runner) would never see them. Wait while the page's status names a
+	 * missing tool whose reason starts with "loading", at most `toolsLoadMs` (default 10 s); then go on either way.
+	 */
+	async _waitToolsLoaded() {
+		const until = Date.now() + (Number(this.toolsLoadMs) || 10000);
+		for (;;) {
+			const loading = await this.page
+				.evaluate(async () => {
+					const s = await /** @type {any} */ (window).tpAgent.status?.();
+					return (s?.missingTools ?? []).filter((/** @type {any} */ m) => /^loading\b/.test(String(m?.reason ?? ''))).map((/** @type {any} */ m) => m.name);
+				})
+				.catch(() => []);
+			if (!loading.length) return;
+			if (Date.now() >= until) return this.log('still loading after the wait: ' + loading.join(', ') + ' (the tool list grows when they are in)');
+			await new Promise((r) => setTimeout(r, 200));
 		}
 	}
 
@@ -325,23 +378,24 @@ export class BrowserEngine extends EventEmitter {
 		);
 	}
 
+	/** 2.0 AGEN-03: the LISTED form (short text; the full text is what_can_you_do {tool, action}); an older page ignores the argument */
 	async tools() {
-		const r = await this.call('tools');
+		const r = await withDeadline('tools', () => this.call('tools', { listing: true }), { ms: READ_DEADLINE_MS });
 		return Array.isArray(r) ? r : [];
 	}
 
 	async systemPrompt() {
-		const r = await this.call('systemPrompt');
+		const r = await withDeadline('systemPrompt', () => this.call('systemPrompt'), { ms: READ_DEADLINE_MS });
 		return typeof r === 'string' ? r : '';
 	}
 
 	/** @param {string} name @param {any} args */
 	exec(name, args) {
-		return this.call('exec', name, args ?? {});
+		return withDeadline(String(name), () => this.call('exec', name, args ?? {}), { ms: this.execDeadlineMs });
 	}
 
 	async status() {
-		const r = await this.call('status');
+		const r = await withDeadline('status', () => this.call('status'), { ms: READ_DEADLINE_MS });
 		return r && !r.__missing ? r : {};
 	}
 
@@ -360,6 +414,37 @@ export class BrowserEngine extends EventEmitter {
 		return r;
 	}
 
+	/**
+	 * 113 row 2: `theprototype-agent watch inbox | file <path>` — each event of the page's tpAgent.watch, to onEvent.
+	 * @param {string} id @param {'inbox' | 'file'} kind @param {string} path @param {(ev: any) => void} onEvent
+	 * @returns {Promise<{ok: true} | {error: string}>}
+	 */
+	async watch(id, kind, path, onEvent) {
+		if (this.state !== 'ready' || !this.page) return { error: 'the agent page is not ready yet' };
+		const fns = (this._watchFns ??= new Map());
+		this._watchBound ??= this.page.exposeFunction('__tpWatchEvent', (/** @type {string} */ wid, /** @type {any} */ ev) => fns.get(wid)?.(ev));
+		await this._watchBound;
+		fns.set(id, onEvent);
+		const r = await this.page.evaluate(
+			async ([wid, k, p]) => {
+				const w = /** @type {any} */ (window);
+				if (!w.tpAgent || typeof w.tpAgent.watch !== 'function') return { __missing: true };
+				return w.tpAgent.watch(wid, k, p, (/** @type {any} */ ev) => w.__tpWatchEvent(wid, JSON.parse(JSON.stringify(ev))));
+			},
+			[id, kind, path]
+		);
+		if (r?.ok) return { ok: true };
+		fns.delete(id);
+		return { error: r?.__missing ? 'this app build cannot watch (tpAgent.watch: theprototype 1.93+)' : String(r?.error ?? 'watch failed') };
+	}
+
+	/** @param {string} id */
+	async unwatch(id) {
+		this._watchFns?.delete(id);
+		if (this.state === 'ready' && this.page && !this.page.isClosed())
+			await this.page.evaluate((wid) => /** @type {any} */ (window).tpAgent?.unwatch?.(wid), id).catch(() => {});
+	}
+
 	/** @param {number} ms */
 	async waitForEdit(ms) {
 		const r = await this.call('waitForEdit', ms);
@@ -371,7 +456,7 @@ export class BrowserEngine extends EventEmitter {
 	 * A PNG of the scene: tpAgent.screenshot (A5: a clean frame from a temporary camera), else
 	 * the renderer canvas as the page draws it (`fallback: true`, chrome-free but with helpers).
 	 * A refused shot answers `{error}` (the reason), with no picture.
-	 * @param {any} opts @returns {Promise<{data: string, mimeType: string, fallback?: boolean, note?: string, camera?: any} | {error: string} | {answer: any} | {suggest: any}>}
+	 * @param {any} opts @returns {Promise<{data: string, mimeType: string, images?: {data: string, mimeType: string}[], fallback?: boolean, note?: string, camera?: any} | {error: string} | {answer: any} | {suggest: any}>}
 	 */
 	async screenshot(opts = {}) {
 		if (this.state !== 'ready' || !this.page) throw new Error('the agent page is not ready (state ' + this.state + ')');
@@ -410,8 +495,14 @@ export class BrowserEngine extends EventEmitter {
 		if (opts && opts.suggest !== undefined && opts.suggest !== false) return { error: viaApi?.error ?? 'suggest: this app build cannot rank viewpoints' };
 		if (viaApi && typeof viaApi.data === 'string') {
 			const m = /^data:([^;,]+)(;base64)?,/.exec(viaApi.data);
-			return m ? { data: viaApi.data.slice(m[0].length), mimeType: m[1], camera: viaApi.camera } : viaApi;
+			// a strip sent as a list: every picture of it, taken out of the facts
+			const { images, ...camera } = viaApi.camera ?? {};
+			const all = (Array.isArray(images) ? images : []).map((/** @type {any} */ u) => /^data:([^;,]+);base64,(.*)$/.exec(String(u))).filter((/** @type {any} */ x) => !!x);
+			return m ? { data: viaApi.data.slice(m[0].length), mimeType: m[1], camera: viaApi.camera ? camera : viaApi.camera, ...(all.length ? { images: all.map((/** @type {any} */ x) => ({ mimeType: x[1], data: x[2] })) } : {}) } : viaApi;
 		}
+		// 2.0: a photo (or a film) is the app's own render or nothing: never a picture of the page instead
+		if (opts?.mode === 'photo' || opts?.video !== undefined) return { error: viaApi?.error ?? 'mode photo: this app build cannot take a photo' };
+		for (const kind of ['look', 'strip']) if (opts?.[kind] !== undefined && opts[kind] !== false) return { error: viaApi?.error ?? kind + ': no picture (someone is in VR in this page, or the 3D view is not ready)' };
 		// 108 V1: the UV view is one object's UV map or nothing: never a picture of the page instead
 		if (String(opts?.view ?? '') === 'uv') return { error: viaApi?.error ?? 'view uv: this app build cannot draw the UV view' };
 		// 110 row 1: a reference image's picture is handed over by the app's own gate or not at all: never the live canvas instead
@@ -469,7 +560,6 @@ export class BrowserEngine extends EventEmitter {
 			state: this.state,
 			apiVersion: this.apiVersion,
 			contractNote: this.contractNote || undefined,
-			compat: this.compat || undefined,
 			error: this.error || undefined
 		};
 	}

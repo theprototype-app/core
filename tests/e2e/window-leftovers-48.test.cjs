@@ -14,7 +14,7 @@ const EVIDENCE = process.env.EVIDENCE || null;
 const shot = async (page, name) => {
 	if (EVIDENCE) await page.screenshot({ path: `${EVIDENCE}/${name}.png` }).catch(() => {});
 };
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 const read = (page, path) =>
 	S(page, (path) => {
 		const [mod, name] = path.split('.');

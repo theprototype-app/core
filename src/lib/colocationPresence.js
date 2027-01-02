@@ -141,7 +141,7 @@ function broadcast(key) {
 	/** @type {any} */
 	const peer = get(peers);
 	if (!peer?.peer?.id) return;
-	peer.send({ type: 'colocated', peerId: peer.peer.id, roomKey: key });
+	peer.send({ type: 'colocated', roomKey: key });
 }
 
 /**

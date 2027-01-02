@@ -19,6 +19,8 @@ import {
 	nameUse,
 	pruneRecords,
 	useLabel,
+	reviewInviteRole,
+	inviteShortId,
 	parseHashParams,
 	scrubHash,
 	inviteLink,
@@ -79,7 +81,9 @@ describe('tokens and the link', () => {
 		expect(agent).toBe('https://theprototype.app/#A1B2C&agent&invite=' + t);
 		expect(inviteLink('https://x/', HOST, t, 'person')).toBe('https://x/#A1B2C&invite=' + t);
 		expect(parseHashParams(new URL(agent).hash)).toMatchObject({ peerId: 'A1B2C', agent: true, invite: t });
-		expect(mcpCommand(agent)).toBe("claude mcp add theprototype -- npx -y @theprototype/agent mcp '" + agent + "'");
+		// 1.92.2: the link rides in the environment, never as an argument (it was the last argument before)
+		expect(mcpCommand(agent)).toBe("claude mcp add theprototype -e TP_AGENT_LINK='" + agent + "' -- npx -y @theprototype/agent mcp");
+		expect(mcpCommand(agent).endsWith("mcp '" + agent + "'")).toBe(false);
 		expect(chatSentence(agent, 'agent')).toContain(agent);
 	});
 });
@@ -217,5 +221,55 @@ describe('bookkeeping', () => {
 		const b = revokeRecord(makeRecord(newToken(), { expiry: '24h' }, T0), T0 + 1);
 		expect(pruneRecords(/** @type {any} */ ([a, b, null, { id: 1 }]), T0 + 10)).toHaveLength(2);
 		expect(pruneRecords([a, b], a.expiresAt + KEEP_AFTER_MS + 1)).toHaveLength(0);
+	});
+});
+
+// 1.92.1 (owner, 4 Dec): a dial whose invite failed (used up, expired, revoked) and that the host
+// lets in from Review gets the INVITE's role — and never more than it — only when the proof is
+// the real one for this joiner and this host. Anything else is a plain approval (the default role).
+describe('reviewInviteRole — let in from Review', () => {
+	const t = newToken();
+	const meta = (joiner = JOINER, host = HOST, tok = t) => dialInvite(tok, joiner, host);
+
+	it('a used-up Edit link gives edit, a used-up View link gives view (never higher)', () => {
+		const edit = spendUse(makeRecord(t, { kind: 'agent' }, T0), JOINER, {}, T0);
+		expect(checkInvite([edit], meta(OTHER), OTHER, HOST, T0 + 5)).toMatchObject({ ok: false, reason: 'used' });
+		expect(reviewInviteRole(edit, meta(OTHER), OTHER, HOST, T0 + 5)).toBe('edit');
+		const view = spendUse(makeRecord(t, { kind: 'person' }, T0), JOINER, {}, T0);
+		expect(reviewInviteRole(view, meta(OTHER), OTHER, HOST, T0 + 5)).toBe('view');
+	});
+
+	it('COUNTERFACTUAL wrong token, another peer id, another host, another invite → no role', () => {
+		const rec = spendUse(makeRecord(t, { kind: 'agent' }, T0), JOINER, {}, T0);
+		const wrong = newToken();
+		expect(reviewInviteRole(rec, { v: 1, i: inviteId(t), p: inviteProof(inviteKey(wrong), OTHER, HOST) }, OTHER, HOST, T0)).toBe(null);
+		expect(reviewInviteRole(rec, meta(JOINER), OTHER, HOST, T0)).toBe(null);
+		expect(reviewInviteRole(rec, meta(OTHER, 'zzzzz'), OTHER, HOST, T0)).toBe(null);
+		expect(reviewInviteRole(rec, meta(OTHER, HOST, wrong), OTHER, HOST, T0)).toBe(null);
+		expect(reviewInviteRole(rec, null, OTHER, HOST, T0)).toBe(null);
+		expect(reviewInviteRole(undefined, meta(OTHER), OTHER, HOST, T0)).toBe(null);
+	});
+
+	it('COUNTERFACTUAL revoked, or expired when the dial arrived → no role (the plain approval)', () => {
+		const rec = makeRecord(t, { kind: 'agent' }, T0);
+		expect(reviewInviteRole(revokeRecord(rec, T0), meta(), JOINER, HOST, T0 + 1)).toBe(null);
+		expect(reviewInviteRole(rec, meta(), JOINER, HOST, rec.expiresAt)).toBe(null);
+		expect(reviewInviteRole(rec, meta(), JOINER, HOST, rec.expiresAt - 1)).toBe('edit');
+	});
+
+	it('a use spent from Review says so and counts past the link\'s own limit', () => {
+		let rec = spendUse(makeRecord(t, { kind: 'agent' }, T0), JOINER, {}, T0);
+		rec = spendUse(rec, OTHER, { kind: 'agent', review: true }, T0 + 5);
+		expect(rec.uses).toHaveLength(2);
+		expect(rec.uses[1]).toMatchObject({ peerId: OTHER, kind: 'agent', review: true });
+		expect(rec.uses[0].review).toBeUndefined();
+		// that peer's re-dial on the link is now an ordinary come-back
+		expect(checkInvite([rec], meta(OTHER), OTHER, HOST, T0 + 9)).toMatchObject({ ok: true, again: true });
+	});
+
+	it('the short id the toast and the Users list both show', () => {
+		const rec = makeRecord(t, {}, T0);
+		expect(inviteShortId(rec.id)).toBe(rec.id.slice(0, 4).toUpperCase());
+		expect(inviteShortId(undefined)).toBe('');
 	});
 });

@@ -107,7 +107,6 @@ h.run(async () => {
 		return c.position.y;
 	});
 	// give the VIEWPORT the keyboard (the last click was in the Configure Scene panel)
-	await page.evaluate(() => window.__tp.test.v1.sceneInspectorOpen?.set?.(false));
 	await page.keyboard.press('Escape');
 	await page.mouse.click(640, 420);
 	await page.waitForTimeout(300);

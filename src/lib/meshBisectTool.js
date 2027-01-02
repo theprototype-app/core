@@ -36,7 +36,7 @@ export function bisectClick(point) {
 	if (!pending) {
 		gesture?.dropPlane();
 		bisectPreview.set({ from: point, to: point });
-		showToast('Bisect: click the other end of the cut line — Esc cancels');
+		showToast('Bisect: click the other end of the cut line. Esc cancels');
 		load();
 		return 'started';
 	}

@@ -5,10 +5,10 @@
 	// @ts-ignore - the Text typing re-exports a const enum that clashes with verbatimModuleSyntax
 	import { Text } from '@threlte/extras'
 	import { vrPaletteOpen, vrMenuHand, selectedObject } from '../../stores/sceneStore'
-	import { vrPaletteGroup, vrPaletteLightness, controllerIndexFor } from '$lib/vrControls'
-	import { applyWindowPose } from '$lib/vrWindowPoses'
-	import { menuPoseFromController } from '$lib/vrRadialMenu'
-	import { paletteTexture } from '$lib/vrPalette'
+	import { vrPaletteGroup, vrPaletteLightness, controllerIndexFor } from '$lib/vr/vrControls'
+	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
+	import { menuPoseFromController } from '$lib/vr/vrRadialMenu'
+	import { paletteTexture } from '$lib/vr/vrPalette'
 
 	// VR color palette (110): a hue/saturation disc + lightness bar. Holding
 	// the pointer trigger over the disc paints the selection CONTINUOUSLY

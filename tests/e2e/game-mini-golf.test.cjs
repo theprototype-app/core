@@ -109,7 +109,18 @@ h.run(async () => {
 	});
 	h.check(main.rules?.name === 'Mini Golf rules' && main.rules.main === 1 && main.rules.lines > 100, `Main holds the rules behaviour (${JSON.stringify(main.rules)})`);
 	h.check(main.groups.length >= 3 && main.notes >= 4 && main.engineLink, `Main has groups (${main.groups.join(', ')}), ${main.notes} notes and a link to the engine's code`);
-	await h.eventually(() => page.evaluate(() => window.__tp.test.v1.behaviours.behavioursDebug().status[window.__minigolf.rulesNode()]?.status), (st) => st === 'running', 'the rules behaviour is running', 10000);
+	// the status with its error text: a rules behaviour that starts in error is a game that does not start, and the word
+	// "error" alone (all a red run kept) does not say why
+	await h.eventually(
+		() =>
+			page.evaluate(() => {
+				const st = window.__tp.test.v1.behaviours.behavioursDebug().status[window.__minigolf.rulesNode()];
+				return st ? { status: st.status, errors: (st.errors ?? []).map((/** @type {any} */ e) => `${e.message} (line ${e.line})`).slice(0, 5) } : null;
+			}),
+		(st) => st?.status === 'running',
+		'the rules behaviour is running',
+		10000
+	);
 	const engine = await page.evaluate(() => window.__tp.test.v1.engines.enginesDebug().find((p) => p.piece === 'golf'));
 	h.check(engine && engine.calls.includes('action:hit') && engine.listeners.rolling >= 1 && engine.listeners.stopped >= 1, `the golf engine piece is lent to the rules, which listen to it (${JSON.stringify(engine?.listeners)})`);
 

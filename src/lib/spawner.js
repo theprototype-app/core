@@ -27,9 +27,10 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup } from '../stores/sceneStore';
 import { showToast } from '../stores/appStore';
+import { spawnOptionsOf } from './spawnOptions.js';
 import { duplicateObject } from './objectActions';
 import { physicsAddBody, physicsRemoveBody, physicsDebug, isInitiator } from './physics';
-import { transientUuids, removeTransientObject } from './transientObjects';
+import { transientObjects, transientUuids, removeTransientObject } from './transientObjects';
 
 /** what a fresh Spawn node asks for */
 export const SPAWN_MAX_ALIVE_DEFAULT = 32;
@@ -60,10 +61,18 @@ function clampNum(value, min, max, fallback) {
 
 /** Drop uuids whose object is gone — a user can delete a crate, undo can remove one, and
  * `stopSimulation`'s sweep clears the lot. Pruning on every fire is what keeps this map
- * from being a second, drifting source of truth. @param {string} nodeId */
-function livingOf(nodeId) {
+ * from being a second, drifting source of truth.
+ *
+ * The map is this page's own, and the run may have come from another peer (it left, or handed the run over): the
+ * copies that peer dealt from this template, which no node here counts, are this node's oldest, so max alive still
+ * holds and they are the first to be recycled. @param {string} nodeId @param {string} templateUuid */
+function livingOf(nodeId, templateUuid) {
 	const group = get(objectsGroup);
-	const list = (alive.get(nodeId) ?? []).filter((uuid) => !!group?.getObjectByProperty('uuid', uuid));
+	const counted = new Set([...alive.values()].flat());
+	const list = [
+		...transientObjects(group).filter((o) => o.userData.spawnedFrom === templateUuid && !counted.has(o.uuid)).map((o) => o.uuid),
+		...(alive.get(nodeId) ?? []).filter((uuid) => !!group?.getObjectByProperty('uuid', uuid))
+	];
 	alive.set(nodeId, list);
 	return list;
 }
@@ -93,6 +102,9 @@ function despawn(uuid) {
 	removeTransientObject(uuid);
 }
 
+/** @param {string} nodeId @param {string} templateUuid @param {any} data the node's inputs */
+export const spawnFromNode = (nodeId, templateUuid, data) => spawnFrom(nodeId, templateUuid, spawnOptionsOf(data));
+
 /**
  * Fire one spawn node.
  * @param {string} nodeId
@@ -121,7 +133,7 @@ export function spawnFrom(nodeId, templateUuid, opts = {}) {
 	const at = Array.isArray(opts.at) ? opts.at : [0, 0, 0];
 	const base = template.position;
 	const place = placeInParentOf(template, group, opts.position);
-	let list = livingOf(nodeId);
+	const list = livingOf(nodeId, templateUuid);
 	let spawned = 0;
 
 	for (let i = 0; i < count; i++) {
@@ -136,7 +148,7 @@ export function spawnFrom(nodeId, templateUuid, opts = {}) {
 				showToast(
 					'Spawn limit reached (' +
 						SPAWN_HARD_CEILING +
-						' spawned objects) — lower max alive, or stop the simulation to clear them'
+						' spawned objects). Lower max alive, or stop the simulation to clear them'
 				);
 			}
 			break;
@@ -180,7 +192,7 @@ export function spawnFrom(nodeId, templateUuid, opts = {}) {
 			showToast(
 				'Spawn: "' +
 					(template.name || template.type) +
-					'" has no physics, so the copies will not fall — select it and set Inspector ▸ Physics to Dynamic'
+					'" has no physics, so the copies will not fall. Select it and set Inspector ▸ Physics to Dynamic'
 			);
 		}
 	}

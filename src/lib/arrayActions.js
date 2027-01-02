@@ -15,7 +15,7 @@ import { arraysChanged } from './arrayTick.js';
 // 102b-arrange row 1 — THE ARRAY'S WRITE PATH (the Inspector's Array section, the object menu, the
 // agent tool). A lazy chunk: nothing at boot reaches it.
 //
-// setArray: ONE `props` undo entry and ONE `objectParameters` message per edit, however many copies
+// setArray: ONE `props` undo entry and ONE `objectparams` message per edit, however many copies
 // the record makes (a scrub folds into one step through DragRow's gesture). makeArrayReal: every
 // copy becomes an ordinary object at exactly the pose it was drawn with — one history batch (one
 // Ctrl+Z takes them all away and puts the array back) and one wire batch (one envelope to peers).
@@ -56,7 +56,7 @@ export function setArray(uuid, record) {
 	recordEntry({ kind: 'props', uuid, before: { array: before }, after: { array: next } });
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send?.({ type: 'objectParameters', parameter: 'array', uuid, array: next });
+	peer?.send?.({ type: 'objectparams', parameter: 'array', uuid, array: next });
 	arraysChanged();
 	pokeScene();
 	return true;

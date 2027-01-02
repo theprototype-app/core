@@ -12,17 +12,14 @@
 //     radius, the screen draws the level's.
 // Going back to Basic restores every original, so Basic after Soft / Far is today's Basic again.
 import * as THREE from 'three';
-// @ts-expect-error — @types/three has no declaration for the r186 SunLightShadow addon yet
 import { SunLightShadow } from 'three/addons/lights/SunLightShadow.js';
 import { get } from 'svelte/store';
 import { objectsGroup, globalRenderer } from '../../stores/sceneStore';
 import { cinematicState } from '../cinematic/cinematicStore.js';
-import { cappedShadowSize, contactShadowsWanted, contactShadowsMode } from '../lightParams';
+import { cappedShadowSize, contactShadowsWanted, contactShadowsMode, contactShadowsRes } from '../lightParams';
 import { registerContactShadows } from './contactShadows.js';
-import { levelParams, cascadeReach, contactShadowsOn, cinematicShadowLevel, kernelRadiusFor } from './shadowLevelParams.js';
+import { levelParams, cascadeReach, contactShadowsOn, contactResFor, cinematicShadowLevel, kernelRadiusFor } from './shadowLevelParams.js';
 
-/** shadow -> its authored radius, while a level overrides it */
-const radiusBack = new WeakMap();
 /** the rig sun -> its own DirectionalLightShadow, while Far gives it cascades */
 const cascadeBack = new WeakMap();
 /** the own shadow -> its mapSize as it was. WebGLLights caches shadow uniforms PER LIGHT: the directional branch
@@ -44,6 +41,8 @@ let cinematicLive = false;
 let wired = false;
 /** the suites' and S0 driver's contact override (null = the tier table) @type {boolean | null} */
 let contactForce = null;
+/** @type {'full'|'half'|null} */
+let resForce = null;
 /** @type {(() => void) | null} */
 let lastReapply = null;
 /** @param {() => void} reapply */
@@ -70,37 +69,56 @@ function wire(reapply) {
 }
 
 let guarded = false;
-/** LightShadow.toJSON writes the AUTHORED radius while a level overrides it (the guard costs one WeakMap read). */
-function guardToJSON() {
+/**
+ * `shadow.authoredRadius` = the person's own softness, there only while Soft or Far is drawn (read and written through lightParams' ownSoftness / setOwnSoftness). Whatever leaves the
+ * light takes the own value: toJSON writes it, and a copy starts from it (three's copy takes the drawn radius, so a
+ * duplicate, a prefab or an autosave would keep Soft's as its own).
+ */
+function guardShadow() {
 	if (guarded) return;
 	guarded = true;
 	// LightShadow is a real three export that @types/three leaves out
 	const proto = /** @type {any} */ (THREE).LightShadow.prototype;
-	const original = proto.toJSON;
+	const { toJSON, copy } = proto;
 	proto.toJSON = function () {
-		if (!radiusBack.has(this)) return original.call(this);
-		const live = this.radius;
-		this.radius = radiusBack.get(this);
-		try {
-			return original.call(this);
-		} finally {
-			this.radius = live;
-		}
+		const json = toJSON.call(this);
+		json.radius = this.authoredRadius ?? json.radius;
+		return json;
 	};
+	proto.copy = /** @this {any} @param {any} source */ function (source) {
+		copy.call(this, source);
+		delete this.authoredRadius;
+		if (source.authoredRadius !== undefined) {
+			this.radius = source.authoredRadius;
+			sweepSoon();
+		}
+		return this;
+	};
+}
+
+let sweepQueued = false;
+/** A copy put into the scene draws the level from its first frame, not from the next sweep a second later. */
+function sweepSoon() {
+	if (sweepQueued) return;
+	sweepQueued = true;
+	queueMicrotask(() => {
+		sweepQueued = false;
+		if (state.sweep) sweepAuthored();
+	});
 }
 
 /** @param {any} shadow @param {number} radius */
 function setRadius(shadow, radius) {
 	if (!shadow) return;
-	if (!radiusBack.has(shadow)) radiusBack.set(shadow, shadow.radius);
+	shadow.authoredRadius ??= shadow.radius;
 	shadow.radius = radius;
 }
 
 /** @param {any} shadow */
 function restoreRadius(shadow) {
-	if (!shadow || !radiusBack.has(shadow)) return;
-	shadow.radius = radiusBack.get(shadow);
-	radiusBack.delete(shadow);
+	if (shadow?.authoredRadius === undefined) return;
+	shadow.radius = shadow.authoredRadius;
+	delete shadow.authoredRadius;
 }
 
 /** mac-sun-creep: the cascades' depth moves in steps of this (m) */
@@ -242,7 +260,8 @@ function sweepAuthored() {
 	const radius = levelParams('soft').radius;
 	eachAuthoredLight((l) => {
 		const r = kernelRadiusFor(l.shadow, radius);
-		if (l.shadow.radius !== r) setRadius(l.shadow, r);
+		// also when both are the same number: a later change of the own value must not show
+		if (l.shadow.radius !== r || l.shadow.authoredRadius === undefined) setRadius(l.shadow, r);
 	});
 }
 
@@ -266,6 +285,8 @@ export function applyShadowLevel({ sun, drawn: tierDrawn, tier, radius, asked, r
 	if (state.contact) registerContactShadows();
 	// 106 S2b: the cost meter runs where On is allowed (lazy, its own chunk)
 	if (tier === 'pc') void import('./contactCost.js').then((m) => m.startContactMeter());
+	const res = contactResFor(tier, resForce);
+	if (get(contactShadowsRes) !== res) contactShadowsRes.set(res);
 	if (get(contactShadowsWanted) !== state.contact) contactShadowsWanted.set(state.contact);
 	if (!lifted) {
 		// Basic / Off: put back everything a level wrote
@@ -278,7 +299,7 @@ export function applyShadowLevel({ sun, drawn: tierDrawn, tier, radius, asked, r
 		state.sun = null;
 		return;
 	}
-	guardToJSON();
+	guardShadow();
 	const p = levelParams(drawn);
 	if (sun) {
 		if (p.cascades) {
@@ -293,6 +314,12 @@ export function applyShadowLevel({ sun, drawn: tierDrawn, tier, radius, asked, r
 	}
 	sweepAuthored();
 	if (!state.sweep && typeof setInterval === 'function') state.sweep = setInterval(sweepAuthored, 1000);
+}
+
+/** 106 S2c: forces the contact resolution ('full' | 'half'), null = by tier (the desktop cost rows and the phone check). @param {'full'|'half'|null} r */
+export function contactResForTest(r) {
+	resForce = r;
+	lastReapply?.();
 }
 
 /** The suites' and the S0 driver's contact switch: true / false forces it on a lifted level, null = the tier table. @param {boolean | null} on */

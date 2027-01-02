@@ -173,8 +173,7 @@ h.run(async () => {
 	h.check(closed === true, `3.2 bare O now does NOTHING — the default was vacated (objectListClose=${closed})`);
 
 	// ------------------------------------------------------ 4. it survives reload
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.shortcutsRegistry, { timeout: 30000 });
+	await h.freshReload(A, { ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.shortcutsRegistry });
 	await A.page.waitForTimeout(1200);
 	reg = await regOf(A.page, 'panels.object-list');
 	h.check(reg && reg.keys === 'Alt+O', `4.1 the override is applied at boot (${reg && reg.keys})`);

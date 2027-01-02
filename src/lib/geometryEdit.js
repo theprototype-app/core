@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup, pokeScene } from '../stores/sceneStore';
 import { peers } from '../stores/appStore';
-import { recordEntry, registerHistoryKind, registerHistoryMerge, sameJson } from './history';
+import { recordEntry, sameJson } from './history';
+import { registerHistoryKind, registerHistoryMerge } from './historyKinds';
 import { GEOMETRY_PARAMS, geometrySpec, boundGeometryParams } from './geometryParams';
 import { loadRoundedBox } from './roundedBoxGate.js';
 import { healSlotGroups } from './slotGroups.js';
+import { restampPropLook } from './arch/propGeometry.js'; // gaps-kits: a neon tube's colour follows its params
 
 // Live geometry parameter editing (phase 78). Params live in
 // object.userData.geometryParams = { gtype, params } — userData survives the
@@ -132,6 +134,7 @@ export function applyGeometry(uuid, patch, options = {}) {
 	object.geometry.dispose();
 	object.geometry = fresh;
 	object.userData.geometryParams = { gtype, params };
+	restampPropLook(object, gtype, params);
 	healSlotGroups(object); // 105: a rebuilt primitive with a slot list keeps every face drawn (slot 0)
 	// a rebuild discards any recorded vertex edits — the flag resets. faceEdited
 	// (which every meshgeo commit stamps, so every sculpt stroke too) goes with
@@ -159,9 +162,6 @@ export function replicateGeometry(uuid) {
 	const current = object && geometryParamsOf(object);
 	if (!current) return;
 	peer.send({ type: 'geometry', uuid, gtype: current.gtype, params: current.params });
-	// 64-extrude: a peer without vector shapes gets the mesh itself, once the change settles
-	if (current.gtype === 'Vector' || current.gtype === 'Loft') // 108 M3: a loft too (peers without the `lf` cap)
-		void import('./vector/vectorOldPeers.js').then((m) => m.scheduleOldPeerSolid(uuid));
 }
 
 /** Receive-side applier @param {any} data */
@@ -196,6 +196,7 @@ export function applyRemoteGeometry(data) {
 	object.geometry.dispose();
 	object.geometry = fresh;
 	object.userData.geometryParams = { gtype: data.gtype, params: cleanFor(data.gtype, { ...data.params }) };
+	restampPropLook(object, data.gtype, object.userData.geometryParams.params);
 	healSlotGroups(object); // 105: as applyGeometry
 	delete object.userData.vertexEdited;
 	delete object.userData.faceEdited; // same lock, same reset as the local path

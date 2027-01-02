@@ -2,8 +2,51 @@
 // entry (label, defaults, params, inputs, note — exactly what nodeCatalog lists) plus the halves that
 // used to live elsewhere: `sockets` (flowSockets OUTPUT / INPUT / OUTPUT_HANDLES), `card` (the
 // Nodes.svelte component key) and `eval` (evalNodeBody's case; runtime helpers come in as `rt`).
+// NODE-01 part D: what an effect node DOES lives here too (`tick`, applyAnimation's per-object case).
 // A LEAF: nothing here imports the runtime. Adding a node = one entry in this file.
 import { BEHAVIOUR_STARTER } from '../../behaviours/starter.js';
+import { registerAppCode } from '../../sandbox/madeHere.js';
+
+registerAppCode(BEHAVIOUR_STARTER);
+import { evalPulseWindow } from '../evalShared.js'; // gaps-logic-nodes: On Enter Area's pulse window
+import { CORE_NODE_VERSIONS } from '../nodeVersions.js'; // 2.0: per-node versions (the steps live there, a leaf)
+
+/**
+ * Proximity's reading, shared with On Enter Area: is `a` (or the graph's own object) within `radius` of the
+ * player's body or of `b`.
+ * @type {import('../registry.js').NodeEval}
+ */
+function insideRadius(node, { input, d, ctx }, rt) {
+	// an unwired `a` in an object's own graph means that object (the effect nodes' rule); the scene graph has none
+	const pa = rt.pointOf(input('a', d.a) || rt.implicitOwnerOf(node), ctx);
+	// 78 F10: `to: player` measures to THIS peer's player — its body (feet..eye, the reach
+	// rule), so a pad on the floor is near a standing player. LOCAL by design: each peer
+	// reads its own player (the gamepadaxis rule); a SHARED reaction goes through On Enter / On Enter Area.
+	if (d.to === 'player') {
+		const body = rt.gameFeelActive() ? rt.localPlayerBody() : null;
+		return pa && body ? rt.bodyDistance(pa, body.eye, body.feetY) <= rt.num(d.radius ?? 3) : false;
+	}
+	const pb = rt.pointOf(input('b', d.b), ctx);
+	return pa && pb ? pa.distanceTo(pb) <= rt.num(d.radius ?? 3) : false;
+}
+
+/**
+ * 102 M7: the constraint a Set Constraint Weight / Target node names (`constraint`: its 1-based number or its id),
+ * a LOCAL override refreshed every frame while the node runs (rig/constraintRuntime lapses it 250 ms after it stops);
+ * no message, the graph replicates. null = none (or no id).
+ * @param {any} object @param {any} data
+ */
+function pickConstraint(object, data) {
+	const list = object.userData?.constraints;
+	if (!Array.isArray(list) || !list.length) return null;
+	const pick = String(data.constraint ?? '1').trim();
+	const n = Number(pick);
+	const c = Number.isInteger(n) && n >= 1 ? list[n - 1] : list.find((/** @type {any} */ x) => x?.id === pick);
+	return c && typeof c.id === 'string' ? c : null;
+}
+
+/** Sequence's fixed output handles, in order */
+const SEQUENCE_STEPS = ['step1', 'step2', 'step3', 'step4'];
 
 /** @type {import('../registry.js').NodeFamily} */
 export default {
@@ -20,13 +63,17 @@ export default {
 					'object.position.y = base.pos[1] + Math.sin(time * 2) * 0.5;\n'
 			},
 			sockets: { out: 'effect', in: { a: 'number', b: 'number', c: 'number' } },
+			flags: ['ownCode'],
 			card: 'ScriptNode',
 			eval(node, { d, time, input, ctx }, rt) {
 				// 34 D3: a Script node with declared OUTPUTS is a value node — a pure function of
 				// its declared inputs and the synced clock, read through a handle map exactly like
 				// objectflow's. Without outputs it is an effect (applyAnimation) and has no value.
 				const outputs = rt.scriptOutputs(d);
-				if (!outputs.length) return undefined;
+				if (!outputs.length) {
+					rt.codeNodeRefused(node.id, d); // LIB-01: an instance that does not verify says why on its card
+					return undefined;
+				}
 				// one run per node per tick: the card readout, and every consumer of every
 				// handle, would otherwise each run the code again at the same instant
 				const memo = rt.scriptValueMemo.get(node.id);
@@ -35,7 +82,12 @@ export default {
 				const inputs = {};
 				for (const socket of rt.scriptInputs(d) ?? [])
 					inputs[socket.name] = rt.scriptInputValue(socket, input(socket.name, socket.value), ctx);
-				const value = rt.runScriptValue(node.id, d.code ?? '', inputs, time, outputs, rt.scriptApi(node.id, d.code ?? '', 'value', ctx));
+				// LIB-01: a node({...}) module or a library instance: native when its pinned hash is one
+				// the app knows, else the guest; the code reads inputs by name beside its params
+				const cn = rt.codeNode(d);
+				const value = cn
+					? rt.runCodeNodeValue(node.id, cn, inputs, time, outputs, ctx)
+					: rt.runScriptValue(node.id, d.code ?? '', inputs, time, outputs, rt.scriptApi(node.id, d.code ?? '', 'value', ctx));
 				if (rt.scriptValueMemo.size > 500) rt.scriptValueMemo.clear(); // deleted nodes' entries
 				rt.scriptValueMemo.set(node.id, { time, data: node.data, value });
 				return value;
@@ -48,11 +100,22 @@ export default {
 			type: 'behaviour', label: 'Behaviour', defaults: { name: 'Behaviour', enabled: true, code: BEHAVIOUR_STARTER },
 			sockets: { out: 'effect' },
 			// 34 R3
+			flags: ['ownCode'],
 			card: 'BehaviourNode',
-			eval(node, _x, rt) {
+			eval(node, { ctx, time, allEdges }, rt) {
 				// 36 (U10): a behaviour's VALUE outputs are its replicated state fields (the `bhv`
 				// document every peer holds), read by handle like objectflow's
-				return { __handles: rt.behavioursRef?.behaviourState?.(node.id) ?? {} };
+				const state = rt.behavioursRef?.behaviourState?.(node.id) ?? {};
+				// A wired EVENT (`this.emit(name)`, its own log entry `<node>#<name>`) reads as On Click's pulse: the
+				// stamp readers (Play Sound) heard it, the readers of a rising VALUE (Play Animation, Impulse) never did
+				/** @type {Record<string, any> | null} */
+				let events = null;
+				for (const e of ctx?.triggers ? allEdges : []) {
+					if (e.source !== node.id || !e.sourceHandle || e.sourceHandle in state) continue;
+					const at = ctx.triggers[node.id + '#' + e.sourceHandle]?.lastT;
+					if (typeof at === 'number') (events ??= {})[e.sourceHandle] = rt.pulseAt(at, time, 0.3);
+				}
+				return { __handles: events ? { ...state, ...events } : state };
 			}
 		},
 		// 36 (G1): a CODE LINK — names a module (or kit) file whose logic runs this game, so the
@@ -86,6 +149,7 @@ export default {
 			// (variadicNodes.js). Declared here so a group routing one, and the socket colour, read the
 			// right type (an undeclared gate handle would type as 'number').
 			sockets: { out: 'number', in: { a: 'number', b: 'number', c: 'number', d: 'number', e: 'number', f: 'number', g: 'number', h: 'number' } },
+			referenceJs: true,
 			card: 'BinaryNode',
 			// 2.0-n3c: the built-in's value as code (Convert to code; parity-tested)
 			eval(node, { input, d, allEdges }, rt) {
@@ -126,6 +190,7 @@ export default {
 				{ key: 'b', kind: 'number' }
 			],
 			sockets: { out: 'boolean', in: { a: 'number', b: 'number' } },
+			referenceJs: true,
 			card: 'BinaryNode',
 			// 2.0-n3c: the built-in's value as code (Convert to code; parity-tested)
 			eval(node, { input, d }, rt) {
@@ -151,6 +216,7 @@ export default {
 				{ key: 'b', kind: 'toggle' }
 			],
 			sockets: { out: 'boolean', in: { a: 'boolean', b: 'boolean', c: 'boolean', d: 'boolean', e: 'boolean', f: 'boolean', g: 'boolean', h: 'boolean' } },
+			referenceJs: true,
 			card: 'BinaryNode',
 			// 2.0-n3c: the built-in's value as code (Convert to code; parity-tested)
 			eval(node, { input, d, allEdges }, rt) {
@@ -170,6 +236,7 @@ export default {
 		{
 			type: 'maprange', label: 'Map Range', defaults: { inMin: 0, inMax: 1, outMin: 0, outMax: 1, clamp: true, a: 0 },
 			sockets: { out: 'number', in: { a: 'number' } },
+			referenceJs: true,
 			card: 'MapRangeNode',
 			// 2.0-n3c: the built-in's value as code (Convert to code; parity-tested)
 			eval(node, { input, d }, rt) {
@@ -192,6 +259,7 @@ export default {
 			// 4.6: loop-closers
 			// 21-E4: c/d are ADDITIVE - a/b keep their ids, so no saved edge moves
 			sockets: { out: 'number', in: { index: 'number', a: 'number', b: 'number', c: 'number', d: 'number' } },
+			referenceJs: true,
 			card: 'SelectNode',
 			// 2.0-n3c: the built-in's value as code (Convert to code; parity-tested)
 			eval(node, { d, allEdges, input }, rt) {
@@ -230,7 +298,9 @@ export default {
 		{
 			type: 'latch',
 			label: 'Latch',
-			defaults: { initial: false },
+			// gaps-play-3: new Latches start each Play from `initial` (`perPlay`); a saved one without the
+			// key keeps its state between Plays as before
+			defaults: { initial: false, perPlay: true },
 			inputs: ['set', 'reset', 'toggle'],
 			inputLabels: { set: 'set - turn on', reset: 'reset - turn off', toggle: 'toggle - flip' },
 			// 21-F2: `perRound` is the collectible RESET, opt-in per node. With it on, a
@@ -241,7 +311,8 @@ export default {
 			// change behaviour because somebody pressed Start.
 			params: [
 				{ key: 'initial', kind: 'toggle' },
-				{ key: 'perRound', kind: 'toggle', label: 'reset each round' }
+				{ key: 'perRound', kind: 'toggle', label: 'reset each round' },
+				{ key: 'perPlay', kind: 'toggle', label: 'reset each Play', doc: 'off = keep its state between Plays' }
 			],
 			// 21-E4: the logic a game loop is made of. Latch is the only STATE node here -
 			// a boolean that holds after the pulse that set it has expired. The other three
@@ -253,7 +324,18 @@ export default {
 			sockets: { out: 'boolean', in: { set: 'event', reset: 'event', toggle: 'event' } },
 			// 21-E4: the logic a game loop is made of. All spec-driven except Sequence,
 			// which is the only one with several OUTPUTS and so needs its own four rows.
+			aliases: ['flipflop', 'hold', 'flag', 'memory', 'remember', 'sticky', 'togglestate'],
 			card: 'AnimationNode',
+			// NODE-01 part D: ONLY the toggle parity is pushed; set / reset are read straight off the stamps in eval and CLEAR
+			// it (an accumulated odd count would invert a fresh `set`). 21-F2: parity from a PREVIOUS round is not parity any
+			// more (the PUSH rule, finite cutoff only: in menu / over it stays put; the pull side reads it as 0 there)
+			trigger: {
+				push(handle, t, held, node, rt) {
+					if (handle === 'toggle') return { count: (rt.roundRetired(node, held?.lastT) ? 0 : (held?.count ?? 0)) + 1, lastT: t };
+					if (handle === 'set' || handle === 'reset') return { count: 0, lastT: t };
+					return undefined;
+				}
+			},
 			eval(node, { ctx, d }, rt) {
 				// set/reset are a PURE most-recent-stamp-wins read of the replicated trigger
 				// log, so two peers holding the same stamps cannot disagree - and a late joiner,
@@ -269,7 +351,7 @@ export default {
 				const base =
 					setT === null && resetT === null
 						? !!d.initial
-						: (setT ?? -Infinity) >= (resetT ?? -Infinity); // a same-millisecond tie reads as SET
+						: setT !== null && (resetT === null || !rt.stampAfter(resetT, setT)); // a same-millisecond tie reads as SET
 				// toggle PARITY is the half a stamp cannot carry (a stamp is not a count), so it
 				// is counted in applyNodeTrigger - the counter precedent - and CLEARED there by
 				// any set/reset, which is what lets the two halves compose instead of fighting.
@@ -289,6 +371,16 @@ export default {
 			inputLabels: { trigger: 'trigger', cancel: 'cancel - drop a pending pulse' },
 			params: [{ key: 'seconds', kind: 'range', min: 0, max: 60, step: 0.1 }],
 			sockets: { out: 'event', in: { trigger: 'event', cancel: 'event', seconds: 'number' } },
+			aliases: ['wait', 'sleep', 'timeout', 'cooldown', 'after', 'defer'],
+			// a DERIVED stamp (scheduledFireAt): the trigger's stamp + seconds. A cancel AT or AFTER the trigger drops the
+			// pending pulse; one BEFORE it is history, so cancel-then-trigger still fires (what a cooldown wants)
+			schedule: {
+				at(node, handle, inT, ctx, seen, rt) {
+					const cancelT = rt.handleStamp(node, 'cancel', ctx, seen);
+					if (cancelT !== null && !rt.stampAfter(inT, cancelT)) return null;
+					return inT + Math.max(0, rt.num(node.data?.seconds ?? 1));
+				}
+			},
 			card: 'AnimationNode',
 			eval(node, { ctx, time, d }, rt) {
 				// PURE, and it needs no state at all: the moment is stamp + seconds, the output
@@ -306,13 +398,27 @@ export default {
 			inputs: ['trigger'],
 			// all four step handles; outputType is per-NODE, not per-handle
 			sockets: { out: 'event', in: { trigger: 'event' } },
+			aliases: ['steps', 'chain', 'stagger', 'sequencer', 'cascade'],
+			// CUMULATIVE offsets, so each field reads as "wait this long before this step" and step1's default 0 fires
+			// it immediately; one derived stamp per step handle
+			schedule: {
+				steps: SEQUENCE_STEPS,
+				at(node, handle, inT, ctx, seen, rt) {
+					const step = SEQUENCE_STEPS.indexOf(String(handle ?? SEQUENCE_STEPS[0]));
+					if (step < 0) return null;
+					const d = node.data ?? {};
+					let at = inT;
+					for (let i = 0; i <= step; i++) at += Math.max(0, rt.num(d['delay' + (i + 1)] ?? 0));
+					return at;
+				}
+			},
 			card: 'SequenceNode',
 			eval(node, { ctx, time, d }, rt) {
 				// four outputs, so the value is a HANDLE MAP (the objectflow shape) that
 				// unwrapHandle picks apart by the reading edge's sourceHandle
 				/** @type {Record<string, number>} */
 				const handles = {};
-				for (const step of rt.SEQUENCE_STEPS)
+				for (const step of SEQUENCE_STEPS)
 					handles[step] = rt.pulseAt(rt.scheduledFireAt(node, step, ctx), time, rt.num(d.pulse ?? 0.3));
 				return { __handles: handles };
 			}
@@ -324,14 +430,28 @@ export default {
 		{
 			type: 'once',
 			label: 'Once',
-			defaults: { pulse: 0.3 },
+			defaults: { pulse: 0.3, perPlay: true },
 			inputs: ['trigger', 'rearm'],
 			inputLabels: { trigger: 'trigger', rearm: 'rearm - allow it again' },
 			// 21-F2: the Latch's flag, same rule — a Once frozen in a previous round
 			// reads as armed again, so a collectible counts once PER ROUND
-			params: [{ key: 'perRound', kind: 'toggle', label: 'reset each round' }],
+			params: [
+				{ key: 'perRound', kind: 'toggle', label: 'reset each round' },
+				{ key: 'perPlay', kind: 'toggle', label: 'reset each Play', doc: 'off = stay spent between Plays' }
+			],
 			sockets: { out: 'event', in: { trigger: 'event', rearm: 'event' } },
+			aliases: ['oneshot', 'firstonly', 'onlyonce', 'triggeronce', 'firsttime', 'single'],
 			card: 'AnimationNode',
+			// NODE-01 part D: `rearm` DELETES the entry (null) instead of restamping it: a live stamp on a disarmed Once reads
+			// as a fresh pulse to every stamp-edge consumer. 21-F2: a `perRound` Once frozen in a PREVIOUS round is spent,
+			// not armed; in menu / over a spent Once stays SPENT (the PUSH rule), or every menu click banks again
+			trigger: {
+				push(handle, t, held, node, rt) {
+					if (handle === 'rearm') return null;
+					if ((held?.count ?? 0) === 0 || rt.roundRetired(node, held?.lastT)) return { count: 1, lastT: t };
+					return undefined;
+				}
+			},
 			eval(node, { ctx, time, d }, rt) {
 				// the counter precedent: applyNodeTrigger writes this node's OWN entry on the
 				// first pulse and freezes it at count 1, and `rearm` deletes it. A frozen stamp
@@ -352,6 +472,17 @@ export default {
 			// applyNodeTrigger, so the reset is one more handle it reads there (the `op`
 			// param stays for a counter nobody wires a reset into).
 			sockets: { out: 'number', in: { pulse: 'event', reset: 'event' } },
+			// NODE-01 part D: the counting (applyNodeTrigger's push). A wired `reset` zeroes it; `op` keeps meaning what it
+			// did for a counter with only a pulse wired
+			trigger: {
+				push(handle, t, held, node) {
+					if (handle === 'reset') return { count: 0, lastT: t };
+					const prev = held?.count ?? 0;
+					const step = node.data?.step ?? 1;
+					const op = node.data?.op ?? 'up';
+					return { count: op === 'reset' ? 0 : op === 'down' ? prev - step : prev + step, lastT: t };
+				}
+			},
 			card: 'CounterNode',
 			eval(node, { ctx }, rt) {
 				return ctx && ctx.triggers && ctx.triggers[node.id] ? ctx.triggers[node.id].count : 0;
@@ -387,7 +518,7 @@ export default {
 			type: 'timer', label: 'Timer', defaults: { delay: 1, a: 0 },
 			sockets: { out: 'number', in: { a: 'number' } },
 			card: 'TimerNode',
-			eval(node, { d, allEdges, allNodes, time, ctx }, rt) {
+			eval(node, { d, allEdges, allNodes, time, ctx, seen }, rt) {
 				// delay line: re-evaluate the wired input at a clock-shifted time
 				const delay = rt.num(d.delay ?? 1);
 				const edge = rt.edgesInto(allEdges, node.id).find((e) => e.targetHandle === 'a');
@@ -397,7 +528,8 @@ export default {
 						allNodes,
 						allEdges,
 						time - delay,
-						new Set([node.id]),
+						// what feeds it is read at another time, so only the Timers passed on the way count as a loop
+						new Set([...seen].filter((id) => rt.nodeById(allNodes, id)?.type === 'timer')),
 						ctx
 					);
 					return v !== undefined ? v : rt.num(d.a ?? 0);
@@ -420,40 +552,70 @@ export default {
 		{
 			type: 'proximity',
 			label: 'Proximity',
-			defaults: { radius: 3 },
+			...CORE_NODE_VERSIONS.proximity,
+			defaults: { radius: 3, to: 'object' },
 			// 78 F10: to: player — b is THIS peer's player (its body, feet to eye)
 			params: [
 				{ key: 'radius', kind: 'number', step: 0.1 },
-				{ key: 'to', kind: 'select', options: ['object', 'player'], legacy: 'object', doc: 'object = the object wired into b; player = your own player (each peer reads its own)' }
+				{ key: 'to', kind: 'select', options: ['object', 'player'], doc: 'object = the object wired into b; player = your own player (each peer reads its own)' }
 			],
 			sockets: { out: 'boolean', in: { a: 'object', b: 'object' } },
 			card: 'ObjectPairNode',
-			eval(node, { input, d, ctx }, rt) {
-				const pa = rt.pointOf(input('a', d.a), ctx);
-				// 78 F10: `to: player` measures to THIS peer's player — its body (feet..eye, the reach
-				// rule), so a pad on the floor is near a standing player. LOCAL by design: each peer
-				// reads its own player (the gamepadaxis rule); a SHARED reaction goes through On Enter.
-				if (d.to === 'player') {
-					const body = rt.gameFeelActive() ? rt.localPlayerBody() : null;
-					return pa && body ? rt.bodyDistance(pa, body.eye, body.feetY) <= rt.num(d.radius ?? 3) : false;
-				}
-				const pb = rt.pointOf(input('b', d.b), ctx);
-				return pa && pb ? pa.distanceTo(pb) <= rt.num(d.radius ?? 3) : false;
-			}
+			eval: insideRadius
+		},
+		// gaps-logic-nodes: "the player came near" as an EVENT, no Sensor and no physics needed. The runtime
+		// (updateAreaNodes) takes Proximity's reading every tick and stamps the node when it turns true; the value is the
+		// usual pulse window over that stamp. `to: player` = this device's own player, and the pulse is shared
+		// (everyone sees the door open); `to: object` = the object wired into b, the same on every device.
+		{
+			type: 'onarea',
+			label: 'On Enter Area',
+			defaults: { radius: 3, to: 'player', once: false, pulse: 0.3 },
+			params: [
+				{ key: 'radius', kind: 'number', step: 0.1, doc: 'metres from the object (its own graph) or from the object wired into a' },
+				{ key: 'to', kind: 'select', options: ['player', 'object'], doc: 'player = a player walks in (Play); object = the object wired into b comes near' },
+				{ key: 'once', kind: 'toggle', doc: 'fire only the first time in each Play' }
+			],
+			sockets: { out: 'event', in: { a: 'object', b: 'object' } },
+			aliases: ['enterarea', 'onnear', 'onapproach', 'walkin', 'zone'],
+			card: 'ObjectPairNode',
+			eval: evalPulseWindow
 		},
 		{
 			type: 'lookat', label: 'Look At', defaults: {},
 			sockets: { out: 'effect', in: { target: 'object' } },
+			// face a target object (uuid) or point ([x,y,z]) - 134
+			tick(node, { object, data }, rt) {
+				const target = rt.lookAtScratch;
+				if (Array.isArray(data.target)) target.set(data.target[0], data.target[1], data.target[2]);
+				else if (typeof data.target === 'string') {
+					const other = rt.sceneObjects?.getObjectByProperty('uuid', data.target);
+					if (!other) return;
+					other.getWorldPosition(target);
+				} else return;
+				object.lookAt(target);
+			},
 			card: 'EffectNode'
 		},
 		{
 			type: 'setcolor', label: 'Set Color', defaults: { color: '#ff4000' },
 			sockets: { out: 'effect', in: { color: 'color' } },
+			aliases: ['color', 'colorchange'],
+			flags: ['poseFree', 'directTarget'],
+			// drive the material color from a color input, LOCAL per peer (no spam) - 134
+			tick(node, { object, data }) {
+				if (object.material?.color && typeof data.color === 'string') object.material.color.set(data.color);
+			},
 			card: 'EffectNode'
 		},
 		{
 			type: 'visibility', label: 'Visibility', defaults: { on: true },
 			sockets: { out: 'effect', in: { on: 'boolean' } },
+			flags: ['directTarget'],
+			// a boolean input shows / hides, base-managed
+			tick(node, { object, data }) {
+				object.visible = !!data.on;
+			},
 			card: 'EffectNode'
 		},
 		// SH7: write a shader-graph uniform. `uniform` is the generated name the Shader
@@ -464,6 +626,24 @@ export default {
 			// both optional, so an old node's data is unchanged
 			type: 'setuniform', label: 'Set Shader Uniform', defaults: { uniform: '', value: 0 },
 			sockets: { out: 'effect', in: { value: 'number', color: 'color', vector: 'vector3' } },
+			flags: ['poseFree'],
+			tick(node, { object, data }, rt) {
+				// SH7: LOCAL per peer like Set Color: the VALUE arrives through the flow graph, which is already
+				// deterministic and replicated, so no message of its own; writing a uniform needs no recompile
+				const name = typeof data.uniform === 'string' ? data.uniform.trim() : '';
+				const shader = rt.shaderRef;
+				if (!name || !shader?.shaderUniform) return;
+				// 102b-papercuts: a vecN slot takes a vector or a colour too (uniformWrite.js)
+				// 105-slot-shaders: `slot` (index, id or name) = that material slot's shader; empty = every slot of
+				// the object that has the uniform (a single-material object: its one shader)
+				const slot = typeof data.slot === 'string' ? data.slot.trim() : data.slot;
+				if (slot !== undefined && slot !== null && slot !== '' && shader.slotIdFor) {
+					const id = shader.slotIdFor(object, slot);
+					if (id) rt.writeUniformSlot(shader.shaderUniform(object.uuid, name, id), data);
+				} else if (shader.shaderUniformsOf) {
+					for (const record of shader.shaderUniformsOf(object.uuid, name)) rt.writeUniformSlot(record, data);
+				} else rt.writeUniformSlot(shader.shaderUniform(object.uuid, name), data);
+			},
 			card: 'EffectNode'
 		},
 		// 102 M7: drive one of the object's constraints (Inspector > Constraints) from a graph,
@@ -471,11 +651,23 @@ export default {
 		{
 			type: 'constraintweight', label: 'Set Constraint Weight', defaults: { constraint: '1', weight: 1 },
 			sockets: { out: 'effect', in: { weight: 'number' } },
+			flags: ['constraintEffect', 'poseFree'],
+			tick(node, { object, data }, rt) {
+				const c = pickConstraint(object, data);
+				if (!c) return;
+				const w = Number(data.weight);
+				if (Number.isFinite(w)) rt.setConstraintOverride(object.uuid, c.id, { weight: w });
+			},
 			card: 'EffectNode'
 		},
 		{
 			type: 'constrainttarget', label: 'Set Constraint Target', defaults: { constraint: '1' },
 			sockets: { out: 'effect', in: { target: 'object' } },
+			flags: ['constraintEffect', 'poseFree'],
+			tick(node, { object, data }, rt) {
+				const c = pickConstraint(object, data);
+				if (c && typeof data.target === 'string' && data.target) rt.setConstraintOverride(object.uuid, c.id, { target: { uuid: data.target } });
+			},
 			card: 'EffectNode'
 		},
 		// 65: switch / tune the object's Walk on legs while it runs (a LOCAL override like the two above; the walk itself
@@ -483,6 +675,19 @@ export default {
 		{
 			type: 'walkonlegs', label: 'Walk on Legs', defaults: { on: true, pace: 1, mode: '' },
 			sockets: { out: 'effect', in: { on: 'boolean', pace: 'number' } },
+			flags: ['poseFree'],
+			// the object's walk (its first `walk` constraint) on / off, pace and stepping mode, LOCAL per peer and
+			// refreshed every frame like the two above (off = weight 0: the legs rest); no message (the graph replicates)
+			tick(node, { object, data }, rt) {
+				const list = object.userData?.constraints;
+				const c = Array.isArray(list) ? list.find((/** @type {any} */ x) => x?.kind === 'walk') : null;
+				if (!c || typeof c.id !== 'string') return;
+				const pace = Number(data.pace);
+				rt.setConstraintOverride(object.uuid, c.id, {
+					weight: data.on === false || data.on === 0 ? 0 : 1,
+					walk: { ...(Number.isFinite(pace) && pace > 0 ? { pace } : {}), ...(data.mode === 'distance' || data.mode === 'clock' ? { mode: data.mode } : {}) }
+				});
+			},
 			card: 'EffectNode'
 		}
 	]

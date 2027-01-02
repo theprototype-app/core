@@ -1,9 +1,11 @@
 import { mount, unmount } from 'svelte';
-import { writable, get } from 'svelte/store';
+import { derived, writable, get } from 'svelte/store';
 import MusicToolbox from '../components/menu/MusicToolbox.svelte';
-import { registerModuleToolbox, unregisterModuleToolbox } from './moduleToolboxes';
-import { setDeviceFor, deviceCatalog, deviceCatalogVersion } from './audioDevices';
-import { safeStorage } from './safeStorage';
+import { registerModuleToolbox, unregisterModuleToolbox, openModuleToolbox } from './moduleToolboxes';
+import { setDeviceFor, deviceCatalog, deviceCatalogVersion, deviceSpec } from './audioDevices';
+import { localList } from './localList.js';
+import { resumeMidiIfGranted } from './midiInput';
+import { startPianoRoll, pianoRollPick } from './pianoRoll';
 
 // THE MUSIC TOOLBOX (roadmap #23 B2, cloud plans-core/pending/23-b-interfaces.md).
 //
@@ -29,7 +31,18 @@ export const MUSIC_TOOLBOX_ID = 'mod-core-music';
  * clears it, so the pane goes back to following the selection afterwards. */
 export const musicToolboxPick = writable('');
 
+/** 75 MU2: the piano roll's registry id */
+export const PIANO_ROLL_ID = 'mod-core-pianoroll';
+
+/** Open the piano roll on one device (the Inspector's and the Music toolbox's button).
+ * @param {string} uuid */
+export function openPianoRollOn(uuid) {
+	if (uuid) pianoRollPick.set(uuid);
+	openModuleToolbox(PIANO_ROLL_ID);
+}
+
 let registered = false;
+let rollRegistered = false;
 /** @type {(() => void)|null} */ let stop = null;
 
 /**
@@ -41,8 +54,43 @@ let registered = false;
  */
 export function startMusicToolbox() {
 	if (stop || typeof window === 'undefined') return;
+	// 75 MU1: reconnect MIDI only when this browser connected before AND the permission is
+	// already granted — never a prompt at boot
+	void resumeMidiIfGranted();
+	// 75 MU2: clips play from the transport on every peer, whether or not the editor is open
+	startPianoRoll();
 	stop = deviceCatalogVersion.subscribe(() => {
 		const wanted = deviceCatalog().length > 0;
+		// the piano roll exists while a kind that PLAYS NOTES does (a speaker has nothing to roll)
+		const rollWanted = deviceCatalog().some((c) => typeof deviceSpec(c.kind)?.onNote === 'function');
+		if (rollWanted && !rollRegistered) {
+			rollRegistered = true;
+			registerModuleToolbox({
+				moduleId: 'core',
+				id: 'pianoroll',
+				title: 'Piano roll',
+				width: 560,
+				minW: 320,
+				defaultRect: { right: 324, top: 76 },
+				playMode: true,
+				mount(el) {
+					// 2.0 EDIT-09: the roll's code loads the first time its window opens
+					/** @type {any} */
+					let app = null;
+					let gone = false;
+					import('../components/menu/PianoRollEditor.svelte').then((m) => {
+						if (!gone) app = mount(m.default, { target: el });
+					});
+					return () => {
+						gone = true;
+						if (app) unmount(app);
+					};
+				}
+			});
+		} else if (!rollWanted && rollRegistered) {
+			rollRegistered = false;
+			unregisterModuleToolbox(PIANO_ROLL_ID);
+		}
 		if (wanted && !registered) {
 			registered = true;
 			registerModuleToolbox({
@@ -75,26 +123,27 @@ export function musicToolboxRegistered() {
 
 const PRESETS_KEY = 'musicPresets';
 
-/** @returns {Record<string, {name: string, params: Record<string, any>}[]>} kind -> presets */
-function loadPresets() {
-	try {
-		const raw = typeof localStorage !== 'undefined' ? safeStorage.getItem(PRESETS_KEY) : null;
-		const parsed = raw ? JSON.parse(raw) : {};
-		return parsed && typeof parsed === 'object' ? parsed : {};
-	} catch {
-		return {};
-	}
+/** @typedef {{id: string, kind: string, name: string, params: Record<string, any>}} PresetRow */
+/** a kind's name is one preset, in whichever tab it was saved @param {string} kind @param {string} name */
+const presetId = (kind, name) => kind + ':' + name;
+
+/** Up to 2.9.0 this key held `{kind: presets[]}`; a list several tabs merge needs rows with an id @param {any} stored */
+function presetsAsRows(stored) {
+	if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return stored;
+	return Object.entries(stored).flatMap(([kind, list]) =>
+		(Array.isArray(list) ? list : []).filter((p) => p?.name).map((p) => ({ id: presetId(kind, p.name), kind, name: p.name, params: p.params ?? {} }))
+	);
 }
+const presetRows = /** @type {ReturnType<typeof localList<PresetRow>>} */ (localList({ key: PRESETS_KEY, from: presetsAsRows }));
 
 /** Named param snapshots, keyed by device kind. LOCAL — a preset is this user's
  * library, and applying one is what replicates. */
-export const musicPresets = writable(loadPresets());
-
-function persist() {
-	try {
-		safeStorage.setItem(PRESETS_KEY, JSON.stringify(get(musicPresets)));
-	} catch {}
-}
+export const musicPresets = derived(presetRows, (rows) => {
+	/** @type {Record<string, PresetRow[]>} */
+	const by = {};
+	for (const row of rows) (by[row.kind] ??= []).push(row);
+	return by;
+});
 
 /** @param {string} kind */
 export function presetsFor(kind) {
@@ -105,18 +154,14 @@ export function presetsFor(kind) {
 export function savePreset(kind, name, params) {
 	const trimmed = String(name ?? '').trim();
 	if (!kind || !trimmed) return false;
-	musicPresets.update((all) => {
-		const list = (all[kind] ?? []).filter((p) => p.name !== trimmed);
-		return { ...all, [kind]: [...list, { name: trimmed, params: structuredClone(params ?? {}) }] };
-	});
-	persist();
+	const row = { id: presetId(kind, trimmed), kind, name: trimmed, params: structuredClone(params ?? {}) };
+	presetRows.update((rows) => [...rows.filter((r) => r.id !== row.id), row]);
 	return true;
 }
 
 /** @param {string} kind @param {string} name */
 export function deletePreset(kind, name) {
-	musicPresets.update((all) => ({ ...all, [kind]: (all[kind] ?? []).filter((p) => p.name !== name) }));
-	persist();
+	presetRows.update((rows) => rows.filter((r) => r.id !== presetId(kind, name)));
 }
 
 /** Apply a preset to a device: ONE replicated, undoable write. @param {string} uuid

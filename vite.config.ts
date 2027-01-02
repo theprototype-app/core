@@ -4,6 +4,7 @@ import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, loadEnv, runnerImport, type Plugin } from 'vite';
 import { cspDirectives } from './csp.config.js';
+import { trimChangelog } from './src/lib/changelogTrim.js';
 import { BUILD_TARGET } from './browser-floor.config.js';
 import pkg from './package.json';
 // @ts-ignore -- no @types/node in this project (adding them shifts the svelte-check baseline)
@@ -38,6 +39,9 @@ function commitSha(): string {
 // fix-export-files: TP_BOOT_CHUNKS=0 builds the old split (an A/B lever, not a mode anyone ships)
 // @ts-ignore -- same node-types caveat
 const bootChunks = process.env.TP_BOOT_CHUNKS === '0' ? null : createRequire(import.meta.url)('./scripts/boot-chunk-groups.cjs').bootChunkGroups;
+/** 102-boot-diet-2, boot-diet-2: the @threlte/extras parts the app never uses (PHANTOM_EDGES) */
+const phantomImporter: (id: string) => boolean = createRequire(import.meta.url)('./scripts/boot-chunk-groups.cjs').phantomImporter;
+const lazyLeafGroup = process.env.TP_BOOT_CHUNKS === '0' || process.env.TP_LAZY_LEAVES === '0' ? null : createRequire(import.meta.url)('./scripts/boot-chunk-groups.cjs').lazyLeafGroup;
 
 // The guardThrelteXr transform plugin (Cardboard/gaze `stores[handedness]` crash in
 // @threlte/xr 1.0.0-next.15) was DELETED with the 1.6 stable upgrade: the package's
@@ -149,6 +153,21 @@ function fixShaderfrogArrayVaryings(): Plugin {
 // listed AFTER tailwindcss() so it runs on Tailwind's GENERATED output too (same-enforce plugins run
 // in list order); the filter is Tailwind's own (plain .css files and svelte's `&lang.css` component
 // styles), minus ?raw / ?url.
+/** DOCS-24 (2.0): the app's lazy changelog chunk (`CHANGELOG.md?raw`, src/lib/changelogText.js) is trimmed to the 2.x
+ * line plus a link to the full history; the repo file stays whole. */
+function shippedChangelog(): Plugin {
+	return {
+		name: 'shipped-changelog',
+		enforce: 'pre',
+		transform(code, id) {
+			if (!/\/CHANGELOG\.md\?raw$/.test(id)) return null;
+			const m = /^export default ("[\s\S]*");?\s*$/.exec(code);
+			if (!m) return null;
+			return { code: 'export default ' + JSON.stringify(trimChangelog(JSON.parse(m[1]))) + ';', map: null };
+		}
+	};
+}
+
 function a11yCss(): Plugin {
 	const { transformA11yCss } = createRequire(import.meta.url)('./scripts/a11y-css.cjs');
 	return {
@@ -305,10 +324,13 @@ export default defineConfig({
 			guardThrelteXr(), // 54i: null XR frame guard (see the function)
 			usdzUsesAppFflate(), // 102 M2: keeps the USDZ export's zip out of the boot (see the function)
 			importRetry(), // 54i aa: one retry for a failed lazy chunk (see the function)
+			createRequire(import.meta.url)('./scripts/smaa-area.cjs').smaaAreaPlugin(), // boot-diet: SMAA's lookup picture loads with the first SMAA
+			createRequire(import.meta.url)('./scripts/glsl-comments.cjs').glslCommentsPlugin(), // boot-diet: shader comments do not ship
 			healKitHistoryEntry(), // 1.89.1: the router's missing history note (see the function)
 			tailwindcss(),
 			a11yCss(), // 53 A1/A5: after tailwindcss() — see the function
 			devAssetProxy(),
+			shippedChangelog(), // DOCS-24: the What's new chunk carries the 2.x line only (see the function)
 			emitVersionJson(),
 			thirdPartyNotices(),
 			nodeRegistryCheck(), // 2.0 N1: a node type missing a half fails the build
@@ -394,19 +416,26 @@ export default defineConfig({
 		rolldownOptions: {
 			// 102-boot-diet-2: @threlte/extras declares no `sideEffects`, so its barrel kept the UNUSED `useKtx2` hook
 			// and, through it, KTX2Loader + zstddec (~21 KB gz) on the boot of both pages. The app never calls useKtx2;
-			// gltfLoader.js imports KTX2Loader on demand. Only this module is marked side-effect free: `undefined`
+			// gltfLoader.js imports KTX2Loader on demand. The same holds for the unused <Environment> (EXRLoader, HDRLoader)
+			// and <TransformControls>. Only the PHANTOM_EDGES importers are marked side-effect free: `undefined`
 			// leaves every other module to the default (package.json) rule.
 			treeshake: {
-				moduleSideEffects: (id: string) => (/[\\/]@threlte[\\/]extras[\\/]dist[\\/]hooks[\\/]useKtx2\.js$/.test(id) ? false : undefined)
+				moduleSideEffects: (id: string) => (phantomImporter(id) ? false : undefined)
 			},
 			output: {
 				codeSplitting: {
 					groups: [
 						{ name: 'three.module', priority: 100000, test: /[\\/]node_modules[\\/]three[\\/]build[\\/]three\.(core|module)\.js$/ },
+						// 193-budget-diet: SvelteKit's runtime imports devalue, so the kit page boots whatever chunk holds it. The boot
+						// groups never take kit code, but a member that imports devalue (shallowHistory) pulled it into its group, so the
+						// kit page fetched that whole group. Its own file keeps the kit page's boot to devalue alone (as it was).
+						{ name: 'devalue', priority: 99999, test: /[\\/]node_modules[\\/]devalue[\\/]/ },
 						// fix-export-files: boot code regrouped by WHEN it runs on each page (scripts/boot-chunk-groups.cjs)
 						// — ~1050 -> ~590 build files (an export copies them all and itch.io caps a zip at 1,000),
 						// no page's boot changes; three keeps its own group above all of them
 						...(bootChunks ? bootChunks() : []),
+						// 20-file-diet (EDIT-10): the tiny lazy leaves one module loads ride ONE file per importer (classifyLazyLeaves); lowest group
+						...(lazyLeafGroup ? [lazyLeafGroup()] : []),
 						// 107b-int-2 (export 901 -> 900, claude:9's 26 Nov ruling: a codeSplitting group first): the Node editor's
 						// Tidy layout and Convert to code, both lazy and both reached by the Node editor and update_flow_nodes
 						// (107b-nodes made graphLayout a file of its own), ride ONE lazy file. Below every boot group.
@@ -416,6 +445,59 @@ export default defineConfig({
 						// a .svelte file's recursion takes the Svelte runtime, which no boot group holds, and the group lands on boot);
 						// the scripts guest's sources ride the QuickJS core's file, which engine.js loads at the same moment
 						{ name: 'underlay-edit', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](underlayGizmo|underlayEdit|underlayPose)\.js$/ },
+						// boot-diet-195 (files: group, never add): the Timeline's player, its evaluation half (sequenceEval) and its sequence
+						// sync (a peer's document merged, undo as a delta) left both boots (sequenceBoot is their door); they load together with the scene's first
+						// sequence (flowRuntime primes the player after boot for the Play Sequence node). ONE lazy file. Plain JS only.
+						// BEFORE 'video-desk': both use sequenceEval, the first group listed keeps it, and the player is fetched as every page starts.
+						{ name: 'sequence-run', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](sequencePlayer|sequenceSync|sequenceMergeJoin|sequenceEval)\.js$/ },
+						// 77-video-diet (files: group, never add): the video desk's lazy plain-JS code -- the cut runtime and its clip
+						// media/import, caption jobs + subtitle formats + burn-in, the live-caption capture -- rides ONE lazy file, fetched
+						// the first time a cut plays, a caption job runs or a clip is imported (10 files -> 1). Plain JS only, as above.
+						// boot-diet-195: + the film look's per-frame code (post/filmLookFrame), off both boots, same file
+						{ name: 'video-desk', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](cut[\\/](cutRuntime|clipMedia|clipImport|mbDecode|testClips|mixCore)|cutCore|captionJobs|subtitleFormat|captionBurn|liveCaptionCapture|recording[\\/]exportAudioCore|post[\\/](filmLookFrame|filmLookMath))\.js$/ },
+						// boot-diet-196 (files: group, never add): plain-JS halves that left both boots and load on first use -- the field
+						// clipboard's text forms (a field's first hover / press / menu), the glTF look-animation writer (the first glTF
+						// export), the recorder's sizes / camera paths / container (a recording or video export starts), the Profiler's saved
+						// recordings (the first one saved or listed) and the bake
+						// budget / signatures (a bake runs or a baked scene applies). Small, so ONE lazy file (5 files -> 1).
+						// first-use-chunk: ONLY what nothing imports statically. recordingCore and bakeRecordCore used to ride here too, but the
+						// recording, video, moment and bake files import them STATICALLY, so a bake applied or a recording opened (and every
+						// test page, whose debug rows preload the bake files) fetched the field clipboard, the Profiler store and the look
+						// writer with them, and a load of this file could never fail on its own.
+						// + the wind (wind/windField.js needWind is its door): the runtime, scattered plants in it, Wind Sway and Flowing Water.
+						{ name: 'first-use', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](fieldClipboard|perf[\\/]perfStore|gltfLookExport|gltfLookPointers|wind[\\/](windRuntime|windCore|windPresets|scatterWind)|motion[\\/](swayNodes|swayCore))\.js$/ },
+						// play-boot-room (files: group, never add): VR game input left both boots (Scene starts it when the VR controls load).
+						// It and the small VR game-surface files only it and a few lazy VR / HUD files import ride ONE lazy file, not five.
+						{ name: 'vr-game-input', priority: 50, test: /[\\/]src[\\/]lib[\\/](vr[\\/](vrGameInput|vrGamePanel|vrRecIndicator)|hudCanvasDraw|shellVrRows)\.js$/ },
+						// first-use-chunk (files: group, never add): the recorder's sizes / paths and the bake budget / signatures, with the
+						// two small files that are imported only beside them (videoExportCore: recording + moment export; bakeScene: a bake
+						// applied or run). ONE lazy file where there were three; fetched by the recording, moment and bake files only.
+						{ name: 'record-bake', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](recording[\\/](recordingCore|videoExportCore)|bake[\\/](bakeRecordCore|bakeScene))\.js$/ },
+						// build-files-room (files: group, never add): the Code window's kit sources (codeOpen.js globs lib/kit/*.js?raw and loads
+						// them all together on a kit scene's first open), 17 raw-text files of 0.2-2 KB gz each, ride ONE lazy file.
+						{ name: 'kit-sources', priority: 50, test: /[\\/]src[\\/]lib[\\/]kit[\\/][^\\/]+\.js\?raw$/ },
+						// cloth, ropes and breaking (softbody/softProps.js loadSoft is the door; softProps itself is boot code), the shapes of scattered
+						// things and "Show colliders" (files: group, never add): ONE lazy file, all of it about shapes in the physics world. NOT
+						// in the engine's file: the Inspector's Cloth section and the AI's settings import from here and must not fetch the
+						// engine. NOT in first-use: they do so statically.
+						{ name: 'soft-run', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](softbody[\\/](?!softProps\.js)[a-zA-Z]+|breaking[\\/][a-zA-Z]+|scatterColliders|colliderHelpers)\.js$/ },
+						// scene effects (files: group, never add): rain, wet surfaces, deep relief, the storm, the layered fog and long hair (later fur)
+						// ride ONE lazy file, fetched with the first of them a scene uses. Another scene effect adds its lazy plain-JS files here.
+						// Never what the boot holds (rainCore, wetGate, stormHook, stormState), and plain JS only, as above. The records and the actions that
+						// write them, which the agent's fields and the Inspector import, are the small file beside it (with
+						// hudArrange, a small helper of the AI tools too: no file more).
+						// The write path of water (waterActions) has a file of its own: every page, play too, fetches it as it starts (addObjects,
+						// sdk/refs), and in coat-record it brought all the records along. boot-frame.cjs counts what a start fetches.
+						{ name: 'water-actions', priority: 52, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/]water[\\/]waterActions\.js$/ },
+						{ name: 'coat-record', priority: 51, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](hair[\\/](hairCore|hairActions)|fur[\\/](furCore|furActions)|weather[\\/](rainMath|rainPresets|wetActions)|storm[\\/]stormPresets|hudArrange)\.js$/ },
+						// what the Cinematic view is doing, a small store the fur reads and so do photo mode, the shadow levels, the preview and
+						// more: a file of its own (as before the fur read it), or each of them fetches all of scene-effects to reach it.
+						{ name: 'cinematic-store', priority: 52, test: /[\\/]src[\\/]lib[\\/]cinematic[\\/]cinematicStore\.js$/ },
+						{ name: 'scene-effects', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](fogShader|storm[\\/](stormRuntime|thunder)|weather[\\/](wetRuntime|wetMirror|wetShader|wetSources|rainFall)|hair[\\/](hairRuntime|hairStrands|hairShader|strandsCore)|fur[\\/](furRuntime|furShader|coatCore)|relief[\\/](reliefRuntime|reliefShader))\.js$/ },
+						// boot-diet (files: group, never add): 20 tiny editor-only modules of 0.3-3 KB, one lazy file (scripts/editor-bits.cjs has the rules)
+						{ name: 'editor-bits', priority: 50, includeDependenciesRecursively: true, test: createRequire(import.meta.url)('./scripts/editor-bits.cjs').EDITOR_BITS_TEST },
+						// build-files-room (files: group, never add): small lazy modules of one feature ride one file (scripts/lazy-bits.cjs has the rules)
+						...createRequire(import.meta.url)('./scripts/lazy-bits.cjs').lazyBitsGroups(),
 						{ name: 'sandbox-engine', priority: 50, includeDependenciesRecursively: true, test: /([\\/]node_modules[\\/]quickjs-emscripten-core[\\/]|[\\/]src[\\/]lib[\\/]sandbox[\\/]guest(Sources|Math|Rig)\.js$)/ }
 					]
 				}

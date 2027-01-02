@@ -108,7 +108,7 @@
 			if (!primaryUuid) return;
 			const saved = await saveObjectMaterialAsPreset(primaryUuid, name, slot);
 			if (!saved) return;
-			if (saved !== name) showToast(`Saved as “${saved}” — “${name}” was taken`);
+			if (saved !== name) showToast(`Saved as “${saved}”. “${name}” was taken`);
 			naming = null;
 		} else {
 			const renamed = await renameMaterialPreset(naming.from ?? '', name);
@@ -192,7 +192,7 @@
 	data-keywords="material preset swatch library wood metal plastic glass stone rubber neon save rename"
 >
 	<div class="mp-head">
-		<span class="mp-title">Presets{count ? ` — applies to all ${count}` : ''}</span>
+		<span class="mp-title">Presets{count ? ` (applies to all ${count})` : ''}</span>
 		<span class="mp-actions">
 			<Button
 				id="material-preset-save"
@@ -243,7 +243,7 @@
 				data-preset-kind="starter"
 				data-preset-name={s.label}
 				aria-pressed={isActive(s.resolved)}
-				title={`${s.label} — apply to the selection`}
+				title={`${s.label}: apply to the selection`}
 				onclick={() => apply(s.preset, s.label)}
 			>
 				<span class="mp-ball" style:background={swatchStyle(s.resolved)} style:background-blend-mode={swatchBlend(s.resolved)}></span>
@@ -258,7 +258,7 @@
 					data-preset-kind="mine"
 					data-preset-name={p.name}
 					aria-pressed={editing ? picked?.kind === 'mine' && picked.name === p.name : isActive(p.payload)}
-					title={(editing ? `${p.name} — pick to rename, export or delete` : `${p.name} — apply to the selection`) + (p.payload?.source ? `\n${creditLine(p.payload.source)}` : '')}
+					title={(editing ? `${p.name}: pick to rename, export or delete` : `${p.name}: apply to the selection`) + (p.payload?.source ? `\n${creditLine(p.payload.source)}` : '')}
 					data-preset-source={p.payload?.source?.site ?? undefined}
 					onclick={() => (editing ? pick('mine', p.name, p.payload) : apply(p.payload, p.name))}
 				>
@@ -301,7 +301,7 @@
 						data-preset-kind="peer"
 						data-preset-name={p.label}
 						aria-pressed={editing ? picked?.kind === 'peer' && picked.payload === p : isActive(p)}
-						title={editing ? `${p.label} — pick to save a copy` : `${p.label} (from ${nameOf(peerId)}) — apply to the selection`}
+						title={editing ? `${p.label}: pick to save a copy` : `${p.label} (from ${nameOf(peerId)}): apply to the selection`}
 						onclick={() => (editing ? pick('peer', p.label, p) : apply(p, p.label))}
 					>
 						<span class="mp-ball" style:background={swatchStyle(p)} style:background-blend-mode={swatchBlend(p)}></span>

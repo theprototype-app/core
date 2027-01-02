@@ -163,6 +163,52 @@ export function measureRefreshHz(frameMs) {
 	return best !== null && Math.abs(best - hz) / best <= 0.08 ? best : null;
 }
 
+/** a phone's panel runs at this rate or faster; anything slower has to be proven (createPhoneRate) */
+export const PHONE_MIN_HZ = 60;
+/** this many frames in a row with nothing left to blame prove a slower rate */
+export const PHONE_CAP_FRAMES = 90;
+
+/**
+ * THE RATE A PHONE IS JUDGED AGAINST. `measureRefreshHz` names the fast end of the frames, and a scene that
+ * misses EVERY other refresh has no fast end: a steady 30 fps on a 60 Hz panel read as a 30 Hz panel, so its
+ * 33 ms frames were "on time" and quality walked UP to full while the scene stayed slow. A reading under
+ * PHONE_MIN_HZ is therefore the scene's until something proves it is the browser's own cap (a phone's low
+ * power mode draws at 30): PHONE_CAP_FRAMES in a row either in an EMPTY scene or with every resolution step
+ * already taken. From then on the slower rate is the budget, and quality is given back, because lowering it
+ * bought nothing. A reading at PHONE_MIN_HZ or faster ends the cap at once; after that the steps cannot prove
+ * it again until a new scene (`newScene`), so a scene on the edge does not walk the ladder up and down.
+ */
+export function createPhoneRate() {
+	const bottom = GOVERNOR_STEPS.findIndex((s) => s.key === 'res50') + 1;
+	let run = 0;
+	let capped = false;
+	let tried = false;
+	return {
+		/**
+		 * @param {{measured: number | null, frames: number, level: number, empty: boolean}} d `frames` = drawn since the last call
+		 * @returns {number | null} the rate to judge by, null = no reading, keep the last one
+		 */
+		judge({ measured, frames, level, empty }) {
+			run = empty || (level >= bottom && !tried) ? run + frames : 0;
+			if (measured === null) return null;
+			if (measured >= PHONE_MIN_HZ) {
+				capped = false;
+				run = 0;
+				return measured;
+			}
+			if (!capped && run >= PHONE_CAP_FRAMES) {
+				capped = true;
+				if (!empty) tried = true;
+			}
+			return capped ? measured : PHONE_MIN_HZ;
+		},
+		newScene() {
+			run = 0;
+			tried = false;
+		}
+	};
+}
+
 /**
  * Is this scene too light to govern? (36 G1) @param {{calls?: number|null, p95?: number|null, budgetMs?: number|null}} d
  */
@@ -362,6 +408,24 @@ export function createGovernor(opts = {}) {
 			longTasks.push(now);
 			trim(now);
 		},
+		/**
+		 * late-joiner-big-scene-meshes-slow: THE FRAME'S COST WHEN FRAMES ARE TOO SLOW FOR A p95. A window is judged
+		 * on eight frames or more, so a device that draws under four frames a second (measured: software GL, 300-700 ms
+		 * a frame) never had a reading, and the ingest rule, written for exactly that device, never engaged on it.
+		 * When the window is covered by FEWER than eight frames, they are each slow by construction (1.5 s of frames,
+		 * seven at most): their median is the reading. Null otherwise; with eight or more it is the p95 the window gives.
+		 * For the ingest draw gap only: the level ladder keeps its full-window rule.
+		 * @param {number} now @returns {number|null}
+		 */
+		slowFrameMs(now) {
+			const windowMs = timing.triggerWindowMs;
+			const from = now - windowMs;
+			const inWindow = frames.filter((f) => f.at >= from);
+			if (inWindow.length >= 8) return p95Over(now, windowMs);
+			if (inWindow.length < 2) return null;
+			if (inWindow[0].at - inWindow[0].ms > from + windowMs * (1 - timing.coverage)) return null;
+			return percentile(inWindow.map((f) => f.ms).sort((x, y) => x - y), 0.5);
+		},
 		/** Throw the evidence away — a hidden tab, a pause, a resume. The next decision waits
 		 * for a full window of frames that describe the present. */
 		forget() {
@@ -381,7 +445,7 @@ export function createGovernor(opts = {}) {
 		},
 		/**
 		 * @param {number} now
-		 * @param {{profile?: 'desktop'|'vr', heavy: boolean, pinned?: boolean, calls?: number|null, contact?: boolean, snoozed?: boolean}} ctx
+		 * @param {{profile?: 'desktop'|'vr', heavy: boolean, pinned?: boolean, calls?: number|null, contact?: boolean, snoozed?: boolean, empty?: boolean}} ctx
 		 *   contact (106 S2b): this device draws contact shadows unless the pre-step holds them off; snoozed: no climbing
 		 * @returns {{level: number, moved: 'up'|'down'|null, reason: string, p95: number|null, step?: 'contact'}}
 		 */
@@ -415,6 +479,15 @@ export function createGovernor(opts = {}) {
 			if (overloaded && ctx.heavy && level < MAX_LEVEL && since >= timing.stepHoldMs) {
 				change(level + 1, now);
 				return { level, moved: 'up', reason: p95 != null && p95 > t.overMs ? 'frames' : 'long tasks', p95 };
+			}
+			// 1.92.1 (2): an EMPTY scene is new evidence, as a new scene is: whatever flapped is gone, so the flap lock
+			// and the doubled recovery hold go too, and calm frames give the level back (a phone and a headset govern
+			// every scene as heavy, so the light-scene rule below never reached an emptied scene there)
+			if (ctx.empty && (flapLock >= 0 || recoverHoldMs > timing.recoverWindowMs)) {
+				flapLock = -1;
+				lastDownFrom = -1;
+				contactLock = false;
+				recoverHoldMs = timing.recoverWindowMs;
 			}
 			if (level > floor && !ctx.pinned && since >= recoverHoldMs) {
 				// the scene is no longer heavy: a light scene is never governed, so give it back

@@ -26,6 +26,9 @@ publishes a GitHub Release with generated notes.
 MAJOR = a breaking file-format or wire-protocol change (`SESSION_FORMAT` /
 `MODULE_FORMAT` bumps, incompatible peer messages).
 
+**No private machine details.** Before the tag, `npm run check:privacy -- --all` reads every line of the tree (CI reads
+only the lines a change adds). Host and user names come from the local leakcheck list, never from this repo.
+
 **Load every script before the tag (claude:9 ruling, 1.91.0).** v1.91.0 was first pushed at 292c20415 with
 `scripts/perf-levels.cjs` reading `os` ten lines above its `require` (205967cc3): every perf-budget part died at
 load, release.yml never released, and the tag was moved to the one-line fix. The Deck batteries never load the CI
@@ -197,17 +200,30 @@ released version instead of drifting (it carried a stale 1.8.0 before 1.11.0).
   --title="<roadmap title>"` — one Telegram message with the preview and device-checklist
   links; it refuses a version production does not serve yet. `--dry-run` prints it. What
   else alerts and how to mute it: the cloud repo's `docs/alerts.md`.
-- Content refs (jsDelivr, read off-bundle — `src/lib/contentBase.js`): scenes
-  `format-2`, packs `format-1` and, since 1.27, modules `format-1`. Each is a MOVING tag
-  (never semver-looking — jsDelivr resolves a version once and a retag of it is a no-op
-  forever). Whenever that repo's `main` changes for a release, retag it and purge:
+- Content refs (jsDelivr, read off-bundle: `src/lib/contentBase.js`): scenes
+  `format-3`, packs `format-1` and modules `format-2` (2.0 took new tags: scenes `format-2` and modules
+  `format-1` stay where 1.x left them). Each is a MOVING tag (never semver-looking: jsDelivr resolves a
+  version once and a retag of it is a no-op forever). Whenever that repo's `main` changes for a release,
+  retag it and purge:
   ```sh
-  git -C ../modules fetch origin && git -C ../modules tag -f format-1 origin/main
-  git -C ../modules push -f origin format-1
-  curl -s https://purge.jsdelivr.net/gh/theprototype-app/modules@format-1/index.json
+  git -C ../modules fetch origin && git -C ../modules tag -f format-2 origin/main
+  git -C ../modules push -f origin format-2
+  curl -s https://purge.jsdelivr.net/gh/theprototype-app/modules@format-2/index.json
   ```
-  (plus every changed module file; the same three lines with `scenes`/`format-2` and
+  (plus every changed module file; the same three lines with `scenes`/`format-3` and
   `packs`/`format-1`). A modules merge alone no longer reaches production's gallery.
+  A change that the previous major cannot read takes a NEW tag (`format-N+1`) and moves the app's fallback in
+  `sceneTemplates.js` / `moduleGallery.js`, never a retag of the old one.
+- **Official modules are the copy the release was built with.** After the modules retag and BEFORE the version
+  commit, write the table the app checks every official module against (and the versions beside it), from the
+  same ref:
+  ```sh
+  node scripts/module-integrity.cjs --ref format-2 && node scripts/module-versions.cjs --ref format-2
+  ```
+  The app installs official modules from the commit the table names (`src/lib/moduleIntegrity.json`), so that
+  commit must be pushed, and a module release reaches the app only with an app release. A module the modules repo
+  added later shows in Browse and does not install until the next app release. `--check` exits 1 when the table
+  is not the ref's. A build with its own `VITE_MODULES_BASE` needs a table written from that base's content.
 - **Record the release's known reds** (the desk battery's baseline, pipeline-1): right after the tag, run the
   battery once ON THE TAG — two halves, each on a pc slot where the e2e-slot setup has them — and save it:
   ```sh
@@ -218,8 +234,13 @@ released version instead of drifting (it carried a stale 1.8.0 before 1.11.0).
   The next integrator runs the same halves on its union and calls `battery-desk.cjs diff --baseline vX.Y.Z <dir>`:
   a red whose every twice-red check is red on the tag too is PRE-EXISTING (no A/B run), a red that went green on
   the end-of-half retry is FLAKY (logged; `battery-desk.cjs flakes` prints the rates), and only NEW reds need a look.
+  `diff` also prints a `holes:` line when there is one to count: the suites that stopped on FIXTURE MISSING (they ran no
+  check, so "pre-existing" does not mean a known red check there) and the sections not run, each beside the
+  baseline's count. More fixture-missing suites than the baseline is red (rc 1); a baseline saved from 1.98 on
+  records the section counts.
   Queue run (`battery-desk.cjs queue`): N workers, each on its own slot, tree and dev server, pull the next suite, longest first; `--resume` skips what is already green for the same tree, and the outputs read the same in `diff` and `baseline save`. Pc and remote slots render on the machine's GPU there. `desk.software` in `tests/e2e/battery.json` keeps a suite on software GL (it races at a real frame rate); `desk.local` sends a suite to a worker on this machine's own slot (it needs this machine's GPU).
-  Host skip (107b-mac-desk): `tests/e2e/battery-host-skip.json` lists, per `process.platform`, suites red on that kind of host for the host's reason (6 for `darwin`: GPU kind, the modules flights on macOS; the five that need a built app or a release build left it in mac-built-app, the built-app pass runs them), each with its why. `run` and `queue` there do not run them and print `host-skip (darwin): N suites: …` (also in `diff`; state `host-skip` in `<name>.json`); `--no-host-skip` runs everything, `--dry-run` shows what would run. Linux desks have no key and pick what they always did. A host skip never changes a gate by itself: a Mac int diffs against the Mac baseline of the last tag (`mac-vX.Y.Z`), and every skipped suite must be green on a Deck or PC cover run of the same union. A new entry needs three red runs on two tags with a host cause named. Host only (mac-safari): the same file's `hostOnly` list names suites that run only on the platforms given (`safari-smoke`, `safari-links`: darwin, real Safari); every other host leaves them out and prints `host-only (<platform>): N suites: …` beside the host-skip line; each is owed a green on a Mac.
+  Remote-only hosts (`scripts/ci/battery-host.cjs`): on Linux under Windows the machine's own browser draws in software, so `queue` adds `--remote-only` to every browser worker's `e2e-slot` (they wait for a remote or pc slot), starts no local worker unless a `desk.local` suite is also in `desk.no-browser`, and `run` / `battery.cjs` refuse (rc 97) off a GPU slot. `queue --dry-run` prints the slot each worker books. `BATTERY_REMOTE_ONLY=1|0` says so for any host. The `desk.local` sections are then not run there and stay owed to their own host.
+  Host skip (107b-mac-desk): `tests/e2e/battery-host-skip.json` lists, per `process.platform`, suites red on that kind of host for the host's reason (6 for `darwin`: GPU kind, the modules flights on macOS; the five that need a built app or a release build left it in mac-built-app, the built-app pass runs them), each with its why. `run` and `queue` there do not run them and print `host-skip (darwin): N suites: …` (also in `diff`; state `host-skip` in `<name>.json`); `--no-host-skip` runs everything, `--dry-run` shows what would run. A Linux desk (a Deck) has no key and picks what it always did. A Linux desk under Windows (the PC: WSL) is the platform `wsl`: it has no GPU slot of its own and its browsers render through Direct3D, so 7 suites are host-skipped there (the three Cinematic view suites, the water frame diff recorded on Vulkan, and three `desk.local` suites); a release whose batteries ran only on such a desk owes those 7 a green on a Deck cover run. An entry needs 3 red runs on 2 tags and a named host cause. A host skip never changes a gate by itself: a Mac int diffs against the Mac baseline of the last tag (`mac-vX.Y.Z`), and every skipped suite must be green on a Deck or PC cover run of the same union. A new entry needs three red runs on two tags with a host cause named. Host only (mac-safari): the same file's `hostOnly` list names suites that run only on the platforms given (`safari-smoke`, `safari-links`: darwin, real Safari); every other host leaves them out and prints `host-only (<platform>): N suites: …` beside the host-skip line; each is owed a green on a Mac.
   Built-app pass (mac-built-app): `desk.built` in battery.json names the suites that need the BUILT app (the export manifest, the build's chunks, a release build of the last tag beside it): on a dev server they are red or only SKIP. `queue --no-built` leaves them out and prints `built: N suites left to the built-app pass`; `run --built-only` runs only them, with APP_URL on `scripts/serve-build.cjs`. `diff` says when a run left them over and no run in its dirs ran them. `desk.built-serve` (stale-deploy-swap) needs the build too but serves it itself, so the pass gives it APP_URL on `BATTERY_SERVE_PORT` (built.sh: its port + 2). A suite that exits clean having passed no check and printed a SKIP line is a **skip**, never a green: the desk summary prints `SKIP (needs a built app)` (or the suite's own reason) and `diff` prints the skip count, so a built-only suite that ran on a dev server can no longer read as proved. Inside `--built-only` a skip is RED (rc 1; the line `built-skip: N suites SKIPPED inside the built-app pass -- RED ...` with the suite's own SKIP words; fingerprint `<suite> :: SKIP inside the built-app pass (...)`, so `diff` calls it NEW): the pass exists to prove those suites. `diff` over a dev run and its built pass counts a suite as skip only if no run of the set ran it, and `baseline save` never lets a skip overwrite a run that proved the suite. The release rule above reads that merged count. Both merge only runs of one commit and tree (mac-built-app-4): each `<name>.json` carries the full `sha`, `dirty` and `tree` (treeId) beside `commit`, a mismatch refuses with a line naming both runs, and a dirty or unkeyed set proves no skip (a snapshot has no .git: pass `BATTERY_SHA`). `.env` and `certs/localhost.*` are not in `tree`: they are the run's `desk`, and a desk-only difference merges with a `NOTE desk setup differs:` line (mac-built-app-5). mac-built-app-3 added export-crazygames, export-licences, export-offline and game-menus-92-export to `desk.built` (13 suites, plus stale-deploy-swap in `desk.built-serve`). On a Mac the whole battery is `scripts/ci/mac-desk/queue.sh <tree> <N> <port> <out> <name> <tag>` (the dev queue, then `built.sh`: the tree built once in an APFS clone, the last tag built once into a cache, both served by serve-build; README beside it). Without either flag a desk picks what it always did.
   No pc slot for the tag run? Save the releasing union's OWN last battery as the tag's baseline instead (it is the
   released code, run the way the next integrator will run it): `battery-desk.cjs import <u1A.txt> --logs <dir>

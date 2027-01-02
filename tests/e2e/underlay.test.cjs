@@ -98,10 +98,10 @@ h.run(async () => {
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1440, height: 900 } } });
 	const P = A.page;
 
-	// ---- 1. drop an image → "Use as reference — on the ground" -------------------------------------
+	// ---- 1. drop an image → "Use as reference, on the ground" -------------------------------------
 	await aim(P, [0, 12, 6], [0, 0, 0]);
 	await dropImage(P);
-	const row = P.getByRole('menuitem', { name: 'Use as reference — on the ground' });
+	const row = P.getByRole('menuitem', { name: 'Use as reference, on the ground' });
 	h.check(await row.waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false), 'an image-only drop asks what the image is for');
 	const items = await P.evaluate(() => [...document.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent.trim()));
 	h.check(items.some((t) => t.includes('Add to the Explorer')), `...the Explorer stays an answer (${JSON.stringify(items)})`);

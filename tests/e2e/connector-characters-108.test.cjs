@@ -143,7 +143,7 @@ h.run(async () => {
 		await h.eventually(() => boneDir(P, 'Ana', 'mixamorigLeftArm', 'mixamorigLeftForeArm'), down, `${who}: the left arm comes down`, 60000);
 		h.check(up(await boneDir(P, 'Ana', 'mixamorigRightArm', 'mixamorigRightForeArm')), `${who}: the wave the first call made is kept`);
 	}
-	const undo = await ex('undo_last', {});
+	const undo = await ex('history', { action: 'undo' });
 	h.check(!undo?.error, `Claude's undo takes one call back (${JSON.stringify(undo).slice(0, 160)})`);
 	for (const [P, who] of [[A.page, 'A'], [B.page, 'B']]) {
 		await h.eventually(() => boneDir(P, 'Ana', 'mixamorigLeftArm', 'mixamorigLeftForeArm'), (d) => along(d, [1, 0, 0]), `${who}: the undo puts the left arm back level`, 30000);
@@ -157,7 +157,10 @@ h.run(async () => {
 	const fore = await A.page.evaluate(() => new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe((g) => r(g.children.find((c) => c.name === 'Ana').getObjectByName('mixamorigRightForeArm').uuid))()));
 	const before = await boneDir(A.page, 'Ana', 'mixamorigRightForeArm', 'mixamorigRightHand');
 	const move = await ex('update_objects', { updates: [{ uuid: fore, rotation: [0, 0, 1.5] }] });
-	const row = move?.updated?.[0] ?? move?.results?.[0] ?? move?.[0] ?? move;
+	// 2.3.2 (#1192): an update that changed nothing answers as an error ({type: 'error', error: {message}}); the
+	// refusal's words still name the joint in the pose call it gives
+	const env = move?.updated ? null : (typeof move?.error === 'string' ? move.error : move?.error?.message ?? (move?.code && move?.message) ?? null);
+	const row = env !== null ? { refused: true, error: env, joint: /joints: \{(\w+):/.exec(env)?.[1] ?? null } : (move?.updated?.[0] ?? move?.results?.[0] ?? move?.[0] ?? move);
 	h.check(row?.refused === true && row.joint === 'rightLowerArm' && /is a bone of the rigged character "Ana"/.test(row.error ?? '') && /animate_parts \{action: "pose"/.test(row.error ?? ''), `a plain move on a bone answers what it is and which action poses it (${JSON.stringify(row).slice(0, 300)})`);
 	const after = await boneDir(A.page, 'Ana', 'mixamorigRightForeArm', 'mixamorigRightHand');
 	h.check(along(after, before), 'and the bone did not move');
@@ -174,7 +177,7 @@ h.run(async () => {
 	const loco = await ex('animate_parts', { action: 'locomotion', object: 'Knight' });
 	h.check(loco?.ok === true && loco.states?.includes('Move'), `the Locomotion preset (${JSON.stringify(loco).slice(0, 240)})`);
 	for (const [P, who] of [[A.page, 'A'], [B.page, 'B']]) await h.eventually(() => facts(P, 'Knight'), (f) => f?.graph, `${who}: the Knight has the states graph`, 30000);
-	await ex('undo_last', {});
+	await ex('history', { action: 'undo' });
 	for (const [P, who] of [[A.page, 'A'], [B.page, 'B']]) await h.eventually(() => facts(P, 'Knight'), (f) => f && !f.graph, `${who}: one undo takes the whole preset back`, 30000);
 
 	// ---- 6. a character prefab ----------------------------------------------------------------------------------
@@ -190,7 +193,7 @@ h.run(async () => {
 	}
 	const cf = await facts(A.page, copy);
 	h.check(cf.refs.includes('Pose') && cf.clips.includes(kick.clip), `the copy keeps its clips (${cf.refs.join(', ')} | ${cf.clips.join(', ')})`);
-	await ex('undo_last', {});
+	await ex('history', { action: 'undo' });
 	for (const [P, who] of [[A.page, 'A'], [B.page, 'B']]) await h.eventually(() => facts(P, copy), (f) => !f, `${who}: one undo takes the placed copy away`, 30000);
 	if (O) {
 		const errs = h.pageErrors(O).filter((e) => !/WebGL|GPU|ResizeObserver/i.test(e));
@@ -236,10 +239,9 @@ h.run(async () => {
 	await h.eventually(() => facts(A.page, 'Giant'), (f) => f?.rig, `the padded rig (${(big / 1048576).toFixed(1)} MB) is placed`, 60000);
 	const anims = () => A.page.evaluate(() => new Promise((r) => window.__tp.test.v1.explorer.explorerItems.subscribe((l) => r(l.filter((i) => i.kind === 'anim').length))()));
 	const n0 = await anims();
-	const refused = await ex('animate_parts', { action: 'pose', object: 'Giant', joints: { head: 'left' } });
-	h.check(/over the 12 MB a scene saves a rigged model with/.test(refused.error ?? '') && /Nothing was changed/.test(refused.error), `a pose on a rig over the save size is refused with the reason (${refused?.error?.slice(0, 160)})`);
-	const g = await facts(A.page, 'Giant');
-	h.check(!g.refs.length && (await anims()) === n0, 'and nothing was written: no clip ref, no clip file');
+	const posed = await ex('animate_parts', { action: 'pose', object: 'Giant', joints: { head: 'left' } });
+	h.check(!posed.error, `a rig over the save size can be posed: a scene saves it too (${posed?.error?.slice(0, 160) ?? 'ok'})`);
+	h.check((await facts(A.page, 'Giant')).refs.includes('Pose') && (await anims()) === n0 + 1, 'with its clip ref and clip file');
 
 	// ---- 8. after a reload (the connector pairing does not survive it: nothing below calls a tool) -------------------------------------------------------------------------------------
 	await A.page.evaluate(() => window.__tp.test.v1.autosave.saveNow());
@@ -248,6 +250,7 @@ h.run(async () => {
 	await h.answerRestore(A, 'restore', 20000);
 	await h.eventually(() => facts(A.page, 'Ana'), (f) => f?.rig && f.refs.includes('Pose'), 'after a reload Ana is back with her Pose clip', 60000);
 	await h.eventually(() => boneDir(A.page, 'Ana', 'mixamorigRightArm', 'mixamorigRightForeArm'), up, 'and still waves', 60000);
+	await h.eventually(() => facts(A.page, 'Giant'), (f) => f?.rig && f.refs.includes('Pose'), 'and so is the rig over the save size, with its pose', 60000);
 
 	await h.finish(browser);
 });

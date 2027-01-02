@@ -2,13 +2,13 @@
 // whether a finger may draw.
 //
 // A tablet with a pen is held with the other hand resting on, or pinching, the screen. Once this tab has seen a pen
-// event, fingers stop drawing (they pan and pinch-zoom instead) — "Pen only draws", ON by default, which can be
+// event, fingers stop drawing (one does nothing, two move the view): "Pen only draws", ON by default, which can be
 // turned off for someone who wants to paint with a finger as well. Before any pen shows up a finger draws as
 // before, so a phone without a pen loses nothing. LOCAL prefs: a fact about this device, never sent.
 import { writable, get } from 'svelte/store';
 import { safeStorage } from './safeStorage';
 
-/** once a pen is seen, only the pen draws (fingers pan and zoom) */
+/** once a pen is seen, only the pen draws (two fingers still move the view) */
 export const penOnlyDraws = writable(safeStorage.getItem('penOnlyDraws') !== 'false');
 penOnlyDraws.subscribe((v) => safeStorage.setItem('penOnlyDraws', String(v)));
 

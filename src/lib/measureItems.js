@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup, selectedObject, pokeScene } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
-import { recordObjectPresence, recordEntry, registerHistoryKind, beginHistoryBatch, endHistoryBatch, historyBatchOpen } from './history';
+import { recordObjectPresence, recordEntry, beginHistoryBatch, endHistoryBatch, historyBatchOpen } from './history';
+import { registerHistoryKind } from './historyKinds';
 import { normalizeMeasure, chainStats, formatLength } from './measureCore';
 
 // 48 B2 — MEASUREMENTS ARE SCENE ITEMS, the way strokes and splines are (the user's words: "kept
@@ -21,7 +22,7 @@ import { normalizeMeasure, chainStats, formatLength } from './measureCore';
 // Everything rides EXISTING channels: creation is an `object` message (toJSON; sendObject routes
 // a measurement through toJSON too, never the GLTF exporter) and a `create` undo entry; delete,
 // rename, hide, move, save/load and the late-joiner sync are the object pipeline's. An EDIT of
-// the points is the record only — `objectParameters` parameter `measure` + one `measure` history
+// the points is the record only — `objectparams` parameter `measure` + one `measure` history
 // entry per edit — and every peer rebuilds the picture from it (golden rule 8).
 
 /** @param {any} o */
@@ -119,7 +120,7 @@ export function applyMeasureEdit(uuid, record) {
 function broadcastMeasure(uuid, record) {
 	/** @type {any} */
 	const peer = get(peers);
-	if (peer) peer.send({ type: 'objectParameters', parameter: 'measure', uuid, measure: normalizeMeasure(record) });
+	if (peer) peer.send({ type: 'objectparams', parameter: 'measure', uuid, measure: normalizeMeasure(record) });
 }
 
 /**
@@ -159,6 +160,6 @@ export async function deleteAllMeasurements() {
 	if (own) beginHistoryBatch();
 	deleteObjectsByUuid(uuids);
 	if (own) endHistoryBatch('Delete measurements');
-	showToast(`Deleted ${uuids.length} measurement${uuids.length === 1 ? '' : 's'} — Ctrl+Z brings them back`);
+	showToast(`Deleted ${uuids.length} measurement${uuids.length === 1 ? '' : 's'}. Ctrl+Z brings them back`);
 	return uuids.length;
 }

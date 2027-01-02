@@ -1,6 +1,8 @@
 // 2.0-int (boot size): the SHAPE half of reference.js — which types convert and what sockets / params a
 // converted node gets. The node menu asks it on every right-click, so it stays on the editor boot while the
-// reference BODIES (reference.js, ~10 KB of source) load with Convert itself. A LEAF: imports nothing.
+// reference BODIES (reference.js, ~10 KB of source) load with Convert itself. Imports only the coerce leaf.
+
+import { num } from './coerce.js';
 
 /** the node types that convert, in palette order @type {readonly string[]} */
 export const REFERENCE_TYPES = Object.freeze(['math', 'compare', 'gate', 'select', 'maprange', 'random', 'hudtext']);
@@ -10,13 +12,6 @@ const LETTERS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 function socketCount(d) {
 	const n = Math.round(Number(d?.sockets));
 	return Number.isFinite(n) ? Math.min(Math.max(n, 2), 8) : 2;
-}
-/** @param {any} v */
-function num(v) {
-	if (Array.isArray(v)) return Number(v[0]) || 0;
-	if (typeof v === 'boolean') return v ? 1 : 0;
-	const n = Number(v);
-	return Number.isFinite(n) ? n : 0;
 }
 
 /**

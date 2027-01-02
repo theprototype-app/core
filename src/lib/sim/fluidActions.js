@@ -5,7 +5,7 @@ import { recordEntry } from '../history';
 import { normalizeFluid } from './fluidCore.js';
 
 // 36-sim U2b: the ONE write path for a tank's `userData.fluid` — the setPhysicsFor shape:
-// merge, one `props` undo entry, the existing `objectParameters` message (parameter
+// merge, one `props` undo entry, the existing `objectparams` message (parameter
 // 'fluid'), a poke. The particles never travel; these settings do.
 
 /**
@@ -25,7 +25,7 @@ export function setFluidFor(uuid, patch) {
 	recordEntry({ kind: 'props', uuid, before: { fluid: before }, after: { fluid: next } });
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'objectParameters', parameter: 'fluid', uuid, fluid: next });
+	peer?.send({ type: 'objectparams', parameter: 'fluid', uuid, fluid: next });
 	pokeScene();
 	return next;
 }

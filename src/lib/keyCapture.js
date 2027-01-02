@@ -138,7 +138,7 @@ export function remapCapture(o) {
 		// a game may bind Shift (sprint) or Ctrl (crouch) on its own
 		bareModifiers: true,
 		reserved: o.kind === 'keys' ? o.reserved : undefined,
-		onRefuse: (key) => o.note(codeLabel(key) + ' is kept for the menu and the browser — pick another key')
+		onRefuse: (key) => o.note(codeLabel(key) + ' is kept for the menu and the browser. Pick another key')
 	});
 	let live = true;
 	c.done.then((r) => {

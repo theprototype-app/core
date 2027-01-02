@@ -119,6 +119,23 @@ h.run(async () => {
 		h.check(r.links.every((l) => !l.toneMapped), `2c P6: no canvas (tone-mapped) variant of the tracer shader is built (${r.links.filter((l) => l.toneMapped).length})`);
 	}
 
+	// ---- 2d. the normal still, and an AI app's screenshot with effects: drawn through the post stack, and not black
+	{
+		const r = await A.page.evaluate(async () => {
+			const s = window.__tp?.test.v1;
+			s.addObjects.spawnAtPoint('/create box', [0, 0.5, 0]);
+			const blob = await (await s.photo.render()).rasterPhoto({ width: 480, height: 300 });
+			const im = await createImageBitmap(blob);
+			const c = new OffscreenCanvas(im.width, im.height).getContext('2d');
+			c.drawImage(im, 0, 0);
+			const d = c.getImageData(0, 0, im.width, im.height).data;
+			let most = 0;
+			for (let i = 0; i < d.length; i += 4) most = Math.max(most, d[i], d[i + 1], d[i + 2]);
+			return { most };
+		});
+		h.check(r.most > 40, `2d the still with effects is not black (brightest ${r.most})`);
+	}
+
 	// ---- 2. a small product scene
 	await A.page.evaluate(async () => {
 		const s = window.__tp?.test.v1;
@@ -197,7 +214,7 @@ h.run(async () => {
 				return { ok: false, hdri: st.state, error: String(/** @type {any} */ (e)?.message ?? e) };
 			}
 		}, look);
-		h.check(r.ok && r.hdri === 'ready' && r.env === 'cubeuv', `2b ${look}: the HDRI look path-traces lit by its own sky (${JSON.stringify(r)})`);
+		h.check(r.ok && r.hdri === 'ready' && r.env === 'pmrem', `2b ${look}: the HDRI look path-traces lit by its own sky (${JSON.stringify(r)})`);
 		h.check(!!r.ok && r.mean > 8 && !!r.restored, `2b ${look}: not black (mean ${r.mean}) and the live sky is back after the render`);
 	}
 

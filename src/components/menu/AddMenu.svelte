@@ -7,6 +7,7 @@
 	import { addMenu, aiAssistantHidden } from '../../stores/appStore.js';
 	import { primitivesCatalog } from '$lib/primitivesCatalog';
 	import { spawnAtPoint } from '$lib/addObjects';
+	import { moduleAddItems, runModuleCallback } from '$lib/moduleWorldItems.js';
 	import { rightDragMove, inputContextMenu } from '$lib/searchMenuUx';
 	import Icon from '../ui/Icon.svelte';
 	import { openAssetBrowser } from '$lib/cc0/assetBrowserState.js'; // 47-cc0
@@ -116,14 +117,38 @@
 		close();
 	}
 
+	/** a core row runs its /create command; a module row its place(point) @param {any} entry */
+	function pick(entry) {
+		if (!entry.place) return spawn(entry.command);
+		const menu = $addMenu;
+		close();
+		runModuleCallback(entry.label ?? 'Add item', entry.place, menu?.point ?? null);
+	}
+
+	// plan 81: phones / Quest have no Ctrl+V: a Paste row where the browser lets us read the clipboard
+	let canPaste = $state(false);
+	$effect(() => {
+		if (!$addMenu) return;
+		void import('$lib/clipboardPaste').then((m) => m.canReadClipboard()).then((ok) => (canPaste = ok));
+	});
+	async function pasteFromClipboard() {
+		close();
+		const { readClipboardFiles } = await import('$lib/clipboardPaste');
+		const files = await readClipboardFiles();
+		if (files.length) window.dispatchEvent(new CustomEvent('tp-paste-files', { detail: files }));
+	}
+
 	// focus the input whenever the popover opens
 	$effect(() => {
 		if ($addMenu) setTimeout(() => inputEl?.focus(), 0);
 	});
 
-	const entries = primitivesCatalog.flatMap((group) =>
-		group.items.map((item) => ({ ...item, group: group.group }))
-	);
+	// parametric-part-12: a module's Add items (api.registerAddItem) follow the core groups; `place`
+	// makes the object (the key stands in for a command)
+	const entries = $derived([
+		...primitivesCatalog.flatMap((group) => group.items.map((item) => ({ ...item, group: group.group, place: null }))),
+		...$moduleAddItems.map((item) => ({ label: item.label, command: item.key, group: item.group, place: item.place }))
+	]);
 	const browsing = $derived(!query.trim());
 	const results = $derived.by(() => {
 		const q = query.trim().toLowerCase();
@@ -141,7 +166,7 @@
 			event.stopPropagation();
 			close();
 		} else if (event.key === 'Enter' && results[selectedIndex]) {
-			spawn(results[selectedIndex].command);
+			pick(results[selectedIndex]);
 		} else if (event.key === 'ArrowDown') {
 			event.preventDefault();
 			selectedIndex = Math.min(selectedIndex + 1, results.length - 1);
@@ -179,24 +204,31 @@
 			bind:this={inputEl}
 			type="text"
 			class="tp-field w-full"
-			placeholder="Search objects…"
+			placeholder="Search objects…" aria-label="Search objects"
+			role="combobox" aria-autocomplete="list" aria-expanded={results.length > 0} aria-haspopup="listbox"
+			aria-controls="add-search-list"
+			aria-activedescendant={results[selectedIndex] ? 'add-opt-' + selectedIndex : undefined}
 			value={query}
 			use:inputContextMenu
 			oninput={(e) => { query = e.currentTarget.value; selectedIndex = 0; }}
 			onkeydown={onSearchKeydown}
 		/>
-		<div class="mt-1 max-h-64 overflow-y-auto" use:minimalScroll>
+		<div id="add-search-list" class="mt-1 max-h-64 overflow-y-auto" role={results.length ? 'listbox' : undefined} aria-label="Search results" use:minimalScroll>
 			<!-- 38 R6: menu rows (32px, the shared hover = the keyboard cursor), group on the right -->
 			{#each results as entry, index (entry.command)}
 				{#if browsing && (index === 0 || results[index - 1].group !== entry.group)}
 					<div class="add-section" role="presentation">{entry.group}</div>
 				{/if}
 				<button
+					id={'add-opt-' + index}
+					role="option"
+					aria-selected={index === selectedIndex}
+					tabindex="-1"
 					class="add-row"
 					class:add-row-on={index === selectedIndex}
 					data-selected={index === selectedIndex}
 					onmouseenter={() => (selectedIndex = index)}
-					onclick={() => spawn(entry.command)}
+					onclick={() => pick(entry)}
 				>
 					<span class="add-ico" aria-hidden="true"><Icon name={GROUP_ICONS[entry.group] ?? 'box'} size={16} /></span>
 					<span class="add-label">{entry.label}</span>
@@ -213,6 +245,12 @@
 				<span class="add-ico" aria-hidden="true"><Icon name="sparkles" size={16} /></span>
 				<span class="add-label">Generate with AI…</span>
 			</button>
+			{#if canPaste}
+				<button id="add-paste" class="add-row" onclick={pasteFromClipboard}>
+					<span class="add-ico" aria-hidden="true"><Icon name="clipboard-paste" size={16} /></span>
+					<span class="add-label">Paste picture or file</span>
+				</button>
+			{/if}
 			<!-- 47-cc0: the free CC0 models / skies / materials window -->
 			<button id="add-free-assets" class="add-row" onclick={() => { close(); openWindowHere('assets', openAssetBrowser); }}>
 				<span class="add-ico" aria-hidden="true"><Icon name="package-open" size={16} /></span>

@@ -19,6 +19,7 @@
 	// The operators are NOT called from here: the toolbox owns the toasts, the
 	// flash feedback and the "is there a target" checks, so the Apply buttons
 	// AND the adjust callbacks call back into it. This component is layout.
+	import { noEsc } from '$lib/keyLabel.js';
 	import { faceEditAmount, faceAutoApply, opAdjustState, knifePreview, bisectPlaced } from '$lib/faceEditState';
 	import { faceEditNow } from '$lib/faceEditLazy';
 	import { proportionalRadius } from '$lib/meshEdit';
@@ -42,6 +43,7 @@
 		subdivideLevelCount,
 		subdivideSmooth,
 		bisectFill,
+		knifeOnlyPicked,
 		bisectClear,
 		edgeExtrudeDistance,
 		smoothFactor,
@@ -159,7 +161,7 @@
 	<button
 		id="mesh-adjust-revert"
 		class="tbx-cmd tbx-danger"
-		title="Revert — undo this operation and drop its history entry"
+		title="Revert: undo this operation and drop its history entry"
 		onclick={onRevert}>✕ Revert</button
 	>
 {/snippet}
@@ -192,7 +194,7 @@
 				decimals={2}
 				min={-2}
 				max={2}
-				title="Push the inset cap along its normal (world units) — 0 keeps it in the surface, negative sinks it"
+				title="Push the inset cap along its normal (world units): 0 keeps it in the surface, negative sinks it"
 				onchange={(v) => {
 					insetDepth.set(v);
 					if (adjusting) adjustChanged({ depth: v });
@@ -205,7 +207,7 @@
 			class="flex items-center gap-1"
 			title={focus === 'extrude'
 				? 'Extrude each separate piece along its OWN normal instead of one averaged direction'
-				: 'Inset each picked face separately — one ring apiece instead of one shared ring'}
+				: 'Inset each picked face separately: one ring apiece instead of one shared ring'}
 		>
 			<input
 				id={focus === 'extrude' ? 'extrude-individual' : 'inset-individual'}
@@ -280,8 +282,8 @@
 		<div
 			class="tbx-seg"
 			title={mode === 'faces'
-				? 'Chamfer direction — Out raises the cap along the face normal, In recesses it into the surface'
-				: 'Cap direction — Out domes the cap outward, In dishes it inward (needs profile > 0)'}
+				? 'Chamfer direction: Out raises the cap along the face normal, In recesses it into the surface'
+				: 'Cap direction: Out domes the cap outward, In dishes it inward (needs profile > 0)'}
 		>
 			<button
 				id="bevel-dir-out"
@@ -319,7 +321,7 @@
 		{#if showProfile}
 			<label
 				class="flex items-center gap-1"
-				title="Profile: 0 is a flat cap, more bulges it — the Out/In buttons pick dome vs dish"
+				title="Profile: 0 is a flat cap, more bulges it. The Out/In buttons pick dome vs dish"
 			>
 				profile
 				<input
@@ -392,7 +394,7 @@
 			max={0.99}
 			disabled={$loopCuts > 1}
 			title={$loopCuts > 1
-				? 'Multiple cuts are always evenly spaced — set cuts to 1 to place a single cut'
+				? 'Multiple cuts are always evenly spaced. Set cuts to 1 to place a single cut'
 				: 'Where the single cut lands along the ring (0.5 = midway)'}
 			onchange={(v) => {
 				loopCutPosition.set(v);
@@ -408,7 +410,7 @@
 			<div
 				id="loopcut-axis"
 				class="tbx-seg"
-				title="A quad lies on two rings — flip the cut onto the perpendicular one"
+				title="A quad lies on two rings: flip the cut onto the perpendicular one"
 			>
 				<button
 					id="loopcut-axis-along"
@@ -468,7 +470,7 @@
 			decimals={0}
 			min={-20}
 			max={20}
-			title="Rotate how the two loops pair up, one edge per step — untwists a skewed tunnel"
+			title="Rotate how the two loops pair up, one edge per step, which untwists a skewed tunnel"
 			onchange={(v) => {
 				bridgeTwist.set(Math.round(v));
 				if (adjusting) adjustChanged({ twist: Math.round(v) });
@@ -481,7 +483,7 @@
 		     the correction for the shapes the guess gets wrong -->
 		<label
 			class="flex items-center gap-1"
-			title="Flip which way the tunnel walls face. The bridge guesses from the shape — a hole through one solid shows its inner surface, two separate pieces make a tube seen from outside — and an unusual shape can fool that guess."
+			title="Flip which way the tunnel walls face. The bridge guesses from the shape (a hole through one solid shows its inner surface, two separate pieces make a tube seen from outside), and an unusual shape can fool that guess."
 		>
 			<input
 				id="bridge-invert"
@@ -502,7 +504,7 @@
 			<button
 				id="mesh-bridge-apply"
 				class="tbx-primary"
-				title="Bridge the two selected pieces (B) — they need one closed boundary each and matching edge counts"
+				title="Bridge the two selected pieces (B): they need one closed boundary each and matching edge counts"
 				onclick={onApplyBridge}>Bridge</button
 			>
 		{/if}
@@ -519,7 +521,7 @@
 			decimals={0}
 			min={1}
 			max={3}
-			title="How many times to split — each level turns every quad into four (growth is 4^levels, capped by the sync limit)"
+			title="How many times to split: each level turns every quad into four (growth is 4^levels, capped by the sync limit)"
 			onchange={(v) => {
 				subdivideLevelCount.set(Math.round(v));
 				if (adjusting) adjustChanged({ levels: Math.round(v) });
@@ -529,7 +531,7 @@
 		/>
 		<label
 			class="flex items-center gap-1"
-			title="Smooth: Catmull-Clark — corners round off, an open border keeps its line, uvs stay put. With nothing picked it smooths the whole mesh (Shift+S)."
+			title="Smooth: Catmull-Clark: corners round off, an open border keeps its line, uvs stay put. With nothing picked it smooths the whole mesh (Shift+S)."
 		>
 			<input
 				id="subdivide-smooth"
@@ -550,7 +552,7 @@
 			<button
 				id="mesh-subdivide-apply"
 				class="tbx-primary"
-				title="Split the selected faces (S) — quad-aware, so the loop tools survive it"
+				title="Split the selected faces (S): quad-aware, so the loop tools survive it"
 				onclick={onApplySubdivide}>Apply</button
 			>
 		{/if}
@@ -643,7 +645,7 @@
 			<button
 				id="solidify-apply"
 				class="tbx-primary"
-				title="Thicken the selected surface — a back copy and a rim joining it"
+				title="Thicken the selected surface: a back copy and a rim joining it"
 				onclick={onApplySolidify}>Solidify</button
 			>
 		{/if}
@@ -677,7 +679,7 @@
 		<button
 			id="mesh-smooth-apply"
 			class="tbx-primary"
-			title="Relax the selected vertices — one undoable commit per click"
+			title="Relax the selected vertices: one undoable commit per click"
 			onclick={onApplySmooth}>Smooth</button
 		>
 	</div>
@@ -762,7 +764,7 @@
 	<div id="slide-params" class="tbx-row text-xs text-text-2">
 		<label
 			class="flex items-center gap-1"
-			title="ON (default): the vertex stops at the edge's ends. OFF: it may slide PAST either end, continuing the edge's direction — a marker shows where it will land while it is off the edge."
+			title="ON (default): the vertex stops at the edge's ends. OFF: it may slide PAST either end, continuing the edge's direction. A marker shows where it will land while it is off the edge."
 		>
 			<input
 				id="slide-clamp"
@@ -777,8 +779,7 @@
 {:else if focus === 'bisect'}
 	<span class="tbx-label">Bisect options</span>
 	<div class="tbx-row text-xs text-text-muted">
-		Click two points to draw the cut line; the plane runs through it, straight away from you. Drag the gizmo to
-		move or turn it, then Apply (Enter). It cuts the selected faces, or the whole mesh when none are. Esc drops it.
+		{noEsc('Click two points to draw the cut line; the plane runs through it, straight away from you. Drag the gizmo to move or turn it, then Apply (Enter). It cuts the selected faces, or the whole mesh when none are. Esc drops it.')}
 	</div>
 	<div id="bisect-params" class="tbx-row text-xs text-text-2">
 		<span>clear</span>
@@ -807,8 +808,13 @@
 {:else if focus === 'knife'}
 	<span class="tbx-label">Knife options</span>
 	<div class="tbx-row text-xs text-text-muted">
-		Click one end of the cut, then the other. Shift+click places a corner and keeps going
-		(a polyline); Enter ends at the last corner, Backspace takes one back, Esc drops the cut.
+		{noEsc('Click one end of the cut, then the other. Shift+click places a corner and keeps going (a polyline); Enter ends at the last corner, Backspace takes one back, Esc drops the cut.')}
+	</div>
+	<div id="knife-params" class="tbx-row text-xs text-text-2">
+		<label class="flex items-center gap-1" title="Cut only the picked faces: nothing behind or beside them (off, or none picked = all the line crosses, the far side too)">
+			<input id="knife-only-picked" class="tbx-check" type="checkbox" bind:checked={$knifeOnlyPicked} />
+			only picked faces
+		</label>
 	</div>
 	<!-- 37 R11: touch has no Enter/Backspace — the same two actions as buttons -->
 	{#if $knifePreview}

@@ -5,6 +5,9 @@
 import { lookClipsOf } from './animationPreview';
 import { pointerTracksFor } from './gltfLookPointers.js';
 import * as THREE from 'three';
+// the other plugins only a file export needs, in the same lazy chunk (fileHandler loads it before it parks anything)
+export { withIndexedSoups } from './gltfIndexedExport.js';
+export { withSharedImages } from './gltfSharedImages.js';
 
 const POINTER = 'KHR_animation_pointer';
 const VISIBILITY = 'KHR_node_visibility';
@@ -20,7 +23,8 @@ function materialList(object) {
  * when there is a normal map, so one material can be two entries in the file: a clip must drive both.
  * @param {any} writer @param {any} material @returns {number[]} */
 function materialIndices(writer, material) {
-	return [material.uuid, material.uuid + ':true', material.uuid + ':false'].flatMap((key) => {
+	const name = writer.materialName?.(material) ?? material.uuid;
+	return [name, name + ':true', name + ':false'].flatMap((key) => {
 		const index = writer.cache.materials.get(key);
 		return index === undefined ? [] : [index];
 	});

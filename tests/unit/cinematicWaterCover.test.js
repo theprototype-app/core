@@ -28,8 +28,7 @@ const REPLACED = {
 	uReflTex: 'replaced: TSL reflector() node (its own mirrored-camera texture)',
 	uReflMatrix: 'replaced: the reflector node projects itself',
 	uEnvMap: 'scene.environment through pmremTexture (the view holds a CPU copy of the HDRI)',
-	uEnvTexel: 'pmremTexture sizes the atlas itself',
-	uEnvMaxMip: 'pmremTexture sizes the atlas itself',
+	uEnvMaxMip: 'pmremTexture knows its own mips',
 	uUnderwater: "the twin's own uniform (the runtime's hook that writes it skips the WebGPU renderer)",
 	uNormalMap: 'texture(uNormalMap.value)',
 	uWaveA: 'uniformArray', uWaveB: 'uniformArray', uRipple: 'uniformArray', uRippleAge: 'uniformArray'
@@ -47,6 +46,7 @@ function holder(u) {
 		case 'vec3': return { value: /Color|Shallow|Deep|Emissive|Sky|Sun/.test(u.name) && !/Dir/.test(u.name) ? new THREE.Color(0.5, 0.5, 0.5) : new THREE.Vector3(0, 1, 0) };
 		case 'mat3': return { value: new THREE.Matrix3() };
 		case 'mat4': return { value: new THREE.Matrix4() };
+		case 'samplerCube': return { value: null };
 		case 'sampler2D': return { value: u.name === 'uNormalMap' ? new THREE.DataTexture(new Uint8Array(4), 1, 1) : null };
 		default: return { value: 0.5 };
 	}

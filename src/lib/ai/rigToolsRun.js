@@ -1,6 +1,6 @@
 // Roadmap 107 part 2 K1 (lane 107b-rig) — the work of the `rig` tool (rigTools.js is the boot-light half). Every write
 // is rig/constraintEdit.js `setConstraintsFor`, once per owner object, so a call is the Inspector's own edit: one
-// `objectParameters` 'constraints' message per object, a `props` undo entry each, and the call's history batch makes
+// `objectparams` 'constraints' message per object, a `props` undo entry each, and the call's history batch makes
 // them ONE undo step (the connector's agentCore opens it; a caller without one gets ours).
 //
 // WHERE A CONSTRAINT LIVES (the one decision this file makes): a constraint is stored on the object it poses, with
@@ -13,6 +13,7 @@
 // "rigged root?" predicate, so tests/unit/rigTools.test.js drives it with three only.
 
 import { get } from 'svelte/store';
+import { findRef } from './objectRef.js';
 import { objectsGroup } from '../../stores/sceneStore';
 import { normalizeConstraint, normalizeConstraints, makeConstraint, chainAbove, captureOffset, MAX_CONSTRAINTS, CONSTRAINT_KINDS } from '../rig/constraintCore.js';
 import { setConstraintsFor } from '../rig/constraintEdit.js';
@@ -24,6 +25,8 @@ import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '../history
 import { lockSkip } from './lockNote.js';
 import { RIG_KINDS, RIG_MAX_PER_CALL } from './rigTools.js';
 import { planWalk } from '../rig/walkPreset.js';
+import { followsOf } from '../rig/halfMark.js';
+import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
 
 /** tool kind → stored kind */
 const TO_STORED = /** @type {Record<string, string>} */ ({ look_at: 'lookat', copy: 'copy', parent: 'copy', limit: 'limit', two_bone_ik: 'ik2', ik_chain: 'ikchain', walk: 'walk', servo: 'servo', stroke: 'stroke', damped_follow: 'follow', spring_chain: 'spring' });
@@ -103,23 +106,8 @@ function riggedRootOf(node, group, rigged) {
  * @param {any} group @param {any} ref @returns {{node: any} | {error: string}}
  */
 export function findObject(group, ref) {
-	const want = typeof ref === 'string' ? ref.trim() : '';
-	if (!want) return { error: 'name the object: its uuid (list_scene) or exact name' };
-	/** @type {any} */
-	let byId = null;
-	/** @type {any[]} */
-	const named = [];
-	group.traverse((/** @type {any} */ n) => {
-		if (n === group || isHelper(n)) return;
-		if (n.uuid === want) byId = n;
-		else if (n.name === want) named.push(n);
-	});
-	if (byId) return { node: byId };
-	if (!named.length) return { error: 'no object "' + want + '": pass its uuid (list_scene) or exact name' };
-	const top = named.filter((n) => n.parent === group);
-	const pick = top.length ? top : named;
-	if (pick.length > 1) return { error: pick.length + ' objects are named "' + want + '": pass the uuid of the one you mean (' + pick.slice(0, 4).map((n) => n.uuid).join(', ') + ')' };
-	return { node: pick[0] };
+	// AGEN-05: the one reading every tool shares (objectRef.js)
+	return findRef(group, ref, { list: sayTool('list_scene') });
 }
 
 /** named nodes inside an object, bones first (the Inspector's picker) @param {any} o @returns {{bones: string[], parts: string[]}} */
@@ -130,7 +118,7 @@ export function partsOf(o) {
 	const parts = [];
 	const seen = new Set();
 	o?.traverse?.((/** @type {any} */ n) => {
-		if (n === o || !n.name || seen.has(n.name) || isHelper(n)) return;
+		if (n === o || !n.name || seen.has(n.name) || isHelper(n) || followsOf(n)) return;
 		seen.add(n.name);
 		(n.isBone ? bones : parts).push(n.name);
 	});
@@ -360,10 +348,10 @@ export function buildConstraint(spec, at, group, rigged, existing, taken) {
 		if (!joints) {
 			let have = 0;
 			for (let p = at.node.parent; p && p !== group; p = p.parent) have++;
-			return { error: kind + ' moves the tip and the ' + need + ' parents above it: "' + (at.node.name || at.node.uuid) + '" has ' + have + '. Nest the parts (create_pivot at each joint), or pick a tip lower down' };
+			return { error: kind + ' moves the tip and the ' + need + ' parents above it: "' + (at.node.name || at.node.uuid) + '" has ' + have + '. Nest the parts (' + sayTool('set_pivot') + ' {group: true}' + ' at each joint), or pick a tip lower down' };
 		}
 		const pivoted = [...joints, at.node].filter((n) => Array.isArray(n.userData?.origin) && n.userData.origin.some((/** @type {number} */ v) => v !== 0));
-		if (pivoted.length) warnings.push(pivoted.map((n) => n.name || n.uuid).join(', ') + ' has a set_pivot point: constraints turn a part about its own origin, so make the joint a create_pivot group instead');
+		if (pivoted.length) warnings.push(pivoted.map((n) => n.name || n.uuid).join(', ') + ' has a ' + sayTool('set_pivot') + ' point: constraints turn a part about its own origin, so make the joint a ' + sayTool('set_pivot') + ' {group: true}' + ' group instead');
 		if (targetNode && joints.includes(targetNode)) return { error: 'target: the IK target cannot be one of its own joints' };
 	} else if (stored === 'stroke') {
 		// the stop moves the joint, so one end must ride it
@@ -377,13 +365,13 @@ export function buildConstraint(spec, at, group, rigged, existing, taken) {
 		if (tn && en && tn === en) return { error: 'end: the two ends of the piston must be different parts' };
 	} else if (stored === 'lookat' || stored === 'limit' || stored === 'servo') {
 		const o = at.node.userData?.origin;
-		if (Array.isArray(o) && o.some((v) => v !== 0)) warnings.push((at.node.name || at.node.uuid) + ' has a set_pivot point: constraints turn it about its own origin, so make the joint a create_pivot group instead');
+		if (Array.isArray(o) && o.some((v) => v !== 0)) warnings.push((at.node.name || at.node.uuid) + ' has a ' + sayTool('set_pivot') + ' point: constraints turn it about its own origin, so make the joint a ' + sayTool('set_pivot') + ' {group: true}' + ' group instead');
 	}
 	if (stored !== 'limit' && stored !== 'stroke') {
 		const s = stretchedAbove(at.node, group);
 		if (s)
 			warnings.push(
-				'"' + (s.name || s.uuid) + '", which "' + (at.node.name || at.node.uuid) + '" sits inside, is stretched unevenly (scale ' + s.scale.toArray().map(r3).join(', ') + '): a part turned inside it looks skewed. Nest it in a group that is not stretched (create_pivot), or size that object with its own shape rather than scale'
+				'"' + (s.name || s.uuid) + '", which "' + (at.node.name || at.node.uuid) + '" sits inside, is stretched unevenly (scale ' + s.scale.toArray().map(r3).join(', ') + '): a part turned inside it looks skewed. Nest it in a group that is not stretched (' + sayTool('set_pivot') + ' {group: true}), or size that object with its own shape rather than scale'
 			);
 	}
 	// parent / damped_follow: keep where the part is now, relative to the target (the Inspector's withOffset)
@@ -650,12 +638,14 @@ function remove(args, group) {
 	/** @type {any[]} */
 	const removed = [];
 	for (const { owner, list } of ownersUnder(node, group)) {
-		// ownersUnder already scoped `list` to this object and its parts, so `all` drops every entry in it
+		// `list` is what belongs to this object and its parts, so `all` drops every entry in it. A model keeps the
+		// entries of ALL its bones on its root: what is written back is the owner's whole list without the dropped ones
 		const drop = list.filter((c) => (ids.length ? ids.includes(c.id) : partNode ? nodeIn(owner, c.bone) === partNode : true));
 		if (!drop.length) continue;
 		const locked = lockSkip(owner.uuid, owner);
 		if (locked) return { error: 'nothing was removed: ' + locked };
-		work.set(owner.uuid, { owner, list: list.filter((c) => !drop.includes(c)) });
+		const gone = new Set(drop.map((c) => c.id));
+		work.set(owner.uuid, { owner, list: normalizeConstraints(owner.userData?.constraints).filter((c) => !gone.has(c.id)) });
 		for (const c of drop) removed.push({ ...objectWords(group, owner), id: c.id, kind: toolKind(c), ...(c.bone ? { part: c.bone } : {}) });
 	}
 	const missing = ids.filter((/** @type {string} */ id) => !removed.some((r) => r.id === id));

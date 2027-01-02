@@ -16,6 +16,8 @@
 //   geometry  __topo            the stored face partition (meshTopology); MUST survive saves and GLTF
 //             __parts           named parts (meshParts, 110): names + a bitmask per triangle; MUST survive saves,
 //                               GLTF and the wire like __topo (1.92 int: the scrubber had stripped them)
+//             __edges           K9 edge marks (meshTopology, fw-mesh-kernel): crease / seam / sharp per marked edge;
+//                               saves + GLTF; peers get them only through meshgeo's `edges` field (like __parts)
 //             __bakeCh          the baked lightmap's UV channel. Its owner strips it before every
 //                               serialiser itself (bakeApply's toJSON guard + park hook); kept here so
 //                               this list never fights that module about its own key
@@ -38,6 +40,7 @@ export const KEPT_DUNDER_KEYS = new Set([
 	'__helper',
 	'__topo',
 	'__parts',
+	'__edges',
 	'__bakeCh',
 	'__jiggleClone'
 ]);
@@ -45,7 +48,7 @@ export const KEPT_DUNDER_KEYS = new Set([
 /** @param {string} key */
 /** kept in saves and exports but NOT sent inside object JSON to peers (1.92 int): named parts reach peers only through
  * #787's reviewed meshgeo partNames / partBits path, so no new wire path opens without a security read */
-export const WIRE_DROPPED_KEYS = new Set(['__parts']);
+export const WIRE_DROPPED_KEYS = new Set(['__parts', '__edges']);
 
 /** @param {string} key */
 export function isDroppedKey(key) {
@@ -96,7 +99,28 @@ export function scrubObjectJSON(json, wire = false) {
 		if (Array.isArray(node?.children)) for (const c of node.children) stack.push(c);
 	}
 	for (const list of [j.geometries, j.materials]) if (Array.isArray(list)) for (const entry of list) scrubHolder(entry, wire);
+	if (runtimeClip.size && Array.isArray(j.materials)) for (const entry of j.materials) scrubClip(entry);
 	return json;
+}
+
+// section-cut: a material a section cut clips holds the cut's planes (and clipShadows on) only while the
+// runtime runs (sectionCuts.js); no save, wire message or copy keeps them. uuid -> the author's clipShadows.
+/** @type {Map<string, boolean>} */
+const runtimeClip = new Map();
+
+/** sectionCuts.js: a material starts (clipShadows given) or stops (undefined) being clipped at runtime.
+ * @param {string} uuid @param {boolean | undefined} clipShadows */
+export function noteRuntimeClip(uuid, clipShadows) {
+	if (typeof uuid !== 'string') return;
+	if (clipShadows === undefined) runtimeClip.delete(uuid);
+	else runtimeClip.set(uuid, clipShadows);
+}
+
+/** @param {any} entry a material JSON */
+function scrubClip(entry) {
+	if (!entry || typeof entry.uuid !== 'string' || !runtimeClip.has(entry.uuid)) return;
+	delete entry.clippingPlanes;
+	entry.clipShadows = runtimeClip.get(entry.uuid);
 }
 
 /**
@@ -174,4 +198,13 @@ export function withUuidExtras(exporter, root) {
 		}
 	}));
 	return exporter;
+}
+
+/**
+ * The id a saved `__uuid` stamp restores, or null when the stamp is not a usable id (not a string,
+ * empty, or too long): the object then keeps the fresh id its loader gave it.
+ * @param {unknown} saved @returns {string | null}
+ */
+export function savedUuid(saved) {
+	return typeof saved === 'string' && saved.length > 0 && saved.length <= 64 ? saved : null;
 }

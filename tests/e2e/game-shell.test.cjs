@@ -58,7 +58,7 @@ h.run(async () => {
 	await page.evaluate(async () => {
 		const s = window.__tp?.test.v1;
 		await s.moduleSDK.initModules([
-			{ id: 'shellfix', name: 'Shell fixture', version: '1.0.0', description: 'the 31 game shell', register(api) { window.__api = api; } }
+			{ id: 'shellfix', name: 'Shell fixture', version: '1.0.0', description: 'the 31 game shell', sdk: 2, register(api) { window.__api = api; } }
 		]);
 		s.gameKit.gameSettings.forceGameId('fixture-a');
 	});

@@ -1,7 +1,7 @@
 // C1 (roadmap #13): physics discoverability — the Inspector scene-mode Physics
 // section lists every object that gets a body at sim start (userData.physics +
 // flow Mass overrides), row click selects, the quick action makes the selection
-// dynamic (replicated objectParameters), and the no-physics sim fallback toast
+// dynamic (replicated objectparams), and the no-physics sim fallback toast
 // explains WHY and points at the Inspector.
 const h = require('./helpers.cjs');
 
@@ -90,7 +90,7 @@ h.run(async () => {
 		'clicking a row selects the object'
 	);
 
-	// quick action on the bare box: capture the replicated objectParameters
+	// quick action on the bare box: capture the replicated objectparams
 	await A.page.evaluate((uuid) => window.__tp.test.v1.objectActions.selectObject(uuid), uuids[2]);
 	const captured = await A.page.evaluate(async (bare) => {
 		const peer = await new Promise((r) => window.__tp.test.v1.peers.subscribe(r)());
@@ -105,7 +105,7 @@ h.run(async () => {
 		let group;
 		window.__tp.test.v1.objectsGroup.subscribe((g) => (group = g))();
 		const obj = group.getObjectByProperty('uuid', bare);
-		return { sent: sent.filter((m) => m.type === 'objectParameters' && m.parameter === 'physics'), physics: obj.userData.physics };
+		return { sent: sent.filter((m) => m.type === 'objectparams' && m.parameter === 'physics'), physics: obj.userData.physics };
 	}, uuids[2]);
 	h.check(
 		captured.physics?.mode === 'dynamic' && captured.physics?.mass === 1,
@@ -113,7 +113,7 @@ h.run(async () => {
 	);
 	h.check(
 		captured.sent.length === 1 && captured.sent[0].uuid === uuids[2] && captured.sent[0].physics?.mode === 'dynamic',
-		'quick action broadcast one objectParameters physics message'
+		'quick action broadcast one objectparams physics message'
 	);
 
 	// the new row appears in the list (3 physics objects now)

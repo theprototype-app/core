@@ -31,6 +31,7 @@ import { peers, username } from '../stores/appStore';
 import { peerColor } from './lockControl';
 import { isViewer } from './objectPermissions';
 import { seedClientId, minimalEdit, isExternalWriter, lineAt, selectionTint, fnv1a, isDocKey } from './sharedTextCore';
+import { sendToPeer } from './wire/send.js';
 
 /** how long an opener waits for the room before seeding the document itself */
 const SEED_WAIT_MS = 900;
@@ -112,7 +113,7 @@ function sendTo(peerId, payload) {
 	const conn = peerConn()?.connections?.[peerId];
 	if (!conn?.open) return false;
 	try {
-		conn.send(payload);
+		sendToPeer(conn, payload);
 		return true;
 	} catch {
 		return false;
@@ -207,7 +208,7 @@ export async function acquire(key, sourceText) {
 		if (!others.length) seed(e);
 		else {
 			for (const id of others) e.asked.add(id);
-			broadcast({ type: 'getytext', key, sv: libs?.Y.encodeStateVector(e.doc), sender: myId() });
+			broadcast({ type: 'getytext', key, sv: libs?.Y.encodeStateVector(e.doc) });
 			setTimeout(() => {
 				if (!e.settled) seed(e);
 			}, SEED_WAIT_MS);
@@ -443,7 +444,7 @@ function watchPeers() {
 		// They ask us the same for the documents THEY hold, so both directions converge.
 		for (const id of now) {
 			if (lastOpen.has(id)) continue;
-			for (const entry of docs.values()) if (entry.settled && libs) sendTo(id, { type: 'getytext', key: entry.key, sv: libs.Y.encodeStateVector(entry.doc), sender: myId() });
+			for (const entry of docs.values()) if (entry.settled && libs) sendTo(id, { type: 'getytext', key: entry.key, sv: libs.Y.encodeStateVector(entry.doc) });
 		}
 		lastOpen = now;
 	});

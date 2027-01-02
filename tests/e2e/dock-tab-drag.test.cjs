@@ -130,8 +130,7 @@ h.run(async () => {
 		localStorage.setItem('explorerDocked', 'true');
 		localStorage.setItem('uvDocked', 'true');
 	});
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock, { timeout: 30000 });
+	await h.freshReload(A, { ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock });
 	const open = async (store) => {
 		await A.page.evaluate((s) => window.__tp.test.v1[s].set(false), store);
 		await A.page.waitForTimeout(700);
@@ -191,8 +190,7 @@ h.run(async () => {
 		localStorage.setItem('dockTabOrder', JSON.stringify(family));
 		return { family };
 	});
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock, { timeout: 30000 });
+	await h.freshReload(A, { ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock });
 	const afterMigration = await A.page.evaluate(() => {
 		let order;
 		window.__tp.test.v1.bottomDock.dockTabOrder.subscribe((v) => (order = v))();
@@ -204,8 +202,7 @@ h.run(async () => {
 	);
 	// ...and a HAND-MADE order is not touched by that migration
 	await A.page.evaluate(() => localStorage.setItem('dockTabOrder', JSON.stringify(['explorer', 'flow'])));
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock, { timeout: 30000 });
+	await h.freshReload(A, { ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock });
 	const kept = await A.page.evaluate(() => {
 		let order;
 		window.__tp.test.v1.bottomDock.dockTabOrder.subscribe((v) => (order = v))();
@@ -215,8 +212,7 @@ h.run(async () => {
 
 	// back to the docking order this file goes on to drag around
 	await A.page.evaluate(() => localStorage.setItem('dockTabOrder', JSON.stringify(['flow', 'explorer', 'uv'])));
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock, { timeout: 30000 });
+	await h.freshReload(A, { ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock });
 	await A.page.evaluate(() => {
 		const s = window.__tp?.test.v1;
 		s.flowGraphClose.set(false);
@@ -252,8 +248,7 @@ h.run(async () => {
 	);
 	h.check(d.visible === 'flow', `2.4 the drag did NOT change which tab is showing (${d.visible})`);
 
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock, { timeout: 30000 });
+	await h.freshReload(A, { ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock });
 	// the close stores are not persisted, so a reload starts with every panel closed —
 	// reopen the same three, which is also the point: the ORDER is what has to survive
 	await A.page.evaluate(() => {

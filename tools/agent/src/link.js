@@ -1,21 +1,17 @@
 // Session links (roadmap 55 A3). An agent is handed what a person is handed: a link like
 // `https://theprototype.app/#F0FD3&agent&invite=…` — or just the id `F0FD3`. This module turns
-// either into the three things a bridge needs: the page to open (browser engine), the
-// signaling server and the TURN endpoint (wire engine). Pure: no network, no peerjs.
+// either into the page the browser engine opens. Pure: no network, no peerjs.
 //
 // Hash grammar (the app's, see core src/lib/peerServer.js parseInviteHash + 55-invite):
 //   #<peerId>[&agent][&invite=<token>][&<key>[=<value>]…][~srv=<host[:port][/path]|public>]
 //
 // THE TOKEN IS A SECRET. An invite token in a link auto-approves (and on cloud builds grants
 // edit), so nothing here logs it: `redactLink` is what goes to stderr and into `status`.
+import { readFileSync, statSync } from 'node:fs';
 
-/** Where theprototype.app's own sessions signal (test flight 2, T3): never the public cloud. */
+/** theprototype.app's own deployment. */
 export const PRODUCTION = Object.freeze({
-	origin: 'https://theprototype.app',
-	signaling: Object.freeze({ host: 'peerjs.theprototype.app', port: 443, path: '/peerjs', secure: true }),
-	stun: Object.freeze(['stun:peerjs.theprototype.app:3478']),
-	// PocketBase mints short-lived coturn credentials (cloud pb/pb_hooks/turn.pb.js, roadmap 36 B15)
-	turnApi: 'https://pb.theprototype.app/api/tp/turn'
+	origin: 'https://theprototype.app'
 });
 
 /** Hostnames that ARE theprototype.app's deployment (production, Pages previews, deployment ids). */
@@ -109,82 +105,87 @@ function decodeSafe(s) {
 
 /**
  * The page the browser engine opens: the link's own page with `&agent` (installs the app's
- * `window.tpAgent`, 55 A2) and the invite carried through. `compat` drops both — an app older
- * than 1.48 would read `id&agent` as the peer id and dial nobody.
- * @param {ReturnType<typeof parseLink>} link @param {{ compat?: boolean }} [opts]
+ * `window.tpAgent`, 55 A2) and the invite carried through.
+ * @param {ReturnType<typeof parseLink>} link
  */
-export function pageUrl(link, opts = {}) {
-	let hash = link.peerId;
-	if (!opts.compat) {
-		hash += '&agent';
-		if (link.invite) hash += '&invite=' + link.invite;
-		for (const e of link.extra) hash += '&' + e;
-	}
+export function pageUrl(link) {
+	let hash = link.peerId + '&agent';
+	if (link.invite) hash += '&invite=' + link.invite;
+	for (const e of link.extra) hash += '&' + e;
 	if (link.srv) hash += '~srv=' + link.srv;
 	return link.origin + (link.path || '/') + '#' + hash;
 }
 
 /** A link safe to print: the invite token becomes `…`. @param {string | ReturnType<typeof parseLink>} link */
 export function redactLink(link) {
-	if (typeof link === 'string') return link.replace(/(invite=)[^&~\s]*/gi, '$1…');
+	if (typeof link === 'string') return redactText(link);
 	return redactLink(pageUrl(link)).replace('&agent', link.agent ? '&agent' : '');
 }
 
-/** Decode a `~srv=` value the way the app does (peerServer.js decodeInviteServer). @param {string} srv */
-export function decodeSrv(srv) {
-	if (!srv) return null;
-	if (srv === 'public') return { public: true };
-	const raw = decodeSafe(srv);
-	const m = /^([^:/]+)(?::(\d+))?(\/.*)?$/.exec(raw);
-	if (!m) return null;
-	return { host: m[1], port: Number(m[2]) || 443, path: m[3] || '/peerjs', secure: true };
+/** A hostname that IS this machine (no name lookup). @param {string} hostname */
+export function isLoopbackHost(hostname) {
+	return /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|::1)$/i.test(String(hostname || ''));
 }
 
-/**
- * Signaling + ICE for the wire engine, from the link (T3/T4). Order: an explicit
- * `--peer-server` (the caller passes it as `override`) > the link's `~srv=` > the
- * deployment the link is on. A link on a host we do not know still gets production
- * signaling — that is what a default build of the app uses — flagged `guessed`.
- * `server: null` means the public PeerJS cloud, and only ever when asked for.
- * @param {ReturnType<typeof parseLink>} link
- * @param {{ override?: any, turnUrl?: string | false }} [opts]
- * @returns {{ server: any, stun: string[], turnApi: string | null, source: string, guessed: boolean }}
- */
-export function endpointsFor(link, opts = {}) {
-	const turnFlag = opts.turnUrl;
-	const turn = (/** @type {string | null} */ dflt) => (turnFlag === false ? null : turnFlag || dflt);
-	if (opts.override !== undefined) {
-		if (opts.override === 'public' || opts.override?.public) return { server: null, stun: [], turnApi: turn(null), source: 'flag:public', guessed: false };
-		return { server: opts.override, stun: [], turnApi: turn(null), source: 'flag', guessed: false };
-	}
-	const srv = link.srv ? decodeSrv(link.srv) : null;
-	if (srv?.public) return { server: null, stun: [], turnApi: turn(null), source: 'link:public', guessed: false };
-	if (srv) {
-		const prod = isProductionHost(srv.host) || srv.host === PRODUCTION.signaling.host;
-		return { server: srv, stun: prod ? [...PRODUCTION.stun] : [], turnApi: turn(prod ? PRODUCTION.turnApi : null), source: 'link:srv', guessed: false };
-	}
-	let host = '';
-	try {
-		host = new URL(link.origin).hostname;
-	} catch {}
-	const known = isProductionHost(host);
-	return {
-		server: { ...PRODUCTION.signaling },
-		stun: [...PRODUCTION.stun],
-		turnApi: turn(PRODUCTION.turnApi),
-		source: known ? 'origin' : 'default',
-		guessed: !known
-	};
-}
-
-/** Loopback / dev origins whose certificate is the local dev cert. @param {string} origin */
+/** Loopback origins (a local dev server's own certificate is accepted there). An explicit port alone says
+ * nothing: `theprototype.app:5456` (the e2e dev server via /etc/hosts) is decided by localServer in
+ * browserEngine.js, which looks the name up. @param {string} origin */
 export function isLocalOrigin(origin) {
 	try {
-		const u = new URL(origin);
-		// `theprototype.app:5456` is how the e2e suite reaches a dev server (/etc/hosts → 127.0.0.1):
-		// production never names a port
-		return /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(u.hostname) || !!u.port;
+		return isLoopbackHost(new URL(origin).hostname);
 	} catch {
 		return false;
 	}
+}
+
+/**
+ * The bridge opens theprototype.app's own deployments and this machine; any other server only when the
+ * person running it names that origin with `--allow-origin`. Off this machine the link must be https.
+ * Throws a readable error (the link's token never in it).
+ * @param {{origin: string}} link a parsed link @param {string[]} [allowOrigins]
+ */
+export function checkOrigin(link, allowOrigins = []) {
+	let u;
+	try {
+		u = new URL(link.origin);
+	} catch {
+		throw new Error('not a session link');
+	}
+	const loop = isLoopbackHost(u.hostname);
+	if (u.protocol !== 'https:' && !loop) throw new Error('a session link that is not on this machine must be https: ' + u.origin);
+	if (loop || isProductionHost(u.hostname)) return;
+	const allowed = allowOrigins.map((o) => {
+		try {
+			return new URL(String(o)).origin.toLowerCase();
+		} catch {
+			return '';
+		}
+	});
+	if (allowed.includes(u.origin.toLowerCase())) return;
+	throw new Error('this bridge opens theprototype.app and this machine only; ' + u.origin + ' is neither. Start it with --allow-origin ' + u.origin + ' if you trust that server.');
+}
+
+/** Any text that may hold a link → the same text with every invite token replaced. @param {any} s */
+export function redactText(s) {
+	return String(s ?? '').replace(/(invite(?:=|%3D))[^&~\s"'<>]*/gi, '$1…');
+}
+
+/**
+ * The link from a file: refused when anyone but its owner may read it (POSIX), first non-empty line used.
+ * @param {string} path @param {{readFile?: (p: string) => string, mode?: (p: string) => number, platform?: string}} [io]
+ */
+export function readLinkFile(path, io = {}) {
+	const mode = io.mode ?? ((/** @type {string} */ p) => statSync(p).mode);
+	let m;
+	try {
+		m = mode(path);
+	} catch (e) {
+		throw new Error('--link-file: cannot read ' + path + ' (' + String(/** @type {any} */ (e).code || /** @type {any} */ (e).message) + ')');
+	}
+	if ((io.platform ?? process.platform) !== 'win32' && (m & 0o077) !== 0)
+		throw new Error('--link-file: ' + path + ' can be read by other users; make it private first: chmod 600 ' + path);
+	const text = (io.readFile ?? ((/** @type {string} */ p) => readFileSync(p, 'utf8')))(path);
+	const line = text.split(/\r?\n/).map((l) => l.trim()).find(Boolean);
+	if (!line) throw new Error('--link-file: ' + path + ' is empty');
+	return line;
 }

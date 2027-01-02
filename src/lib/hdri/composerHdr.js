@@ -20,6 +20,41 @@ function ppMode(mode) {
 	return ToneMappingMode.ACES_FILMIC;
 }
 
+/** @param {any} v is it a pass or an effect that may own frame buffers */
+const ownsTargets = (v) => typeof v?.initialize === 'function' && typeof v.setSize === 'function';
+
+/**
+ * Every render target a pass owns: its own fields, its lists (bloom's mips), its inner passes and effects.
+ * @param {any} root @param {Set<any>} [out] @param {Set<any>} [seen]
+ * @returns {Set<any>}
+ */
+export function passTargets(root, out = new Set(), seen = new Set()) {
+	if (!root || seen.has(root)) return out;
+	seen.add(root);
+	for (const value of Object.values(root))
+		for (const v of Array.isArray(value) ? value : [value]) {
+			if (v?.isWebGLRenderTarget) out.add(v);
+			else if (ownsTargets(v)) passTargets(v, out, seen);
+		}
+	return out;
+}
+
+/**
+ * Tell a pass the frame buffers' new type AND free each buffer whose type that changes. Writing
+ * `texture.type` on a target the GPU already holds changes nothing (three allocates once, until dispose), so
+ * a pass that had drawn before the sky arrived kept its 8-bit storage and clipped the picture at 1.0. The AO
+ * pass (n8ao) copies the whole frame through such a target and retypes it itself, in its next render: that
+ * one is set here, ahead of it. Buffers that keep their type (a history, an adapted luminance) are left alone.
+ * @param {any} pass @param {any} renderer @param {boolean} alpha @param {any} type
+ */
+export function retypePass(pass, renderer, alpha, type) {
+	const before = [...passTargets(pass)].map((target) => ({ target, was: target.texture.type }));
+	pass.initialize?.(renderer, alpha, type);
+	const frame = pass.outputTargetInternal;
+	if (frame?.isWebGLRenderTarget) frame.texture.type = type;
+	for (const { target, was } of before) if (target.texture.type !== was) target.dispose();
+}
+
 /**
  * Switch the composer's main buffers between 8-bit and half float, re-initializing every pass
  * so its own targets follow (postprocessing's addPass/setRenderer contract).
@@ -35,7 +70,7 @@ export function setComposerHdr(composer, renderer, hdr) {
 		buffer.dispose();
 	}
 	const alpha = renderer.getContext().getContextAttributes()?.alpha ?? false;
-	for (const pass of composer.passes) pass.initialize?.(renderer, alpha, type);
+	for (const pass of composer.passes) retypePass(pass, renderer, alpha, type);
 	return true;
 }
 

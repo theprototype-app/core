@@ -1,8 +1,9 @@
 <script>
-	import { keyLabel, keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
+	import Lazy from '../shared/Lazy.svelte';
+	import { keyLabel, keyText, noEsc } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { feelSnap } from '$lib/uiHaptics'; // 103 (H13): snapping touch feedback
 	import { mapPreviewUrl } from '$lib/loadGuard.js';
-	import { onLayoutRestore, storedPanelLayout } from '$lib/uiLayoutsCore';
+	import { createDockWindow } from '$lib/windows/dockWindow.svelte.js';
 	import { isHeicFileLike } from '$lib/heicCore.js';
 	// UV editor (UV1). A 2D view of the selected mesh's `uv` attribute: the slot's
 	// texture underneath, its UV triangles on top, draggable vertices. DOCKED mode
@@ -25,6 +26,7 @@
 	import { explorerDropTarget } from '$lib/explorerDropTarget.js';
 	import { showConfirm } from '$lib/confirmDialog';
 	import { notePointer, mayDraw } from '$lib/penInput';
+	import { brushPinchZoom } from '$lib/brushTouch.js';
 	import { unwrapBackends } from '$lib/uvUnwrap';
 	import {
 		uvActiveSlot, uvTool, uvBrushColor, uvBrushSize, uvPenPressure, uvFaceFilter, uvPaintTick, uvEditable, uvViewable, UV_WIRE_LIMIT, uvTriangles, materialsOf, slotCount,
@@ -34,7 +36,8 @@
 		selectedFaceTris, uvIndicesOf, paintPreviewCanvas, uvTargetOf, textureImageOf, slotFlipsV,
 		assignTrisToSlot, unwrapObject, uvBounds, transformUvCluster, fitUvToSquare, expandToIslands,
 		textureInfo, resizeSlotTexture, uvCheckerOn, applyUvChecker,
-		uvSnapshotOf, applyUvSnapshot, snapUvToPixels, nearestUvInDirection, uvIndicesAt
+		uvSnapshotOf, applyUvSnapshot, snapUvToPixels, nearestUvInDirection, uvIndicesAt,
+		seamUnwrapProgress, cancelSeamUnwrap
 	} from '$lib/uvEditor';
 	// the timeline's gesture engine: snapshot, re-apply the total, commit or revert once
 	import { createGesture } from '$lib/modalGrab';
@@ -51,9 +54,8 @@
 	import WindowShell from '../shared/WindowShell.svelte';
 	import { dragWindow } from '$lib/dragWindow';
 	import { focusStack } from '$lib/windowFocus';
-	import { tabbable, resizeGroup, tabGroups } from '$lib/windowTabs';
-	import { clampWinSize, clampResize, anchorOf } from '$lib/windowSize';
-	import { setDockOccupant, dockHeight, visibleDockKey, dockShownKeys, dockPaneOf, dockMinimized, activateDock, dockModeArm, forgetDockTab } from '$lib/bottomDock';
+	import { tabbable } from '$lib/windowTabs';
+	import { dockHeight, visibleDockKey, dockPaneOf, dockMinimized } from '$lib/bottomDock';
 	import { bottomDockable } from '$lib/bottomDockDrop';
 	import { safeStorage } from '$lib/safeStorage';
 	// 105 T1: the picker and its leaf are lazy (boot rule) — loaded on the first press
@@ -135,72 +137,21 @@
 	// docked vs floating (starts docked, undockable)
 	// 70 W2: `popped` = this instance lives in a pop-out window ($lib/windows/panelHost mounts it there)
 	let { popped = false } = $props();
-	let docked = $state(true);
-	// 18-B: floating-window size limits, shared with the clamp helpers
-	const WIN_MIN = { minW: 360, minH: 260 };
-	const WIN_DEFAULT = { w: 640, h: 460 };
-	let winW = $state(640);
-	let winH = $state(460);
-	if (typeof localStorage !== 'undefined') {
-		docked = safeStorage.getItem('uvDocked') !== 'false';
-		// 18-B: a size saved on a bigger screen must not come back oversized.
-		// Fitted before the assignment so nothing reads $state during init.
-		const savedWin = clampWinSize(
-			parseInt(safeStorage.getItem('uvWinW') ?? '640') || 640,
-			parseInt(safeStorage.getItem('uvWinH') ?? '460') || 460,
-			WIN_MIN
-		);
-		winW = savedWin.w;
-		winH = savedWin.h;
-	}
-	// 37 R14: a named workspace layout was applied — re-read the mode + floating size
-	// this panel read ONCE above (it stays mounted while closed, so nothing else would)
-	// 70 W2: a popped-out instance renders its floating layout inside its window, never docked
-	// svelte-ignore state_referenced_locally
-	if (popped) docked = false;
-	$effect(() =>
-		popped ? undefined : onLayoutRestore(() => {
-			const stored = storedPanelLayout(safeStorage.getItem, 'uv', 640, 460);
-			docked = !!(stored.docked);
-			const fit = clampWinSize(stored.w, stored.h, WIN_MIN);
-			winW = fit.w;
-			winH = fit.h;
-		})
-	);
-
-	function setDocked(/** @type {boolean} */ v) {
-		docked = v;
-		safeStorage.setItem('uvDocked', String(v));
-		if (v) activateDock('uv');
-		else forgetDockTab('uv'); // an undock gives up its slot, so re-docking is a fresh add at the end of the strip
-	}
-
-	// W5: consume the shared dock-mode arm — the tab strip's right-click menu asks
-	// through it (the Explorer has had this exact effect since 4b). `docked` is read
-	// from localStorage ONCE at mount, so writing that flag from outside is inert;
-	// `setDocked` owns the mode and is what has to run. Cleared as it is acted on.
-	$effect(() => {
-		if (popped) return; // 70 W2: the main window's instance answers the arm
-		const arm = $dockModeArm;
-		if (!arm || arm.key !== 'uv') return;
-		dockModeArm.set(null);
-		untrack(() => {
-			if (arm.docked !== docked) setDocked(arm.docked);
-			uvEditorClose.set(false);
-		});
+	// 2.0 EDIT-05: the dock / float / resize scaffold every dock view shares ($lib/windows/dockWindow.svelte.js)
+	// svelte-ignore state_referenced_locally (popped is fixed for the life of an instance)
+	const win = createDockWindow({
+		key: 'uv',
+		popped,
+		size: { w: 640, h: 460 },
+		min: { minW: 360, minH: 260 },
+		open: () => !$uvEditorClose,
+		show: () => uvEditorClose.set(false)
 	});
-
-	const myGroup = $derived($tabGroups.find((g) => g.members.includes('uv')) ?? null);
-	const effW = $derived(myGroup ? myGroup.rect.width : winW);
-	const effH = $derived(myGroup ? myGroup.rect.height : winH);
-	$effect(() => {
-		if (popped) return; // 70 W2: a popped panel is no dock tab
-		setDockOccupant('uv', !$uvEditorClose && docked, $dockHeight);
-		return () => setDockOccupant('uv', false);
-	});
-	// W2: a MINIMIZED dock renders nothing while every tab stays open (the occupant
-	// report above is untouched, so the strip comes back with its tabs intact)
-	const dockVisible = $derived($dockShownKeys.includes('uv'));
+	const docked = $derived(win.docked);
+	const effW = $derived(win.effW);
+	const effH = $derived(win.effH);
+	const dockVisible = $derived(win.dockVisible);
+	const { setDocked, startResize, doResize, endResize, startWinResize, doWinResize, endWinResize, resetWinSize, fitToViewport } = win;
 
 	// Arming the brush opens the Tool panel, so its colour + size are reachable
 	// without hunting for the tab (WindowShell's showSecondary is exactly this
@@ -258,6 +209,14 @@
 	$effect(() => {
 		if ($uvTool === 'paint') untrack(() => void loadPaint());
 	});
+	/** card ai-paint-rule: the panel's Paint by rule on this editor's object and slot
+	 * @param {string} rule @param {number} width metres @param {number} [uneven] 0 to 1 */
+	async function paintRule(rule, width, uneven = 0) {
+		if (!target || !paintMod) return;
+		const res = await paintMod.paintByRule({ uuid: target.uuid, slot, rule, width, uneven });
+		const say = res?.error ?? res?.note;
+		if (say) showToast(say.charAt(0).toUpperCase() + say.slice(1));
+	}
 	/** the brush state the editor needs (channel, channel view, and whether meshPaint owns the stroke) */
 	let paintUi = $state({ channel: 'color', showChannel: false, newBrush: false, smoothPx: 0 });
 	$effect(() => {
@@ -558,7 +517,7 @@
 	// delegated handler, and a drag whose pointerdown never arrived then jumps by
 	// the pointer's ABSOLUTE position (the DragRow trap, 16-Q3). pointermove/up
 	// live on WINDOW so a drag survives leaving the canvas box.
-	let gesture = $state(/** @type {'idle'|'pan'|'drag'|'box'|'lasso'|'paint'|'pivot'|'pinch'} */ ('idle'));
+	let gesture = $state(/** @type {'idle'|'pan'|'drag'|'box'|'lasso'|'paint'|'pivot'|'pinch'|'still'} */ ('idle'));
 	// 103 H2: which pointer owns the gesture. A pen's or a finger's gesture listens to ITS pointer only, so a palm
 	// resting on the screen (or a second finger) cannot end the pen's stroke; a mouse gesture is as before.
 	let gestureId = -1;
@@ -944,6 +903,7 @@
 			return;
 		}
 		if (gesture === 'pinch') return;
+		if (gesture === 'idle' && $uvTool === 'paint' && e.pointerType === 'touch' && touches.size >= 2) return startPinch();
 		if (!target || !viewable.ok) return;
 		// a modal grab is running: its own capture handler commits on this press
 		if (grab.isModal()) return;
@@ -998,9 +958,10 @@
 		// The stroke opens ASYNChronously (the canvas has to carry the existing
 		// texture before the first dab), so claim the gesture NOW and let the
 		// pending moves queue behind the seed.
-		// 103 H2: once a pen is seen, a finger in Paint pans instead of drawing ("Pen only draws")
-		if ($uvTool === 'paint' && !mayDraw(e)) {
-			gesture = 'pan';
+		// With the brush in hand one finger only paints: beside the picture, or once a pen is seen ("Pen only draws"), it
+		// does nothing; two fingers move the picture (lib/brushTouch.js is the same rule in the viewport)
+		if ($uvTool === 'paint' && (!mayDraw(e) || (e.pointerType === 'touch' && besidePicture(x, y)))) {
+			gesture = 'still';
 			attachDragListeners();
 			return;
 		}
@@ -1047,12 +1008,9 @@
 			const uuid = target.uuid;
 			const at = { u: toU(x), v: toV(y) };
 			const w = pressureOf(e);
-			beginPaintStroke(uuid, slot).then((ok) => {
-				if (!ok) {
-					if (gesture === 'paint') gesture = 'idle';
-					return;
-				}
-				paintMove(at.u, at.v, $uvBrushColor, brushUv(), w);
+			// the canvas may need a moment: a tap that is over before it is ready is painted all the same
+			beginPaintStroke(uuid, slot, [at.u, at.v, $uvBrushColor, brushUv(), w]).then((ok) => {
+				if (!ok && gesture === 'paint') gesture = 'idle';
 			});
 			return;
 		}
@@ -1105,6 +1063,12 @@
 		if (!extendKey(e)) pendingClear = true; // a plain marquee/click replaces
 	}
 
+	/** is a view point off the 0..1 picture, by more than a finger's slack? @param {number} x @param {number} y */
+	const besidePicture = (x, y) => {
+		const off = (/** @type {number} */ a, /** @type {number} */ b) => Math.max(a, b) < 0 || Math.min(a, b) > 1;
+		return off(toU(x - 12), toU(x + 12)) || off(toV(y - 12), toV(y + 12));
+	};
+
 	/** a pen's or a finger's gesture answers to its own pointer only */
 	const strictGesture = () => gestureType === 'pen' || gestureType === 'touch';
 
@@ -1138,7 +1102,8 @@
 		const [a, b] = pts;
 		const c = localPoint({ clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 });
 		const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
-		zoom = Math.min(Math.max((pinch.zoom * d) / pinch.d, 0.1), 32);
+		// with the brush in hand they only move the picture, unless its Two-finger zoom is on
+		if ($uvTool !== 'paint' || $brushPinchZoom) zoom = Math.min(Math.max((pinch.zoom * d) / pinch.d, 0.1), 32);
 		panX += c.x - toScreenX(pinch.u);
 		panY += c.y - toScreenY(pinch.v);
 	}
@@ -1456,7 +1421,7 @@
 			// left alone, these delete the OBJECT (shortcuts.js) — never what a UV
 			// keyboard means. There is no "delete a UV vertex": say so and stop here.
 			claim();
-			if (selCluster.length) showToast('UV vertices cannot be deleted — Esc clears the selection');
+			if (selCluster.length) showToast('UV vertices cannot be deleted. Esc clears the selection');
 			return;
 		}
 		const arrow = /** @type {any} */ ({
@@ -1574,7 +1539,7 @@
 				label: 'Snap to pixels',
 				tooltip: info
 					? 'Land every point on a texel boundary of the ' + info.w + ' x ' + info.h + ' texture'
-					: 'Land every point on a texel boundary (assuming 1024 x 1024 — this slot has no texture)',
+					: 'Land every point on a texel boundary (assuming 1024 x 1024; this slot has no texture)',
 				action: snapSelectionToPixels
 			});
 			items.push({ section: 'Selection' });
@@ -1599,7 +1564,7 @@
 		items.push({ section: 'Origin' });
 		items.push({
 			label: 'Place the origin here',
-			tooltip: 'Rotate and scale turn about it — drag it to adjust, and it snaps onto a point when you come near one (Alt to place it freely)',
+			tooltip: 'Rotate and scale turn about it. Drag it to adjust, and it snaps onto a point when you come near one (Alt to place it freely)',
 			action: () => (pivotPlaced = { cu: toU(x), cv: toV(y) })
 		});
 		items.push({
@@ -1656,7 +1621,7 @@
 		items.push({
 			label: 'UV test grid',
 			checked: $uvCheckerOn,
-			tooltip: 'A checker instead of the scene textures — local to you, never saved or sent',
+			tooltip: 'A checker instead of the scene textures. Local to you, never saved or sent',
 			action: () => uvCheckerOn.set(!$uvCheckerOn)
 		});
 		menu = { x: e.clientX, y: e.clientY, items };
@@ -1843,7 +1808,7 @@
 		const scope = faceScope ?? selectedFaceTris(target.uuid);
 		// awaited: a module-supplied backend may be wasm-backed and asynchronous (P12)
 		const ok = await unwrapObject(target.uuid, key, { margin: 0.02 }, scope);
-		if (ok) showToast(scope ? 'Unwrapped the selected faces' : 'Unwrapped ' + (target.name || 'the mesh'));
+		if (ok && key !== 'seams') showToast(scope ? 'Unwrapped the selected faces' : 'Unwrapped ' + (target.name || 'the mesh'));
 	}
 
 	// --- texture tools ------------------------------------------------------
@@ -1891,8 +1856,8 @@
 		uvActiveSlot.set(created); // land on the new slot, it is what you just asked for
 		showToast(
 			pickedTris
-				? 'Slot ' + created + ' added — use its assign button to give it the selected faces'
-				: 'Slot ' + created + ' added — select faces in Edit Mesh, then assign them to it'
+				? 'Slot ' + created + ' added. Use its assign button to give it the selected faces'
+				: 'Slot ' + created + ' added. Select faces in Edit Mesh, then assign them to it'
 		);
 	}
 
@@ -1917,52 +1882,6 @@
 		const file = input.files?.[0];
 		input.value = ''; // so picking the SAME file again still fires change
 		if (file && target) await setObjectTexture(target.uuid, file, pendingSlot);
-	}
-
-	// resize: docked = shared top-edge dock height; floating = corner grip
-	const clampH = (/** @type {number} */ h) => Math.min(Math.max(h || 320, 200), Math.round(window.innerHeight * 0.8));
-	let resizing = $state(false);
-	let winResizing = $state(false);
-	function startResize(/** @type {any} */ e) { resizing = true; e.currentTarget.setPointerCapture(e.pointerId); e.preventDefault(); }
-	function doResize(/** @type {any} */ e) { if (resizing) dockHeight.update((h) => clampH(h - e.movementY)); }
-	function endResize(/** @type {any} */ e) { if (resizing) { resizing = false; e.currentTarget.releasePointerCapture?.(e.pointerId); } }
-	function startWinResize(/** @type {any} */ e) { winResizing = true; e.currentTarget.setPointerCapture(e.pointerId); e.preventDefault(); e.stopPropagation(); }
-	function doWinResize(/** @type {any} */ e) {
-		if (!winResizing) return;
-		const baseW = myGroup ? myGroup.rect.width : winW;
-		const baseH = myGroup ? myGroup.rect.height : winH;
-		// 18-B: the corner stops at the viewport edge, so this grip stays reachable
-		const at = anchorOf(e.currentTarget.parentElement);
-		const fit = clampResize(baseW + e.movementX, baseH + e.movementY, at.left, at.top, WIN_MIN);
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup('uv', winW, winH);
-	}
-	function endWinResize(/** @type {any} */ e) {
-		if (!winResizing) return;
-		winResizing = false;
-		e.currentTarget.releasePointerCapture?.(e.pointerId);
-		saveWinSize();
-	}
-	function saveWinSize() {
-		safeStorage.setItem('uvWinW', String(winW));
-		safeStorage.setItem('uvWinH', String(winH));
-	}
-	/** 18-B: double-click the grip — back to the default size, position kept */
-	function resetWinSize() {
-		const fit = clampWinSize(WIN_DEFAULT.w, WIN_DEFAULT.h, WIN_MIN);
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup('uv', winW, winH);
-		saveWinSize();
-	}
-	/** a shrinking viewport must not strand the window at a size that no longer fits */
-	function fitToViewport() {
-		const fit = clampWinSize(winW, winH, WIN_MIN);
-		if (fit.w === winW && fit.h === winH) return;
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup('uv', winW, winH);
 	}
 </script>
 
@@ -2121,7 +2040,7 @@
 						<button
 							id="uv-mode-{mode}"
 							class="px-1.5 py-0.5 {xform === mode ? 'bg-accent-soft text-accent-soft-text' : 'hover:bg-surface-hover'}"
-							title="{label} the selection ({key}) — drag it, middle-press a selected vertex to grab it, or nudge with the arrows"
+							title="{label} the selection ({key}). Drag it, middle-press a selected vertex to grab it, or nudge with the arrows"
 							aria-pressed={xform === mode}
 							onclick={() => armXform(/** @type {any} */ (mode))}>{label}</button
 						>
@@ -2141,7 +2060,7 @@
 					class="uv-tool {pivotPlaced ? 'uv-tool-active' : ''}"
 					id="uv-origin"
 					title={pivotPlaced
-						? keyLabel('Rotating and scaling about the origin you placed — drag it on the canvas to adjust it (Alt while dragging places it freely). Click to go back to the selection centre.')
+						? keyLabel('Rotating and scaling about the origin you placed. Drag it on the canvas to adjust it (Alt while dragging places it freely). Click to go back to the selection centre.')
 						: 'Rotate and scale turn about the selection centre. Click to place an origin you can drag instead.'}
 					aria-label="Transform origin"
 					aria-pressed={!!pivotPlaced}
@@ -2220,7 +2139,14 @@
 					{/each}
 					<p class="border-t border-border px-2 pt-1 text-[10px] leading-relaxed text-text-faint">
 						{pickedTris ? `Applies to the ${pickedTris} selected face triangles.` : 'Applies to the whole mesh.'}
+						From seams cuts at the edges marked as seams in Edit Mesh.
 					</p>
+				</div>
+			{/if}
+			{#if $seamUnwrapProgress}
+				<div id="uv-seam-progress" role="status" class="absolute top-full right-1 z-29 mt-1 flex items-center gap-2 rounded-sm border border-border bg-surface-1 px-2 py-1 text-[11px] text-text-2 shadow-lg">
+					<span class="tabular-nums">{$seamUnwrapProgress.total ? `Unwrapping island ${$seamUnwrapProgress.done} of ${$seamUnwrapProgress.total}` : 'Unwrapping from seams'}</span>
+					<button id="uv-seam-cancel" class="ui-button-quiet" onclick={cancelSeamUnwrap}>Cancel</button>
 				</div>
 			{/if}
 			</div>
@@ -2232,11 +2158,13 @@
 				<p class="p-2 text-[11px] text-text-faint">No material on this object.</p>
 			{:else}
 				<!-- 105-slots: the one slot list (also the Inspector's), lazy: it is not boot weight -->
-				{#await import('../menu/SlotList.svelte')}
+				<Lazy load={() => import('../menu/SlotList.svelte')}>
+					{#snippet pending()}
 					{#each slots as material, index (index)}
 						{@render slotRow(material, index)}
 					{/each}
-				{:then SlotListModule}
+					{/snippet}
+					{#snippet children(SlotListModule)}
 				<SlotListModule.default
 					object={target}
 					idPrefix="uv-slot"
@@ -2251,7 +2179,8 @@
 					onassign={assignSelectionTo}
 					canAssign={!!pickedTris}
 				/>
-				{/await}
+					{/snippet}
+				</Lazy>
 				<button
 					id="uv-add-slot"
 					class="mt-1 flex w-full items-center gap-1.5 px-2 py-1.5 text-left text-[11px] text-text-2 hover:bg-surface-hover"
@@ -2313,14 +2242,14 @@
 					{#if navMode && !grabbing}
 					<!-- a mode the arrows belong to has to announce itself -->
 					<div id="uv-nav-badge" class="pointer-events-none absolute left-1/2 top-2 -translate-x-1/2 rounded-sm bg-app/85 px-2 py-0.5 text-[11px] text-ink-warn">
-						Picking with the keyboard — arrows move the cursor, {keyText('Ctrl+Space')} selects, Esc leaves
+						Picking with the keyboard: arrows move the cursor, {keyText('Ctrl+Space')} selects, Esc leaves
 					</div>
 				{/if}
 				{#if grabbing}
 						<!-- a modal grab has no button held, so it needs to SAY it is running -->
 						<div id="uv-grab-badge" class="pointer-events-none absolute left-1/2 top-2 -translate-x-1/2 rounded-sm bg-ink-warn/90 px-2 py-0.5 text-[11px] font-medium text-app">
 							{xform === 'rotate' ? 'Rotating' : xform === 'scale' ? 'Scaling' : 'Moving'}
-							{selCluster.length === 1 ? '1 point' : selCluster.length + ' points'} — click or Enter to place, Esc to cancel
+							{selCluster.length === 1 ? '1 point' : selCluster.length + ' points'}{noEsc('. Click or Enter to place, Esc to cancel')}
 						</div>
 					{/if}
 				{/if}
@@ -2356,22 +2285,22 @@
 							/>
 						</label>
 						<p class="mt-1 text-[10px] leading-relaxed text-text-faint">
-							Size is in texture pixels, so it paints the same width at any zoom. Two fingers pinch-zoom and pan.
+							Size is in texture pixels, so it paints the same width at any zoom. Two fingers move the picture.
 							Each stroke is one undo step; peers watch it live. A pen's pressure varies the
 							width, the opacity, or both; a mouse stroke is unchanged.
 						</p>
 						<!-- 102 M6: what the brush paints, and how (a lazy chunk, with the painter) -->
-						{#if PaintPanel}<PaintPanel {uvPenPressure} />{/if}
+						{#if PaintPanel}<PaintPanel {uvPenPressure} onrule={paintRule} />{/if}
 					</div>
 				{/if}
 				<div class="p-2 text-[11px] leading-relaxed text-text-muted">
 					<p class="mb-2">Drag a vertex to move its UV corner. Corners that share a point move together, and dragging any selected vertex moves the whole selection.</p>
-					<p class="mb-2"><span class="text-text-2">Shift</span> (or {keyText('Ctrl')}) adds to the selection — clicking a vertex, or with box and lasso.</p>
+					<p class="mb-2"><span class="text-text-2">Shift</span> (or {keyText('Ctrl')}) adds to the selection: clicking a vertex, or with box and lasso.</p>
 					<p class="mb-2"><span class="text-text-2">Box</span> and <span class="text-text-2">Lasso</span> select everything they enclose. Middle-drag, or <span class="text-text-2">Space</span> held + drag, pans in any tool; in Select, dragging the background pans, Shift-dragging it box-selects, and clicking it deselects.</p>
 					<p class="mb-2"><span class="text-text-2">1 / 2 / 3</span> arm Move, Rotate and Scale.</p>
-					<p class="mb-2">Rotate and scale turn about the selection's centre. The <span class="text-text-2">origin</span> button places one you can <span class="text-text-2">drag</span> instead — it snaps onto a point when you come near one, {keyText('Alt')} places it freely — and right-click ▸ Origin puts it under the pointer. <span class="text-text-2">{keyText('Alt')}</span> while STARTING a gesture uses the cursor for that gesture alone.</p>
+					<p class="mb-2">Rotate and scale turn about the selection's centre. The <span class="text-text-2">origin</span> button places one you can <span class="text-text-2">drag</span> instead. It snaps onto a point when you come near one; {keyText('Alt')} places it freely. Right-click ▸ Origin puts it under the pointer. <span class="text-text-2">{keyText('Alt')}</span> while STARTING a gesture uses the cursor for that gesture alone.</p>
 					<p class="mb-2"><span class="text-text-2">Middle-press a selected point</span> to grab the selection: it follows the pointer with no button held until a click or <span class="text-text-2">Enter</span> places it, and <span class="text-text-2">Esc</span> puts it back.</p>
-					<p class="mb-2"><span class="text-text-2">Arrows</span> apply the armed transform about the origin: one texture pixel, one degree, or 1% — <span class="text-text-2">{keyText('Ctrl')}</span> ×10 and <span class="text-text-2">Shift</span> ×100. Scaling works per axis (left/right in U, up/down in V); {keyText('Alt')} scales both.</p>
+					<p class="mb-2"><span class="text-text-2">Arrows</span> apply the armed transform about the origin: one texture pixel, one degree, or 1%. <span class="text-text-2">{keyText('Ctrl')}</span> ×10 and <span class="text-text-2">Shift</span> ×100. Scaling works per axis (left/right in U, up/down in V); {keyText('Alt')} scales both.</p>
 					<p class="mb-2"><span class="text-text-2">{keyText('Ctrl+Space')}</span> picks with the keyboard: a cursor appears, the arrows walk it vertex to vertex, each {keyText('Ctrl+Space')} takes the one under it into the selection (or out again), Esc leaves. <span class="text-text-2">{keyText('Ctrl+Shift+arrow')}</span> grows the selection in a direction, <span class="text-text-2">{keyText('Ctrl+A')}</span> / <span class="text-text-2">{keyText('Ctrl+I')}</span> select all and invert, <span class="text-text-2">L</span> takes the whole island.</p>
 					<p class="mb-2"><span class="text-text-2">Right-click</span> for everything above on the point under the pointer.</p>
 					<p class="text-text-faint">Each drag, nudge and menu action is one undo step and is shared with connected peers.</p>
@@ -2404,7 +2333,7 @@
 					<button
 						class="uv-tool mb-2 w-auto gap-1.5 px-2 {$uvCheckerOn ? 'uv-tool-active' : ''}"
 						id="uv-checker"
-						title="Show a UV test grid instead of the scene's textures — LOCAL only, never saved or sent"
+						title="Show a UV test grid instead of the scene's textures. LOCAL only, never saved or sent"
 						aria-pressed={$uvCheckerOn}
 						onclick={() => uvCheckerOn.set(!$uvCheckerOn)}
 					>

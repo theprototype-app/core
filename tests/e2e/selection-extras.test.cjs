@@ -101,11 +101,9 @@ h.run(async () => {
 	await A.page.evaluate(() => window.__tp.test.v1.objectActions.deselectObject());
 	await dblclick(built.uuids[0]);
 	const opened = await A.page.evaluate(() => {
-		let open = null;
-		window.__tp.test.v1.inspectorOpen?.subscribe?.((v) => (open = v))();
 		let set = [];
 		window.__tp.test.v1.selectedObjects.subscribe((v) => (set = v))();
-		return { open, selected: set.length };
+		return { selected: set.length };
 	});
 	h.check(opened.selected === 1, 'a double-click still selects the object it hit');
 

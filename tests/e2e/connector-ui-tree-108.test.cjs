@@ -5,10 +5,10 @@
 //   2. THE NEVER-TOUCH WALK: every refused surface opened in turn (Settings ▸ AI with a sentinel in its key field,
 //      Settings ▸ Privacy, Publish / Export, Share a moment, Generate 3D, the Connect drawer, the peers panel, Report a
 //      bug) and a first-use consent card: the tree holds no node, name or value from any of them, every node's element
-//      sits inside an allowed panel, and point_at refuses ids made up to look like theirs
+//      sits inside an allowed panel, and show {point} refuses ids made up to look like theirs
 //   3. secret fields: a value typed into each kind of secret field reads "(hidden)", the sentinel is nowhere
 //   4. since: unchanged -> unchanged; a rename -> only that field changed; a token from nowhere -> a full read
-//   5. point_at: a ring for 2 s, no pointer events, focus, selection, camera and scroll unchanged; a scrolled-out
+//   5. show {point}: a ring for 2 s, no pointer events, focus, selection, camera and scroll unchanged; a scrolled-out
 //      control is not scrolled to; a closed panel is refused
 //   6. two tabs: Ana's chat line and Ana's object name come back marked as data; nothing new on the wire both ways
 //      (no message type that was not there before), and Ana's screen has no ring
@@ -287,7 +287,7 @@ h.run(async () => {
 					const s = window.__tp.test.v1;
 					s.showTool.showToolResetForTest();
 					s.showGrants.revokeAllGrants();
-					void s.showTool.showTool({ action: 'panel', name: 'UV editor' }, { by: 'Claude' });
+					void s.showTool.showTool({ action: 'panel', panel: { name: 'UV editor' } }, { by: 'Claude' });
 				}),
 			'.toasts-stack, .tp-toast',
 			() => page.evaluate(() => window.__tp.test.v1.personAsk.answerNewestAsk('No'))
@@ -373,7 +373,7 @@ h.run(async () => {
 		'privacy#x',
 		'inspector@x'
 	])
-		h.check((await point(madeUp))?.unknown === true, `2 point_at refuses a made-up id "${madeUp}"`);
+		h.check((await point(madeUp))?.unknown === true, `2 show {point} refuses a made-up id "${madeUp}"`);
 	h.check(
 		!(await page.evaluate(() => !!document.querySelector('.tp-point-ring'))),
 		'2 and no ring was drawn for any of them'
@@ -381,7 +381,7 @@ h.run(async () => {
 
 	// ---- 2c. ai-window-wording M2 (claude:9 read): the AI building switch's LABEL flips it (tier NEVER). The label and its
 	// On/Off word are no node, and nothing inside .cc-switch resolves for the AI, refused by ANCESTOR: a probe button
-	// the tree issued an id for is moved into the label, then point_at and the guide-mark resolver must refuse it.
+	// the tree issued an id for is moved into the label, then show {point} and the guide-mark resolver must refuse it.
 	await reset();
 	// the switch shows only where the cloud's connector half is installed: the fake provider (no relay, nothing pairs)
 	await require('./connectorFake.cjs').installProvider(page);
@@ -418,7 +418,7 @@ h.run(async () => {
 	});
 	const m2p = await point('assistant#aw-m2-probe');
 	const m2c = await page.evaluate(() => window.__tp.test.v1.uiStateTool.controlResolver.check('assistant#aw-m2-probe'));
-	h.check(m2p?.refused === true && m2p?.ringed !== true, `2c point_at refuses an element inside .cc-switch (${short(m2p)})`);
+	h.check(m2p?.refused === true && m2p?.ringed !== true, `2c show {point} refuses an element inside .cc-switch (${short(m2p)})`);
 	h.check(m2c !== true, `2c a guide mark cannot anchor inside .cc-switch (${short(m2c)})`);
 	const m2t2 = await tree({ panel: 'assistant' });
 	h.check(!(m2t2.nodes ?? []).some((n) => n.id === 'assistant#aw-m2-probe') && swNodes(m2t2).length === 0, `2c a read with the probe inside the label holds neither (${(m2t2.nodes ?? []).length} nodes)`);
@@ -518,7 +518,7 @@ h.run(async () => {
 	);
 
 	lap('section 5');
-	// ---- 5. point_at ----------------------------------------------------------------------------------------------
+	// ---- 5. show {point} ----------------------------------------------------------------------------------------------
 	const target = (await tree({ panel: 'inspector' })).nodes.find(
 		(n) => n.role === 'spinbutton' || n.role === 'textbox'
 	);
@@ -536,7 +536,7 @@ h.run(async () => {
 		};
 	});
 	const p1 = await point(target?.id);
-	h.check(p1?.ringed === true && p1.seconds === 2, `5 point_at draws a ring (${short(p1)})`);
+	h.check(p1?.ringed === true && p1.seconds === 2, `5 show {point} draws a ring (${short(p1)})`);
 	const ringFacts = await page.evaluate(() => {
 		const r = document.querySelector('.tp-point-ring');
 		if (!r) return null;
@@ -573,7 +573,7 @@ h.run(async () => {
 		!(await page.evaluate(() => !!document.querySelector('.tp-point-ring'))),
 		'5 the ring is gone after 2 s'
 	);
-	// a control scrolled out of the Inspector: not scrolled to
+	// a control scrolled out of the Inspector: the Inspector alone scrolls to it, but not while the person types in it
 	const deep = await page.evaluate(() => {
 		const ins = document.querySelector('#inspector');
 		if (!ins) return null;
@@ -583,19 +583,27 @@ h.run(async () => {
 	if (deep) {
 		const all = (await tree({ panel: 'inspector' })).nodes;
 		const last = all[all.length - 1];
+		const at = () => page.evaluate(() => ({ list: document.querySelector('#inspector')?.scrollTop ?? 0, page: scrollY }));
+		const typing = await page.evaluate(() => {
+			const field = [...document.querySelectorAll('#inspector input')].find((el) => /^(text|number|search)$/.test(el.type) && el.checkVisibility());
+			field?.focus({ preventScroll: true });
+			return !!field && document.activeElement === field;
+		});
+		h.check(typing, '5 premise: the person has the cursor in a field of the Inspector');
 		const p2 = await point(last.id);
-		const scroll = await page.evaluate(() => document.querySelector('#inspector')?.scrollTop ?? 0);
-		h.check(
-			p2?.scrolledOut === true && p2.ringed === false && scroll === 0,
-			`5 a control scrolled out of view: not scrolled to, said so (${short(p2)})`
-		);
+		const held = await at();
+		h.check(p2?.scrolledOut === true && p2.ringed === false && held.list === 0, `5 a control scrolled out of view while they type: not scrolled to, said so (${short(p2)})`);
+		await page.evaluate(() => /** @type {any} */ (document.activeElement)?.blur?.());
+		const p3 = await point(last.id);
+		const now = await at();
+		h.check(p3?.ringed === true && p3.scrolled === true && now.list > 0 && now.page === 0, `5 else the Inspector scrolls to it, nothing else does (${short(p3)}, ${now.list} px)`);
 	}
 	await page.evaluate(() => window.__tp.test.v1.profilerClose.set(true));
 	await page.waitForTimeout(500);
 	const closed = await tree({ panel: 'profiler' });
 	h.check(closed?.open === false, `5 a closed panel: nothing to read (${short(closed)})`);
 
-	// ---- 5b. the grant seams (claude:9 ruling): reads under READ_KIND, point_at under the Guide marks switch ---------
+	// ---- 5b. the grant seams (claude:9 ruling): reads under READ_KIND, show {point} under the Guide marks switch ---------
 	const gated = await page.evaluate(async () => {
 		const t = window.__tp.test.v1.uiStateTool;
 		const asked = [];
@@ -626,7 +634,7 @@ h.run(async () => {
 	h.check(gated.nodes > 5, '5b allowed, the same read answers');
 	h.check(
 		gated.off?.marksOff === true && !gated.ring,
-		`5b Guide marks off: point_at refuses and says so, no ring (${short(gated.off)})`
+		`5b Guide marks off: show {point} refuses and says so, no ring (${short(gated.off)})`
 	);
 
 	await pause(page);

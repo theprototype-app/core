@@ -71,12 +71,12 @@ export function possess(uuid, opts = {}) {
 	if (state) release();
 	const object = get(objectsGroup)?.getObjectByProperty('uuid', uuid);
 	if (!object) {
-		showToast('Nothing to possess — select an object first');
+		showToast('Nothing to possess. Select an object first');
 		return false;
 	}
 	const lock = get(lockedObjects).find((entry) => entry[1] === uuid);
 	if (lock) {
-		showToast('Locked by ' + nameOf(lock[0]) + ' — ask them to release it');
+		showToast('Locked by ' + nameOf(lock[0]) + '. Ask them to release it');
 		return false;
 	}
 	selectObject(uuid); // selection = our lock; peers see the usual highlight
@@ -172,7 +172,7 @@ function startMouseLook() {
 
 function mouseLookUnavailable() {
 	if (state) state.opts.mouseLook = false;
-	showToast('Mouse look needs a click in the page first — steering with A/D instead');
+	showToast('Mouse look needs a click in the page first. Steering with A/D instead');
 }
 
 function stopMouseLook() {

@@ -1,6 +1,8 @@
 // 102b-papercuts: the WRITE half of sharedGeometry.js (see it for the file shape). A lazy chunk: only the
 // .tpscene writer (exportSessionZip, already async) loads it, so the boot carries the small read half only.
 
+import { SHARED_EXPAND_MAX_BYTES } from './sharedGeometry.js';
+
 /** @param {any} g a toJSON geometry entry -> the key two equal shapes share (no uuid, no name) */
 function shapeKey(g) {
 	return JSON.stringify([g.type, g.data, g.userData ?? null]);
@@ -30,24 +32,38 @@ function sizeOf(data) {
 /**
  * The payload as it goes into the file: repeated geometries moved into `sharedGeometries`. Returns the SAME
  * object when nothing repeats; otherwise a shallow copy (the live payload is never changed).
- * @param {any} payload @returns {any}
+ *
+ * The reader refuses a file whose repeats expand past `maxBytes`, so no more repeats are shared than it takes
+ * back, counted the way it counts (JSON length of the entry, once per use). The rest are written in full: the
+ * file is bigger, and it opens.
+ * @param {any} payload @param {number} [maxBytes] @returns {any}
  */
-export function shareGeometries(payload) {
+export function shareGeometries(payload, maxBytes = SHARED_EXPAND_MAX_BYTES) {
 	const objects = Array.isArray(payload?.objects) ? payload.objects : null;
 	if (!objects || Array.isArray(payload.sharedGeometries)) return payload;
-	/** @type {Map<string, number>} */
+	/** @type {Map<string, {n: number, entry: any}>} */
 	const seen = new Map();
 	for (const el of objects)
 		for (const g of Array.isArray(el?.geometries) ? el.geometries : [])
 			if (isBuffer(g)) {
 				const key = shapeKey(g);
-				seen.set(key, (seen.get(key) ?? 0) + 1);
+				const row = seen.get(key);
+				if (row) row.n++;
+				else seen.set(key, { n: 1, entry: { type: g.type, data: g.data, ...(g.userData !== undefined ? { userData: g.userData } : {}) } });
 			}
-	/** @type {Map<string, number>} key -> table index */
+	/** @type {Map<string, {i: number, left: number}>} key -> table index, and how many uses may still name it */
 	const index = new Map();
+	let room = maxBytes;
+	// the most repeated first: sharing them saves the most
+	for (const [key, { n, entry }] of [...seen].filter(([, row]) => row.n > 1).sort((a, b) => b[1].n - a[1].n)) {
+		const size = JSON.stringify(entry).length;
+		const left = Math.min(n, Math.floor(room / size));
+		if (left < 2) continue;
+		index.set(key, { i: -1, left });
+		room -= left * size;
+	}
 	/** @type {any[]} */
 	const table = [];
-	for (const [key, n] of seen) if (n > 1) index.set(key, -1);
 	if (!index.size) return payload;
 	const out = objects.map((/** @type {any} */ el) => {
 		if (!Array.isArray(el?.geometries) || !el.geometries.some(isBuffer)) return el;
@@ -55,15 +71,12 @@ export function shareGeometries(payload) {
 		const geometries = el.geometries.map((/** @type {any} */ g) => {
 			if (!isBuffer(g)) return g;
 			const key = shapeKey(g);
-			let i = index.get(key);
-			if (i === undefined) return g;
-			if (i < 0) {
-				i = table.length;
-				table.push({ type: g.type, data: g.data, ...(g.userData !== undefined ? { userData: g.userData } : {}) });
-				index.set(key, i);
-			}
+			const row = index.get(key);
+			if (!row || row.left < 1) return g;
+			row.left--;
+			if (row.i < 0) row.i = table.push(/** @type {any} */ (seen.get(key)).entry) - 1;
 			changed = true;
-			return { uuid: g.uuid, type: 'BoxGeometry', ...('name' in g ? { name: g.name } : {}), ...sizeOf(g.data), sharedGeometry: i };
+			return { uuid: g.uuid, type: 'BoxGeometry', ...('name' in g ? { name: g.name } : {}), ...sizeOf(g.data), sharedGeometry: row.i };
 		});
 		return changed ? { ...el, geometries } : el;
 	});

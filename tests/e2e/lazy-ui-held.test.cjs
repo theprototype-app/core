@@ -84,14 +84,14 @@ h.run(async () => {
 
 	mode.palette = 'fail';
 	await blur();
-	await page.keyboard.press('Control+K');
+	await page.keyboard.press('ControlOrMeta+K');
 	await h.eventually(() => v('commandPaletteOpen'), (x) => x === false, 'C2a a palette chunk that fails (after the retry) closes the palette', 10000);
 	h.check(seen.palette > 0, `C2a premise: Ctrl+K fetched the palette chunk (${seen.palette} requests)`);
 
 	mode.palette = 'hold';
 	const heldBefore = seen.palette;
 	await blur();
-	await page.keyboard.press('Control+K');
+	await page.keyboard.press('ControlOrMeta+K');
 	await h.eventually(() => held.some((x) => x.key === 'palette'), (x) => x, 'C2 premise: the next Ctrl+K fetches the chunk again and it is held', 10000);
 	h.check((await v('commandPaletteOpen')) === true && !(await page.evaluate(() => !!document.querySelector('#command-palette'))), 'C2 premise: open, not mounted');
 	await page.keyboard.press('x');
@@ -104,7 +104,7 @@ h.run(async () => {
 	await release('palette');
 	await page.waitForTimeout(400);
 	await blur();
-	await page.keyboard.press('Control+K');
+	await page.keyboard.press('ControlOrMeta+K');
 	await h.eventually(() => page.evaluate(() => document.activeElement?.id === 'command-palette-input'), (x) => x, 'C2d after the hold the next Ctrl+K opens the palette with its field focused', 10000);
 	h.check(seen.palette > heldBefore, 'C2d premise: the chunk was fetched after the failure');
 	await page.keyboard.press('Escape');

@@ -11,9 +11,9 @@ const battery = JSON.parse(fs.readFileSync(path.join(root, 'tests/e2e/battery.js
 
 describe('battery desk.evidence', () => {
 	const ev = battery.desk.evidence;
-	it('has entries', () => expect(Object.keys(ev).length).toBeGreaterThan(0));
+	it('is an object (2.0: no fixed-tag evidence rows are left; a 1.x tab cannot link)', () => expect(typeof ev).toBe('object'));
 	for (const [name, env] of Object.entries(ev)) {
-		it(`${name}: a real suite that reads its EVIDENCE_* flag (PREFEATURE, or REJOIN for vector-old-peer sec 4) and a fixed tag`, () => {
+		it(`${name}: a real suite that reads its EVIDENCE_* flag (PREFEATURE) and a fixed tag`, () => {
 			const file = path.join(root, 'tests/e2e', `${name}.test.cjs`);
 			expect(fs.existsSync(file)).toBe(true);
 			const flag = env.EVIDENCE_REJOIN ? 'EVIDENCE_REJOIN' : 'EVIDENCE_PREFEATURE';

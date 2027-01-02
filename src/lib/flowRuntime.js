@@ -1,35 +1,41 @@
 import { writeUniformSlot } from './uniformWrite.js';
 import * as THREE from 'three';
+import { normalizeLattice, formOffsets } from './lattice/latticeCore.js'; // 111 deform: Set form
+import { blendLatticeTo } from './lattice/latticeRuntime.js';
 // `{v}` labels for the HUD — 'Gems: {v}' needs no string node and no string socket type
-import { hudFormat } from './hudFormat.js';
+import { beatAtWall, wallAtBeat, runAnchor, onBeatGrid, lastGridBeat, nextGridBeat, euclidSpec, lastEuclidBeat, nextEuclidBeat, snapBeat } from './musicPatterns.js'; // sound-nodes-a: a leaf
 import { gameValueOf, gameValueMax } from './gameValues.js';
 import { cameraShake, screenFlash, hitPause } from './gameFeelFx.js'; // 102b-hud row 19 // 102b-hud: the Game Value node's published source
+import { filmSeconds } from './filmClock.js';
 import { sessionNow, onSessionClockJump } from './sessionClock'; // 25-E: the synced clock is the SESSION's
 import { elapsedNow } from './scriptElapsed.js';
 import { autostartElapsed, wiredElapsed } from './hudTimerClock.js'; // 92-correct row 1: a leaf
-import { setScriptElapsed, restoreScriptBones, setScriptBoneStage } from './sandbox/scripts.js'; // 96 R2: bones a script posed go back each tick
+import { setScriptElapsed, setScriptPlaying, restoreScriptBones, setScriptBoneStage } from './sandbox/scripts.js'; // 96 R2: bones a script posed go back each tick
+import { foreignFrame, onForeignPaused, resumeForeign, setSceneLookup } from './sandbox/engine.js';
 import { get } from 'svelte/store';
 import { phaseBegin, phaseEnd, PHASE_INPUT, PHASE_FLOW, PHASE_MODULES, PHASE_PHYSICS } from './perf/perfMarks.js'; // 34 PF: an import-free leaf
-import { flowGraphs, mutedFlowObjects, syncedAnimations, flowValues, flowTriggers, SCENE_GRAPH, startGraphMirror, allNodes, allEdges, flowPaused, runtimeGraph, orphanGraphIds } from '../stores/flowStore';
+import { flowGraphs, mutedFlowObjects, syncedAnimations, flowValues, flowValuesWanted, onFlowValuesRead, scriptErrors, flowTriggers, SCENE_GRAPH, startGraphMirror, allNodes, allEdges, flowPaused, runtimeGraph, orphanGraphIds } from '../stores/flowStore';
 // 21-F2: `isLocked` is the LOCAL play substate the recipe gate reads — see gamePlayActive
 import { objectsGroup, isLocked, sceneRevision, globalScene, noteVisibility } from '../stores/sceneStore';
 import { peers, showToast, showInfoToast, dismissToastById} from '../stores/appStore';
 import { animationTypes, findNodeSpec } from './nodeCatalog';
-import { nodeEvalOf } from './nodes/index.js'; // 2.0 N1: evalNodeBody dispatches through the definitions
+import { num, bool } from './nodes/coerce.js'; // NODE-13: the built-ins' value rules, one copy
+import { nodeEvalOf, nodeTickOf, nodeFireOf, nodeHudStateOf, nodeTriggerOf, nodeDriveOf, corePairTicks, coreTypesFlagged, coreTriggerTypes, coreDriveTypes, nodeScheduleOf, coreScheduledTypes, coreFireTypes } from './nodes/index.js'; // 2.0 N1: evalNodeBody dispatches through the definitions
 // 21-E7.6: hudKinds is a leaf (it reads only moduleHudKinds, itself svelte/store-only)
 import { isIndexValuedKind } from './hudKinds';
 import { moduleEffects, moduleFrameTasks } from './moduleSDK';
 import { moduleValueNodes, moduleNodeInputs, evalModuleValueNode } from './moduleNodeIO';
 import { runScript, runScriptValue, runPlayerScript, reportScriptProblems, clearScriptError, setScriptSceneName } from './scriptRuntime';
 import { builtinCodeActive, mergePlayerResult } from './builtinCode.js'; // 36-fb-code (F5): a leaf
-import { scriptInputs, scriptOutputs, isScriptValue, coerceInput, SCRIPT_API_VERSION } from './scriptIO'; // 34 D3: a leaf
-import { findNodeDef } from './customNodes';
+import { scriptInputs, scriptOutputs, isScriptValue, coerceInput, SCRIPT_API_VERSION, codeNode, codeNodeArgs, callNative, harvestOutputs, SCRIPT_HELPERS } from './scriptIO'; // 34 D3: a leaf
 import { updateSounds } from './soundRuntime';
+import { noteHudPress } from './play/hudKeys.js'; // a leaf
 import { colliderSpecOf } from './colliderSpec'; // B6: pure THREE leaf
 import { impactStrengthFor } from './impactSpeed'; // fix-batch-1 #14: a leaf
+import { surfaceOf } from './worldSound/surfaces.js'; // a leaf
+import { hearSteps } from './worldSound/door.js';
 import { updateParticles } from './particleRuntime';
 // 36-sim: jiggle's park (a leaf over three + flowStore; closes no cycle)
-import { parkJiggle } from './sim/jiggleRuntime.js';
 import { startObjectFlowWatcher } from './objectFlow';
 import { parkEditOverlays } from './editOverlays';
 // A3: hudDocs is a LEAF (svelte/store only), so a static edge to it closes no cycle
@@ -84,6 +90,7 @@ import {
 } from './charController';
 import { playViewSettings } from './playViewSettings.js'; // 92-input GC4 (a leaf)
 import { gameFeelActive } from './gameFeel'; // 78 F10: a leaf (sceneStore + svelte/store)
+import { scenePhysicsState_ } from './scenePhysics'; // gaps-hud-play: the title screen rule (already in boot)
 // 78 F2/F3/F8: the pure halves of On Hover, Hover Animate and Toggle Animation (a leaf)
 import { hoverEnvelope, ringLength, OVER_WINDOW, doorApply, doorPoseAt, poseIndexOf } from './hoverCore.js';
 import { playGameSound, isGameSound } from './gameSfx';
@@ -97,11 +104,20 @@ import { breakpointReach, breakpointHit, chooseStep, enqueue, formatValue, forma
 import { outputHandleType, outputType } from './flowSockets';
 import { safeStorage } from './safeStorage';
 // 30 P4: the device-local store Store Value / Stored Value read and write (a leaf)
-import { sceneStorageKey, readStored, writeStored } from './gameStorage';
+import { sceneValueKey, sceneReadKey, readStored, writeStored } from './gameStorage';
+import { sendToPage, pageEventValues } from './embedHook.js';
+import { runPlayLook } from './playLookHook.js'; // tpenv-v1
+import { runStorm, stormMoment } from './storm/stormHook.js';
+import { relief } from './relief/reliefGate.js';
+import { wet } from './weather/wetGate.js';
+import { lazyOnce } from './lazyOnce.js';
+// 102b-embed row 16: Set Variant's LOCAL switch lives in the LAZY materialVariants chunk (off both boots)
+const withVariants = lazyOnce(() => import('./materialVariants.js'));
 // 30b (core-games): the game-feel nodes' runtime half (announce/sound/burst/haptic/music)
-import { GAME_FEEL_ACTIONS, runGameFeelAction, updateGameMusicNodes, primeGameFeelActions, runVibrate, vibrateHere, feelVibration } from './gameFeelActions';
+import { runGameFeelAction, updateGameMusicNodes, primeGameFeelActions, runVibrate, vibrateHere, feelVibration } from './gameFeelActions';
 // 34 R2 (T3): the game kit — its action nodes act on the stamp edge here, its document ticks here
 import { KIT_ACTION_TYPES, runKitNodeAction, installKitNodes } from './kit/nodes.js';
+import { kartConfig } from './kartDrive.js'; // a leaf: drive mode's settings in range
 import { tickKit, primeKitRuntime, kitAuthorityId, kit } from './kit/runtime.js';
 /** 34 R3: behaviours/app.js, set when it loads (behaviours/load.js; 102-boot-diet) @type {any} */
 let behavioursRef = null;
@@ -114,18 +130,23 @@ import { spawnedFromOf, transientObjects } from './transientObjects';
 import { instanceKey, extraCopyList, extraCopyFrom, onCopiesChanged } from './copyRegistry.js'; // 92-correct row 2: a leaf (the instancing, copyGraphs.js, loads with the first copy) // 31: a copy answers to its template (a leaf)
 import { pathCaptureNode } from './pathCaptureState'; // fix-batch-2: a leaf
 import { animateInEditor, EDITOR_MOTION_TYPES } from './editorMotion'; // 78 F6: a leaf
+import { createFlowTickIndex } from './flowTickIndex.js'; // a leaf
 import { publishLiveStates, liveStatesWanted } from './nodeLiveState'; // 78 F7: a leaf
 import { noteCheck, lastCheck, whyCardLine, whySentence, WHY_TYPES } from './triggerWhy.js'; // 78 F26: a leaf
 import { applyPatrolOnPath, pathPreviewHeld } from './path/pathRuntime.js'; // 78 F4: a three leaf
-import { applyRotor, applyFlowFloat } from './sim/motionNodes.js'; // 36-fb F25/F24 (a three leaf)
+import { applyRotor, applyFlowFloat, turntableAsRotor } from './sim/motionNodes.js'; // 36-fb F25/F24 (a three leaf)
 // 85 N1/N2/N4: Oscillate, the tweens and the light nodes (three leaves over a pure core)
+import { onGameRestart } from './gameShell'; // a leaf
+import { stampOnEffectClock } from './motion/tweenCore.js';
+/** @typedef {import('./motion/tweenCore.js').PauseSpan} PauseSpan */
 import { applyOscillate, applyTween, tweenPosition, noteTweenRead, tickTweenNodes } from './motion/tweenNodes.js';
-import { applyLightSwitch, applyLightIntensity, applyLightCycle, pruneLightNodes } from './motion/lightNodes.js';
+import { applyLightSwitch, applyLightIntensity, applyLightCycle, applyLightFlicker, pruneLightNodes } from './motion/lightNodes.js';
 import { applyHighlight, applyPress, prunePressNodes } from './motion/pressNodes.js'; // 85 I2
 import { isHovered } from './hoverState.js'; // 85 I2
 import { openEvent } from './motion/tweenCore.js';
 // 85 N5: Wind Sway + Flowing Water (vertex deformers + map scroll, a three leaf)
-import { applyWindSway, applyWaterFlow, pruneSwayNodes } from './motion/swayNodes.js';
+import { softNow } from './softbody/softProps.js'; // cloth and ropes
+import { needWind, windRt } from './wind/windField.js'; // the sway / water / wind runtime, lazy
 // 85 N3: Ambient Animal (a three leaf over motionNodes' Wander) + where the players are (stores only)
 import { applyAmbientAnimal, ambientRead, tickAmbientNodes } from './motion/ambientNodes.js';
 import { playerPositions } from './motion/players.js';
@@ -143,12 +164,19 @@ import {
 // 37 (R6): variadic math/gate + the Switcher multiplexer (a leaf, no imports)
 import { rigGoal, rigStep, validVec } from './cameraRig.js'; // 37 (R8): a three leaf
 import { sprite2dRuntime, loadSprite2dRuntime, onSprite2dRuntime } from './sprite2d/sprite2dTick.js'; // 64-2d: a boot leaf (the runtime chunk stays lazy)
-import { runParkHooks, outermostPark } from './parkHooks.js'; // 68: extra parks (prop tracks), a leaf
+import { runPoseParks, runLookParks, outermostPark } from './parkHooks.js'; // 68: extra parks (prop tracks), a leaf
 import { INPUT_LETTERS, socketCount, opFolds, foldMath, foldGate, switcherItems, switcherHandle, switcherIndexOf, switcherRadioIndex } from './variadicNodes.js';
 import { blendSpeedWeights, smoothWeights, clipForSlot } from './tpanim/blendSpeed.js'; // 57 M3 (a leaf)
 import { newTracker, trackPose } from './avatars/locomotion.js'; // 57 M3: a stream-safe speed (a leaf)
 import { setConstraintOverride, setServoCommand, servoStatus, servoOwners } from './rig/constraintHub.js'; // 102 M7 (the solver loads on first use); 65-servo
 import { isManySelector, resolveTargets, selectorKey, selectorCoreNow, loadSelectorCore } from './selectorPick.js'; // 102b-flows (a leaf; the resolver is lazy)
+import { sendToPeer } from './wire/send.js';
+
+// 116: a foreign runtime that ran over its frame budget too often is paused; the person may resume it
+onForeignPaused(({ key, name, text }) => {
+	showToast(name + ' was ' + text + '.', [{ label: 'Resume', action: () => void resumeForeign(key) }], { play: true });
+});
+
 
 // H3: inputRuntime is reached via a PRIMED dynamic import (the moduleSDK
 // pattern) — a static edge would close the TDZ cycle history -> flowRuntime ->
@@ -226,7 +254,7 @@ let triggerHistoryAt = 0;
  * replies (we dialled two peers) must not walk the epoch backwards.
  */
 export function markTriggerHistory() {
-	triggerHistoryAt = Math.max(triggerHistoryAt, syncedNow());
+	triggerHistoryAt = Math.max(triggerHistoryAt, cutoffOf(syncedNow()));
 }
 
 /**
@@ -236,24 +264,50 @@ export function markTriggerHistory() {
  * @param {number|null|undefined} stamp @returns {boolean}
  */
 function historicTrigger(stamp) {
-	return typeof stamp === 'number' && stamp < triggerHistoryAt;
+	return typeof stamp === 'number' && triggerHistoryAt > 0 && cutoffOf(stamp) < triggerHistoryAt;
 }
 
-/** test/debug view of the epoch. */
+/** test/debug view of the epoch, on the trigger clock (0 = none). */
 export function triggerHistoryEpoch() {
-	return triggerHistoryAt;
+	return triggerHistoryAt && stampOfCutoff(triggerHistoryAt);
+}
+
+/**
+ * THE TRIGGER CLOCK STARTS AT 0 AGAIN AT MIDNIGHT UTC, so a cutoff that is kept (the epoch, a node's first sight) is a
+ * session TIME in ms, never a stamp: compared as stamps, every pulse after midnight read as older than the node.
+ * @param {number} stamp @returns {number}
+ */
+function cutoffOf(stamp) {
+	return synced ? sessionMsOfStamp(stamp) : stamp * 1000;
+}
+/** @param {number} ms @returns {number} */
+function stampOfCutoff(ms) {
+	return synced ? toSyncedStamp(ms) : ms / 1000;
+}
+
+/** how far ahead of this peer's clock a real stamp may be (another peer's clock, a clock not corrected yet) */
+const STAMP_AHEAD_S = 120;
+/**
+ * Did stamp `a` happen after stamp `b`? Both are in the past, so one that lies ahead of now is from before midnight.
+ * @param {number} a @param {number} b @returns {boolean}
+ */
+function stampAfter(a, b) {
+	if (!synced) return a > b;
+	const ahead = logicNow() + STAMP_AHEAD_S;
+	const aYesterday = a > ahead,
+		bYesterday = b > ahead;
+	return aYesterday === bYesterday ? a > b : bYesterday;
 }
 
 // 25-E: THE CUTOFFS FOLLOW THE CLOCK. The epoch above and every `actionSeenAt` entry are
-// SESSION seconds recorded as local cutoffs, and a joiner records most of them during its
+// SESSION times recorded as local cutoffs, and a joiner records most of them during its
 // handshake — before its clock has been corrected onto the host's. A -90 s correction
 // would then leave every one of them 90 s in the future, so every live pulse would be
 // refused as older than the node acting on it. Shift them by the jump instead. A callback
 // registration, not a subscribe, so nothing here runs at module eval.
 onSessionClockJump((deltaMs) => {
-	const d = deltaMs / 1000;
-	if (triggerHistoryAt) triggerHistoryAt += d;
-	for (const [id, seen] of actionSeenAt) actionSeenAt.set(id, seen + d);
+	if (triggerHistoryAt) triggerHistoryAt += deltaMs;
+	for (const [id, seen] of actionSeenAt) actionSeenAt.set(id, seen + deltaMs);
 });
 
 /**
@@ -265,7 +319,7 @@ onSessionClockJump((deltaMs) => {
  * @param {any} node @param {number} time
  */
 function seeActionNode(node, time) {
-	if (!actionSeenAt.has(node.id)) actionSeenAt.set(node.id, time);
+	if (!actionSeenAt.has(node.id)) actionSeenAt.set(node.id, cutoffOf(time));
 }
 
 /**
@@ -281,7 +335,7 @@ function staleTrigger(node, stamp) {
 	// families one map instead of three.
 	if (historicTrigger(stamp)) return true;
 	const seenAt = actionSeenAt.get(node.id);
-	return seenAt !== undefined && stamp < seenAt;
+	return seenAt !== undefined && cutoffOf(stamp) < seenAt;
 }
 
 /**
@@ -412,6 +466,7 @@ function retiredByRound(node, stamp, cutoff) {
  * @param {any} node @param {number|null|undefined} stamp @returns {boolean}
  */
 function roundStale(node, stamp) {
+	if (playRetired(node, stamp)) return true;
 	const cutoff = roundCutoffFor(node, stamp);
 	if (cutoff === null) return false;
 	if (cutoff === Infinity) return true;
@@ -431,8 +486,40 @@ function roundStale(node, stamp) {
  * @param {any} node @param {number|null|undefined} stamp @returns {boolean}
  */
 function roundRetired(node, stamp) {
+	if (playRetired(node, stamp)) return true;
 	const cutoff = roundCutoffFor(node, stamp);
 	return retiredByRound(node, stamp, cutoff);
+}
+
+// gaps-play-3: RESET EACH PLAY. A Latch / Once / Light Switch with `perPlay` (the default for new ones) and no
+// `perRound` reads a stamp from before the session's current Play began, or from before the last Restart
+// (gameState's `restartAt`), as never having happened,
+// so a lamp switched on in the last Play starts the next one off. The cutoff is the moment THIS
+// peer saw the session's Play begin (anyone here went from editor to playing): peers connected at
+// the time see the same edge within their latency, and a late joiner arrives with an empty trigger
+// log anyway. Null until the first such edge (a page that opens in Play resets nothing).
+/** the trigger-clock stamp of the session's current Play start @type {number | null} */
+let playRunCutoff = null;
+
+/** Has the session's current Play retired this stamp for a `perPlay` node?
+ * @param {any} node @param {number|null|undefined} stamp @returns {boolean} */
+function playRetired(node, stamp) {
+	const game = get(gameState);
+	// a plain new Play leaves a node set to BOTH "each round" and "each Play" alone, rounds or not: what it
+	// collected goes back together with the score, and a new Play does not touch the score
+	if (retiredByPlay(node, stamp, playRunCutoff)) return true;
+	// Restart / a full reset puts everything back. In a game that never had a round there is no "each round"
+	// to do it for a node set to both, so the restart moment does
+	const noRounds = roundCutoff() === null;
+	return !!game.restartAt && synced && retiredByPlay(node, stamp, toSyncedStamp(game.restartAt), noRounds);
+}
+
+/** the pure half (exported for the units) @param {any} node @param {any} stamp @param {number|null} cutoff
+ * @param {boolean} [noRounds] the cutoff is a Restart in a game without rounds: it puts a node set to both back too */
+export function retiredByPlay(node, stamp, cutoff, noRounds = false) {
+	if (cutoff === null || typeof stamp !== 'number' || !node?.data?.perPlay || (node.data.perRound && !noRounds)) return false;
+	// the trigger clock wraps at midnight: a stamp more than twelve hours "older" is the far side
+	return stamp < cutoff && cutoff - stamp < 43200;
 }
 
 /** `stamp` unless a round bump has retired it. @param {any} node @param {number|null} stamp */
@@ -446,17 +533,13 @@ function freshStamp(node, stamp) {
  * wiping every cutoff there would refuse the next live pulse for no reason. */
 function pruneActionSeenAt() {
 	if (!actionSeenAt.size || !nodes.length) return;
-	const live = new Set(nodes.map((/** @type {any} */ n) => n.id));
-	for (const id of [...actionSeenAt.keys()]) if (!live.has(id)) actionSeenAt.delete(id);
+	for (const id of [...actionSeenAt.keys()]) if (!nodeById(nodes, id)) actionSeenAt.delete(id);
 }
 
 /** @type {any} */ let shaderRef = null;
 // 23-B3: the audio devices and the musical clock, PRIMED — both reach history
 /** @type {any} */ let audioDevicesRef = null;
-/** the trigger stamp each Note Trigger node last fired on (nodeId -> stamp); seeded
- * from whatever stamp is standing when the node is first seen, so a late joiner does
- * not replay history (the soundRuntime firedAt rule) @type {Map<string, number>} */
-const noteTriggerStamps = new Map();
+/** sound-nodes-a: the music clock, PRIMED (its static edge into history is the TDZ hazard) @type {any} */ let musicClockRef = null;
 /** L-C: reached by PRIMED dynamic import, never statically — scenePost imports
  * history, and history imports THIS module, so a static edge closes the cycle that
  * TDZ-crashes the SSR prerender. @type {any} */
@@ -528,6 +611,10 @@ function edgesInto(list, id) {
 }
 /** @type {any[]} */
 const NO_EDGES = [];
+/** the per-frame passes' node and wire lists (flowTickIndex.js says what may be in one) */
+const tickIndex = createFlowTickIndex(nodeById, SCENE_GRAPH);
+/** the lists of the graph as it is now: a rebuilt graph is a new array, so it starts them afresh */
+const idx = () => tickIndex.at(nodes, edges);
 
 /** @type {any[]} */ let nodes = [];
 /** @type {any[]} */ let edges = [];
@@ -549,8 +636,10 @@ function rebuildRuntimeGraph() {
 		({ nodes, edges } = runtimeGraph(live, allEdges().filter((e) => ids.has(e.source) && ids.has(e.target))));
 	}
 	addCopyInstances();
+	for (const id of contactHits.keys()) if (!nodeById(nodes, id)) contactHits.delete(id);
 	// 102b-flows: a graph with a tag / group / name selector fetches the resolver chunk now, not on first use
 	if (!selectorCoreNow() && nodes.some((n) => n.type === 'objectselector' && isManySelector(n.data))) void loadSelectorCore();
+	if (nodes.some((n) => n.type === 'setvariant')) withVariants(() => {}); // primes its lazy chunk
 }
 
 /** 92-correct row 2: the copies that run an instance of their template's flow, and the key of that set */
@@ -643,8 +732,8 @@ animateInEditor.subscribe((on) => (editorMotionOn = on));
 // 36-fb F25: a rotor on a DYNAMIC body during a run drives it with torque (no pose write)
 // 85 N4: the light nodes write intensity / colour only
 /** 65-servo: effects that only steer the constraint runtime (no pose, no flow base) */
-const CONSTRAINT_EFFECTS = new Set(['constraintweight', 'constrainttarget', 'jointtarget']);
-const POSE_FREE_EFFECTS = new Set(['setcolor', 'setuniform', 'constraintweight', 'constrainttarget', 'walkonlegs', 'deviceparam', 'notetrigger', 'rotor', 'lightswitch', 'lightintensity', 'lightcycle', 'windsway', 'waterflow', 'highlight', 'jointtarget']);
+const CONSTRAINT_EFFECTS = new Set(coreTypesFlagged('constraintEffect')); // NODE-20: the sets are the definitions' flags
+const POSE_FREE_EFFECTS = new Set(coreTypesFlagged('poseFree'));
 
 /** @param {any} object */
 function captureBase(object) {
@@ -970,9 +1059,8 @@ function updateAttachSockets(pairs) {
  * animmarker reasoning: each peer runs the same machine from the same inputs.
  * @param {string} uuid @param {string} id @param {string} name
  */
-export function fireAnimState(uuid, id, name) {
-	nodes.forEach((node) => {
-		if (node.type !== 'onanimstate') return;
+function fireAnimState(uuid, id, name) {
+	idx().ofType('onanimstate').forEach((node) => {
 		const wanted = String(node.data?.state ?? '').trim().toLowerCase();
 		if (wanted && wanted !== String(name).toLowerCase() && wanted !== String(id).toLowerCase()) return;
 		if (!reachesObjectSelector(node.id, uuid) && implicitOwnerOf(node) !== uuid) return;
@@ -1008,7 +1096,8 @@ function updatePhysicsActions(pairs, ctx, time) {
 		// the pair list twice (an Object Selector edge AND an implicit owner), and a
 		// pair with no target that consumed the rising edge would leave the real one
 		// looking like a repeat — the trigger fires, the edge is spent, nothing moves.
-		if (!target) continue;
+		const fire = nodeFireOf(node.type); // NODE-01 part D: what the action does lives on its definition (families/physics.js)
+		if (!target && !fire?.whole?.(data)) continue; // `whole`: it acts on the scene, no object needed
 		const was = physicsActionEdge.get(ek) ?? false;
 		physicsActionEdge.set(ek, high);
 		const stamp = triggerStampFor(node.id, ctx);
@@ -1017,7 +1106,7 @@ function updatePhysicsActions(pairs, ctx, time) {
 		// a NEW stamp is a rising edge even when the pulse it made fell between two ticks; first sight
 		// (no last stamp) is not — that is a pulse from before this node, and staleTrigger has it
 		const freshStamp = typeof stamp === 'number' && lastStamp !== undefined && stamp !== lastStamp;
-		const continuous = node.type === 'setvelocity' && (data.mode ?? 'once') === 'continuous';
+		const continuous = !!fire?.continuous?.(data);
 		if (!continuous && !((high && !was) || freshStamp)) continue;
 		if (continuous && !high) continue;
 		// ...and the pulse that made us high may PREDATE this node. This family reads a
@@ -1039,29 +1128,7 @@ function updatePhysicsActions(pairs, ctx, time) {
 			warnNoSimulation(node.type);
 			continue;
 		}
-		if (node.type === 'impulse') {
-			const vector = vectorFrom(data.force, [data.x, data.y, data.z]);
-			const world = (data.space ?? 'world') === 'local' ? toWorldVector(target, vector) : vector;
-			if ((data.mode ?? 'impulse') === 'torque') physicsRef?.applyTorqueImpulse?.(target, world);
-			else physicsRef?.applyImpulse?.(target, world);
-		} else if (node.type === 'setvelocity') {
-			const linear = vectorFrom(data.linear, [data.x, data.y, data.z]);
-			const angular = Array.isArray(data.angular) ? data.angular.map(num) : null;
-			physicsRef?.setBodyVelocity?.(target, linear, angular);
-		} else if (node.type === 'joint') {
-			const a = typeof data.a === 'string' && data.a !== '-None-' ? data.a : target;
-			const b = typeof data.b === 'string' && data.b !== '-None-' ? data.b : null;
-			if (!b || a === b) continue;
-			// joints are SCENE DATA (sceneJoints / jointcreate), so this goes through
-			// the same createJoint every other path uses — one undo entry, one message
-			jointsRef?.createJoint?.(
-				data.kind ?? 'revolute',
-				a,
-				b,
-				data.axis ?? 'y',
-				data.vel ? { vel: num(data.vel), maxForce: num(data.maxForce ?? 100) } : null
-			);
-		}
+		fireNode(fire, node, data, stamp ?? 0, time, ctx, target);
 	}
 	for (const id of [...physicsActionEdge.keys()]) if (!seen.has(id)) physicsActionEdge.delete(id);
 	for (const id of [...physicsActionStamp.keys()]) if (!seen.has(id)) physicsActionStamp.delete(id);
@@ -1075,15 +1142,8 @@ function warnNoSimulation(type) {
 	const now = Date.now();
 	if (now - lastNoSimWarn < 5000) return;
 	lastNoSimWarn = now;
-	const label =
-		type === 'setvelocity'
-			? 'Set Velocity'
-			: type === 'joint'
-				? 'Joint'
-				: type === 'spawn'
-					? 'Spawn'
-					: 'Impulse';
-	showToast(label + ' fired, but no simulation is running — press P (or the play button) to start physics');
+	const label = findNodeSpec(type)?.label ?? 'Impulse'; // NODE-01 part D: the palette's name (Impulse, Set Velocity, Joint, Spawn)
+	showToast(label + ' fired, but no simulation is running. Press P (or the play button) to start physics');
 }
 
 /**
@@ -1114,6 +1174,9 @@ const triggerPoints = new Map();
  * other peer, so the node's `other` output agrees everywhere. @type {Map<string, string>}
  */
 const contactOthers = new Map();
+/** world sounds: the strength (m/s) and the surface of the newest hit or step of a node; its sender's word, like `other`
+ * @type {Map<string, {strength: number, surface: string}>} */
+const contactHits = new Map();
 
 /** test/debug view: the other body of a contact node's last pulse @param {string} nodeId */
 export function contactOtherOf(nodeId) {
@@ -1166,20 +1229,7 @@ function sensorUnscoped(node, uuid, other) {
 }
 
 /** @param {string} startId */
-function reachesAnyObjectSelector(startId) {
-	const seen = new Set([startId]);
-	const stack = [startId];
-	while (stack.length) {
-		const cur = stack.pop();
-		for (const edge of edges) {
-			if (edge.source !== cur || seen.has(edge.target)) continue;
-			if (nodeById(nodes, edge.target)?.type === 'objectselector') return true;
-			seen.add(edge.target);
-			stack.push(edge.target);
-		}
-	}
-	return false;
-}
+const reachesAnyObjectSelector = (startId) => idx().selectorsPast(startId).length > 0;
 
 /** 2.0-n3b: contactPasses for a node with no sensor of its own — the filter may name EITHER party (the sensor
  * that was entered, or what entered it) @param {any} data @param {string} uuid @param {string} other */
@@ -1191,10 +1241,11 @@ function contactPassesEither(data, uuid, other) {
 }
 
 /** 36 X6: pulse a contact node and carry the other body with the stamp.
- * @param {any} node @param {string} other */
-function fireContact(node, other, uuid = '') {
+ * @param {any} node @param {string} other @param {string} [uuid] @param {{strength: number, surface: string} | null} [hit] */
+function fireContact(node, other, uuid = '', hit = null) {
 	const t = syncedNow();
 	contactOthers.set(node.id, other);
+	if (hit) contactHits.set(node.id, hit); // world sounds: how hard, and on what
 	const share = replicatesPulse(node);
 	noteFired(node, uuid); // 102b-flows: which watched object (a set member) the contact was on
 	const fresh = freshFired;
@@ -1203,7 +1254,7 @@ function fireContact(node, other, uuid = '') {
 	if (share) {
 		/** @type {any} */
 		const peer = get(peers);
-		if (peer) peer.send(obj ? { type: 'nodetrigger', id: node.id, t, other, obj } : { type: 'nodetrigger', id: node.id, t, other });
+		if (peer) peer.send({ type: 'nodetrigger', id: node.id, t, other, ...(obj ? { obj } : {}), ...(hit ? { hit: [hit.strength, hit.surface] } : {}) });
 	}
 }
 
@@ -1285,7 +1336,10 @@ function updateTouchPickupNodes(time, ctx) {
 	for (const node of nodes) {
 		if (node.type !== 'kit-pickups-collect') continue;
 		const d = resolveInputs(node, nodes, edges, time, ctx);
-		if (d.touch === false || d.touch === 0 || d.touch === 'false') continue;
+		// gaps-logic-nodes: a goal pickup is registered even with touch off (the registry is where "goal" lives)
+		const goal = d.goal === true || d.goal === 1 || d.goal === 'true';
+		const touch = !(d.touch === false || d.touch === 0 || d.touch === 'false');
+		if (!touch && !goal) continue;
 		const wired = typeof d.pickup === 'string' && d.pickup && d.pickup !== '-None-' ? d.pickup : null;
 		const owner = node.__graph && node.__graph !== SCENE_GRAPH ? node.__graph : null;
 		const id = wired ?? owner;
@@ -1293,16 +1347,65 @@ function updateTouchPickupNodes(time, ctx) {
 		seen.add(node.id);
 		const score = Number.isFinite(Number(d.score)) ? Number(d.score) : 1;
 		const respawn = Math.max(0, Number(d.respawn) || 0);
-		const sig = id + '|' + score + '|' + respawn;
+		const sig = id + '|' + score + '|' + respawn + (goal ? '|goal' : '') + (touch ? '' : '|wire');
 		const held = touchRegistrations.get(node.id);
 		if (held && held.sig === sig && live.has(id)) continue;
 		held?.off();
-		touchRegistrations.set(node.id, { sig, id, off: pickups.register({ id, score, respawn }) });
+		touchRegistrations.set(node.id, { sig, id, off: pickups.register({ id, score, respawn, ...(goal ? { goal: true } : {}), ...(touch ? {} : { touch: false }) }) });
 	}
 	for (const [nodeId, held] of touchRegistrations) {
 		if (seen.has(nodeId)) continue;
 		held.off();
 		touchRegistrations.delete(nodeId);
+	}
+}
+
+// --- gaps G2: Race gate nodes register their gates; a Start race node sets the rules ---------------
+/** node id -> {sig, id, off} @type {Map<string, {sig: string, id: string, off: () => void}>} */
+const raceRegistrations = new Map();
+let raceNodesSeen = /** @type {any[] | null} */ (null);
+let raceCheckedAt = 0;
+
+/**
+ * kit.race knows a gate only once it is REGISTERED, the same on every peer. Every Race gate node
+ * registers its gate here: the object wired into `gate`, else the object whose graph holds the node,
+ * with the node's order, radius and "Pass on touch". A Start race node in the scene sets the laps
+ * and "Finish wins" whether or not anything is wired into it. Same cadence as the pickups above.
+ * @param {number} time @param {any} ctx
+ */
+function updateRaceNodes(time, ctx) {
+	const now = performance.now();
+	if (nodes === raceNodesSeen && now - raceCheckedAt < 1000) return;
+	raceNodesSeen = nodes;
+	raceCheckedAt = now;
+	const race = kit.impls.race?.extra;
+	if (!race?.register) return;
+	const live = new Set(race.ids());
+	const seen = new Set();
+	const on = (/** @type {any} */ v) => !(v === false || v === 0 || v === 'false');
+	for (const node of nodes) {
+		if (node.type === 'kit-race-start') {
+			const d = resolveInputs(node, nodes, edges, time, ctx);
+			race.configure({ laps: d.laps ?? 1, win: d.win === true || d.win === 1 || d.win === 'true' });
+			continue;
+		}
+		if (node.type !== 'kit-race-gate') continue;
+		const d = resolveInputs(node, nodes, edges, time, ctx);
+		const wired = typeof d.gate === 'string' && d.gate && d.gate !== '-None-' ? d.gate : null;
+		const id = wired ?? (node.__graph && node.__graph !== SCENE_GRAPH ? node.__graph : null);
+		if (!id) continue;
+		seen.add(node.id);
+		const def = { id, order: Number(d.order) || 1, radius: Number(d.radius) || 3, touch: on(d.touch), respawn: on(d.respawn) };
+		const sig = [def.id, def.order, def.radius, def.touch, def.respawn].join('|');
+		const held = raceRegistrations.get(node.id);
+		if (held && held.sig === sig && live.has(id)) continue;
+		held?.off();
+		raceRegistrations.set(node.id, { sig, id, off: race.register(def) });
+	}
+	for (const [nodeId, held] of raceRegistrations) {
+		if (seen.has(nodeId)) continue;
+		held.off();
+		raceRegistrations.delete(nodeId);
 	}
 }
 
@@ -1316,7 +1419,7 @@ function pickupHideEffects(time, ctx) {
 	const available = kit.impls.pickups?.available;
 	if (!available) return [];
 	const out = [];
-	for (const node of nodes) {
+	for (const node of idx().ofType('kit-pickups-collect')) {
 		if (node.type !== 'kit-pickups-collect' || node.data?.hide !== true) continue;
 		const d = resolveInputs(node, nodes, edges, time, ctx);
 		const wired = typeof d.pickup === 'string' && d.pickup && d.pickup !== '-None-' ? d.pickup : null;
@@ -1335,7 +1438,7 @@ function pickupHideEffects(time, ctx) {
  */
 function updatePointGrabNodes(time, ctx) {
 	let enabled = true;
-	for (const node of nodes) {
+	for (const node of idx().ofType('pointgrab')) {
 		if (node.type !== 'pointgrab') continue;
 		const data = resolveInputs(node, nodes, edges, time, ctx);
 		if (data.enabled === false || data.enabled === 0) enabled = false;
@@ -1350,8 +1453,7 @@ function updatePointGrabNodes(time, ctx) {
  */
 export function kinematicGrab(uuid) {
 	if (!uuid || muted.includes(uuid)) return null;
-	for (const node of nodes) {
-		if (node.type !== 'grabbable') continue;
+	for (const node of idx().ofType('grabbable')) {
 		const t = node.data?.target;
 		if ((typeof t === 'string' && t === uuid) || implicitOwnerOf(node) === uuid || reachesObjectSelector(node.id, uuid)) return node.data ?? {};
 	}
@@ -1399,8 +1501,7 @@ export function triggerPointOf(nodeId) {
 export function clapWanted() {
 	const ctx = runtimeCtx();
 	const t = syncedNow();
-	return nodes.some((node) => {
-		if (node.type !== 'onclap') return false;
+	return idx().ofType('onclap').some((node) => {
 		const data = resolveInputs(node, nodes, edges, t, ctx);
 		return !(data.enabled === false || data.enabled === 0);
 	});
@@ -1436,7 +1537,7 @@ function spawnTemplateOf(node, data) {
  * @param {number} time @param {any} ctx
  */
 function updateSpawnNodes(time, ctx) {
-	for (const node of nodes) {
+	for (const node of idx().ofType('spawn')) {
 		if (node.type !== 'spawn') continue;
 		seeActionNode(node, time);
 		const stamp = triggerStampFor(node.id, ctx);
@@ -1456,19 +1557,20 @@ function updateSpawnNodes(time, ctx) {
 			warnNoSimulation('spawn');
 			continue;
 		}
-		spawnerRef?.spawnFrom?.(node.id, template, {
-			at: vectorFrom(data.at, [data.x, data.y, data.z]),
-			// 31: a wired PLACE (the clap's point, objects-group frame) wins over the offset
-			...(isPlace(data.position) ? { position: [num(data.position[0]), num(data.position[1]), num(data.position[2])] } : {}),
-			count: data.count,
-			maxAlive: data.maxAlive,
-			interval: data.interval,
-			spread: data.spread
-		});
+		spawnerRef?.spawnFromNode?.(node.id, template, data);
 	}
 	// forget nodes that no longer exist, so a rebuilt node starts fresh
-	for (const id of [...spawnActed.keys()]) if (!nodes.some((n) => n.id === id)) spawnActed.delete(id);
+	for (const id of [...spawnActed.keys()]) if (!nodeById(nodes, id)) spawnActed.delete(id);
 }
+
+/** what a node whose runtime half is lazy needs from here (softbody/tearNodes.js) */
+export const flowActs = {
+	nodes: () => nodes,
+	inputsOf: (/** @type {any} */ node, /** @type {any} */ ctx) => resolveInputs(node, nodes, edges, syncedNow(), ctx),
+	isOn: (/** @type {any} */ node, /** @type {string} */ uuid) => reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid,
+	pulse: (/** @type {any} */ node, /** @type {string} */ uuid) => (noteFired(node, uuid), applyNodeTrigger(node.id, syncedNow(), replicatesPulse(node))),
+	runtimeCtx, syncedNow, seeActionNode, triggerStampFor, staleTrigger, charTargetOf
+};
 
 /**
  * 102 M3: the Stamp Decal node. Acts on the trigger's stamp edge (the spawn shape); while a run is
@@ -1478,7 +1580,7 @@ function updateSpawnNodes(time, ctx) {
  * @param {number} time @param {any} ctx
  */
 function updateDecalStampNodes(time, ctx) {
-	for (const node of nodes) {
+	for (const node of idx().ofType('decalstamp')) {
 		if (node.type !== 'decalstamp') continue;
 		seeActionNode(node, time);
 		const stamp = triggerStampFor(node.id, ctx);
@@ -1490,51 +1592,14 @@ function updateDecalStampNodes(time, ctx) {
 		const remote = !!(physicsRef?.remoteSimulating && get(physicsRef.remoteSimulating));
 		if (remote && !initiator) continue;
 		const data = resolveInputs(node, nodes, edges, time, ctx);
-		/** @type {{point: number[], normal: number[], other: string} | null} */
-		let place = null;
-		if (isPlace(data.point)) {
-			place = {
-				point: [num(data.point[0]), num(data.point[1]), num(data.point[2])],
-				normal: isPlace(data.normal) ? [num(data.normal[0]), num(data.normal[1]), num(data.normal[2])] : [0, 1, 0],
-				other: ''
-			};
-		} else {
-			for (const edge of edgesInto(edges, node.id)) {
-				if (edge.targetHandle && edge.targetHandle !== 'trigger') continue;
-				const c = contactPlaces.get(edge.source);
-				if (c) {
-					place = c;
-					break;
-				}
-			}
-		}
-		if (!place) continue;
-		const explicit = typeof data.target === 'string' && data.target && data.target !== '-None-' ? data.target : '';
-		// the ground ('' other) has no surface object to carry a mark
-		const target = explicit || place.other || (isPlace(data.point) ? implicitOwnerOf(node) : '');
-		if (!target || target === 'player') continue;
-		const source = typeof data.source === 'string' && data.source && data.source !== '-None-' ? data.source : '';
-		const stampRequest = {
-			id: (node.id + ':' + stamp.toFixed(3)).slice(0, 64),
-			target,
-			point: place.point,
-			normal: place.normal,
-			source,
-			size: num(data.size ?? 0.4),
-			depth: num(data.depth ?? 0.3),
-			life: num(data.lifetime ?? 10),
-			cap: num(data.cap ?? 64)
-		};
+		// the last contact of what is wired into its trigger, as it is NOW (the rest is lazy)
+		const contact = edgesInto(edges, node.id).filter((/** @type {any} */ e) => !e.targetHandle || e.targetHandle === 'trigger').map((/** @type {any} */ e) => contactPlaces.get(e.source)).find(Boolean);
+		const owner = implicitOwnerOf(node);
 		import('./decalStamp.js')
-			.then((m) => m.stampDecalFromFlow(stampRequest))
+			.then((m) => m.stampDecalNode(node.id + ':' + stamp.toFixed(3), data, contact, owner))
 			.catch((err) => console.log('decal stamp failed', err));
 	}
-	for (const id of [...decalStampActed.keys()]) if (!nodes.some((n) => n.id === id)) decalStampActed.delete(id);
-}
-
-/** a finite [x, y, z] @param {any} v */
-function isPlace(v) {
-	return Array.isArray(v) && v.length >= 3 && v.slice(0, 3).every((n) => Number.isFinite(Number(n)));
+	for (const id of [...decalStampActed.keys()]) if (!nodeById(nodes, id)) decalStampActed.delete(id);
 }
 
 /** a wired vector3 wins over the node's own dialled fallback.
@@ -1594,7 +1659,7 @@ export function setHudRows(elementId, rows) {
  * for.)
  * @param {string} elementId @param {'set'|'append'|'clear'} op @param {any} row
  */
-export function pushHudRows(elementId, op, row) {
+function pushHudRows(elementId, op, row) {
 	const key = String(elementId);
 	if (op === 'clear') {
 		hudListRows.set(key, []);
@@ -1657,7 +1722,7 @@ export function hudOptionsOf(elementId, el) {
 function updateHudRuntime(time, ctx, now) {
 	// the screen nodes act on a trigger EDGE, so they are checked every frame; only the
 	// published value map is throttled
-	const hudNodes = nodes.filter((/** @type {any} */ n) => String(n.type ?? '').startsWith('hud'));
+	const hudNodes = idx().where('hud', (type) => String(type ?? '').startsWith('hud'));
 	// 21-E7.1: rows and pulses are element state that no NODE has to exist for —
 	// `api.hud.rows` writes rows with nothing wired at all, and the early return used to
 	// throw them away before they could ever be published.
@@ -1669,52 +1734,10 @@ function updateHudRuntime(time, ctx, now) {
 		return;
 	}
 
-	for (const node of hudNodes) {
-		if (node.type !== 'hudscreen') continue;
-		const stamp = triggerStampFor(node.id, ctx);
-		if (stamp === null) continue;
-		// only on a NEW stamp: while a pulse is alive the trigger reads the same time,
-		// and re-acting every frame would make 'toggle' flicker at 60Hz
-		if (hudScreenActed.get(node.id) === stamp) continue;
-		hudScreenActed.set(node.id, stamp);
-		// DEVX #18: CONSUMED first, then refused (the setgamestate note). A joiner must not
-		// be moved to whatever screen the last press before it arrived asked for — a
-		// `toggle` would land on the wrong one anyway, and putting a late joiner on the
-		// right screen is `showWhile`'s job, which derives from the replicated game state
-		// instead of replaying a press. This family carries no `actionSeenAt` cutoff (it
-		// predates the shared one), so the epoch is checked on its own here.
-		if (historicTrigger(stamp)) continue;
-		const data = resolveInputs(node, nodes, edges, time, ctx);
-		// 21-E2.2: the SAME resolution the node card uses. Inline it was the graph id, which
-		// in an object graph is the object uuid — so `showHudScreen` wrote a per-peer override
-		// for a document that cannot exist and the node silently did nothing at all.
-		const key = hudDocKeyFor(node.__graph);
-		const action = data.action ?? 'show';
-		// LOCAL on every peer: showHudScreen writes the per-peer override, so one player
-		// can be on the menu while another plays. Each peer receives the same replicated
-		// pulse and makes the same local decision.
-		//
-		// 21-E8: `hide` is checked BEFORE the empty-screen guard, because it does not name a
-		// screen at all - `showHudScreen(key, null)` drops whatever override this peer holds,
-		// and the field was never read on this branch. With the guard first, the Actions
-		// section’s "Hide a HUD screen" built a node that could never do anything until you
-		// typed an id the code then ignored, which is how a Resume button silently left the
-		// pause menu on screen (measured: state went back to `playing` and the menu stayed).
-		if (action === 'hide') {
-			showHudScreen(key, null);
-			continue;
-		}
-		const wanted = String(data.screen ?? '').trim();
-		if (!wanted) continue;
-		// compare against the RESOLVED id: the node's field may hold a NAME, and a toggle
-		// that compared a name to an id would never see itself as already shown
-		const wantedId = resolveScreen(hudDocOf(key), wanted)?.id ?? wanted;
-		const current = visibleScreen(key)?.id ?? null;
-		if (action === 'toggle') showHudScreen(key, current === wantedId ? null : wanted);
-		else showHudScreen(key, wanted);
-	}
+	// NODE-01: Show / hide / toggle a screen (the `fire` of hudscreen, families/hud.js). LOCAL on every peer.
+	fireHistoric('hudscreen', hudScreenActed, time, ctx);
 	for (const id of [...hudScreenActed.keys()])
-		if (!nodes.some((/** @type {any} */ n) => n.id === id)) hudScreenActed.delete(id);
+		if (!nodeById(nodes, id)) hudScreenActed.delete(id);
 	// 102b-hud (row 14, DEVX #26): show / hide ONE element. A trigger acts on its stamp edge (the
 	// hudscreen rule above, per peer like a screen); a wired `visible` input follows the value.
 	for (const node of hudNodes) {
@@ -1730,9 +1753,8 @@ function updateHudRuntime(time, ctx, now) {
 		if (stamp === null || hudScreenActed.get(node.id) === stamp) continue;
 		hudScreenActed.set(node.id, stamp);
 		if (historicTrigger(stamp)) continue;
-		const action = String(node.data?.action ?? 'hide');
-		const shown = hudElementShown.get(element) ?? true;
-		hudElementShown.set(element, action === 'show' ? true : action === 'toggle' ? !shown : false);
+		// NODE-01: the trigger half lives on the definition; it reads the node's own data (no input resolve here)
+		fireNode(nodeFireOf('hudvisible'), node, node.data ?? {}, stamp, time, ctx);
 	}
 
 	if (now - lastHudAt < 100) return; // ~10Hz
@@ -1744,34 +1766,17 @@ function updateHudRuntime(time, ctx, now) {
 		const data = resolveInputs(node, nodes, edges, time, ctx);
 		const element = String(data.element ?? '').trim();
 		if (!element) continue;
-		if (node.type === 'hudtext') {
-			// the RAW value: a string is text, not 0 (hudFormat.js, fix-agenttest 9)
-			next[element] = { text: hudFormat(data.format, data.value, num(data.decimals)) };
-		} else if (node.type === 'hudbar') {
-			next[element] = {
-				value: num(data.value),
-				min: num(data.min),
-				max: num(data.max),
-				text: data.format ? hudFormat(data.format, data.value, 0) : ''
-			};
-		} else if (node.type === 'hudtimer') {
-			next[element] = {
-				text: hudFormat(data.format, hudTimerRemaining(node, data, time, ctx), num(data.decimals))
-			};
-		} else if (node.type === 'hudlist') {
-			next[element] = {
-				text: String(data.title ?? ''),
-				rows: (hudListRows.get(element) ?? []).slice(0, Math.max(1, num(data.rows) || 5))
-			};
-		} else if (node.type === 'hudset' && data.options !== undefined && data.options !== null) {
-			// 21-E7.2: the OPTIONS channel, beside `value`. A dropdown's list was authored-only,
-			// so "the difficulties this game offers" or "the peers in this room" could not be
-			// offered at all. Published only when something is WIRED into the handle — the node's
-			// defaults deliberately carry no `options`, so an untouched Set Input node is
-			// byte-identical to before and the authored list stays in charge.
-			hudOptionLists.set(element, String(data.options));
-			next[element] = { ...(next[element] ?? {}), options: String(data.options) };
-		}
+		// NODE-01: what the node says on its element lives on its definition (`hudState`, families/hud.js);
+		// hudbutton, hudvisible, hudrows and the rest say nothing here
+		const say = nodeHudStateOf(node.type);
+		if (!say) continue;
+		hudLocals.data = data;
+		hudLocals.element = element;
+		hudLocals.prev = next[element];
+		hudLocals.time = time;
+		hudLocals.ctx = ctx;
+		const entry = say(node, hudLocals, RT);
+		if (entry !== undefined) next[element] = entry;
 		// hudbutton contributes no runtime value — its label is authored on the element
 	}
 	// rows pushed in with no `hudlist` node naming them (`api.hud.rows`, or a HUD Rows node
@@ -1797,9 +1802,7 @@ function updateHudRuntime(time, ctx, now) {
 
 /** 102b-hud: recent trigger stamps made on THIS peer (not received) @type {Set<number>} */
 const localStamps = new Set();
-/** 102b-hud (row 19): the game-feel presentation actions */
-const GAME_FEEL_FX = new Set(['camerashake', 'screenflash', 'hitpause']);
-/** @param {string} type @param {any} data */
+/** 102b-hud (row 19): the game-feel presentation actions (camerashake, screenflash, hitpause: their `fire`) @param {string} type @param {any} data */
 function runGameFeelFx(type, data) {
 	if (type === 'camerashake') cameraShake({ strength: num(data.strength), seconds: num(data.seconds), frequency: num(data.frequency) });
 	else if (type === 'screenflash') screenFlash({ color: String(data.color ?? ''), seconds: num(data.seconds), strength: num(data.strength) });
@@ -1870,6 +1873,10 @@ let cameraShown = '';
  * Reached through a dynamic import — cameraPreview pulls in scene/UI modules that must
  * not enter this module's static subtree. @param {string} uuid */
 function lookThroughCamera(uuid) {
+	// a Play since the last look took the view for the player's own camera: ask again
+	const inPlay = get(isLocked) === true;
+	if (inPlay && !cameraAskedInPlay) cameraShown = '';
+	cameraAskedInPlay = inPlay;
 	if (!uuid || cameraShown === uuid) return;
 	import('./cameraPreview')
 		// THE LATCH IS SET ON SUCCESS, NEVER ON INTENT. startCameraPreview builds a real
@@ -1880,9 +1887,34 @@ function lookThroughCamera(uuid) {
 		// precisely for a peer that witnessed no transition — then early-returned on its own
 		// latch and the joiner sat in the editor view for the rest of the game.
 		.then((m) => {
-			if (m.startCameraPreview(uuid)) cameraShown = uuid;
+			if (!m.startCameraPreview(uuid)) return;
+			cameraShown = uuid;
+			if (get(isLocked) === true) leaveCameraAfterPlay(uuid);
 		})
 		.catch(() => {});
+}
+
+/** the camera the game put this player behind during Play ('' = none) @type {string} */
+let playCamera = '';
+/** the last look was asked for during a Play that still runs */
+let cameraAskedInPlay = false;
+/** @type {(() => void) | null} */
+let playCameraWatch = null;
+/** Play over = the game's camera is given back. Left open, the preview stayed mounted while the editor camera
+ * drew, and the next Play kept the player's own camera: asking for the same preview again mounted nothing.
+ * @param {string} uuid */
+function leaveCameraAfterPlay(uuid) {
+	playCamera = uuid;
+	if (playCameraWatch) return;
+	playCameraWatch = isLocked.subscribe((v) => {
+		if (v === true) return;
+		cameraAskedInPlay = false;
+		if (!playCamera) return;
+		const held = playCamera;
+		playCamera = '';
+		cameraShown = '';
+		import('./cameraPreview').then((m) => get(m.cameraPreview)?.uuid === held && m.stopCameraPreview()).catch(() => {});
+	});
 }
 
 /** 21-D4: a graph MOVING a control (a Reset button, a difficulty the host sets).
@@ -1890,30 +1922,9 @@ function lookThroughCamera(uuid) {
  * per-frame write would fight the player's own pointer at 60Hz - the hudscreen rule.
  * @param {number} time @param {any} ctx */
 function updateHudSetNodes(time, ctx) {
-	for (const node of nodes) {
-		if (node.type !== 'hudset') continue;
-		const stamp = triggerStampFor(node.id, ctx);
-		if (stamp === null) continue;
-		if (hudSetActed.get(node.id) === stamp) continue;
-		hudSetActed.set(node.id, stamp);
-		// DEVX #18: history must not re-write a control. The SHARED half of a player-set
-		// value has its own late-joiner reply (`gethudvalues`), so nothing is lost by
-		// refusing to replay the press that produced it.
-		if (historicTrigger(stamp)) continue;
-		const data = resolveInputs(node, nodes, edges, time, ctx);
-		const element = String(data.element ?? '').trim();
-		if (!element) continue;
-		// the element decides whether the write travels, exactly as a player's own drag
-		// does - one write path, one rule about sharing
-		const el = findHudElement(element);
-		setHudValue(element, data.value, { shared: !!el?.shared });
-		// 21-E7.6: the same edge POKES the element, which is what a damage flash reads. A
-		// value write and a poke are the same gesture from the graph's side, so this costs
-		// one line rather than a node.
-		pulseHudElement(element, stamp);
-	}
+	fireHistoric('hudset', hudSetActed, time, ctx);
 	for (const id of [...hudSetActed.keys()])
-		if (!nodes.some((/** @type {any} */ n) => n.id === id)) hudSetActed.delete(id);
+		if (!nodeById(nodes, id)) hudSetActed.delete(id);
 }
 
 /** @type {Map<string, number>} */
@@ -1932,26 +1943,9 @@ const hudRowsActed = new Map();
  * @param {number} time @param {any} ctx
  */
 function updateHudRowsNodes(time, ctx) {
-	for (const node of nodes) {
-		if (node.type !== 'hudrows') continue;
-		const stamp = triggerStampFor(node.id, ctx);
-		if (stamp === null) continue;
-		if (hudRowsActed.get(node.id) === stamp) continue;
-		hudRowsActed.set(node.id, stamp);
-		// DEVX #18: an `append` replaying on arrival would put a duplicate row on a
-		// leaderboard every time somebody joined.
-		if (historicTrigger(stamp)) continue;
-		const data = resolveInputs(node, nodes, edges, time, ctx);
-		const element = String(data.element ?? '').trim();
-		if (!element) continue;
-		const op = data.op === 'append' || data.op === 'clear' ? data.op : 'set';
-		// `text` is the wired row. An unwired node falls back to its own `text` param, so a
-		// fixed row ('GAME OVER') needs nothing wired.
-		pushHudRows(element, op, data.text);
-		pulseHudElement(element, stamp);
-	}
+	fireHistoric('hudrows', hudRowsActed, time, ctx);
 	for (const id of [...hudRowsActed.keys()])
-		if (!nodes.some((/** @type {any} */ n) => n.id === id)) hudRowsActed.delete(id);
+		if (!nodeById(nodes, id)) hudRowsActed.delete(id);
 }
 
 /** the rows each Leaderboard node last wrote, so an unchanged board writes nothing
@@ -1974,14 +1968,14 @@ const boardWrote = new Map();
  * @param {number} time @param {any} ctx
  */
 function updateLeaderboardNodes(time, ctx) {
-	for (const node of nodes) {
+	for (const node of idx().ofType('leaderboard')) {
 		if (node.type !== 'leaderboard') continue;
 		const data = resolveInputs(node, nodes, edges, time, ctx);
 		const element = String(data.element ?? '').trim();
 		if (!element) continue;
 		const rows = leaderboardText(String(data.variable ?? '').trim(), {
 			order: data.order === 'asc' ? 'asc' : 'desc',
-			format: String(data.format ?? '{name} — {v}'),
+			format: String(data.format ?? '{name}: {v}'),
 			decimals: num(data.decimals ?? 0),
 			limit: num(data.limit ?? 10)
 		});
@@ -1991,21 +1985,34 @@ function updateLeaderboardNodes(time, ctx) {
 		setHudRows(element, rows);
 	}
 	for (const id of [...boardWrote.keys()])
-		if (!nodes.some((/** @type {any} */ n) => n.id === id)) boardWrote.delete(id);
+		if (!nodeById(nodes, id)) boardWrote.delete(id);
 }
 
 /** @type {Map<string, number>} */
 const hudSetActed = new Map();
 
 /** 30 P4: a Store Value / Stored Value key in THIS scene's namespace
- * (`tp:scene:<scene name or 'untitled'>:<key>`). The name is the scene's own (levels'
- * `currentLevel`), so a best score belongs to its game. @param {string} key */
+ * (1.96: `tp:sid:<scene id>:<key>`; a scene with no id keeps `tp:scene:<name or 'untitled'>:<key>`).
+ * The id is the open scene's manifest id, so two same-name scenes stay apart and a rename keeps them. @param {string} key */
 function storedKey(key) {
-	let name = null;
+	return sceneValueKey(valueScope(), key);
+}
+
+/** 1.96 values-by-scene-id: the open scene's {name, id} (levels' currentSceneValueScope);
+ * no id = the old name namespace */
+function valueScope() {
 	try {
-		name = levelsRef ? get(levelsRef.currentLevel)?.name ?? null : null;
-	} catch {}
-	return sceneStorageKey(name, key);
+		if (levelsRef?.currentSceneValueScope) return levelsRef.currentSceneValueScope();
+		return { name: levelsRef ? get(levelsRef.currentLevel)?.name ?? null : null, id: null };
+	} catch {
+		return { name: null, id: null };
+	}
+}
+
+/** 1.96 values-by-scene-id: the key a Stored Value READS — the id key, or for one release
+ * the old name key this scene owns (gameStorage.sceneReadKey). @param {string} key */
+function storedReadKey(key) {
+	return sceneReadKey(valueScope(), key);
 }
 
 /** 30 P4: the Store Value write. `set` keeps whatever arrived (a number or text); `max`,
@@ -2017,18 +2024,45 @@ function storeValue(data) {
 	const full = storedKey(key);
 	const mode = data.mode ?? 'set';
 	if (mode === 'set') {
-		writeStored(full, typeof data.value === 'string' ? data.value : num(data.value ?? 0));
+		const v = typeof data.value === 'string' ? data.value : num(data.value ?? 0);
+		writeStored(full, v);
+		sendToPage('value', key, v); // 102b-embed: a PUBLIC value is heard by the embedding page (no-op elsewhere)
 		return;
 	}
 	const value = num(data.value ?? 0);
-	const held = Number(readStored(full, undefined));
+	const held = Number(readStored(storedReadKey(key), undefined));
 	const has = Number.isFinite(held);
 	const next =
 		mode === 'max' ? (has ? Math.max(held, value) : value)
 		: mode === 'min' ? (has ? Math.min(held, value) : value)
 		: mode === 'add' ? (has ? held : 0) + value
 		: value;
-	if (!has || next !== held) writeStored(full, next);
+	if (!has || next !== held) {
+		writeStored(full, next);
+		sendToPage('value', key, next);
+	}
+}
+
+/** 102b-embed: the embed handler's set-value — the page writes a PUBLIC stored value (the
+ * handler already checked name, value and the public list), and hears the change back.
+ * @param {string} key @param {number | string} value */
+export function setPageValue(key, value) {
+	writeStored(storedKey(key), value);
+	sendToPage('value', key, value);
+}
+
+/** 102b-embed: the embed handler's fire-event — pulse every On Page Event node with this name,
+ * LOCALLY (only this tab's page fired it). @param {string} name @param {any} value
+ * @returns {number} how many nodes pulsed */
+export function firePageEvent(name, value) {
+	let fired = 0;
+	for (const node of nodes) {
+		if (node.type !== 'onpageevent' || String(node.data?.name ?? '').trim() !== name) continue;
+		pageEventValues.set(node.id, value ?? 0);
+		applyNodeTrigger(node.id, syncedNow(), false);
+		fired++;
+	}
+	return fired;
 }
 
 /** The element behind an id, across every HUD document. An input's OPTIONS and its
@@ -2072,18 +2106,24 @@ let pauseFrozeAt = null;
 let pauseOffset = 0;
 
 /** the clock EFFECTS evaluate at @param {number} time */
-export function effectTime(time) {
-	return (pauseFrozeAt !== null ? pauseFrozeAt : time) - pauseOffset;
+function effectTime(time) {
+	return (pauseFrozeAt !== null ? pauseFrozeAt : filmSeconds(time, synced)) - pauseOffset; // a film's own clock while one is made
 }
-
-export function gamePausedNow() {
-	return get(gameState).state === 'paused';
+/** the pauses so far, oldest first; a restarted offset (a new clock) drops them @type {PauseSpan[]} */
+let pauseSpans = [];
+/** a trigger's stamp on the effect clock: a move started after a pause starts at once, not a pause later
+ * @param {number|null} stamp @returns {number|null} */
+function effectStamp(stamp) {
+	return typeof stamp === 'number' ? stampOnEffectClock(stamp, pauseSpans, pauseFrozeAt) : stamp;
 }
 
 /** 36 (U10): `<node>|<input>` -> the stamp a behaviour input last acted on @type {Map<string, number>} */
 const behaviourActed = new Map();
 /** 36 (U10): what the input pass did (the debug hook / suites) */
 export const behaviourInputStats = { offered: 0, stale: 0, refused: 0, held: 0, last: /** @type {any} */ (null) };
+
+/** NODE-01 part A: the key-like sources (`trigger.key`): a held re-stamp of one is one press */
+const HELD_SOURCE_TYPES = new Set(coreTriggerTypes('key'));
 
 /**
  * 2.0-n3b: is `stamp` on a behaviour input the held-key re-stamp of the press already delivered at
@@ -2097,7 +2137,7 @@ export function heldRestamp(sources, prev, stamp) {
 	if (!sources.length) return false;
 	let pulse = Infinity;
 	for (const src of sources) {
-		if (!src || (src.type !== 'keypress' && src.type !== 'gamepadbutton')) return false;
+		if (!src || !HELD_SOURCE_TYPES.has(src.type)) return false; // NODE-01 part A: `trigger.key` (families/triggers.js)
 		if ((src.data?.edge ?? 'down') === 'up') return false;
 		pulse = Math.min(pulse, Number(src.data?.pulse ?? 0.3) || 0.3);
 	}
@@ -2136,7 +2176,7 @@ function sourcesInto(node, handle) {
 function updateBehaviourInputs(time, ctx) {
 	if (!behavioursRef) return;
 	const live = new Set();
-	for (const node of nodes) {
+	for (const node of idx().ofType('behaviour')) {
 		if (node.type !== 'behaviour') continue;
 		/** @type {Set<string>} */
 		const handles = new Set();
@@ -2166,7 +2206,7 @@ function updateBehaviourInputs(time, ctx) {
 			}
 			if (staleTrigger(node, stamp)) {
 				behaviourInputStats.stale++;
-				behaviourInputStats.last = { key, stamp, seenAt: actionSeenAt.get(node.id), history: triggerHistoryAt, verdict: 'stale' };
+				behaviourInputStats.last = { key, stamp, seenAt: stampOfCutoff(actionSeenAt.get(node.id) ?? NaN), history: triggerHistoryEpoch(), verdict: 'stale' };
 				continue;
 			}
 			behaviourInputStats.offered++;
@@ -2174,7 +2214,7 @@ function updateBehaviourInputs(time, ctx) {
 			// results (a coin for the toucher, a score for the scorer) without guessing
 			const ok = behavioursRef.behaviourInput?.(node.id, handle, stamp, { by: stampOrigin(node.id, stamp, ctx, handle) });
 			if (!ok) behaviourInputStats.refused++;
-			behaviourInputStats.last = { key, stamp, seenAt: actionSeenAt.get(node.id), verdict: ok ? 'offered' : 'no such input' };
+			behaviourInputStats.last = { key, stamp, seenAt: stampOfCutoff(actionSeenAt.get(node.id) ?? NaN), verdict: ok ? 'offered' : 'no such input' };
 		}
 	}
 	for (const key of [...behaviourActed.keys()]) if (!live.has(key)) behaviourActed.delete(key);
@@ -2229,7 +2269,7 @@ function shareGameVarOp(req) {
 	const conn = me && authority && authority !== me ? peer?.connections?.[authority] : null;
 	if (conn?.open) {
 		try {
-			conn.send({ type: 'gamevarop', ...req });
+			sendToPeer(conn, { type: 'gamevarop', ...req });
 			return;
 		} catch {
 			/* the conn just closed: apply here */
@@ -2280,7 +2320,7 @@ let dialogueLoading = false;
 /** @type {any} */ let dialogueSeam = null;
 /** @param {number} time @param {any} ctx */
 function updateDialogueNodes(time, ctx) {
-	const list = nodes.filter((/** @type {any} */ n) => n.type === 'dialogue');
+	const list = idx().ofType('dialogue');
 	if (!dialogueRef) {
 		if (list.length && !dialogueLoading) {
 			dialogueLoading = true;
@@ -2314,15 +2354,19 @@ function updateDialogueNodes(time, ctx) {
 	dialogueRef.tickDialogues(list, dialogueSeam, time, ctx);
 }
 
+/** does a node of this type act on a trigger in updateGameNodes? @param {any} type */
+const isGameAct = (type) => nodeFireOf(type)?.gate === 'seen' || type === 'playseq' || KIT_ACTION_TYPES.has(type);
 /** @param {number} time @param {any} ctx */
 function updateGameNodes(time, ctx) {
 	const game = viewGame(); // 48 D1: the paused view's own state while it holds a sandbox
 
 	// 1. the ACTIONS, on a fresh trigger stamp only
-	for (const node of nodes) {
+	for (const node of idx().where('gameAct', isGameAct)) {
 		const type = node.type;
-		if (type !== 'setgamestate' && type !== 'setcamera' && type !== 'setvariable' && type !== 'setlook' && type !== 'travel' && type !== 'storevalue' && type !== 'playseq' && !GAME_FEEL_ACTIONS.includes(type) && !GAME_FEEL_FX.has(type) && type !== 'vibrate' && !KIT_ACTION_TYPES.has(type))
-			continue;
+		// NODE-01: a Game-family action fires through its definition (`fire`, families/game.js); the gate
+		// below (seen, consumed, stale) and the node order stay here, so every peer acts on the same edge
+		const fire = nodeFireOf(type);
+		if (!isGameAct(type)) continue;
 		seeActionNode(node, time);
 		const stamp = triggerStampFor(node.id, ctx);
 		if (stamp === null) continue;
@@ -2336,69 +2380,13 @@ function updateGameNodes(time, ctx) {
 		// and its action node together, so the first press comes after both cutoffs.
 		if (staleTrigger(node, stamp)) continue;
 		const data = resolveInputs(node, nodes, edges, time, ctx);
-		if (type === 'setgamestate') {
-			// EVERY peer runs this from the same replicated stamp, so the write is
-			// idempotent-by-latest-wins rather than needing an authority.
-			// 21-F3: `reset` is the FULL reset — it calls the very `resetGame()` the Users
-			// popover's admin entry calls, so the button and the node cannot drift. It is
-			// not the same as `state: 'menu'`: a reset also zeroes `startedAt`, so a Game
-			// Time readout on the menu screen shows 0 instead of the last round's elapsed.
-			// ABSENT/false by default, so every Set Game State written before this is
-			// byte-identical.
-			// 48 D1: a paused debugger with other players connected keeps this write to itself
-			// (their games make the same write from the same stamp) — see sharedOverlay
-			const state = String(data.state ?? 'playing');
-			const outcome = String(data.outcome ?? '');
-			if (sharedOverlay)
-				sharedOverlay.game = data.reset
-					? { ...sharedOverlay.game, state: 'menu', startedAt: 0, outcome: '' }
-					: { ...sharedOverlay.game, state, outcome };
-			if (!sandboxedWrite(stamp)) {
-				if (data.reset) resetGame();
-				else setGameState(state, { outcome });
-			}
-		} else if (type === 'travel') {
-			// 21-F4: LEVEL TRAVEL — every peer loads the level ITSELF from the replicated
-			// stamp (the deterministic model; the setcamera reasoning one scene over): the
-			// apply is local and silent, a peer missing the bytes pulls-then-loads inside
-			// travelToLevel, and the carried game state is re-asserted there. This branch
-			// sits inside the actionSeenAt family ON PURPOSE (seeActionNode/staleTrigger
-			// above): a fresh Travel node adopting a stale stamp would load a level on
-			// CONNECT, the exact 21-E gotcha. A double-fire is self-limiting — the load
-			// REPLACES the graph that contains this node, so a second stamp finds no node.
-			// 21-G2: a scene NAME resolves through the replicated manifest to its CURRENT
-			// pointer at fire time — "the latest of Arena" is deterministic across peers
-			// because the manifest is, unlike any local folder order. A frozen HASH stays
-			// the other mode (a specific version, forever that version).
-			const sceneName = typeof data.sceneName === 'string' ? data.sceneName : '';
-			const hash = typeof data.level === 'string' ? data.level : '';
-			if (sceneName && levelsRef?.travelToScene) levelsRef.travelToScene(sceneName);
-			else if (hash && levelsRef) levelsRef.travelToLevel(hash, String(data.levelName ?? ''));
-		} else if (KIT_ACTION_TYPES.has(type)) {
+		if (fire?.gate === 'seen') fireNode(fire, node, data, stamp, time, ctx);
+		else if (KIT_ACTION_TYPES.has(type)) {
 			// 34 R2: a kit action. EVERY peer that sees the stamp asks the kit with an id derived
 			// from it (node + stamp), so the authority applies one press once however many peers
 			// saw it — and a perPlayer pulse, seen only by its player, still reaches it
 			// 2.0-n3b: + the peer whose event it was, so "collect" credits the toucher, not the authority
 			runKitNodeAction(type, data, node.id, stamp, node.__graph && node.__graph !== SCENE_GRAPH ? node.__graph : null, stampOrigin(node.id, stamp, ctx));
-		} else if (type === 'vibrate') {
-			// 103 (H6): a buzz is aimed — `who: me` (the default) only on the player whose pulse it was
-			if (data.who === 'everyone' || aimedHere(node.id, stamp, ctx)) runVibrate(data);
-		} else if (GAME_FEEL_FX.has(type)) {
-			// 102b-hud (row 19): shake / flash / hit pause — LOCAL presentation inside the actionSeenAt
-			// family above. `who: me` (the default) acts only where the pulse was MADE (this peer's
-			// press, its hit); `everyone` acts on every peer from the replicated stamp.
-			if (data.who === 'everyone' || localStamps.has(stamp)) runGameFeelFx(type, data);
-		} else if (GAME_FEEL_ACTIONS.includes(type)) {
-			// 30b (core-games): a banner, a sound, a burst or a buzz — LOCAL on every peer from
-			// the replicated stamp, inside the actionSeenAt family above like storevalue (a
-			// fresh node adopting an old stamp must not announce on connect)
-			runGameFeelAction(type, data, node);
-		} else if (type === 'storevalue') {
-			// 30 P4: a LOCAL write on the stamp edge, inside the actionSeenAt family above (a
-			// fresh node adopting an old stamp must not overwrite a best on connect). It
-			// sends NOTHING: every peer that sees the trigger acts for its own device, which
-			// is the whole semantics of "saved on this device".
-			storeValue(data);
 		} else if (type === 'playseq') {
 			// 48 S2: PLAY SEQUENCE — inside the actionSeenAt family above (a fresh node adopting
 			// an old stamp must not start a cutscene on connect). EVERY peer runs the sequence
@@ -2406,61 +2394,13 @@ function updateGameNodes(time, ctx) {
 			// with no message of their own (the playanim / setcamera reasoning).
 			const ref = typeof data.sequence === 'string' ? data.sequence : '';
 			if (ref && seqRef) seqRef.runSequenceAction(ref, String(data.action ?? 'play'), stamp);
-		} else if (type === 'setcamera') {
-			const uuid = typeof data.camera === 'string' ? data.camera : '';
-			if (uuid) lookThroughCamera(uuid);
-		} else if (type === 'setlook') {
-			// which document: the wired camera's, or the scene's when nothing is wired
-			const target = typeof data.camera === 'string' && data.camera ? data.camera : 'scene';
-			// LOCAL per peer, exactly like setcamera above and for the same reason: the
-			// trigger is already replicated, so every peer flips its own override and the
-			// views converge without a message. It writes the OVERRIDE, never the authored
-			// document, so nothing here can leak into what the next edit broadcasts.
-			if (postRef?.setLookOverride) postRef.setLookOverride(target, data.on !== false);
-			// ...and unless told otherwise, LOOK THROUGH that camera, because a camera look
-			// composes only while its camera is the active one. Without this the node is a
-			// no-op for the thing its name promises, which is exactly how it was reported.
-			const activate = data.activate !== false && target !== 'scene';
-			if (activate) lookThroughCamera(target);
-			else if (target !== 'scene' && !lookSilentToasted) {
-				// the remaining silent case, explained ONCE: a look set on a camera nobody is
-				// looking through changes nothing on screen
-				let active = null;
-				try {
-					active = previewRef ? get(previewRef.cameraPreview)?.uuid ?? null : null;
-				} catch {}
-				if (active !== target) {
-					lookSilentToasted = true;
-					showToast(
-						'Set Look changed a camera look, but nothing is looking through that camera — turn on "look through it too", or use a Set Active Camera node.'
-					);
-				}
-			}
-		} else {
-			const name = String(data.name ?? '');
-			if (!name) continue;
-			const op = data.op ?? 'set';
-			// 102b-hud: `text` keeps the wired (or typed) words; every other op is a number
-			const wiredValue = op === 'text' && edgesInto(edges, node.id).some((/** @type {any} */ e) => e.targetHandle === 'value');
-			const v = op === 'text' ? String((wiredValue ? data.value : data.text) ?? '').slice(0, 200) : num(data.value ?? 0);
-			// 21-G4: SCOPE. Absent (and anything unrecognised) is 'shared' — the game
-			// singleton this node has always written, byte-identical. 'player' writes MY
-			// OWN peervars row and nobody else's, which is the whole ownership rule.
-			//
-			// Worth stating because it COMPOSES rather than special-cases: every peer runs
-			// this node from the same replicated stamp, so a SHARED trigger into a
-			// scope:'player' Set Variable increments EVERYBODY's own row ("everyone scores
-			// when the boss dies"), while a LOCAL one — a perPlayer On Click, whose stamp
-			// never left this machine — increments only mine. The trigger decides WHO acts,
-			// the scope decides WHOSE row.
-			writeGameVar(name, op, v, data.scope, 'var:' + node.id + ':' + stamp, stamp);
 		}
 	}
 	for (const id of [...gameActed.keys()])
-		if (!nodes.some((/** @type {any} */ n) => n.id === id)) gameActed.delete(id);
+		if (!nodeById(nodes, id)) gameActed.delete(id);
 
 	// 1a. 30b (core-games): Game Music is a DECLARATION (present = wanted), read per frame
-	updateGameMusicNodes(nodes, (/** @type {any} */ node) => resolveInputs(node, nodes, edges, time, ctx), game.state);
+	updateGameMusicNodes(idx().ofType('gamemusic'), (/** @type {any} */ node) => resolveInputs(node, nodes, edges, time, ctx), game.state);
 
 	// 1b. 21-F4 ALLPLAYERS — the group-travel gate. Each peer evaluates the wired
 	// condition for ITSELF (my answer about my player), publishes the verdict through
@@ -2471,7 +2411,7 @@ function updateGameNodes(time, ctx) {
 	// means nobody is ready.
 	if (presenceRef) {
 		/** @type {Set<string>} */ const liveGates = new Set();
-		for (const node of nodes) {
+		for (const node of idx().ofType('allplayers')) {
 			if (node.type !== 'allplayers') continue;
 			liveGates.add(node.id);
 			const data = resolveInputs(node, nodes, edges, time, ctx);
@@ -2502,12 +2442,13 @@ function updateGameNodes(time, ctx) {
 			if (pausedNow) pauseFrozeAt = time;
 			else if (pauseFrozeAt !== null) {
 				pauseOffset += time - pauseFrozeAt;
+				pauseSpans = [...pauseSpans, { from: pauseFrozeAt, to: time }];
 				pauseFrozeAt = null;
 			}
 		}
 		const from = lastGameState;
 		lastGameState = game.state;
-		for (const node of nodes) {
+		for (const node of idx().ofType('ongamestate')) {
 			if (node.type !== 'ongamestate') continue;
 			const wanted = String(node.data?.state ?? 'playing');
 			const edge = node.data?.edge ?? 'enter';
@@ -2517,7 +2458,7 @@ function updateGameNodes(time, ctx) {
 			if (hit) applyNodeTrigger(node.id, logicNow(), false);
 		}
 		if (from && game.state !== 'playing') cameraShown = '';
-		for (const node of nodes) {
+		for (const node of idx().ofType('gamestart')) {
 			if (node.type !== 'gamestart') continue;
 			if (game.state !== String(node.data?.state ?? 'playing')) continue;
 			const data = resolveInputs(node, nodes, edges, time, ctx);
@@ -2543,6 +2484,7 @@ const playEdgeSeen = { me: /** @type {boolean | null} */ (null), session: /** @t
 function updatePlayEdgeNodes(_time, _ctx) {
 	const me = get(isLocked) === true;
 	const session = me || !!presenceRef?.anyonePlaying?.();
+	freshRunEdges(me, session);
 	/** @type {[('me' | 'session'), boolean][]} */
 	const now = [
 		['me', me],
@@ -2553,12 +2495,137 @@ function updatePlayEdgeNodes(_time, _ctx) {
 		playEdgeSeen[who] = on;
 		if (before === null || before === on) continue;
 		const type = on ? 'onplaystart' : 'onplaystop';
-		for (const node of nodes) {
-			if (node.type !== type) continue;
+		for (const node of idx().ofType(type)) {
 			if ((node.data?.who === 'me' ? 'me' : 'session') !== who) continue;
 			applyNodeTrigger(node.id, logicNow(), false);
 		}
 	}
+}
+
+/**
+ * The game was put back to its start: every On Restart node fires once. From a menu (screen, headset, Users panel) only
+ * the peer that restarted runs this (a refused one never gets here), so the stamp is SENT, the On Click rule. From Set
+ * Game State's full reset EVERY peer runs it with the event's own stamp: nothing to send, and an On Restart that led to
+ * that reset already carries the stamp, so the pair cannot go round in circles.
+ * @param {number} [stamp] the event's stamp, when every peer sees it
+ */
+export function fireRestart(stamp) {
+	const shared = typeof stamp === 'number';
+	for (const node of idx().ofType('onrestart')) {
+		if (node.type !== 'onrestart' || (shared && get(flowTriggers)[node.id]?.lastT === stamp)) continue;
+		applyNodeTrigger(node.id, shared ? stamp : syncedNow(), !shared);
+	}
+}
+
+// --- gaps-hud-play (G1): A FRESH RUN EACH PLAY -------------------------------------------------
+// Plain Play changed no game state, so a scene with no Start button or round node never reached
+// `playing`: a HUD screen shown while playing stayed hidden, and the kit's pickups and score kept what
+// the last Play left (a second Play opened at 5 / 5 with the gems gone). Now, in a scene with a
+// "playing" HUD screen or kit pickup / score nodes, the person who starts the session's Play starts a
+// run: the game goes to `playing` (a fresh core round, no undo step, so `perRound` Latch / Once nodes
+// reset as in any round) and the kit's pickups and score reset. The last one out of Play puts the game
+// back on the menu. A scene that drives its own game (a menu screen, a title screen, a Set Game State
+// or round node, a behaviour that starts rounds) is left exactly as it was. A Latch without "reset
+// each round" keeps its state, as it does across any round (21-F2).
+const DRIVES_GAME_CODE = /\bround\.(start|restart)\b|\bgame\.set\b|setGameState|autoReset/;
+/** the graph the two answers below were computed for */
+let freshRunGraph = /** @type {any[] | null} */ (null);
+let graphDrivesGame = false;
+let graphWantsRun = false;
+/** THIS peer started the run: the game state before it, to put back when Play ends @type {{round: number} | null} */
+let freshRunStarted = null;
+let freshSessionSeen = /** @type {boolean | null} */ (null);
+
+/** should this scene get a fresh run on Play? (exported for the units and the playtest answer) @returns {boolean} */
+export function sceneWantsFreshRun() {
+	if (nodes !== freshRunGraph) {
+		freshRunGraph = nodes;
+		graphDrivesGame = nodes.some(
+			(n) =>
+				n.type === 'setgamestate' ||
+				String(n.type).startsWith('kit-round-') ||
+				String(n.type).startsWith('kit-levels-') ||
+				((n.type === 'behaviour' || n.type === 'script') && DRIVES_GAME_CODE.test(JSON.stringify(n.data ?? {})))
+		);
+		graphWantsRun = nodes.some((n) => String(n.type).startsWith('kit-pickups-') || String(n.type).startsWith('kit-score-'));
+	}
+	if (graphDrivesGame) return false;
+	const title = /** @type {any} */ (get(scenePhysicsState_))?.play?.menus?.title;
+	if (title && typeof title === 'object' && title.on !== false) return false;
+	let playingScreen = false;
+	for (const doc of Object.values(get(hudDocs) ?? {}))
+		for (const screen of /** @type {any} */ (doc)?.screens ?? []) {
+			if (screen?.showWhile === 'menu') return false;
+			if (screen?.showWhile === 'playing') playingScreen = true;
+		}
+	return graphWantsRun || playingScreen;
+}
+
+/** @param {boolean} me this peer plays @param {boolean} session anyone here plays */
+function freshRunEdges(me, session) {
+	const before = freshSessionSeen;
+	freshSessionSeen = session;
+	if (before === false && session) playRunCutoff = logicNow();
+	const game = get(gameState);
+	if (before === false && session && me && (game.state === 'menu' || game.state === 'over') && sceneWantsFreshRun()) {
+		freshRunStarted = { round: game.round ?? 0 };
+		setGameState('playing', { noHistory: true });
+		kit.impls.pickups?.resetPickups?.();
+		kit.impls.score?.reset?.();
+	} else if (before === true && !session && freshRunStarted) {
+		const back = freshRunStarted;
+		freshRunStarted = null;
+		const now = get(gameState);
+		if (now.state === 'playing' || now.state === 'paused') commitGameState({ state: 'menu', startedAt: 0, pausedAt: 0, pausedMs: 0, outcome: '', round: back.round }, { noHistory: true });
+	}
+}
+
+/** test view @returns {{started: boolean, wants: boolean}} */
+export function freshRunState() {
+	return { started: !!freshRunStarted, wants: sceneWantsFreshRun() };
+}
+
+/** gaps-logic-nodes: each On Enter Area's last reading and, for `once`, the stamp its log entry held when this
+ * Play began (a different stamp since = it fired, here or on another device). LOCAL, rebuilt from the graph.
+ * @type {Map<string, {inside: boolean, base: number | null | undefined}>} */
+const areaSeen = new Map();
+
+/**
+ * gaps-logic-nodes: ON ENTER AREA. Proximity's reading (the node's own data, read as a Proximity) turned true
+ * = one pulse. `to: player` is THIS device's player, so the device that walked in stamps the node and the
+ * pulse is shared like a click (perPlayer keeps it local); `to: object` is a pure reading of replicated
+ * poses, so every device sees the same edge and nothing is sent (the Delay rule). The first reading of an
+ * object pair only seeds; a player who starts Play inside the area does fire (that IS walking in).
+ * `once` = the first time in each Play. Costs one loop over the nodes while no such node exists.
+ * @param {number} time @param {any} ctx
+ */
+function updateAreaNodes(time, ctx) {
+	const playing = gameFeelActive();
+	let any = false;
+	for (const node of idx().ofType('onarea')) {
+		if (node.type !== 'onarea') continue;
+		any = true;
+		const player = (node.data?.to ?? 'player') === 'player';
+		const inside = !!evalNodeBody({ ...node, type: 'proximity', data: { ...node.data, to: player ? 'player' : 'object' } }, nodes, edges, time, new Set(), ctx);
+		const entry = ctx?.triggers?.[node.id];
+		const stamp = typeof entry?.lastT === 'number' ? entry.lastT : null;
+		const seen = areaSeen.get(node.id);
+		if (!seen) {
+			areaSeen.set(node.id, { inside: player ? false : inside, base: playing ? stamp : undefined });
+			if (!player || !inside) continue;
+		}
+		const state = /** @type {{inside: boolean, base: number | null | undefined}} */ (areaSeen.get(node.id));
+		if (!playing) state.base = undefined;
+		else if (state.base === undefined) state.base = stamp;
+		const was = state.inside;
+		state.inside = inside;
+		if (was || !inside) continue;
+		const once = node.data?.once === true || node.data?.once === 1 || node.data?.once === 'true';
+		if (once && playing && stamp !== state.base) continue;
+		applyNodeTrigger(node.id, syncedNow(), player ? replicatesPulse(node) : false);
+	}
+	if (!any && !areaSeen.size) return;
+	for (const id of [...areaSeen.keys()]) if (!nodeById(nodes, id)) areaSeen.delete(id);
 }
 
 /** A late joiner arrives with the state ALREADY set, so there is no transition to react
@@ -2600,6 +2667,8 @@ export function syncGameCameraNow() {
 const charActed = new Map();
 /** the several-controllers warning is explained ONCE, not once a frame */
 let charMultipleWarned = false;
+/** NODE-01 part A: one ActLocals object, refilled per action node (a `trigger.act` reads it and never keeps it) @type {import('./nodes/registry.js').ActLocals} */
+const actLocals = { data: null, fired: () => false, time: 0, ctx: null };
 
 /**
  * The object a character action acts on: an explicit `target` input first, then an
@@ -2637,11 +2706,10 @@ function playerCodeSettings(node, settings, time) {
 	return /** @type {T} */ (merged.settings);
 }
 
-/** 78-int (1.64): the F11 default walker is OFF for 1.64 — on rapier's character controller it rested 1-3 cm and at
- * times up to ~30 cm under the floor (u2 avatar-feet, walker-step-off), so walk mode with no controller node keeps
- * 1.63's eye-height pin. The rest of F11 stays (an all-static level still runs its world on Play). Back on with the
- * fix-batch card "default walker on the KCC" */
-const DEFAULT_WALKER_ON = false;
+/** 78-int (1.64) held the F11 default walker back (on rapier's character controller it rested 1-3 cm off the floor and
+ * at times under it). walker-feet-above-ground (1.96): the walker's feet now stand on the ground (charController's rest
+ * gap) and the default walker is ON for a scene whose `play.walker` is set — every new scene; a scene saved before
+ * keeps 1.63's eye-height pin (scenePhysics NEW_SCENE_PHYSICS) */
 /** 78 F11: the default walker's settings — a standing person, the built-in speed */
 const DEFAULT_WALKER = Object.freeze({ mode: /** @type {'walk'} */ ('walk'), speed: DEFAULT_FLY_SPEED, jumpHeight: 1.1, gravity: true });
 /** the play camera's base group height (Player.svelte): play.eyeHeight is LOCAL to it */
@@ -2657,7 +2725,6 @@ const PLAY_BASE_Y = 0.9;
  * `sourceNodeId: 'default'` marks it. @returns {any}
  */
 function defaultWalker() {
-	if (!DEFAULT_WALKER_ON) return null;
 	if (get(isLocked) !== true || !playSettingsRef || !physicsRef?.isInitiator?.()) return null;
 	/** @type {any} */
 	const scene = get(globalScene);
@@ -2665,7 +2732,7 @@ function defaultWalker() {
 	try {
 		if (playSettingsRef.playPublishers(scene).length) return null;
 		const play = playSettingsRef.resolvePlaySettings(scene);
-		if (!play.grounded) return null;
+		if (!play.grounded || !play.walker) return null;
 		const eye = Number(play.eyeHeight);
 		return { ...DEFAULT_WALKER, eyeHeight: (Number.isFinite(eye) ? eye : 0.8) + PLAY_BASE_Y, sourceNodeId: 'default' };
 	} catch {
@@ -2679,7 +2746,7 @@ function updateCharNodes(time, ctx) {
 	// simply PRESENT, so it is read every tick and written only on change (setCharControl
 	// owns that comparison — a per-tick store write would be 60 notifications a second
 	// to a threlte task and a subscribed component).
-	const declarations = nodes.filter((/** @type {any} */ n) => n.type === 'charcontroller');
+	const declarations = idx().ofType('charcontroller');
 	if (!declarations.length) {
 		// 78 F11: walking with no controller node gets the DEFAULT walker (see defaultWalker)
 		setCharControl(defaultWalker());
@@ -2699,13 +2766,14 @@ function updateCharNodes(time, ctx) {
 			charMultipleWarned = true;
 			showToast(
 				declarations.length +
-					' Character Controller nodes are in this scene — the last one wins. Delete the others.'
+					' Character Controller nodes are in this scene. The last one wins. Delete the others.'
 			);
 		}
 		const d = resolveInputs(winner, nodes, edges, time, ctx);
 		/** @type {{mode: 'fly' | 'walk', speed: number, jumpHeight: number, eyeHeight: number, gravity: boolean}} */
 		let settings = {
-			mode: d.mode === 'walk' ? 'walk' : 'fly',
+			// drive (the kart) is a walker that steers: every "is it walking" reader stays true for it
+			mode: d.mode === 'walk' || d.mode === 'drive' ? 'walk' : 'fly',
 			speed: num(d.speed ?? DEFAULT_FLY_SPEED),
 			jumpHeight: num(d.jumpHeight ?? 1.2),
 			eyeHeight: num(d.eyeHeight ?? 1.7),
@@ -2718,7 +2786,8 @@ function updateCharNodes(time, ctx) {
 		else clearScriptError(winner.id);
 		// 92-input GC4: the camera this controller asks for (null = first person, every scene before it)
 		const view = playViewSettings(d);
-		setCharControl({ ...settings, sourceNodeId: winner.id, ...(view ? { view } : {}) });
+		const drive = d.mode === 'drive' && settings.mode === 'walk' ? kartConfig(d) : null;
+		setCharControl({ ...settings, sourceNodeId: winner.id, ...(drive ? { drive } : {}), ...(view ? { view } : {}) });
 	}
 
 	// 2. THE ACTIONS, each on a fresh stamp for its OWN handle
@@ -2741,36 +2810,20 @@ function updateCharNodes(time, ctx) {
 		return !staleTrigger(node, stamp);
 	};
 	const seen = new Set();
-	for (const node of nodes) {
-		const type = node.type;
-		if (type !== 'possessnode' && type !== 'camerafollow' && type !== 'movespeed') continue;
+	/** @type {any} */ let actNode = null;
+	const firedHere = (/** @type {string} */ handle) => fired(actNode, handle);
+	for (const node of idx().where('charAct', (type) => !!nodeTriggerOf(type)?.act)) {
+		// NODE-01 part A: an action node's turn lives on its definition (`trigger.act`, families/character.js)
+		const act = nodeTriggerOf(node.type)?.act;
+		if (!act) continue;
 		seen.add(node.id);
 		seeActionNode(node, time);
-		const d = resolveInputs(node, nodes, edges, time, ctx);
-		if (type === 'movespeed') {
-			// the value rides a number socket, so a keypress -> Number -> Move Speed(set)
-			// chain is "a button that changes my flying speed"
-			if (fired(node, 'set')) setPlayMoveSpeed(num(d.value ?? DEFAULT_FLY_SPEED));
-			continue;
-		}
-		const uuid = charTargetOf(node, d);
-		if (type === 'possessnode') {
-			// release FIRST: a graph that pulses both in one frame means "hand it back",
-			// and possess() itself releases any current ride before taking a new one
-			if (fired(node, 'release')) possessRef?.release?.();
-			if (fired(node, 'trigger') && uuid)
-				possessRef?.possess?.(uuid, {
-					camera: ['chase', 'orbit', 'first', 'none'].includes(d.camera) ? d.camera : 'chase',
-					speed: num(d.speed ?? 4),
-					turnSpeed: num(d.turnSpeed ?? 2.5),
-					eyeHeight: num(d.eyeHeight ?? 1.7),
-					mouseLook: d.mouseLook === true,
-					jumpHeight: num(d.jumpHeight ?? 1.2)
-				});
-		} else {
-			if (fired(node, 'stop')) possessRef?.stopFollowCam?.();
-			if (fired(node, 'trigger') && uuid) possessRef?.startFollowCam?.(uuid);
-		}
+		actLocals.data = resolveInputs(node, nodes, edges, time, ctx);
+		actNode = node;
+		actLocals.fired = firedHere;
+		actLocals.time = time;
+		actLocals.ctx = ctx;
+		act(node, actLocals, RT);
 	}
 	// forget nodes that no longer exist, so a rebuilt node starts fresh — and takes a
 	// NEW first-seen cutoff with it, which is what makes the refusal above hold for a
@@ -2788,10 +2841,14 @@ function updateCharNodes(time, ctx) {
 // toggle's PARITY, a Once's FIRST stamp) and take the counter precedent instead:
 // maintained in applyNodeTrigger, which every peer runs from the same stamp.
 
-/** node types whose output stamp is DERIVED rather than logged @type {string[]} */
-const SCHEDULED_TYPES = ['delay', 'sequence'];
-/** Sequence's fixed output handles, in order @type {string[]} */
-const SEQUENCE_STEPS = ['step1', 'step2', 'step3', 'step4'];
+/** node types whose output stamp is DERIVED rather than logged (NODE-01 part D: `schedule` on the definition) @type {string[]} */
+const SCHEDULED_TYPES = coreScheduledTypes();
+/** sound-nodes-a: scheduled nodes whose moment comes off the shared transport grid, not a trigger (`schedule.beat`) */
+const BEAT_SOURCE_TYPES = coreScheduledTypes(true);
+/** the one unnamed output handle of a scheduled node without step handles */
+const ONE_HANDLE = [null];
+/** a scheduled node's output handles: its own steps (Sequence), else the one unnamed output @param {string} type */
+const scheduleHandles = (type) => nodeScheduleOf(type)?.steps ?? ONE_HANDLE;
 
 /**
  * The effective stamp behind one edge's SOURCE: a derived fire time for a
@@ -2829,7 +2886,7 @@ function handleStamp(node, handle, ctx, seen = new Set()) {
 	for (const edge of edgesInto(edges, node.id)) {
 		if ((edge.targetHandle ?? null) !== handle) continue;
 		const stamp = stampOfSource(edge, ctx, seen);
-		if (typeof stamp === 'number' && (newest === null || stamp > newest)) newest = stamp;
+		if (typeof stamp === 'number' && (newest === null || stampAfter(stamp, newest))) newest = stamp;
 	}
 	return newest;
 }
@@ -2855,23 +2912,11 @@ function scheduledFireAt(node, handle, ctx, seen = new Set()) {
 
 /** @param {any} node @param {string|null|undefined} handle @param {any} ctx @param {Set<string>} seen */
 function scheduledMoment(node, handle, ctx, seen) {
+	if (BEAT_SOURCE_TYPES.includes(node.type)) return beatSourceMoment(node, logicNow(), 0);
 	const inT = handleStamp(node, 'trigger', ctx, seen);
 	if (inT === null) return null;
-	const d = node.data ?? {};
-	if (node.type === 'delay') {
-		// a cancel AT or AFTER the trigger drops the pending pulse; one BEFORE it is
-		// history, so cancel-then-trigger still fires - which is what a cooldown wants
-		const cancelT = handleStamp(node, 'cancel', ctx, seen);
-		if (cancelT !== null && cancelT >= inT) return null;
-		return inT + Math.max(0, num(d.seconds ?? 1));
-	}
-	// Sequence: CUMULATIVE offsets, so each field reads as "wait this long before
-	// this step" and step1's default 0 fires it immediately
-	const step = SEQUENCE_STEPS.indexOf(String(handle ?? SEQUENCE_STEPS[0]));
-	if (step < 0) return null;
-	let at = inT;
-	for (let i = 0; i <= step; i++) at += Math.max(0, num(d['delay' + (i + 1)] ?? 0));
-	return at;
+	// NODE-01 part D: the moment off the trigger's stamp lives on the definition (`schedule.at`, families/logic.js)
+	return nodeScheduleOf(node.type)?.at?.(node, handle, inT, ctx, seen, RT) ?? null;
 }
 
 /** The 0/1 window of an event moment - the onclick pulse formula, over a stamp
@@ -2880,6 +2925,105 @@ function pulseAt(at, time, pulse) {
 	if (at === null) return 0;
 	const dt = time - at;
 	return dt >= 0 && dt < pulse ? 1 : 0;
+}
+
+// ---- sound-nodes-a: the transport grid as stamps ------------------------------------------------
+// On Beat and Euclidean Rhythm are SCHEDULED nodes with no trigger: their moment is the newest beat
+// of their grid, read off the shared transport document (bpm, startedAt) and the synced clock, so
+// every peer derives the same stamp and nothing is sent. A stamp is seconds into the UTC day (the
+// tick clock); its wall time is the day base plus the stamp, the Note Trigger dating rule.
+
+/** the current UTC day's base, wall ms */
+function dayBaseMs() {
+	return Math.floor(sessionNow() / 86400000) * 86400000;
+}
+
+/** A flow stamp's wall time, ms. @param {number} stamp */
+function stampWall(stamp) {
+	return dayBaseMs() + stamp * 1000;
+}
+
+/** the transport document, or null before the music clock loaded */
+function transportDoc() {
+	return musicClockRef ? get(musicClockRef.transport) : null;
+}
+
+/**
+ * A beat source's moment as a stamp. `ahead` 0: the newest grid beat at or before `nowT` (null
+ * before the first, while stopped, or when that beat belongs to the run before a tempo change).
+ * `ahead` > 0 (seconds): the NEXT grid beat, if it falls inside that window; Note Trigger hands it
+ * to the audio clock early, which is what makes the note land on the beat to the sample. Unsynced
+ * graphs (a local clock) have no shared grid and answer null.
+ * @param {any} node @param {number} nowT @param {number} ahead
+ */
+function beatSourceMoment(node, nowT, ahead) {
+	if (!synced) return null;
+	// the storm has its own schedule, off the same clock and never sent (On Lightning)
+	if (nodeScheduleOf(node.type)?.beat === 'storm') {
+		const at = stormMoment(node.data ?? {}, dayBaseMs() / 1000 + nowT, ahead);
+		return at === null ? null : at - dayBaseMs() / 1000;
+	}
+	const state = transportDoc();
+	if (!state?.playing) return null;
+	const base = dayBaseMs();
+	const nowWall = base + nowT * 1000;
+	const beat = beatAtWall(state, nowWall);
+	if (beat === null) return null;
+	const d = node.data ?? {};
+	const euclidean = nodeScheduleOf(node.type)?.beat === 'euclid'; // NODE-01 part D: Euclid's hits, else On Beat's grid
+	const b = ahead > 0
+		? euclidean ? nextEuclidBeat(beat, euclidSpec(d)) : nextGridBeat(beat, onBeatGrid(d))
+		: euclidean ? lastEuclidBeat(beat, euclidSpec(d)) : lastGridBeat(beat, onBeatGrid(d));
+	if (b === null) return null;
+	const wall = wallAtBeat(state, b);
+	if (ahead > 0 ? wall <= nowWall || wall > nowWall + ahead * 1000 : wall > nowWall) return null;
+	if (wall < runAnchor(state) - 0.5) return null;
+	return (wall - base) / 1000;
+}
+
+/** The next beat-source stamp wired into a node's `trigger`, inside `ahead` seconds of now (the
+ * soonest, with several fanned in), or null. @param {string} nodeId @param {number} ahead */
+function upcomingBeatStamp(nodeId, ahead) {
+	let soonest = null;
+	for (const edge of edgesInto(edges, nodeId)) {
+		if (edge.targetHandle && edge.targetHandle !== 'trigger') continue;
+		const source = nodeById(nodes, edge.source);
+		if (!source || !BEAT_SOURCE_TYPES.includes(source.type)) continue;
+		const at = beatSourceMoment(source, logicNow(), ahead);
+		if (at !== null && (soonest === null || at < soonest)) soonest = at;
+	}
+	return soonest;
+}
+
+/** Note Trigger's snap: the stamp moved forward to the next grid point of `snap` ('1/16', '1/8',
+ * 'beat', 'bar'), or unchanged when off, stopped or unsynced. @param {number} stamp @param {string} snap */
+function snapStamp(stamp, snap) {
+	const state = transportDoc();
+	if (!synced || !state?.playing || !snap || snap === 'off') return stamp;
+	const base = dayBaseMs();
+	const beat = beatAtWall(state, base + stamp * 1000);
+	if (beat === null || beat < 0) return stamp;
+	return (wallAtBeat(state, snapBeat(beat, snap)) - base) / 1000;
+}
+
+/** The transport beat at a flow time (0 while stopped): the pattern nodes step on it.
+ * @param {number} time */
+function transportBeatAt(time) {
+	const state = transportDoc();
+	if (!state?.playing) return 0;
+	const beat = beatAtWall(state, synced ? stampWall(time) : sessionNow());
+	return beat === null ? 0 : Math.max(0, beat);
+}
+
+/** One wired input's value at another moment (a note read at its own beat, not at this frame);
+ * undefined when the handle is not wired. @param {string} nodeId @param {string} handle
+ * @param {number} time @param {any} ctx */
+function inputAt(nodeId, handle, time, ctx) {
+	const edge = edgesInto(edges, nodeId).find((e) => e.targetHandle === handle);
+	if (!edge) return undefined;
+	const source = nodeById(nodes, edge.source);
+	if (!source) return undefined;
+	return unwrapHandle(evalNode(source, nodes, edges, time, new Set([nodeId]), ctx), edge);
 }
 
 /** derived moments already pushed, keyed `nodeId|handle` (48 D1: the paused view dedupes in its
@@ -2927,10 +3071,10 @@ function onceMoment(node, ctx) {
  * @param {any} ctx @param {Map<string, number>} [fired] the dedupe map (the paused view passes its own)
  */
 function updateDerivedPulses(ctx, fired = scheduledFired) {
-	for (const node of nodes) {
+	for (const node of idx().where('derived', (type) => type === 'once' || SCHEDULED_TYPES.includes(type))) {
 		const scheduled = SCHEDULED_TYPES.includes(node.type);
 		if (!scheduled && node.type !== 'once') continue;
-		const handles = node.type === 'sequence' ? SEQUENCE_STEPS : [null];
+		const handles = scheduleHandles(node.type);
 		for (const handle of handles) {
 			const key = node.id + '|' + (handle ?? '');
 			const at = scheduled ? scheduledFireAt(node, handle, ctx) : onceMoment(node, ctx);
@@ -2957,13 +3101,51 @@ function updateDerivedPulses(ctx, fired = scheduledFired) {
 		}
 	}
 	for (const key of [...fired.keys()])
-		if (!nodes.some((/** @type {any} */ n) => n.id === key.slice(0, key.lastIndexOf('|'))))
+		if (!nodeById(nodes, key.slice(0, key.lastIndexOf('|'))))
 			fired.delete(key);
 }
 
 /** 102b-papercuts: the last truthiness of each Script event output, keyed `<node>#<output>`. LOCAL:
  * every peer runs the same pure code against the same replicated inputs and clock. @type {Map<string, boolean>} */
 const scriptEventLevels = new Map();
+
+/** a code node's resolved output list -> its event outputs (the resolver keeps one list per text and never edits it)
+ * @type {WeakMap<any[], any[]>} */
+const eventOutputs = new WeakMap();
+const isEventOutput = (/** @type {any} */ o) => o.type === 'event';
+/** @param {any} data a Script node's data @returns {any[]} */
+function eventOutputsOf(data) {
+	const cn = codeNode(data);
+	if (!cn) return scriptOutputs(data).filter(isEventOutput); // declared on the data, which may be edited in place
+	if (cn.kind !== 'value') return NO_EDGES;
+	let events = eventOutputs.get(cn.outputs);
+	if (!events) eventOutputs.set(cn.outputs, (events = cn.outputs.filter(isEventOutput)));
+	return events;
+}
+
+/** how long after an input pulse a script event still takes that pulse's stamp (a slow tick, a late peer) */
+const SCRIPT_EVENT_ADOPT_S = 2;
+
+/**
+ * gaps-logic-nodes: WHEN a script event output fired. Each peer finds the edge on its own tick, so the tick
+ * time differs from peer to peer, and a shared Set Variable "add" behind it (its request id is node + stamp)
+ * counted once per peer. When a pulse on one of the node's inputs caused the edge (Objectives' last step,
+ * a pickup's take), the event takes that pulse's stamp: a replicated number, the same everywhere (the Delay
+ * rule: a derived stamp). Only a stamp newer than this output's last one and at most a moment old is
+ * taken; an edge that came from a value or from the clock keeps the tick time, as before.
+ * @param {any} node @param {string} key @param {number} time @param {any} ctx @returns {number}
+ */
+function scriptEventMoment(node, key, time, ctx) {
+	if (!ctx?.triggers) return time;
+	let newest = null;
+	for (const edge of edgesInto(edges, node.id)) {
+		const stamp = stampOfSource(edge, ctx, new Set());
+		if (typeof stamp === 'number' && (newest === null || stampAfter(stamp, newest))) newest = stamp;
+	}
+	if (newest === null || newest > time || time - newest > SCRIPT_EVENT_ADOPT_S) return time;
+	const last = ctx.triggers[key]?.lastT;
+	return typeof last === 'number' && newest <= last ? time : newest;
+}
 
 /**
  * 102b-papercuts (scout row 18, "a script cannot fire an event"): a Script node with an output of
@@ -2977,9 +3159,10 @@ const scriptEventLevels = new Map();
  */
 function updateScriptEvents(time, ctx) {
 	let any = false;
-	for (const node of nodes) {
-		if (node.type !== 'script' || !Array.isArray(node.data?.outputs)) continue;
-		const events = scriptOutputs(node.data).filter((o) => o.type === 'event');
+	for (const node of idx().ofType('script')) {
+		// a library instance declares its outputs in the module text, not on its data (TEMP-24: std/timer `done`)
+		if (node.type !== 'script' || !(Array.isArray(node.data?.outputs) || typeof node.data?.use === 'string' || typeof node.data?.code === 'string')) continue;
+		const events = eventOutputsOf(node.data);
 		if (!events.length) continue;
 		any = true;
 		const value = /** @type {any} */ (evalNode(node, nodes, edges, time, new Set(), ctx));
@@ -2989,13 +3172,13 @@ function updateScriptEvents(time, ctx) {
 			const level = !!handles?.[o.name];
 			const prev = scriptEventLevels.get(key);
 			scriptEventLevels.set(key, level);
-			if (prev === false && level) applyNodeTrigger(key, time, false);
+			if (prev === false && level) applyNodeTrigger(key, scriptEventMoment(node, key, time, ctx), false);
 		}
 	}
 	if (!any && !scriptEventLevels.size) return;
 	for (const key of [...scriptEventLevels.keys()]) {
 		const id = key.slice(0, key.indexOf('#'));
-		if (!nodes.some((/** @type {any} */ n) => n.id === id)) scriptEventLevels.delete(key);
+		if (!nodeById(nodes, id)) scriptEventLevels.delete(key);
 	}
 }
 
@@ -3011,7 +3194,7 @@ function triggerStampFor(nodeId, ctx, alias = '') {
 		// derived - so reading the log directly here left those nodes unable to drive
 		// anything that acts on a trigger edge (hudscreen, setgamestate, playanim).
 		const stamp = stampOfSource(edge, ctx, new Set());
-		if (typeof stamp === 'number' && (newest === null || stamp > newest)) newest = stamp;
+		if (typeof stamp === 'number' && (newest === null || stampAfter(stamp, newest))) newest = stamp;
 	}
 	return newest;
 }
@@ -3122,29 +3305,12 @@ let freshFired = /** @type {{id: string, uuid: string} | null} */ (null);
 
 /** the many-target selectors a trigger reaches (walking forward, as reachesObjectSelector does) @param {string} startId @returns {string[]} */
 function manySelectorsReached(startId) {
-	/** @type {string[]} */
-	const out = [];
-	const seen = new Set([startId]);
-	const stack = [startId];
-	while (stack.length) {
-		const cur = stack.pop();
-		for (const edge of edges) {
-			if (edge.source !== cur || seen.has(edge.target)) continue;
-			seen.add(edge.target);
-			const target = nodeById(nodes, edge.target);
-			if (target?.type === 'objectselector') {
-				if (isManySelector(target.data)) out.push(target.id);
-				continue;
-			}
-			stack.push(edge.target);
-		}
-	}
-	return out;
+	return idx().selectorsPast(startId).filter((s) => isManySelector(s.data)).map((s) => s.id);
 }
 
 /** is anything listening for WHICH object fired this trigger? (else nothing is recorded or sent) @param {string} nodeId */
 function firedWanted(nodeId) {
-	for (const edge of edges) if (edge.source === nodeId && nodeById(nodes, edge.target)?.type === 'firedobject') return true;
+	for (const edge of idx().wiresOut(nodeId)) if (nodeById(nodes, edge.target)?.type === 'firedobject') return true;
 	return manySelectorsReached(nodeId).length > 0;
 }
 
@@ -3167,12 +3333,6 @@ export function firedObjectOf(nodeId) {
 	return firedObjects.get(nodeId) ?? null;
 }
 
-/** 102b-flows test / debug view: what a selector resolves to now @param {string} nodeId @returns {string[] | null} */
-export function selectorSetOf(nodeId) {
-	const node = nodeById(nodes, nodeId);
-	return node?.type === 'objectselector' ? [...selectorTargets(node)] : null;
-}
-
 /**
  * 102b-flows: the action pairs ONE edge into an Object Selector makes. The inputs resolve once per
  * edge (not once per member), and only when there is a target — exactly as before for a plain
@@ -3193,7 +3353,7 @@ function pushSelectorPairs(out, edge, source, data, extra) {
 
 /** 85b R10: the effect nodes that may name their object directly (`data.target`, an object uuid) — a
  * button drives a door with no Object Selector chain. Absent / '' = the old rules, byte-identical. */
-export const DIRECT_TARGET_TYPES = new Set(['setcolor', 'visibility', 'spin', 'oscillate', 'moveto', 'rotateto', 'scaleto', 'lightswitch', 'lightintensity', 'lightcycle', 'windsway', 'waterflow', 'ambientanimal', 'grabbable', 'highlight', 'pressbutton', 'sitspot']); // 85 N1-N5, I1-I3 join
+export const DIRECT_TARGET_TYPES = new Set(coreTypesFlagged('directTarget')); // 85 N1-N5, I1-I3 join
 /** @param {any} node @returns {string | null} */
 function directTargetOf(node) {
 	if (!DIRECT_TARGET_TYPES.has(node?.type)) return null;
@@ -3213,10 +3373,7 @@ function implicitOwnerOf(node) {
 	if (!graph || graph === SCENE_GRAPH) return null;
 	if (muted.includes(graph)) return null;
 	if (node.__instanceFrom && muted.includes(node.__instanceFrom)) return null; // 92-correct: a muted template mutes its copies
-	const wired = edges.some(
-		(e) => e.source === node.id && nodeById(nodes, e.target)?.type === 'objectselector'
-	);
-	return wired ? null : graph;
+	return idx().wiredToSelector().has(node.id) ? null : graph;
 }
 
 /**
@@ -3225,9 +3382,9 @@ function implicitOwnerOf(node) {
  * only for the card line (4 Hz, the one graph the node editor shows), so it may walk the edges.
  * @param {any} node @returns {boolean}
  */
-export function effectActsOnNothing(node) {
+function effectActsOnNothing(node) {
 	if (!node || node.data?.muted) return false;
-	const effect = animationTypes.includes(node.type) || !!moduleEffects[node.type] || (node.type === 'script' && !isScriptValue(node.data)) || node.type === 'customnode';
+	const effect = animationTypes.includes(node.type) || !!moduleEffects[node.type] || (node.type === 'script' && !isScriptValue(node.data));
 	if (!effect) return false;
 	if (node.__graph && node.__graph !== SCENE_GRAPH) return false; // the owner is its object
 	if (directTargetOf(node)) return false;
@@ -3245,29 +3402,12 @@ function applyColors() {
 
 /** @param {any} source @param {string} uuid */
 function applyColorTo(source, uuid) {
+	// NODE-01 part A: a value source's direct apply lives on its definition (`drive`, families/input.js)
+	const drive = nodeDriveOf(source.type);
+	if (!drive) return;
 	const object = sceneObjects.getObjectByProperty('uuid', uuid);
 	if (!object) return;
-
-	if (source.type === 'colorpicker' && source.data?.color) {
-		if (object.material?.color) object.material.color.set(source.data.color);
-	} else if (source.type === 'slider') {
-		// slider scales its target (20 = neutral 1.0); animated targets scale via their base
-		const factor = Math.min(Math.max((source.data?.value ?? 20) / 20, 0.05), 5);
-		const base = baseState.get(uuid);
-		if (base) base.scale = [factor, factor, factor];
-		else object.scale.set(factor, factor, factor);
-	} else if (source.type === 'switcher' && object.geometry) {
-		// 4.4: items[index] drives the swap; legacy saved graphs fall back to shape
-		const items = Array.isArray(source.data?.items) && source.data.items.length ? source.data.items : ['cube', 'pyramid'];
-		const rawIdx = source.data?.index ?? Math.max(items.indexOf(source.data?.shape ?? 'cube'), 0);
-		const shape = items[Math.min(Math.max(num(rawIdx), 0), items.length - 1)] ?? 'cube';
-		if (object.userData.switcherShape !== shape) {
-			object.userData.switcherShape = shape;
-			object.geometry.dispose();
-			object.geometry =
-				shape === 'pyramid' ? new THREE.ConeGeometry(1.4, 2, 4) : new THREE.BoxGeometry(2, 2, 2);
-		}
-	}
+	drive(source, object, baseState.get(uuid), RT);
 }
 
 /** Do the edges currently animate this object? @param {string} uuid */
@@ -3289,7 +3429,7 @@ export function suspendAnimation(uuid) {
 
 /**
  * 107b-props: a hand-set VISIBILITY of an object a flow effect drives (an Inspector toggle, a set by path, a peer's
- * objectParameters 'visible'): the base the effect restores every frame takes the new value, so the next tick does not
+ * objectparams 'visible'): the base the effect restores every frame takes the new value, so the next tick does not
  * put it back. Only `visible`: re-capturing the whole base here would bake a frame of the animation into it.
  * @param {string} uuid @param {boolean} visible
  */
@@ -3315,41 +3455,86 @@ export function resumeAnimation(uuid) {
  * suspended are left alone.
  */
 export function parkAnimatedAtBase() {
-	return sharedPark();
+	const poses = parkPosesAtBase();
+	const rest = sharedPark();
+	return Object.assign(
+		() => {
+			poses();
+			rest();
+		},
+		{ poses }
+	);
 }
+
+/** The pose half alone, for a reader of ONE object that takes its look as it is (an undo step, a prefab): everything
+ * that moves by itself stands at its authored place until the returned function is called. */
+export function parkPosesAtBase() {
+	const flow = sharedPosePark();
+	const clips = runPoseParks(); // the clips, the Timeline, constraints and swinging bones: they name what they hold (heldPoseNodes)
+	return () => {
+		flow(); // first: it takes the object as it stands for the new base
+		clips();
+	};
+}
+
+/** the objects the pose park holds right now @type {string[]} */
+let posedUuids = [];
+
+/** The objects `parkAnimatedAtBase` holds at their base pose. A reader that has copied those poses lets go of them
+ * early with `restore.poses()`: an export takes many frames, and for all of them the moving things stood still at
+ * their authored place, in the picture and for the physics (a platform jumped there and back under a player).
+ * @returns {any[]} */
+export function parkedPoseObjects() {
+	return posedUuids.map((uuid) => sceneObjects?.getObjectByProperty('uuid', uuid)).filter(Boolean);
+}
+
+// its own depth: a save that starts after an early release parks the poses again
+const sharedPosePark = outermostPark(() => {
+	const parked = [...baseState.keys()].filter((uuid) => !suspended.has(uuid));
+	const stood = parked.map((uuid) => {
+		const object = sceneObjects?.getObjectByProperty('uuid', uuid);
+		return object && baseState.has(uuid) ? { object, pose: captureBase(object) } : null;
+	});
+	parked.forEach(suspendAnimation);
+	posedUuids = parked;
+	return () => {
+		posedUuids = [];
+		parked.forEach(resumeAnimation);
+		// back where they stood until the next tick poses them: a frame drawn before it showed everything at rest, in a
+		// film too (the tick and the drawing are two loops)
+		for (const s of stood) if (s?.object.parent) restoreBase(s.object, s.pose);
+	};
+});
 
 // fix-autosave-stamp-2: outermost-only (parkHooks.outermostPark) — see there for why
 const sharedPark = outermostPark(() => {
-	const parked = [...baseState.keys()].filter((uuid) => !suspended.has(uuid));
-	parked.forEach(suspendAnimation);
-	// 17-E: AUTHORED clips are a second animation runtime with its own base poses,
-	// and since a scrub now survives switching objects a previewed pose can sit in
-	// the scene for minutes. Park those too, through the primed ref, so every
-	// serializer that already calls in here keeps saving base poses.
-	const unpark = animRef?.parkAuthoredAtBase?.() ?? null;
-	// ...and the mesh-edit WIREFRAME, which is a CHILD of the edited object and so
+	// the mesh-edit WIREFRAME, which is a CHILD of the edited object and so
 	// sits inside the tree every one of these serializers reads. A save taken with
 	// a session open wrote it into the file as a permanent, un-updatable wireframe
-	// (see editOverlays.js). Same reasoning as the two parks above: one ritual, and
+	// (see editOverlays.js). Same reasoning as the pose parks above: one ritual, and
 	// every serializer that already calls in here is covered.
 	const unpark2 = parkEditOverlays(sceneObjects);
 	// ...and any SHADER-DRIVEN material, which no save path can carry: GLTF drops a
 	// custom shader outright and toJSON would write our injected material as if it
 	// were the object's own. Same one-ritual reasoning as the parks above.
 	const unpark3 = shaderRef?.parkShaderMaterials?.() ?? null;
-	// 36-sim: a jiggling bone chain is posed on top of its rest pose — park it too
-	const unpark4 = parkJiggle();
 	// 68: the sequencer's property tracks (and any later runtime) through one registry
-	const unpark5 = runParkHooks();
+	const unpark5 = runLookParks();
 	return () => {
-		parked.forEach(resumeAnimation);
-		unpark?.();
 		unpark2();
 		unpark3?.();
-		unpark4();
 		unpark5();
 	};
 });
+
+/** a step moved the object by hand: a stopped clip's stored pose goes with it (animationPreview.followHand) @param {string} uuid */
+export const noteHandMove = (uuid) => handFollower?.(uuid);
+/** @type {((uuid: string) => void) | null} */
+let handFollower = null;
+/** @param {(uuid: string) => void} fn */
+export function registerHandFollower(fn) {
+	handFollower = fn;
+}
 
 /**
  * An external move (remote peer, undo, align-to-ground) just wrote the intended
@@ -3358,9 +3543,11 @@ const sharedPark = outermostPark(() => {
  * @param {string} uuid
  */
 export function notifyExternalMove(uuid) {
+	noteHandMove(uuid);
 	if (!baseState.has(uuid) || suspended.has(uuid)) return;
 	const object = sceneObjects?.getObjectByProperty('uuid', uuid);
-	if (object) baseState.set(uuid, captureBase(object));
+	// `visible` stays the base's: a node that hides the object now is no wish of whoever moved it (setBaseVisible is)
+	if (object) baseState.set(uuid, { ...captureBase(object), visible: baseState.get(uuid).visible });
 }
 
 /**
@@ -3374,6 +3561,34 @@ export function animatedBaseOf(uuid) {
 	return baseState.get(uuid) ?? animRef?.authoredBaseOf?.(uuid) ?? null;
 }
 
+/** 111 deform-motion: objects a Set form node moved this run; leaving Play puts each back to its authored shape @type {Set<string>} */
+const formedThisRun = new Set();
+/** @type {(() => void) | null} */
+let formResetWatch = null;
+
+/** @param {string} uuid */
+function formedInPlay(uuid) {
+	formedThisRun.add(uuid);
+	if (formResetWatch) return;
+	let was = get(isLocked) === true;
+	formResetWatch = isLocked.subscribe((v) => {
+		const playing = v === true;
+		if (playing === was) return;
+		was = playing;
+		if (!playing) resetPlayForms();
+	});
+}
+
+/** 111 deform-motion: the drawn shape of every object Set form moved goes back to its stored block at once. */
+function resetPlayForms() {
+	for (const uuid of formedThisRun) {
+		const target = sceneObjects?.getObjectByProperty('uuid', uuid);
+		const lat = target?.userData?.lattice ? normalizeLattice(target.userData.lattice) : null;
+		if (target && lat) blendLatticeTo(target, lat.p, 0);
+	}
+	formedThisRun.clear();
+}
+
 /**
  * mcp-fix: run a write that names only SOME of an object's transform with the object at its base pose, so the fields it
  * does not name keep their authored values. Adopting the live pose instead bakes a frame of the animation into the base
@@ -3381,14 +3596,28 @@ export function animatedBaseOf(uuid) {
  * @param {string} uuid @param {() => void} write
  */
 export function writingBasePose(uuid, write) {
+	const object = sceneObjects?.getObjectByProperty('uuid', uuid);
+	/** @type {any} */ let before = null;
+	// motion-vs-edits (B): a STOPPED clip's base takes the fields this write changed (animationPreview.adoptEditedPose);
+	// `before` is read right before the write (after a flow park), so a frame of a flow effect is no change
+	const adopt = () => {
+		if (!object || !before || !animRef?.adoptEditedPose) return;
+		const after = captureBase(object);
+		const moved = (/** @type {number[]} */ a, /** @type {number[]} */ b) => a.some((v, i) => Math.abs(v - b[i]) > 1e-9);
+		animRef.adoptEditedPose(uuid, { pos: moved(before.pos, after.pos), rot: moved(before.rot, after.rot), scale: moved(before.scale, after.scale) });
+	};
 	if (!baseState.has(uuid) || suspended.has(uuid)) {
+		before = object ? captureBase(object) : null;
 		write();
 		notifyExternalMove(uuid);
+		adopt();
 		return;
 	}
 	suspendAnimation(uuid);
 	try {
+		before = object ? captureBase(object) : null;
 		write();
+		adopt();
 	} finally {
 		resumeAnimation(uuid);
 	}
@@ -3408,6 +3637,9 @@ export const valueTypes = [
 	'gamepadbutton', // 21-E5: pad trigger — the keypress model verbatim
 	'gamepadaxis', // 21-E5: a stick, read LOCALLY (never streamed)
 	'onimpact', // PFX-C: physics impact trigger
+	'onstep', // world sounds: a foot came down
+	'ontear', // a cloth tore: a handle map, __default pulse + torn
+	'onbreak', // a thing broke: a handle map, __default pulse + broken, place
 	'ongrab', // 30b (core-games): a player picked it up
 	'onhit', // 24-A A2: the knock's trigger — a handle map: __default pulse + speed/byMe
 	'onclap', // 31: two hands brought together — a handle map: __default pulse + point/byMe
@@ -3426,7 +3658,10 @@ export const valueTypes = [
 	// 21-D6 the game shell
 	'ongamestate', 'getvariable', 'gametime',
 	'onplaystart', 'onplaystop', // 78 F13: Play began / ended (session or me)
+	'onrestart', // the menu's Restart
+	'onarea', // gaps-logic-nodes: came within a radius (the Proximity reading, as an event)
 	'storedvalue', // 30 P4: what Store Value saved on this device
+	'onpageevent', // 102b-embed: the embedding page fired a public event (a handle map: __default pulse + value)
 	'gamevalue', // 102b-hud: a game value as words (a handle map: __default text + value/max)
 	// 24-A A4: `peervariable` was MISSING here since 21-G4, and the omission was silent in
 	// every direction that is easy to look at — it has an OUTPUT type in flowSockets, an
@@ -3496,7 +3731,10 @@ function typedFallback(vtype) {
 }
 // existing input sources that also expose a value on their output handle
 // (4.4: switcher outputs its selected index)
-const sourceValueTypes = ['slider', 'colorpicker', 'objectselector', 'switcher'];
+/** NODE-01 part A: the value sources wired straight to an object (`drive`), plus the selector itself */
+const sourceValueTypes = [...coreDriveTypes(), 'objectselector'];
+/** both lists, for the test every wire of every resolve makes */
+const VALUE_SOURCES = new Set([...valueTypes, ...sourceValueTypes]);
 
 /** djb2 hash of a string -> uint32 (Random seed) @param {string} str */
 function hashString(str) {
@@ -3511,18 +3749,6 @@ function mulberry32(seed) {
 	t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
 	return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
-/** @param {any} v -> number */
-function num(v) {
-	if (Array.isArray(v)) return Number(v[0]) || 0;
-	if (typeof v === 'boolean') return v ? 1 : 0;
-	const n = Number(v);
-	return Number.isFinite(n) ? n : 0;
-}
-/** @param {any} v -> boolean */
-function bool(v) {
-	if (Array.isArray(v)) return v.length > 0;
-	return typeof v === 'number' ? v !== 0 : !!v;
-}
 /** 4.1: a wired "point" — an object uuid (looked up) OR a vector3 literal array.
  * @param {any} v @param {any} ctx @returns {any} THREE.Vector3 | null */
 function pointOf(v, ctx) {
@@ -3534,6 +3760,39 @@ function pointOf(v, ctx) {
 // --- 34 D3: script node v2 -----------------------------------------------------
 /** per node: the tick time + data its value was computed for @type {Map<string, {time: number, data: any, value: any}>} */
 const scriptValueMemo = new Map();
+
+/** LIB-01: a node({...}) node that may not run (its library entry is missing, changed or pinned
+ * to another text; its own module does not parse) says why on its card. True = do not run it.
+ * @param {string} nodeId @param {any} data */
+function codeNodeRefused(nodeId, data) {
+	const cn = codeNode(data);
+	if (!cn || cn.ok) return false;
+	if (!cn.pending) reportScriptProblems(nodeId, [cn.reason]);
+	return true;
+}
+
+/** LIB-01 (b): one pull of a node({...}) VALUE node. Native when the instance's pinned hash is in
+ * the app's table (nodes/library/nativeTable.js), else the sandbox guest. Same coercion and
+ * harvest either way.
+ * @param {string} nodeId @param {import('./scriptIO').CodeNode} cn @param {Record<string, any>} byId
+ * @param {number} time @param {import('./scriptIO').ScriptSocket[]} outputs @param {any} ctx */
+function runCodeNodeValue(nodeId, cn, byId, time, outputs, ctx) {
+	if (!cn.ok) {
+		if (!cn.pending) reportScriptProblems(nodeId, [cn.reason]);
+		return undefined;
+	}
+	const args = codeNodeArgs(cn, byId);
+	if (!cn.native) return runScriptValue(nodeId, cn.body, args, time, outputs, scriptApi(nodeId, cn.body, 'value', ctx));
+	try {
+		// LIB-02: callNative passes values the way the guest boundary does, so both paths read the same
+		const harvested = harvestOutputs(callNative(cn, args, { time, api: scriptApi(nodeId, '', 'value', ctx), ...SCRIPT_HELPERS }), outputs);
+		clearScriptError(nodeId);
+		return harvested.value;
+	} catch (error) {
+		reportScriptProblems(nodeId, [String(/** @type {any} */ (error)?.message ?? error)]);
+		return undefined;
+	}
+}
 
 /**
  * A declared input's value as the script sees it. An OBJECT socket carries a uuid on the
@@ -3694,11 +3953,11 @@ export function scriptApi(nodeId, code, kind, ctx = null, time = NaN) {
 		},
 		keys() {
 			if (kind === 'value')
-				throw new Error('api.keys() is this device\'s input — read it in a script without outputs (an effect), never in a value every peer must agree on');
+				throw new Error('api.keys() is this device\'s input. Read it in a script without outputs (an effect), never in a value every peer must agree on');
 			return inputRuntimeRef ? [...inputRuntimeRef.getInput().codes] : [];
 		},
 		spawn(/** @type {any} */ command) {
-			if (kind === 'value') throw new Error('api.spawn() changes the scene — use it in a script without outputs (an effect)');
+			if (kind === 'value') throw new Error('api.spawn() changes the scene. Use it in a script without outputs (an effect)');
 			const cmd = String(command ?? '');
 			if (!/^\/create\s/.test(cmd)) throw new Error("api.spawn() takes a '/create …' command");
 			/** @type {any} */
@@ -3831,8 +4090,7 @@ export function resolveInputs(node, allNodes, allEdges, time, ctx = null) {
 		// A1: a module value node is a third kind of source — without this a module
 		// value could never reach a consumer's named input, only a card readout
 		if (
-			!valueTypes.includes(source.type) &&
-			!sourceValueTypes.includes(source.type) &&
+			!VALUE_SOURCES.has(source.type) &&
 			!moduleValueNodes[source.type] &&
 			!(source.type === 'script' && isScriptValue(source.data)) && // 34 D3
 			source.type !== 'behaviour' // 36 (U10): a behaviour's state outputs
@@ -4002,76 +4260,24 @@ function nextTriggerLog(map, nodeId, t, walkId, walkHandle, touched) {
 	// this function runs on every peer from the SAME replicated stamp, so the
 	// derived state agrees without being sent. What it costs is a late joiner,
 	// whose trigger log starts empty; each case below says what that means for it.
-	edges.forEach((edge) => {
-		if (edge.source !== walkId) return;
+	idx().wiresOut(walkId).forEach((edge) => {
 		if (walkHandle !== null && (edge.sourceHandle ?? null) !== walkHandle) return;
 		const target = nodeById(nodes, edge.target);
 		if (!target) return;
 		const handle = edge.targetHandle ?? null;
-		if (target.type === 'counter') {
-			// a wired `reset` zeroes it. Handle-aware now, so the `op` param keeps
-			// meaning exactly what it did for every counter with only a pulse wired.
-			if (handle === 'reset') {
-				next[target.id] = { count: 0, lastT: t };
-				return;
-			}
-			const prev = next[target.id]?.count ?? 0;
-			const step = target.data?.step ?? 1;
-			const op = target.data?.op ?? 'up';
-			next[target.id] = {
-				count: op === 'reset' ? 0 : op === 'down' ? prev - step : prev + step,
-				lastT: t
-			};
-		} else if (target.type === 'latch') {
-			// ONLY the toggle parity lives here; set/reset are read straight off the
-			// stamps in evalNodeBody, which is why they CLEAR this rather than writing a
-			// state of their own - an accumulated odd count would otherwise invert a
-			// fresh `set`. A late joiner is exact for set/reset and can differ in toggle
-			// parity until the next set/reset re-bases it.
-			if (handle === 'toggle') {
-				// 21-F2: parity from a PREVIOUS round is not parity any more. The PUSH
-				// rule (finite cutoff only): in menu/over the parity stays put — the pull
-				// side already reads it as 0 there, and the next round retires it anyway.
-				const held = next[target.id];
-				const flips = roundRetired(target, held?.lastT) ? 0 : (held?.count ?? 0);
-				next[target.id] = { count: flips + 1, lastT: t };
-			} else if (handle === 'set' || handle === 'reset')
-				next[target.id] = { count: 0, lastT: t };
-		} else if (TOGGLE_TWEEN_TYPES.has(target.type)) {
+		if (TOGGLE_TWEEN_TYPES.has(target.type)) {
 			// 85 N2/N4: a tween's / a light switch's `toggle` is the Latch's toggle — parity counted
 			// here (a stamp cannot carry it), cleared by trigger / back, which re-base it
 			if (handle === 'toggle') {
 				const held = next[target.id];
-				next[target.id] = { count: (held?.count ?? 0) + 1, lastT: t };
+				next[target.id] = { count: (roundRetired(target, held?.lastT) ? 0 : (held?.count ?? 0)) + 1, lastT: t };
 			} else if (handle === 'trigger' || handle === 'back') next[target.id] = { count: 0, lastT: t };
-		} else if (target.type === 'random') {
-			// B6 shipped `reroll` as a DEAD input, and this is where it died: the roll
-			// reads `ctx.triggers[<the random node>]`, and NOTHING ever wrote an entry
-			// for a random node - applyNodeTrigger stamps the SOURCE and, before this
-			// batch, only a Counter target. So `rerolls` was 0 for the node's whole
-			// life and the input was a silent no-op.
-			//
-			// The count is bumped because "how many times was this rerolled" is a real
-			// readout, but THE SEED READS `lastT`, NOT THE COUNT - see the random case
-			// in evalNodeBody for why: a count cannot converge for a late joiner, and a
-			// stamp can.
-			if (handle === 'reroll')
-				next[target.id] = { count: (next[target.id]?.count ?? 0) + 1, lastT: t };
-		} else if (target.type === 'once') {
-			// `rearm` DELETES the entry instead of restamping it: a live stamp on a
-			// disarmed Once reads as a fresh pulse to every stamp-edge consumer
-			// downstream, because triggerStampFor sees lastT and knows nothing of count.
-			if (handle === 'rearm') delete next[target.id];
-			else {
-				// 21-F2: a `perRound` Once frozen in a PREVIOUS round is spent, not armed
-				// — without this it never fires again after a round bump, and a respawned
-				// gem would stop counting the second time it is picked up. The PUSH rule
-				// (finite cutoff only): in menu/over a spent Once stays SPENT, or every
-				// menu click re-arms it and banks the variable again, unboundedly.
-				const held = next[target.id];
-				if ((held?.count ?? 0) === 0 || roundRetired(target, held?.lastT))
-					next[target.id] = { count: 1, lastT: t };
-			}
+		} else if (nodeTriggerOf(target.type)?.push) {
+			// NODE-01: the push state lives on the target's definition (`trigger.push`: Random, Counter, Latch, Once);
+			// an entry = the new log entry, null = delete it (Once's rearm), undefined = leave the log as it is
+			const entry = /** @type {any} */ (nodeTriggerOf(target.type)).push(handle, t, next[target.id], target, RT);
+			if (entry === null) delete next[target.id];
+			else if (entry) next[target.id] = entry;
 		}
 	});
 	if (touched) for (const id in next) if (next[id] !== map[id]) touched.push(id);
@@ -4080,8 +4286,8 @@ function nextTriggerLog(map, nodeId, t, walkId, walkHandle, touched) {
 }
 
 /** Does a downstream Object Selector targeting `uuid` sit anywhere past `startId`?
- * Follows outgoing edges through intermediate nodes (e.g. On Click -> Particles ->
- * Object Selector), so a trigger wired THROUGH an effect node still fires on the
+ * Follows outgoing edges through intermediate nodes (flowTickIndex.selectorsPast: On Click -> Particles ->
+ * Object Selector; walked once per graph), so a trigger wired THROUGH an effect node still fires on the
  * click of the object that effect targets. @param {string} startId @param {string} uuid */
 function reachesObjectSelector(startId, uuid) {
 	// 31 (Stars Room S4): a spawned COPY answers to its template's selectors — a Spawn's
@@ -4091,22 +4297,8 @@ function reachesObjectSelector(startId, uuid) {
 	// 92-correct row 2: a node in the template's OWN flow reaches the copy through the copy's instance
 	// of it (copyGraphs.js) — matching here too would run the template's chain for a copy's event
 	if (from && nodeById(nodes, startId)?.__graph === from) from = null;
-	const seen = new Set([startId]);
-	const stack = [startId];
-	while (stack.length) {
-		const cur = stack.pop();
-		for (const edge of edges) {
-			if (edge.source !== cur || seen.has(edge.target)) continue;
-			const target = nodeById(nodes, edge.target);
-			// an Object Selector is a sink — check its target, don't traverse past it
-			if (target?.type === 'objectselector') {
-				if (selectorHas(target, uuid) || (from && selectorHas(target, from))) return true; // 102b-flows: or a member of its set
-				continue;
-			}
-			seen.add(edge.target);
-			stack.push(edge.target);
-		}
-	}
+	// 102b-flows: or a member of its set
+	for (const s of idx().selectorsPast(startId)) if (selectorHas(s, uuid) || (from && selectorHas(s, from))) return true;
 	return false;
 }
 
@@ -4119,8 +4311,7 @@ function reachesObjectSelector(startId, uuid) {
  * @param {string} uuid
  */
 export function fireAnimFinished(/** @type {string} */ uuid) {
-	nodes.forEach((node) => {
-		if (node.type !== 'animfinished') return;
+	idx().ofType('animfinished').forEach((node) => {
 		if (!reachesObjectSelector(node.id, uuid) && implicitOwnerOf(node) !== uuid) return;
 		noteFired(node, uuid); // 102b-flows: local on every peer, like the pulse
 		applyNodeTrigger(node.id, syncedNow(), false);
@@ -4137,8 +4328,7 @@ export function fireAnimFinished(/** @type {string} */ uuid) {
  * @param {string} uuid @param {string} name
  */
 export function fireAnimMarker(uuid, name) {
-	nodes.forEach((node) => {
-		if (node.type !== 'animmarker') return;
+	idx().ofType('animmarker').forEach((node) => {
 		const wanted = String(node.data?.name ?? '').trim();
 		if (wanted && wanted.toLowerCase() !== String(name).trim().toLowerCase()) return;
 		if (!reachesObjectSelector(node.id, uuid) && implicitOwnerOf(node) !== uuid) return;
@@ -4188,7 +4378,7 @@ export function fireSequenceEvent(seqId, seqName, name) {
  * arrival moment (`at`, on the trigger clock), so the pulse agrees without a message.
  * @param {string} pathUuid @param {string} name @param {number} at
  */
-export function firePathEvent(pathUuid, name, at) {
+function firePathEvent(pathUuid, name, at) {
 	const want = String(name ?? '').trim().toLowerCase();
 	let fired = 0;
 	nodes.forEach((node) => {
@@ -4229,6 +4419,12 @@ export function fireModuleTrigger(type, match, opts) {
 	return fired;
 }
 
+/** NODE-01 part A: the event sources an object click / a player grab pulses, from their definitions (`trigger.on`) */
+const CLICK_SOURCE_TYPES = new Set(coreTriggerTypes('on', 'click'));
+const GRAB_SOURCE_TYPES = new Set(coreTriggerTypes('on', 'grab'));
+const isClickSource = (/** @type {any} */ type) => CLICK_SOURCE_TYPES.has(type);
+const isGrabSource = (/** @type {any} */ type) => GRAB_SOURCE_TYPES.has(type);
+
 /** @param {string} uuid */
 export function fireObjectClick(uuid) {
 	let fired = 0; // 30b: how many On Click nodes this reached (additive return)
@@ -4240,11 +4436,10 @@ export function fireObjectClick(uuid) {
 			console.warn('click hook:', error);
 		}
 	}
-	nodes.forEach((node) => {
-		if (node.type !== 'onclick') return;
+	idx().where('click', isClickSource).forEach((node) => { // NODE-01 part A: `trigger.on: 'click'` (families/triggers.js)
 		// H1: an unwired OnClick inside the clicked object's own graph also fires
 		if (reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid) {
-			noteCheck(node.id, { who: objectNameOf(uuid) ?? 'an object', fired: true }); // 78 F26
+			if (nodeTriggerOf(node.type)?.check) noteCheck(node.id, { who: objectNameOf(uuid) ?? 'an object', fired: true }); // 78 F26
 			noteFired(node, uuid); // 102b-flows
 			// 21-G4: a perPlayer On Click keeps its pulse LOCAL — that one bit is the
 			// whole per-player collectible (see replicatesPulse)
@@ -4264,8 +4459,7 @@ export function fireObjectClick(uuid) {
  */
 export function fireObjectGrab(uuid) {
 	let fired = 0;
-	nodes.forEach((node) => {
-		if (node.type !== 'ongrab') return;
+	idx().where('grab', isGrabSource).forEach((node) => { // NODE-01 part A: `trigger.on: 'grab'`
 		if (reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid) {
 			noteFired(node, uuid); // 102b-flows
 			applyNodeTrigger(node.id, syncedNow(), replicatesPulse(node));
@@ -4303,24 +4497,9 @@ export function hoverTargetUuids() {
 		const owner = implicitOwnerOf(node);
 		if (owner) set.add(owner);
 		// every Object Selector the node reaches (directly or through a Hover Animate)
-		const seen = new Set([node.id]);
-		const stack = [node.id];
-		while (stack.length) {
-			const cur = stack.pop();
-			for (const edge of edges) {
-				if (edge.source !== cur || seen.has(edge.target)) continue;
-				const target = nodeById(nodes, edge.target);
-				seen.add(edge.target);
-				if (target?.type === 'objectselector') {
-					if (isManySelector(target.data)) {
-						dyn = true; // 102b-flows: a set follows the scene, so this cache lasts one tick
-						for (const u of selectorTargets(target)) set.add(u);
-						continue;
-					}
-					const sel = target.data?.selected;
-					if (sel && sel !== '-None-' && !muted.includes(sel)) set.add(sel);
-				} else stack.push(edge.target);
-			}
+		for (const target of idx().selectorsPast(node.id)) {
+			if (isManySelector(target.data)) dyn = true; // 102b-flows: a set follows the scene, so this cache lasts one tick
+			for (const u of selectorTargets(target)) set.add(u);
 		}
 	}
 	hoverTargetCache = { nodes, edges, set, epoch: dyn ? selectorEpoch : -1 };
@@ -4366,8 +4545,7 @@ export function fireObjectHover(uuid, phase) {
 	let fired = 0;
 	const now = syncedNow();
 	const ctx = runtimeCtx();
-	for (const node of nodes) {
-		if (node.type !== 'onhover') continue;
+	for (const node of idx().ofType('onhover')) {
 		const on = node.data?.on ?? 'enter';
 		const wants = phase === 'enter' ? on === 'enter' || on === 'over' : phase === 'over' ? on === 'over' : on === 'leave';
 		if (!wants) continue;
@@ -4405,21 +4583,11 @@ function watchedObjectsOf(node) {
 	const set = new Set();
 	const owner = implicitOwnerOf(node);
 	if (owner) set.add(owner);
-	const seen = new Set([node.id]);
-	const stack = [node.id];
-	while (stack.length) {
-		const cur = stack.pop();
-		for (const edge of edges) {
-			if (edge.source !== cur || seen.has(edge.target)) continue;
-			seen.add(edge.target);
-			const target = nodeById(nodes, edge.target);
-			if (target?.type === 'objectselector') {
-				if (isManySelector(target.data)) for (const u of selectorTargets(target)) set.add(u); // 102b-flows
-				else {
-					const sel = target.data?.selected;
-					if (sel && sel !== '-None-') set.add(sel);
-				}
-			} else stack.push(edge.target);
+	for (const target of idx().selectorsPast(node.id)) {
+		if (isManySelector(target.data)) for (const u of selectorTargets(target)) set.add(u); // 102b-flows
+		else {
+			const sel = target.data?.selected;
+			if (sel && sel !== '-None-') set.add(sel);
 		}
 	}
 	return [...set];
@@ -4625,8 +4793,7 @@ function doorPosesOf(data, base, relative = false) {
 
 /** 141.9892: does `anim` reach `uuid` through a tag / group / name selector (selectorHas, the 102b-flows test)? @param {any} anim @param {string} uuid */
 function viaManySelector(anim, uuid) {
-	for (const edge of edges) {
-		if (edge.source !== anim.id) continue;
+	for (const edge of idx().wiresOut(anim.id)) {
 		const sel = nodeById(nodes, edge.target);
 		if (sel?.type === 'objectselector' && isManySelector(sel.data) && selectorHas(sel, uuid)) return true;
 	}
@@ -4647,9 +4814,15 @@ function applyToggleAnim(object, base, anim, data, time, ctx) {
 	if (!door) {
 		// FIRST SIGHT: the saved state, never a replay of old presses (the actionSeenAt rule)
 		const at = Math.max(0, poseIndexOf(poses, data.state));
-		door = { st: { from: null, fromPose: null, to: at, start: -Infinity, end: -Infinity }, seen: { ...stamps }, arrived: null, moving: false, adopted: String(data.state ?? '') };
+		// at rest since now: Auto close counts from this moment
+		door = { st: { from: null, fromPose: null, to: at, start: time, end: time }, seen: { ...stamps }, arrived: null, moving: false, adopted: String(data.state ?? '') };
 		doors.set(anim.id, door);
 		seeActionNode(anim, time);
+	}
+	// midnight passed under a door (the clock starts at 0 again): its last move is from yesterday
+	if (synced && door.st.end - time > 43200) {
+		if (door.arrived !== null && door.arrived === door.st.end) door.arrived -= 86400;
+		door.st = { ...door.st, start: door.st.start - 86400, end: door.st.end - 86400 };
 	}
 	/** @type {{kind: any, t: number, pose?: any}[]} */
 	const events = [];
@@ -4658,7 +4831,7 @@ function applyToggleAnim(object, base, anim, data, time, ctx) {
 			// a LATE JOINER's restored trigger log is history (the door already stands where the
 			// host saved it): it moves nothing and pulses nothing — the shared staleTrigger rule
 			const fresh = !staleTrigger(anim, t);
-			if (fresh && (door.seen[kind] === null || t > /** @type {number} */ (door.seen[kind]))) events.push({ kind, t, ...(kind === 'goto' ? { pose: data.pose } : {}) });
+			if (fresh && (door.seen[kind] === null || stampAfter(t, /** @type {number} */ (door.seen[kind])))) events.push({ kind, t, ...(kind === 'goto' ? { pose: data.pose } : {}) });
 			door.seen[kind] = t;
 		}
 	}
@@ -4669,7 +4842,7 @@ function applyToggleAnim(object, base, anim, data, time, ctx) {
 		door.adopted = savedState;
 		const at = poseIndexOf(poses, savedState);
 		if (at >= 0 && !events.length && !door.moving && at !== door.st.to)
-			door.st = { from: null, fromPose: null, to: at, start: -Infinity, end: -Infinity };
+			door.st = { from: null, fromPose: null, to: at, start: time, end: time };
 	}
 	const enabled = !(data.enabled === false || data.enabled === 0);
 	const autoClose = num(data.autoClose ?? 0);
@@ -4714,8 +4887,8 @@ export function toggleAnimDebug(nodeId) {
  * fireObjectClick fires by — the VR hover tap and the sweep ask it before touching
  * anything. @param {string} uuid @returns {boolean} */
 export function objectHasOnClick(uuid) {
-	return nodes.some(
-		(node) => node.type === 'onclick' && (reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid)
+	return idx().where('click', isClickSource).some(
+		(node) => reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid
 	) || !!sitSpotFor(uuid); // 85 I3: a seat takes the click too
 }
 
@@ -4730,8 +4903,7 @@ export function registerClickHook(fn) {
 /** 85 I3: the Sit Spot node on `uuid` (its data), or null — the kinematicGrab shape @param {string} uuid */
 export function sitSpotFor(uuid) {
 	if (!uuid || muted.includes(uuid)) return null;
-	for (const node of nodes) {
-		if (node.type !== 'sitspot') continue;
+	for (const node of idx().ofType('sitspot')) {
 		const t = node.data?.target;
 		if ((typeof t === 'string' && t === uuid) || implicitOwnerOf(node) === uuid || reachesObjectSelector(node.id, uuid)) return node.data ?? {};
 	}
@@ -4749,6 +4921,9 @@ export function objectHasHoverHighlight(uuid) {
 	);
 }
 
+/** is there an On Impact node at all (physics looks closer at a ground contact only then, or with world sounds on) */
+export const hasImpactNodes = () => idx().ofType('onimpact').length > 0;
+
 /**
  * PFX-C: the physics INITIATOR detected a ground/object impact — pulse any On
  * Impact node targeting the object whose min-strength gate passes. The trigger
@@ -4763,11 +4938,11 @@ export function objectHasHoverHighlight(uuid) {
  * @param {string=} otherUuid @param {number | null=} speed closing speed along the normal
  *   (m/s; omitted = `down`, a caller that only knows one number)
  * @param {{point: number[], normal: number[]} | null=} contact 102 M3: where it touched (initiator-local)
+ * @param {string=} under for the ground (`otherUuid` ''): a thing lying level with it, whose surface was met
  */
-export function fireObjectImpact(uuid, down, otherUuid = '', speed = down, contact = null) {
+export function fireObjectImpact(uuid, down, otherUuid = '', speed = down, contact = null, under = '') {
 	const ctx = runtimeCtx();
-	nodes.forEach((node) => {
-		if (node.type !== 'onimpact') return;
+	idx().ofType('onimpact').forEach((node) => {
 		const data = resolveInputs(node, nodes, edges, syncedNow(), ctx);
 		const strength = impactStrengthFor(data.direction, down, speed ?? null);
 		if (strength === null || strength < num(data.minStrength ?? 0)) return;
@@ -4775,10 +4950,36 @@ export function fireObjectImpact(uuid, down, otherUuid = '', speed = down, conta
 		if (reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid) {
 			// 102 M3: where it touched, for a Stamp Decal behind this node (initiator-local)
 			if (contact) contactPlaces.set(node.id, { point: contact.point, normal: contact.normal, other: otherUuid });
-			fireContact(node, otherUuid, uuid);
+			const met = otherUuid || under;
+			const object = met ? sceneObjects?.getObjectByProperty('uuid', met) : null;
+			fireContact(node, otherUuid, uuid, { strength: Math.round(strength * 100) / 100, surface: surfaceOf(object, sceneObjects) || 'stone' });
 		}
 	});
 }
+
+/** the received half of a contact's `hit` (wireValidate checked its shape) @param {string} id @param {any} hit */
+export function noteContactHit(id, hit) {
+	if (Array.isArray(hit) && nodeById(nodes, id)) contactHits.set(id, { strength: hit[0], surface: hit[1] });
+}
+
+/** world sounds: somebody's foot came down. A player's step is told by that player's own device, a character's by the device that
+ * decides for the scene; everybody gets the stamp. @param {{surface: string, kind: string, speed: number, who: string}} s */
+function fireStep(s) {
+	const player = s.who === 'player';
+	if (!player && (s.who.startsWith('player:') || !stepsDecidedHere())) return;
+	const hit = { strength: Math.round(s.speed * 100) / 100, surface: s.surface };
+	for (const node of nodes) {
+		if (node.type !== 'onstep' || (node.data?.who === 'object') === player) continue;
+		if (!player && !reachesObjectSelector(node.id, s.who) && implicitOwnerOf(node) !== s.who) continue;
+		fireContact(node, player ? 'player' : '', player ? '' : s.who, hit);
+	}
+}
+function stepsDecidedHere() {
+	const me = /** @type {any} */ (get(peers))?.peer?.id;
+	const who = kitAuthorityId();
+	return !me || !who || who === me;
+}
+hearSteps(fireStep, () => nodes.some((/** @type {any} */ n) => n.type === 'onstep'));
 
 /**
  * 24-A A2: the last hit each On Hit node ACCEPTED — its value outputs. Runtime state
@@ -4818,8 +5019,7 @@ export function fireObjectHit(hit, local) {
 	const stamp = stampFromWallClock(hit.at);
 	const speed = Number.isFinite(hit.speed) ? hit.speed : 0;
 	let fired = 0;
-	nodes.forEach((node) => {
-		if (node.type !== 'onhit') return;
+	idx().ofType('onhit').forEach((node) => {
 		if (!(reachesObjectSelector(node.id, hit.uuid) || implicitOwnerOf(node) === hit.uuid)) return;
 		const data = resolveInputs(node, nodes, edges, syncedNow(), ctx);
 		if (speed < num(data.minSpeed ?? 0)) return;
@@ -4848,8 +5048,7 @@ export function fireObjectHit(hit, local) {
  */
 export function fireObjectRest(uuid, resting) {
 	const ctx = runtimeCtx();
-	nodes.forEach((node) => {
-		if (node.type !== 'onrest') return;
+	idx().ofType('onrest').forEach((node) => {
 		if (!(reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid)) return;
 		const key = node.id + '|' + uuid;
 		if (resting <= 0) {
@@ -4879,6 +5078,7 @@ export function fireHudButton(elementId) {
 	// 21-E7.6: the press POKES the element as well as pulsing its nodes, so a damage flash
 	// (or any future kind that reacts to an edge) works off a button with nothing wired.
 	pulseHudElement(elementId, syncedNow());
+	noteHudPress(elementId); // the walking keys go back to the player
 	const el = findHudElement(elementId);
 	// 102b-hud (row 14): the button's own click sound, for the one who pressed it (LOCAL: the
 	// press replicates, the feedback is the presser's). `none` / absent = silent, as before.
@@ -4914,8 +5114,7 @@ export function fireHudButton(elementId) {
  */
 function fireSensorEdge(type, uuid, otherUuid) {
 	const ctx = runtimeCtx();
-	nodes.forEach((node) => {
-		if (node.type !== type) return;
+	idx().ofType(type).forEach((node) => {
 		const scoped = reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid;
 		// 2.0-n3b (N3a health-respawn): a SCENE-graph On Enter whose output reaches no Object Selector has no
 		// sensor of its own and could never fire. It listens to every sensor now; a wired filter narrows it to
@@ -5033,14 +5232,40 @@ export function effectClockNow() {
 	return effectTime(syncedNow());
 }
 
-/** 85 N2: the tween nodes @type {Set<string>} */
-const TWEEN_TYPES = new Set(['moveto', 'rotateto', 'scaleto']);
 /** 85 N2/N4: the nodes whose `toggle` keeps a Latch-style parity in applyNodeTrigger @type {Set<string>} */
-const TOGGLE_TWEEN_TYPES = new Set(['moveto', 'rotateto', 'scaleto', 'lightswitch']);
+const TOGGLE_TWEEN_TYPES = new Set(coreTypesFlagged('toggleTween'));
 /** 85 N4: the light (node, object) keys driven this tick — the rest hand their lights back @type {Set<string>} */
 let liveLights = new Set();
 /** 85 N3: the players' positions, read once per tick by the first animal that needs them @type {number[][] | null} */
 let tickPlayers = null;
+/** gaps-kits: the scene's Mannequins, re-listed every IDLE_SWAY_RESCAN ticks (a walk of the scene is not per frame) */
+let idleSwayList = /** @type {any[]} */ ([]);
+let idleSwayScan = 0;
+const IDLE_SWAY_RESCAN = 60;
+/** a breathing sway: shader-only, so physics, picking and the network keep the rest pose */
+const IDLE_SWAY = Object.freeze({ mode: 'plant', anchor: 'bottom', strength: 0.04, frequency: 0.25, gust: 0, flutter: 0, wavelength: 1 });
+/** @param {number} time */
+function tickIdleSway(time) {
+	if (idleSwayScan-- <= 0) {
+		idleSwayScan = IDLE_SWAY_RESCAN;
+		idleSwayList = [];
+		sceneObjects?.traverse?.((/** @type {any} */ o) => {
+			if (o.isMesh && o.userData?.geometryParams?.gtype === 'Mannequin') idleSwayList.push(o);
+		});
+	}
+	for (const o of idleSwayList) {
+		if (!o.parent || o.userData?.geometryParams?.gtype !== 'Mannequin' || o.userData.geometryParams.params?.sway === false) continue;
+		const key = 'idle|' + o.uuid;
+		liveSway.add(key);
+		// each figure on its own phase (from its uuid), so a crowd does not breathe as one
+		const phase = (parseInt(o.uuid.slice(0, 4), 16) || 0) / 6553.6;
+		windNow()?.applyWindSway(o, { ...IDLE_SWAY, direction: (phase * 36) % 360 }, time + phase, { key });
+	}
+}
+
+/** the wind runtime, fetched when a node first asks */
+const windNow = () => windRt ?? void needWind();
+
 /** 85 N5: the Wind Sway / Flowing Water (node, object) keys driven this tick @type {Set<string>} */
 let liveSway = new Set();
 /** 85 I2: the Highlight (node, object) keys driven this tick @type {Set<string>} */
@@ -5062,16 +5287,17 @@ function tweenStamps(node, ctx, restDir = 0) {
 	const wired = (/** @type {string} */ h) => into.some((/** @type {any} */ e) => e.targetHandle === h);
 	const trigger = freshStamp(node, handleStamp(node, 'trigger', ctx));
 	const back = freshStamp(node, handleStamp(node, 'back', ctx));
-	const flips = ctx?.triggers?.[node.id]?.count ?? 0;
+	const own = ctx?.triggers?.[node.id];
+	const flips = roundStale(node, own?.lastT) ? 0 : (own?.count ?? 0);
 	const toggleT = flips > 0 ? handleStamp(node, 'toggle', ctx) : null;
 	const baseDir = trigger === null && back === null ? restDir : trigger !== null && trigger >= (back ?? -Infinity) ? 1 : 0;
 	const toggleDir = flips % 2 === 1 ? 1 - baseDir : baseDir;
 	const openWired = wired('open');
 	const onWired = wired('on');
 	return {
-		trigger,
-		back,
-		toggle: toggleT,
+		trigger: effectStamp(trigger),
+		back: effectStamp(back),
+		toggle: effectStamp(toggleT),
 		// tweenEvents reads an ODD count as "to the goal"
 		toggleCount: toggleDir === 1 ? 1 : 2,
 		openWired,
@@ -5139,7 +5365,7 @@ const jointArrivals = new Map();
  * nothing for history.
  */
 function updateJointReached() {
-	const reach = nodes.filter((/** @type {any} */ n) => n.type === 'jointreached');
+	const reach = idx().ofType('jointreached');
 	if (!reach.length) {
 		if (jointArrivals.size) jointArrivals.clear();
 		if (jointLatches.size) for (const key of [...jointLatches.keys()]) if (!nodeById(nodes, key.split('|')[0])) jointLatches.delete(key);
@@ -5249,13 +5475,161 @@ export function poseStageDebug() {
 	return [...poseStage.keys()];
 }
 
+/** NODE-01: the locals applyAnimation hands a definition's `tick`, reused @type {import('./nodes/registry.js').TickLocals} */
+const tickLocals = { object: null, base: null, data: null, time: 0, ctx: null };
+/** NODE-01 part D: the physics ACTIONS (`fire.gate: 'physics'`): updatePhysicsActions takes their rising edge */
+const PHYSICS_ACTION_TYPES = new Set(coreFireTypes('physics'));
+/** NODE-01: the locals an action loop hands a definition's `fire.run`, reused @type {import('./nodes/registry.js').FireLocals} */
+const fireLocals = { data: null, stamp: 0, time: 0, ctx: null, target: undefined };
+/** NODE-01: the locals the HUD publish hands a definition's `hudState`, reused @type {import('./nodes/registry.js').HudStateLocals} */
+const hudLocals = { data: null, element: '', prev: undefined, time: 0, ctx: null };
+
+/** NODE-01: run one action node's `fire` with this fire's locals @param {import('./nodes/registry.js').NodeFire | undefined} fire the node's definition slot @param {any} node @param {any} data @param {number} stamp @param {number} time @param {any} ctx @param {string} [target] a physics action's resolved target */
+function fireNode(fire, node, data, stamp, time, ctx, target) {
+	if (!fire) return;
+	// one locals object, refilled per call: a run reads it and never keeps it
+	fireLocals.data = data;
+	fireLocals.stamp = stamp;
+	fireLocals.time = time;
+	fireLocals.ctx = ctx;
+	fireLocals.target = target;
+	fire.run(node, fireLocals, RT);
+}
+
+/**
+ * NODE-01: the `historic` gate of one HUD action type, in node order. Only on a NEW stamp: while a pulse is
+ * alive the trigger reads the same time, and re-acting every frame would make `toggle` flicker at 60 Hz (and
+ * `append` add a row a frame). CONSUMED first, then refused (DEVX #18): history must not replay a press on
+ * arrival (a joiner moved to the last asked screen, a control re-written, a duplicate leaderboard row); this
+ * family carries no `actionSeenAt` cutoff, so the epoch is checked on its own.
+ * @param {string} type @param {Map<string, number>} acted @param {number} time @param {any} ctx
+ */
+function fireHistoric(type, acted, time, ctx) {
+	const fire = nodeFireOf(type);
+	for (const node of idx().ofType(type)) {
+		if (node.type !== type) continue;
+		const stamp = triggerStampFor(node.id, ctx);
+		if (stamp === null) continue;
+		if (acted.get(node.id) === stamp) continue;
+		acted.set(node.id, stamp);
+		if (historicTrigger(stamp)) continue;
+		fireNode(fire, node, resolveInputs(node, nodes, edges, time, ctx), stamp, time, ctx);
+	}
+}
+/** NODE-01: the core types with a keyed runtime (sound, particle), palette order */
+const PAIR_TICKS = corePairTicks();
+
+/**
+ * NODE-01: the live (node, object) pairs of one keyed-runtime type this frame: every wired Object
+ * Selector's objects, plus the graph owner of an unwired node in an object graph (H1).
+ * `stamp` = each pair carries the node's wired event STAMP as `trigger` (21-E4: sound plays one shot
+ * per NEW stamp; the pulse's 0/1 value is high ~0.3 s, eighteen frames of the same sound).
+ * Inputs resolve here (133), so the keyed runtimes never read the graph.
+ * `keyed: false` (the animation players): a set member's pair keeps the node's id, and `extra` adds its fields.
+ * @param {string} type @param {import('./nodes/registry.js').NodePairTick} pairTick @param {number} time @param {any} ctx
+ * @returns {{node: any, uuid: string, trigger?: number|null}[]}
+ */
+function tickPairsOf(type, pairTick, time, ctx) {
+	const stamp = pairTick.stamp;
+	/** @type {{node: any, uuid: string, trigger?: number|null}[]} */
+	const pairs = [];
+	const wires = idx().wiresFrom(type, (t) => t === type);
+	const own = idx().ofType(type);
+	if (pairTick.keyed === false) {
+		const extra = pairTick.extra;
+		wires.forEach((edge) => {
+			const source = nodeById(nodes, edge.source);
+			if (source?.type !== type) return;
+			pushSelectorPairs(pairs, edge, source, () => resolveInputs(source, nodes, edges, time, ctx), extra ? extra(source, RT) : undefined);
+		});
+		own.forEach((node) => {
+			if (node.type !== type) return;
+			const uuid = implicitOwnerOf(node);
+			if (!uuid) return;
+			const pair = { node: { ...node, data: resolveInputs(node, nodes, edges, time, ctx) }, uuid };
+			pairs.push(extra ? { ...pair, ...extra(node, RT) } : pair);
+		});
+		return pairs;
+	}
+	wires.forEach((edge) => {
+		const source = nodeById(nodes, edge.source);
+		if (source?.type !== type) return;
+		/** @type {any[]} */
+		const made = [];
+		pushSelectorPairs(made, edge, source, () => resolveInputs(source, nodes, edges, time, ctx), stamp ? { trigger: triggerStampFor(source.id, ctx) } : undefined);
+		// 102b-flows: a runtime keys its voice / emitter by node.id: a set member's copy gets its own
+		for (const pair of made)
+			pairs.push(pair.key ? (stamp ? { node: { ...pair.node, id: pair.key }, uuid: pair.uuid, trigger: pair.trigger } : { node: { ...pair.node, id: pair.key }, uuid: pair.uuid }) : pair);
+	});
+	own.forEach((node) => {
+		if (node.type !== type) return;
+		// gaps-play-3: a Particles / Sound naming its object (`target`) runs there from any graph, so a
+		// button's click drives the smoke in another object with no selector chain
+		const uuid = directTargetOf(node) ?? implicitOwnerOf(node);
+		if (!uuid) return;
+		const data = resolveInputs(node, nodes, edges, time, ctx);
+		pairs.push(stamp ? { node: { ...node, data }, uuid, trigger: triggerStampFor(node.id, ctx) } : { node: { ...node, data }, uuid });
+	});
+	return pairs;
+}
+
+/**
+ * 85 N3: an Ambient Animal with `clips` drives Blend by Speed from its own speed (0 resting, 1 walking,
+ * 2.5 fleeing): idle / walk / run on a model that has them. NODE-01: Blend by Speed's run adds these.
+ * @param {any[]} blendPairs
+ */
+function pushAmbientClips(blendPairs) {
+	const ambientClips = (/** @type {any} */ node, /** @type {string} */ uuid) => {
+		const read = ambientRead(node.id + '|' + uuid);
+		if (!read) return;
+		blendPairs.push({ node: { id: node.id + '#clips', data: { walkSpeed: 1, runSpeed: 2.5, crossfade: 0.3, speed: read.speed } }, uuid, wired: true });
+	};
+	idx().wiresFrom('ambientanimal', (type) => type === 'ambientanimal').forEach((edge) => {
+		const source = nodeById(nodes, edge.source);
+		if (source?.type !== 'ambientanimal' || source.data?.clips === false) return;
+		for (const uuid of targetUuidsOf(edge)) ambientClips(source, uuid);
+	});
+	idx().ofType('ambientanimal').forEach((node) => {
+		if (node.type !== 'ambientanimal' || node.data?.clips === false) return;
+		const uuid = directTargetOf(node) ?? implicitOwnerOf(node);
+		if (uuid) ambientClips(node, uuid);
+	});
+}
+
+/** 57 M11: an On Animation State node loads the state-machine runtime (NODE-01: Set Animation Parameter's run asks) */
+function primeOnAnimState() {
+	if (!animGraphRef && idx().ofType('onanimstate').length) primeAnimGraph();
+}
+
+/**
+ * NODE-01: Rotor / Turntable's apply with the runtime's state (a suspended body, the physics, the origin pivot)
+ * @param {any} object @param {any} base @param {any} data @param {number} time @param {string} key
+ */
+function rotorTick(object, base, data, time, key) {
+	applyRotor(object, base, data, time, {
+		suspended: suspended.has(object.uuid),
+		physics: physicsRef,
+		pivot: originOffsetOf(object) ? originPivotOf(object, base).clone() : null,
+		key,
+		now: performance.now()
+	});
+}
+
 /** @param {any} object @param {any} base @param {any} anim @param {number} time @param {any} ctx */
 function applyAnimation(object, base, anim, time, ctx) {
 	const data = resolveInputs(anim, nodes, edges, time, ctx);
 	if (anim.type === 'script') {
 		// 34 D3: declared inputs = a v2 effect — `inputs` beside `data`, linted
 		const declared = scriptInputs(data);
-		if (!declared) runScript(anim.id, data.code ?? '', object, base, data, time);
+		const cn = codeNode(data);
+		if (cn) {
+			// LIB-01: a node({...}) effect; a value node, a pending or a refused one runs nothing here
+			if (codeNodeRefused(anim.id, data) || cn.kind !== 'effect') return;
+			/** @type {Record<string, any>} */
+			const byId = {};
+			for (const socket of cn.inputs) byId[socket.name] = scriptInputValue(socket, data[socket.name] ?? socket.value, ctx);
+			runScript(anim.id, cn.body, object, base, data, time, codeNodeArgs(cn, byId), scriptApi(anim.id, cn.body, 'effect', ctx, time));
+		} else if (!declared) runScript(anim.id, data.code ?? '', object, base, data, time);
 		else {
 			/** @type {Record<string, any>} */
 			const inputs = {};
@@ -5263,11 +5637,6 @@ function applyAnimation(object, base, anim, time, ctx) {
 				inputs[socket.name] = scriptInputValue(socket, data[socket.name] ?? socket.value, ctx);
 			runScript(anim.id, data.code ?? '', object, base, data, time, inputs, scriptApi(anim.id, data.code ?? '', 'effect', ctx, time));
 		}
-		return;
-	}
-	if (anim.type === 'customnode') {
-		const def = findNodeDef(data.defId);
-		if (def) runScript(anim.id, def.code ?? '', object, base, data, time);
 		return;
 	}
 	if (moduleEffects[anim.type]) {
@@ -5288,303 +5657,38 @@ function applyAnimation(object, base, anim, time, ctx) {
 		}
 		return;
 	}
-	// 17-D: spin and orbit turn about the object's ORIGIN when it carries one, so a
-	// hinged door swings on its hinge and a wheel turns on its axle. Still a pure
-	// function of (base pose, time) — determinism IS the netcode for these.
-	if ((anim.type === 'spin' || anim.type === 'orbit') && originOffsetOf(object)) {
-		const speed = data.speed ?? 1;
-		originPivotOf(object, base);
-		if (anim.type === 'spin') {
-			const axis = data.axis ?? 'y';
-			const angle = spinAngle(time, speed);
-			object.rotation[axis] += angle;
-			object.position.fromArray(spinPositionAbout(base.pos, pivotVec, axis, angle));
-		} else {
-			// the orbit circle is centred ON the origin instead of the base pose
-			const radius = data.radius ?? 1;
-			object.position.set(
-				pivotVec.x + Math.cos(time * speed) * radius,
-				object.position.y,
-				pivotVec.z + Math.sin(time * speed) * radius
-			);
-		}
+	// NODE-01: a core effect whose apply lives on its definition (`tick`, families/<group>.js)
+	const tick = nodeTickOf(anim.type);
+	if (tick) {
+		// one locals object, refilled per call: a tick reads it and never keeps it (no per-call allocation)
+		tickLocals.object = object;
+		tickLocals.base = base;
+		tickLocals.data = data;
+		tickLocals.time = time;
+		tickLocals.ctx = ctx;
+		tick(anim, tickLocals, RT);
 		return;
-	}
-	// 85 N1/N2/N4: Oscillate, the tweens, the light nodes (motion/tweenNodes.js, lightNodes.js)
-	if (anim.type === 'oscillate') {
-		const start = triggerStampFor(anim.id, ctx);
-		const armed = edgesInto(edges, anim.id).some((/** @type {any} */ e) => e.targetHandle === 'trigger');
-		applyOscillate(object, data, time, { start, armed });
-		return;
-	}
-	if (TWEEN_TYPES.has(anim.type)) {
-		const key = anim.id + '|' + object.uuid;
-		const s = tweenStamps(anim, ctx);
-		const read = tweenPosition(key, data, time, s);
-		noteTweenRead(key, read);
-		applyTween(anim.type, object, base, data, read.pos, { root: sceneObjects });
-		return;
-	}
-	if (anim.type === 'lightswitch') {
-		const key = anim.id + '|' + object.uuid;
-		liveLights.add(key);
-		const s = tweenStamps(anim, ctx, data.on !== false && !edgesInto(edges, anim.id).some((/** @type {any} */ e) => e.targetHandle === 'on') ? 1 : 0);
-		/** @type {any[]} */
-		let open = [];
-		if (s.onWired) {
-			const next = openEvent(lightOpens.get(key), data.on, time);
-			lightOpens.set(key, next);
-			open = next.events;
-		}
-		applyLightSwitch(object, data, time, key, { ...s, open });
-		return;
-	}
-	if (anim.type === 'highlight') {
-		// 85 I2: per peer — the wired `on`, else "this person points at it"
-		const key = anim.id + '|' + object.uuid;
-		liveHighlights.add(key);
-		const onWired = edgesInto(edges, anim.id).some((/** @type {any} */ e) => e.targetHandle === 'on');
-		applyHighlight(object, data, time, key, onWired ? !!data.on : isHovered(object.uuid));
-		return;
-	}
-	if (anim.type === 'pressbutton') {
-		applyPress(object, data, time, triggerStampFor(anim.id, ctx));
-		return;
-	}
-	if (anim.type === 'ambientanimal') {
-		if (!tickPlayers) tickPlayers = playerPositions();
-		applyAmbientAnimal(object, base, data, time, { root: sceneObjects, key: anim.id + '|' + object.uuid, players: tickPlayers });
-		return;
-	}
-	if (anim.type === 'windsway' || anim.type === 'waterflow') {
-		const key = anim.id + '|' + object.uuid;
-		liveSway.add(key);
-		if (anim.type === 'windsway') applyWindSway(object, data, time, { key });
-		else applyWaterFlow(object, data, time, { key });
-		return;
-	}
-	if (anim.type === 'lightintensity' || anim.type === 'lightcycle') {
-		const key = anim.id + '|' + object.uuid;
-		liveLights.add(key);
-		if (anim.type === 'lightintensity') applyLightIntensity(object, data, time, key);
-		else applyLightCycle(object, data, time, key);
-		return;
-	}
-	// 36-fb F25/F24: the water machinery (sim/motionNodes.js, a leaf)
-	if (anim.type === 'rotor') {
-		applyRotor(object, base, data, time, {
-			suspended: suspended.has(object.uuid),
-			physics: physicsRef,
-			pivot: originOffsetOf(object) ? originPivotOf(object, base).clone() : null,
-			key: anim.id + '|' + object.uuid,
-			now: performance.now()
-		});
-		return;
-	}
-	if (anim.type === 'flowfloat') {
-		applyFlowFloat(object, base, data, time, { root: sceneObjects, key: anim.id + '|' + object.uuid });
-		return;
-	}
-	// 40 F15: the general-purpose motion nodes (motion/motionNodes.js, a leaf)
-	if (anim.type === 'followpath') {
-		applyFollowPath(object, base, data, time, { root: sceneObjects, key: anim.id + '|' + object.uuid });
-		return;
-	}
-	if (anim.type === 'wander') {
-		applyWander(object, base, data, time, { root: sceneObjects });
-		return;
-	}
-	if (anim.type === 'orientvelocity') {
-		applyOrientVelocity(object, base, data, time, { key: anim.id + '|' + object.uuid });
-		return;
-	}
-	if (anim.type === 'bodywave') {
-		applyBodyWave(object, base, data, time, { key: anim.id + '|' + object.uuid });
-		return;
-	}
-	// 78 F2 / F3
-	if (anim.type === 'hoveranimate') {
-		applyHoverAnimate(object, base, anim, data, time, ctx);
-		return;
-	}
-	if (anim.type === 'toggleanim') {
-		applyToggleAnim(object, base, anim, data, time, ctx);
-		return;
-	}
-	if (anim.type === 'shake') {
-		const intensity = data.intensity ?? 0.2;
-		const speed = data.speed ?? 10;
-		// deterministic jitter from overlapping sine waves
-		object.position.x += Math.sin(time * speed * 7.1) * intensity * 0.3;
-		object.position.y += Math.sin(time * speed * 8.9 + 1.3) * intensity * 0.3;
-		object.position.z += Math.sin(time * speed * 6.3 + 2.7) * intensity * 0.3;
-	} else if (anim.type === 'spin') {
-		const axis = data.axis ?? 'y';
-		const speed = data.speed ?? 1;
-		object.rotation[axis] += spinAngle(time, speed);
-	} else if (anim.type === 'bounce') {
-		const amplitude = data.amplitude ?? 0.5;
-		const speed = data.speed ?? 2;
-		object.position.y += Math.abs(Math.sin(time * speed)) * amplitude;
-	} else if (anim.type === 'orbit') {
-		const radius = data.radius ?? 1;
-		const speed = data.speed ?? 1;
-		object.position.x += Math.cos(time * speed) * radius;
-		object.position.z += Math.sin(time * speed) * radius;
-	} else if (anim.type === 'pulse') {
-		const amount = data.amount ?? 0.2;
-		const speed = data.speed ?? 2;
-		const factor = 1 + Math.sin(time * speed) * amount;
-		object.scale.set(base.scale[0] * factor, base.scale[1] * factor, base.scale[2] * factor);
-	} else if (anim.type === 'blink') {
-		const speed = data.speed ?? 2;
-		object.visible = Math.sin(time * speed * Math.PI) > 0;
-	} else if (anim.type === 'pathpatrol') {
-		// fix-batch-2: the node whose waypoints are being placed holds still at its base
-		// pose, so the object stays where you can click it
-		// 78 F4: on a Path object (`path` = its uuid, picked on the card or wired), the walk is
-		// the Path's schedule (waits, speeds, gaps, events); clicked waypoints are the legacy walk
-		if (anim.id !== capturingPathNode) {
-			const onPath = typeof data.path === 'string' && data.path && data.path !== '-None-';
-			if (!onPath) applyPathPatrol(object, data, time);
-			else if (!pathPreviewHeld(sceneObjects, data.path, get(isLocked) === true)) {
-				// the walk's start in the EFFECT clock: a wired trigger's stamp, else the round's start
-				const shift = pauseOffset;
-				const stamp = triggerStampFor(anim.id, ctx);
-				const rc = synced ? roundCutoff() : null;
-				const roundStart = rc !== null && rc !== Infinity ? toSyncedStamp(rc) : null;
-				const start = typeof stamp === 'number' ? stamp - shift : roundStart !== null ? roundStart - shift : null;
-				applyPatrolOnPath(object, data, time, {
-					root: sceneObjects,
-					key: anim.id + '|' + object.uuid,
-					nodeId: anim.id,
-					start,
-					onEvent: (pathUuid, name, at) => firePathEvent(pathUuid, name, at + shift)
-				});
-			}
-		}
-	} else if (anim.type === 'lookat') {
-		// face a target object (uuid) or point ([x,y,z]) — 134
-		let target = null;
-		if (Array.isArray(data.target)) target = new THREE.Vector3(data.target[0], data.target[1], data.target[2]);
-		else if (typeof data.target === 'string') {
-			const other = sceneObjects?.getObjectByProperty('uuid', data.target);
-			if (other) target = other.getWorldPosition(new THREE.Vector3());
-		}
-		if (target) object.lookAt(target);
-	} else if (anim.type === 'camerarig') {
-		applyCameraRig(object, anim, data);
-	} else if (anim.type === 'follow2d') {
-		// 64-2d: Camera Follow 2D (the maths lives in the lazy sprite chunk)
-		if (!object?.userData?.camera) {
-			if (!cameraRigWarned.has(anim.id)) {
-				cameraRigWarned.add(anim.id);
-				showToast('Camera Follow 2D moves camera objects only — wire it into an Object Selector that picks a camera.');
-			}
-		} else {
-			const runtime = sprite2dRuntime();
-			if (runtime) runtime.applyFollow2d(object, anim.id, data, sceneObjects);
-			else void loadSprite2dRuntime();
-		}
-	} else if (anim.type === 'setcolor') {
-		// drive the material color from a color input, LOCAL per peer (no spam) — 134
-		if (object.material?.color && typeof data.color === 'string') object.material.color.set(data.color);
-	} else if (anim.type === 'visibility') {
-		object.visible = !!data.on; // boolean input shows/hides, base-managed
-	} else if (anim.type === 'deviceparam') {
-		// 23-B3: write a device param from the graph. LOCAL per peer, the setcolor rule:
-		// the value arrives through the replicated graph and the shared clock, so every
-		// peer writes the same thing and nothing is sent. No history entry and no poke —
-		// an LFO writes every frame, and a poke per frame would starve the debounced
-		// reconciles behind objectsGroup.
-		const key = typeof data.key === 'string' ? data.key.trim() : '';
-		const device = object.userData?.device;
-		if (key && device?.kind && typeof data.value === 'number') {
-			// clamp to the param's declared range: a +-1 LFO into a 0..1 cutoff must pin at the
-			// rails, not hand the device a negative filter frequency
-			const spec = audioDevicesRef?.deviceSpec?.(device.kind)?.params?.find((/** @type {any} */ p) => p?.key === key);
-			let value = data.value;
-			if (spec && Number.isFinite(spec.min)) value = Math.max(spec.min, value);
-			if (spec && Number.isFinite(spec.max)) value = Math.min(spec.max, value);
-			if (device.params?.[key] !== value)
-				audioDevicesRef?.previewDeviceParams?.(object.uuid, { [key]: value }, { broadcast: false, poke: false });
-		}
-	} else if (anim.type === 'notetrigger') {
-		// 23-B3: a note-on per PULSE, the Sound node's firedAt rule verbatim: an event input
-		// carries a pulse LEVEL (0/1 for a window), so the edge is read off the trigger's
-		// shared STAMP instead — one note per distinct stamp, on every peer, from the same
-		// already-replicated log. Never re-broadcast. First sight seeds whatever stamp is
-		// standing (possibly none), so a late joiner never replays history and a live first
-		// pulse still fires. The note's time is the stamp itself, so peers agree on it.
-		const stamp = triggerStampFor(anim.id, ctx);
-		if (!noteTriggerStamps.has(anim.id)) noteTriggerStamps.set(anim.id, /** @type {any} */ (stamp));
-		else if (typeof stamp === 'number' && noteTriggerStamps.get(anim.id) !== stamp) {
-			noteTriggerStamps.set(anim.id, stamp);
-			audioDevicesRef?.noteDevice?.(
-				object.uuid,
-				{
-					note: Number.isFinite(+data.note) ? +data.note : 60,
-					velocity: typeof data.velocity === 'number' ? data.velocity : 0.9,
-					at: Math.floor(sessionNow() / 86400000) * 86400000 + stamp * 1000
-				},
-				{ replicate: false }
-			);
-		}
-	} else if (anim.type === 'constraintweight' || anim.type === 'constrainttarget') {
-		// 102 M7: a LOCAL override of one constraint (rig/constraintRuntime), refreshed every frame
-		// while the node runs and lapsing 250 ms after it stops; no message (the graph replicates)
-		const list = object.userData?.constraints;
-		if (Array.isArray(list) && list.length) {
-			const pick = String(data.constraint ?? '1').trim();
-			const n = Number(pick);
-			const c = Number.isInteger(n) && n >= 1 ? list[n - 1] : list.find((/** @type {any} */ x) => x?.id === pick);
-			if (c && typeof c.id === 'string') {
-				if (anim.type === 'constraintweight') {
-					const w = Number(data.weight);
-					if (Number.isFinite(w)) setConstraintOverride(object.uuid, c.id, { weight: w });
-				} else if (typeof data.target === 'string' && data.target) setConstraintOverride(object.uuid, c.id, { target: { uuid: data.target } });
-			}
-		}
-	} else if (anim.type === 'walkonlegs') {
-		// 65: the object's walk (its first `walk` constraint) on / off, pace and stepping mode, LOCAL per peer and refreshed
-		// every frame like the two above (off = weight 0: the legs rest); no message (the graph replicates)
-		const list = object.userData?.constraints;
-		const c = Array.isArray(list) ? list.find((/** @type {any} */ x) => x?.kind === 'walk') : null;
-		if (c && typeof c.id === 'string') {
-			const pace = Number(data.pace);
-			setConstraintOverride(object.uuid, c.id, {
-				weight: data.on === false || data.on === 0 ? 0 : 1,
-				walk: { ...(Number.isFinite(pace) && pace > 0 ? { pace } : {}), ...(data.mode === 'distance' || data.mode === 'clock' ? { mode: data.mode } : {}) }
-			});
-		}
-	} else if (anim.type === 'jointtarget') {
-		// 65-servo: a servo's FLOW command (rig/servoCore), LOCAL on every peer from the replicated
-		// graph and re-asserted every frame (the same command again changes nothing); no message
-		const c = pickServo(object.userData?.constraints, data.constraint);
-		const cmd = c ? jointCommand(anim, object.uuid, data, ctx) : null;
-		if (c && cmd) setServoCommand(object.uuid, c.id, cmd);
-	} else if (anim.type === 'setuniform') {
-		// SH7: drive a shader-graph uniform from a behaviour graph. LOCAL per peer, exactly
-		// like setcolor above: the VALUE arrives through the flow graph, which is already
-		// deterministic and replicated, so this needs no message of its own. Writing a
-		// uniform also needs no recompile — that is what the live uniform record is for.
-		const name = typeof data.uniform === 'string' ? data.uniform.trim() : '';
-		if (name && shaderRef?.shaderUniform) {
-			// 102b-papercuts: a vecN slot now takes a vector or a colour too (uniformWrite.js)
-			// 105-slot-shaders: `slot` (index, id or name) = that material slot's shader; empty = every slot of
-			// the object that has the uniform (a single-material object: its one shader, as before)
-			const slot = typeof data.slot === 'string' ? data.slot.trim() : data.slot;
-			if (slot !== undefined && slot !== null && slot !== '' && shaderRef.slotIdFor) {
-				const id = shaderRef.slotIdFor(object, slot);
-				if (id) writeUniformSlot(shaderRef.shaderUniform(object.uuid, name, id), data);
-			} else if (shaderRef.shaderUniformsOf) {
-				for (const record of shaderRef.shaderUniformsOf(object.uuid, name)) writeUniformSlot(record, data);
-			} else writeUniformSlot(shaderRef.shaderUniform(object.uuid, name), data);
-		}
 	}
 }
 
 // --- 37 (R8): Camera Rig — a camera OBJECT follows / looks at a target ------------------------
+/**
+ * 64-2d: Camera Follow 2D on one camera object (the maths lives in the lazy sprite chunk); a non-camera
+ * target is told once per node (NODE-01: the definition's `tick` calls this)
+ * @param {any} object @param {any} anim @param {any} data
+ */
+function applyFollow2d(object, anim, data) {
+	if (!object?.userData?.camera) {
+		if (!cameraRigWarned.has(anim.id)) {
+			cameraRigWarned.add(anim.id);
+			showToast('Camera Follow 2D moves camera objects only. Wire it into an Object Selector that picks a camera.');
+		}
+	} else {
+		const runtime = sprite2dRuntime();
+		if (runtime) runtime.applyFollow2d(object, anim.id, data, sceneObjects);
+		else void loadSprite2dRuntime();
+	}
+}
 /** the smoothed world pose per node+camera, so damping carries across frames (the base restore
  * each frame would otherwise reset it) @type {Map<string, {pos: THREE.Vector3, quat: THREE.Quaternion, t: number}>} */
 const cameraRigState = new Map();
@@ -5609,7 +5713,7 @@ function applyCameraRig(object, anim, data) {
 			const now = Date.now();
 			if (now - cameraRigWarnedAt > 5000) {
 				const what = object?.name ? ' ("' + String(object.name).slice(0, 40) + '" is not one)' : '';
-				showToast('Camera Rig moves camera objects only' + what + ' — wire it into an Object Selector that picks a camera.');
+				showToast('Camera Rig moves camera objects only' + what + '. Wire it into an Object Selector that picks a camera.');
 			}
 			cameraRigWarnedAt = now;
 		}
@@ -5756,7 +5860,7 @@ let debugQueue = [];
 let debugDropped = 0;
 /** the paused view's own derived-moment dedupe @type {Map<string, number>} */
 let viewScheduled = new Map();
-/** what a sandboxed pause restores on Resume @type {null | {lastGameState: string, pauseFrozeAt: number|null, pauseOffset: number}} */
+/** what a sandboxed pause restores on Resume @type {null | {lastGameState: string, pauseFrozeAt: number|null, pauseOffset: number, pauseSpans: PauseSpan[]}} */
 let pauseSaved = null;
 /** where the view stands @type {null | {nodeId: string|null, why: 'breakpoint'|'step'|'moment'|'pause', bp: string|null}} */
 let debugAt = null;
@@ -5859,7 +5963,7 @@ function enterDebugPause(why, nodeId, bp, at = shownTime()) {
 	const peer = get(peers);
 	const others = (peer?.openedPeers?.size ?? 0) > 0;
 	sharedOverlay = others ? { game: { ...get(gameState), vars: { ...get(gameState).vars } }, localStamps: new Set() } : null;
-	pauseSaved = { lastGameState, pauseFrozeAt, pauseOffset };
+	pauseSaved = { lastGameState, pauseFrozeAt, pauseOffset, pauseSpans };
 	debugAt = { nodeId, why, bp };
 	setDebugPaused(true);
 	debugDirty = true;
@@ -5877,7 +5981,7 @@ function resumeDebug() {
 			const stamp = triggerStampFor(node.id, live);
 			if (stamp !== null && !sharedOverlay.localStamps.has(stamp)) gameActed.set(node.id, stamp);
 		}
-		if (pauseSaved) ({ lastGameState, pauseFrozeAt, pauseOffset } = pauseSaved);
+		if (pauseSaved) ({ lastGameState, pauseFrozeAt, pauseOffset, pauseSpans } = pauseSaved);
 	}
 	viewTriggers = null;
 	viewScheduled = new Map();
@@ -5904,7 +6008,7 @@ function nextViewMoment() {
 	let best = null;
 	for (const node of nodes) {
 		if (!SCHEDULED_TYPES.includes(node.type)) continue;
-		for (const handle of node.type === 'sequence' ? SEQUENCE_STEPS : [null]) {
+		for (const handle of scheduleHandles(node.type)) {
 			const at = scheduledMoment(node, handle, vctx, new Set([node.id]));
 			if (at !== null && at > viewTime + 1e-6 && (!best || at < best.at)) best = { at, nodeId: node.id };
 		}
@@ -5948,7 +6052,7 @@ function scheduledBreakpointHit(from, to) {
 		if (!node) continue;
 		/** @type {[any, string|null][]} */
 		const sources = [];
-		if (SCHEDULED_TYPES.includes(node.type)) for (const handle of node.type === 'sequence' ? SEQUENCE_STEPS : [null]) sources.push([node, handle]);
+		if (SCHEDULED_TYPES.includes(node.type)) for (const handle of scheduleHandles(node.type)) sources.push([node, handle]);
 		for (const edge of edgesInto(edges, bp)) {
 			const source = nodeById(nodes, edge.source);
 			if (source && SCHEDULED_TYPES.includes(source.type)) sources.push([source, edge.sourceHandle ?? null]);
@@ -6103,6 +6207,60 @@ export function flowDebugRuntime() {
 	};
 }
 
+/**
+ * The live readout: the value of every node that gives one, for the cards, the ⓘ panel and a module's `nodeValue`.
+ * @param {number} time @param {any} ctx @param {any[]} nodes @param {any[]} edges @returns {Record<string, any>}
+ */
+function readoutOf(time, ctx, nodes, edges) {
+	/** @type {Record<string, any>} */
+	const values = {};
+	/** @type {Map<string, boolean>} */
+	const reads = new Map();
+	for (const node of nodes) {
+		let read = reads.get(node.type);
+		if (read === undefined) {
+			read =
+				// H5: objectflow returns a handle MAP, not a scalar — no card readout
+				// A1: a module value node gets the same on-card live readout for free
+				((valueTypes.includes(node.type) || !!moduleValueNodes[node.type]) && node.type !== 'objectflow') ||
+				// 36 (U10): a behaviour's state outputs (the ⓘ panel's wired rows read them)
+				node.type === 'behaviour' ||
+				// 37 (R6): the multiplexer card shows what its `value` output carries
+				node.type === 'switcher';
+			reads.set(node.type, read);
+		}
+		// 34 D3: a value script's card shows its outputs (a handle map, read per name)
+		if (read || (node.type === 'script' && isScriptValue(node.data))) values[node.id] = evalNode(node, nodes, edges, time, new Set(), ctx);
+	}
+	return values;
+}
+
+/**
+ * Does running this node do more than give its value? A module's value node is the module's own code; a Script
+ * reports its errors on its card and in Play; a Timer runs what is wired into it at another time. The app's own
+ * nodes and the library functions it runs natively only read (a library node that holds an error still runs, so a
+ * mended one clears it). @param {any} node @param {Record<string, any>} errors
+ */
+function readoutRuns(node, errors) {
+	if (node.type === 'timer' || moduleValueNodes[node.type]) return true;
+	if (node.type !== 'script' || !isScriptValue(node.data)) return false;
+	const cn = codeNode(node.data);
+	return !cn?.ok || !cn.native || !!errors[node.id];
+}
+
+/** the readout nobody asked for yet, as of the tick it was due @type {{ time: number, ctx: any, nodes: any[], edges: any[] } | null} */
+let readoutOwed = null;
+onFlowValuesRead(() => {
+	const owed = readoutOwed;
+	if (!owed) return;
+	readoutOwed = null;
+	try {
+		flowValues.set(readoutOf(owed.time, owed.ctx, owed.nodes, owed.edges));
+	} catch (error) {
+		noteFrameFailure('live readout', error);
+	}
+});
+
 let lastRunAt = -1000;
 /** 27-C: per-frame failures are rate-limited per KIND — first three, then one per 300.
  * A throwing frame task is the loudest thing in the app otherwise, and the noise is what
@@ -6115,6 +6273,34 @@ function noteFrameFailure(kind, error) {
 	if (n <= 3 || n % 300 === 0) log('warn', 'flow', kind + ' failed (' + n + ')', String(error));
 }
 
+/**
+ * The effect pass's object lookup: the scene is walked once, not once per driven object. A hit is taken only while it
+ * still hangs in the scene under that uuid (an effect may take an object out); anything else asks the scene itself.
+ * @param {number} many how many objects are driven @returns {(uuid: string) => any}
+ */
+function objectFinder(many) {
+	const search = (/** @type {string} */ uuid) => sceneObjects?.getObjectByProperty('uuid', uuid);
+	if (many < 8) return search;
+	/** @type {Map<string, any>} */
+	const found = new Map();
+	sceneObjects.traverse((/** @type {any} */ o) => {
+		if (!found.has(o.uuid)) found.set(o.uuid, o); // the first one wins, as in the search
+	});
+	return (uuid) => {
+		const hit = found.get(uuid);
+		if (hit?.uuid === uuid) for (let o = hit; o; o = o.parent) if (o === sceneObjects) return hit;
+		return search(uuid);
+	};
+}
+
+/** a type that can act on an object (the module registry fills later, so this is asked again every tick); a
+ * Script is one until its data says it gives a value @param {any} type */
+const isEffectType = (type) => type === 'script' || animationTypes.includes(type) || !!moduleEffects[type];
+/** @param {any} type */
+const namesTarget = (type) => DIRECT_TARGET_TYPES.has(type);
+/** @param {any} type */
+const isPhysicsAction = (type) => PHYSICS_ACTION_TYPES.has(type);
+
 /** @param {number} now */
 function runTick(now) {
 	poseStage = new Map(); // 96 R5: refilled by this tick's effect pass
@@ -6124,6 +6310,7 @@ function runTick(now) {
 	}
 	if (now - lastRunAt < 3) return;
 	lastRunAt = now;
+	idx().verify();
 	selectorEpoch++; // 102b-flows: many-target selector sets re-resolve once this tick
 	// wall clock (wrapped daily to keep float noise low) -> same phase on every peer
 	// 21-E5: POLL THE GAMEPAD FIRST, ahead of runtimeCtx(). There is no event for a
@@ -6146,7 +6333,11 @@ function runTick(now) {
 	// paused: the GRAPH evaluates over the frozen clock and the copy of the log
 	const time = paused ? viewTime : liveTime;
 	// 15+16: a script's `elapsed`; a debugger pause holds it with the rest of the graph
-	if (!paused) setScriptElapsed(elapsedNow({ round: viewGame().startedAt ? gameElapsed() : null, playing: get(isLocked) === true, now: now / 1000 }, elapsedAnchor));
+	const inPlay = get(isLocked) === true;
+	if (!paused) setScriptElapsed(elapsedNow({ round: viewGame().startedAt ? gameElapsed() : null, playing: inPlay, now: now / 1000 }, elapsedAnchor));
+	// 116: code not made here: the Play-only rows read this, and each foreign runtime's frame budget closes here
+	setScriptPlaying(inPlay);
+	foreignFrame();
 	const ctx = runtimeCtx(viewTriggers ?? undefined); // 134: scene + trigger state for the evaluators
 	if (paused) toView();
 	// what other players depend on stays LIVE through a pause that holds a sandbox (they are connected)
@@ -6159,13 +6350,12 @@ function runTick(now) {
 	// BEFORE effects run, so Flow Inputs read this tick's scene values
 	/** @type {Record<string, Record<string, any>>} */
 	const nextInputs = {};
-	nodes.forEach((embed) => {
-		if (embed.type !== 'objectflow') return;
+	idx().ofType('objectflow').forEach((embed) => {
 		const target = embed.data?.flowUuid;
 		if (!target) return;
 		const bucket = nextInputs[target] ?? (nextInputs[target] = {});
-		edges.forEach((e) => {
-			if (e.target !== embed.id || !e.targetHandle) return;
+		edgesInto(edges, embed.id).forEach((e) => {
+			if (!e.targetHandle) return;
 			const src = nodeById(nodes, e.source);
 			if (!src) return;
 			const v = unwrapHandle(evalNode(src, nodes, edges, time, new Set(), ctx), e);
@@ -6188,7 +6378,7 @@ function runTick(now) {
 	 * gate inside applyAnimation would have left restoreBase re-asserting the base every
 	 * frame, which is the same bug with one more step.
 	 *
-	 * R3a GENERALIZED it from `node.type === 'visibility'` to ANY effect node: the param
+	 * R3a GENERALIZED it from the Visibility node to ANY effect node: the param
 	 * is opt-in per node and only the recipe ever stamped it, so every existing graph is
 	 * byte-identical — and a MODULE effect that hides an object (the collectible module)
 	 * gets the restore-loop hand-back for free instead of reimplementing it wrong.
@@ -6199,11 +6389,13 @@ function runTick(now) {
 	const isEffectNode = (node) =>
 		(animationTypes.includes(node.type) ||
 			!!moduleEffects[node.type] ||
-			(node.type === 'script' && !isScriptValue(node.data)) || // 34 D3: outputs = a value
-			node.type === 'customnode') &&
+			(node.type === 'script' && !isScriptValue(node.data))) && // 34 D3: outputs = a value
 		!dormant(node);
 	if (sceneObjects) {
-		edges.forEach((edge) => {
+		// the nodes that may be an effect with somewhere to go. What their DATA says (dormant, a script's
+		// outputs, the target, a muted object) is asked below, every frame
+		const candidates = idx().effects(isEffectType, namesTarget);
+		candidates.edges.forEach((edge) => {
 			const source = nodeById(nodes, edge.source);
 			if (!source || !isEffectNode(source)) return;
 			// 102b-flows: a many-target selector fans the effect out over its whole set
@@ -6220,7 +6412,7 @@ function runTick(now) {
 			active.get(hide.uuid).push(hide.anim);
 		}
 		// H1: object-graph effects with no explicit selector target their owner
-		nodes.forEach((node) => {
+		candidates.nodes.forEach((node) => {
 			if (!isEffectNode(node)) return;
 			const uuid = directTargetOf(node) ?? implicitOwnerOf(node); // 85b R10: a named target first
 			if (!uuid) return;
@@ -6234,10 +6426,11 @@ function runTick(now) {
 	// one that stopped, was deleted, is paused or failed has let go of it (96 union: only what a script posed
 	// from THIS tick; the pose stage takes its own back, see preparePoseStage)
 	restoreScriptBones(false);
+	const objectOf = objectFinder(active.size);
 	// restore objects whose animations were disconnected/deleted
 	baseState.forEach((base, uuid) => {
 		if (!active.has(uuid)) {
-			const object = sceneObjects?.getObjectByProperty('uuid', uuid);
+			const object = objectOf(uuid);
 			if (object) restoreBase(object, base);
 			if (object && shownLastTick.has(uuid)) noteShown(uuid, object.visible);
 			shownLastTick.delete(uuid);
@@ -6248,7 +6441,7 @@ function runTick(now) {
 	/** 40 F15: the Body Wave (node, object) keys still driven this tick @type {Set<string>} */
 	const liveWaves = new Set();
 	active.forEach((anims, uuid) => {
-		const object = sceneObjects.getObjectByProperty('uuid', uuid);
+		const object = objectOf(uuid);
 		if (!object) {
 			baseState.delete(uuid);
 			shownLastTick.delete(uuid);
@@ -6313,8 +6506,11 @@ function runTick(now) {
 	pruneLightNodes(liveLights);
 	for (const k of [...lightOpens.keys()]) if (!liveLights.has(k)) lightOpens.delete(k);
 	liveLights = new Set();
-	// 85 N5: a sway / water node that went away puts the original material back
-	pruneSwayNodes(liveSway);
+	// gaps-kits: a Mannequin with Idle sway on breathes (the Wind Sway deformer, gentle and windless)
+	tickIdleSway(effectTime(time));
+	softNow()?.settleSoftNodes(effectTime(time));
+	// 85 N5: + a sway / water node that went away puts the original material back
+	windRt?.tickWind(idx().ofType('setwind'), (/** @type {any} */ n) => resolveInputs(n, nodes, edges, time, ctx), effectTime(time), liveSway);
 	liveSway = new Set();
 	// 85 I2: a highlight that went away puts the authored glow back
 	prunePressNodes(liveHighlights);
@@ -6323,173 +6519,30 @@ function runTick(now) {
 	tickAmbientNodes();
 	tickPlayers = null;
 
-	// sound nodes keep their own audio chains (97) — hand over the live pairs
-	// 21-E4: `trigger` is the wired event's STAMP (null when nothing is wired)
-	/** @type {{node: any, uuid: string, trigger?: number|null}[]} */
-	const soundPairs = [];
-	edges.forEach((edge) => {
-		const source = nodeById(nodes, edge.source);
-		if (source?.type !== 'sound') return;
-		// resolve input-driven volume/radius (133) without touching soundRuntime
-		// 21-E4: `trigger` rides the pair as the STAMP, not as the pulse's 0/1 value -
-		// soundRuntime plays one shot per NEW stamp, and a pulse is high for ~0.3s, which
-		// at 60fps is eighteen copies of the same sound.
-		/** @type {any[]} */
-		const made = [];
-		pushSelectorPairs(made, edge, source, () => resolveInputs(source, nodes, edges, time, ctx), { trigger: triggerStampFor(source.id, ctx) });
-		// 102b-flows: soundRuntime keys a voice by node.id — a set member's copy gets its own voice
-		for (const pair of made) soundPairs.push(pair.key ? { node: { ...pair.node, id: pair.key }, uuid: pair.uuid, trigger: pair.trigger } : pair);
-	});
-	// H1: sound nodes in object graphs attach to their owner when unwired
-	nodes.forEach((node) => {
-		if (node.type !== 'sound') return;
-		const uuid = implicitOwnerOf(node);
-		if (uuid)
-			soundPairs.push({
-				node: { ...node, data: resolveInputs(node, nodes, edges, time, ctx) },
-				uuid,
-				trigger: triggerStampFor(node.id, ctx)
-			});
-	});
-	updateSounds(soundPairs, sceneObjects, effectTime(time));
-
-	// PFX-A: particle emitters — same keyed-runtime lifecycle as sound. Node
-	// pairs (the `particle` node ships in PFX-B) plus the runtime's own sweep
-	// of userData.particles emitters happen in updateParticles.
-	/** @type {{node: any, uuid: string}[]} */
-	const particlePairs = [];
-	edges.forEach((edge) => {
-		const source = nodeById(nodes, edge.source);
-		if (source?.type !== 'particle') return;
-		/** @type {any[]} */
-		const made = [];
-		pushSelectorPairs(made, edge, source, () => resolveInputs(source, nodes, edges, time, ctx));
-		// 102b-flows: particleRuntime keys an emitter by node.id — a member's copy gets its own
-		for (const pair of made) particlePairs.push(pair.key ? { node: { ...pair.node, id: pair.key }, uuid: pair.uuid } : pair);
-	});
-	nodes.forEach((node) => {
-		if (node.type !== 'particle') return;
-		const uuid = implicitOwnerOf(node);
-		if (uuid) particlePairs.push({ node: { ...node, data: resolveInputs(node, nodes, edges, time, ctx) }, uuid });
-	});
-	updateParticles(particlePairs, sceneObjects, effectTime(time));
-
-	// 17-E A5: Play Animation. Same pair collection as sound/particles, then a
-	// RISING-EDGE read of the wired event (the pulse is high ~0.3s; act once).
-	/** @type {{node: any, uuid: string}[]} */
-	const animPairs = [];
-	edges.forEach((edge) => {
-		const source = nodeById(nodes, edge.source);
-		if (source?.type !== 'playanim') return;
-		pushSelectorPairs(animPairs, edge, source, () => resolveInputs(source, nodes, edges, time, ctx));
-	});
-	nodes.forEach((node) => {
-		if (node.type !== 'playanim') return;
-		const uuid = implicitOwnerOf(node);
-		if (uuid) animPairs.push({ node: { ...node, data: resolveInputs(node, nodes, edges, time, ctx) }, uuid });
-	});
-	updatePlayAnim(animPairs, ctx);
-	// 57 M4: Set Expression — same pair collection, same rising edge
-	/** @type {{node: any, uuid: string}[]} */
-	const exprPairs = [];
-	edges.forEach((edge) => {
-		const source = nodeById(nodes, edge.source);
-		if (source?.type !== 'setexpression') return;
-		pushSelectorPairs(exprPairs, edge, source, () => resolveInputs(source, nodes, edges, time, ctx));
-	});
-	nodes.forEach((node) => {
-		if (node.type !== 'setexpression') return;
-		const uuid = implicitOwnerOf(node);
-		if (uuid) exprPairs.push({ node: { ...node, data: resolveInputs(node, nodes, edges, time, ctx) }, uuid });
-	});
-	if (exprPairs.length || setExpressionEdge.size) updateSetExpression(exprPairs);
-
-	// 57 M3: Blend by Speed — the same pair collection; `wired` = something feeds its speed socket
-	/** @type {{node: any, uuid: string, wired: boolean}[]} */
-	const blendPairs = [];
-	const speedWired = (/** @type {string} */ id) => edges.some((e) => e.target === id && e.targetHandle === 'speed');
-	edges.forEach((edge) => {
-		const source = nodeById(nodes, edge.source);
-		if (source?.type !== 'blendspeed') return;
-		pushSelectorPairs(blendPairs, edge, source, () => resolveInputs(source, nodes, edges, time, ctx), { wired: speedWired(source.id) });
-	});
-	nodes.forEach((node) => {
-		if (node.type !== 'blendspeed') return;
-		const uuid = implicitOwnerOf(node);
-		if (uuid) blendPairs.push({ node: { ...node, data: resolveInputs(node, nodes, edges, time, ctx) }, uuid, wired: speedWired(node.id) });
-	});
-	// 85 N3: an Ambient Animal with `clips` drives the same blend from its own speed (0 resting,
-	// 1 walking, 2.5 fleeing) — idle / walk / run on a model that has them
-	const ambientClips = (/** @type {any} */ node, /** @type {string} */ uuid) => {
-		const read = ambientRead(node.id + '|' + uuid);
-		if (!read) return;
-		blendPairs.push({ node: { id: node.id + '#clips', data: { walkSpeed: 1, runSpeed: 2.5, crossfade: 0.3, speed: read.speed } }, uuid, wired: true });
-	};
-	edges.forEach((edge) => {
-		const source = nodeById(nodes, edge.source);
-		if (source?.type !== 'ambientanimal' || source.data?.clips === false) return;
-		for (const uuid of targetUuidsOf(edge)) ambientClips(source, uuid);
-	});
-	nodes.forEach((node) => {
-		if (node.type !== 'ambientanimal' || node.data?.clips === false) return;
-		const uuid = directTargetOf(node) ?? implicitOwnerOf(node);
-		if (uuid) ambientClips(node, uuid);
-	});
-	if (blendPairs.length || blendTrackers.size) updateBlendSpeed(blendPairs, ctx, logicNow(), sceneObjects);
-
-	// 57 M11: Set Animation Parameter (the same pair collection) + priming for On Animation State
-	/** @type {{node: any, uuid: string, triggered: boolean}[]} */
-	const paramPairs = [];
-	const triggerWired = (/** @type {string} */ id) => edges.some((e) => e.target === id && e.targetHandle === 'trigger');
-	edges.forEach((edge) => {
-		const source = nodeById(nodes, edge.source);
-		if (source?.type !== 'setanimparam') return;
-		pushSelectorPairs(paramPairs, edge, source, () => resolveInputs(source, nodes, edges, time, ctx), { triggered: triggerWired(source.id) });
-	});
-	nodes.forEach((node) => {
-		if (node.type === 'onanimstate' && !animGraphRef) primeAnimGraph();
-		if (node.type !== 'setanimparam') return;
-		const uuid = implicitOwnerOf(node);
-		if (uuid) paramPairs.push({ node: { ...node, data: resolveInputs(node, nodes, edges, time, ctx) }, uuid, triggered: triggerWired(node.id) });
-	});
-	if (paramPairs.length || animParamEdge.size) updateAnimParams(paramPairs, ctx);
-
-	// 57 M12: Attach to Socket (the same pair collection: the owner / Object Selector is the MODEL)
-	/** @type {{node: any, uuid: string}[]} */
-	const attachPairs = [];
-	edges.forEach((edge) => {
-		const source = nodeById(nodes, edge.source);
-		if (source?.type !== 'attachsocket') return;
-		pushSelectorPairs(attachPairs, edge, source, () => resolveInputs(source, nodes, edges, time, ctx));
-	});
-	nodes.forEach((node) => {
-		if (node.type !== 'attachsocket') return;
-		const uuid = implicitOwnerOf(node);
-		if (uuid) attachPairs.push({ node: { ...node, data: resolveInputs(node, nodes, edges, time, ctx) }, uuid });
-	});
-	if (attachPairs.length || attachEdge.size) updateAttachSockets(attachPairs);
+	// NODE-01: the nodes with their own keyed runtime (`tickPairs` on the definition): sound and particles,
+	// then (order 1) the animation players, in palette order; each gets this frame's live (node, object) pairs
+	for (const [type, pairTick] of PAIR_TICKS) pairTick.run(tickPairsOf(type, pairTick, time, ctx), time, RT, ctx);
 
 	// B6: physics ACTIONS, collected exactly like the animation pairs. Called
 	// here — after the flow poses, before the physics post-tick hook — so an
 	// impulse fired this frame integrates this frame.
 	/** @type {{node: any, uuid: string}[]} */
 	const physicsPairs = [];
-	const PHYSICS_ACTIONS = ['impulse', 'setvelocity', 'joint'];
 	// 48 D1: physics actions + spawns belong to the physics INITIATOR, possibly this peer — with
 	// other players connected they keep running live through a debugger pause (ownTime/ownCtx)
 	if (ownLive) toLive();
-	edges.forEach((edge) => {
+	idx().wiresFrom('physics', isPhysicsAction).forEach((edge) => {
 		const source = nodeById(nodes, edge.source);
-		if (!source || !PHYSICS_ACTIONS.includes(source.type)) return;
+		if (!source || !PHYSICS_ACTION_TYPES.has(source.type)) return;
 		pushSelectorPairs(physicsPairs, edge, source, () => resolveInputs(source, nodes, edges, ownTime, ownCtx));
 	});
-	nodes.forEach((node) => {
-		if (!PHYSICS_ACTIONS.includes(node.type)) return;
+	idx().where('physics', isPhysicsAction).forEach((node) => {
+		if (!PHYSICS_ACTION_TYPES.has(node.type)) return;
 		const uuid = implicitOwnerOf(node);
 		const data = resolveInputs(node, nodes, edges, ownTime, ownCtx);
 		// an explicit `target` input is a valid owner too, so a scene-graph node
 		// needs no Object Selector edge at all
-		if (uuid || typeof data.target === 'string')
+		if (uuid || typeof data.target === 'string' || nodeFireOf(node.type)?.whole?.(data))
 			physicsPairs.push({ node: { ...node, data }, uuid: uuid ?? '' });
 	});
 	updatePhysicsActions(physicsPairs, ownCtx, ownTime);
@@ -6511,6 +6564,7 @@ function runTick(now) {
 	// the same replicated trigger stamps, so every peer takes the same decisions.
 	updateGameNodes(time, ctx);
 	updatePlayEdgeNodes(time, ctx); // 78 F13: On Play start / stop
+	if (!paused) updateAreaNodes(time, ctx); // gaps-logic-nodes: On Enter Area
 	if (!paused) updateJointReached(); // 65-servo: a servo finished its move (derived on every peer)
 	updateDialogueNodes(time, ctx); // 92-dialogue GC6 (lazy)
 	hoverTargetUuids(); // 78 F2: cached on the graph; starts the hover input the first time one is watched
@@ -6520,6 +6574,7 @@ function runTick(now) {
 	// 34 R2: the kit's authority turns due moments into changes; everyone re-sends what was
 	// never acknowledged (after the game nodes, so a press this frame is already asked)
 	updateTouchPickupNodes(time, ctx); // 78 F12: before the touch check tickKit runs
+	updateRaceNodes(time, ctx); // gaps G2: the same, for race gates
 	tickKit();
 	if (paused && !ownLive) toView();
 	// 36 (U10): triggers wired INTO a behaviour's declared inputs run its handlers (authority)
@@ -6551,24 +6606,15 @@ function runTick(now) {
 	// live value/logic readouts (133): recompute ~6/s and publish for the cards
 	if (now - lastValuesAt > 150) {
 		lastValuesAt = now;
-		/** @type {Record<string, any>} */
-		const values = {};
-		for (const node of nodes) {
-			// H5: objectflow returns a handle MAP, not a scalar — no card readout
-			// A1: a module value node gets the same on-card live readout for free
-			if (
-				((valueTypes.includes(node.type) || moduleValueNodes[node.type]) &&
-					node.type !== 'objectflow') ||
-				// 34 D3: a value script's card shows its outputs (a handle map, read per name)
-				(node.type === 'script' && isScriptValue(node.data)) ||
-				// 36 (U10): a behaviour's state outputs (the ⓘ panel's wired rows read them)
-				node.type === 'behaviour' ||
-				// 37 (R6): the multiplexer card shows what its `value` output carries
-				node.type === 'switcher'
-			)
-				values[node.id] = evalNode(node, nodes, edges, time, new Set(), ctx);
+		readoutOwed = null;
+		if (dbg.armed || flowValuesWanted()) flowValues.set(readoutOf(time, ctx, nodes, edges));
+		else {
+			// nobody reads it (Play, an export, the node editor closed): keep what it takes to answer a read, and
+			// run only the code whose run is itself seen (an author's script reports its errors)
+			readoutOwed = { time, ctx, nodes, edges };
+			const errors = get(scriptErrors);
+			for (const node of nodes) if (readoutRuns(node, errors)) evalNode(node, nodes, edges, time, new Set(), ctx);
 		}
-		flowValues.set(values);
 	}
 
 	// H3: while a Key Press node's key is HELD locally, re-stamp its trigger
@@ -6584,9 +6630,10 @@ function runTick(now) {
 		if (paused && (held.size || padHeld.size)) toLive();
 		if (held.size || padHeld.size) {
 			const trigs = get(flowTriggers);
-			nodes.forEach((node) => {
-				const isPad = node.type === 'gamepadbutton';
-				if (!isPad && node.type !== 'keypress') return;
+			idx().where('key', (type) => !!nodeTriggerOf(type)?.key).forEach((node) => {
+				const device = nodeTriggerOf(node.type)?.key; // NODE-01 part A (families/triggers.js)
+				if (!device) return;
+				const isPad = device === 'gamepad';
 				if (!(isPad ? padHeld.has(node.data?.button) : held.has(node.data?.code))) return;
 				// 21-E3: an 'up' node must stay silent while the key is held - its moment
 				// is the release.
@@ -6603,8 +6650,8 @@ function runTick(now) {
 	// embedded Object Flow reads (one-frame latency by design)
 	/** @type {Record<string, Record<string, any>>} */
 	const nextOutputs = {};
-	nodes.forEach((node) => {
-		if (node.type !== 'flowoutput' || !node.__graph || node.__graph === SCENE_GRAPH) return;
+	idx().ofType('flowoutput').forEach((node) => {
+		if (!node.__graph || node.__graph === SCENE_GRAPH) return;
 		const name = node.data?.name ?? 'out';
 		(nextOutputs[node.__graph] ??= {})[name] = evalNode(node, nodes, edges, time, new Set(), ctx);
 	});
@@ -6804,6 +6851,7 @@ export function startFlowRuntime() {
 	// module scope, because a module-level call that a store subscriber could reach is the
 	// documented TDZ trap - and this is exactly where every other one-time wiring lives.
 	registerHudRowsReset(clearHudRows);
+	onGameRestart(() => fireRestart());
 	// H3: LOCAL key presses pulse matching Key Press nodes — applyNodeTrigger
 	// REPLICATES the stamp (button-module pattern), so every peer computes the
 	// same pulse from the shared timestamp. Text fields are already filtered by
@@ -6825,10 +6873,8 @@ export function startFlowRuntime() {
 				// against a 'Gamepad*' code and a Key Press node on `data.code` against a
 				// KeyboardEvent code, so neither can ever be fired by the other's hardware — that
 				// is the whole reason pad codes are namespaced and share this channel.
-				const matches =
-					node.type === 'keypress'
-						? node.data?.code === code
-						: node.type === 'gamepadbutton' && node.data?.button === code;
+				const device = nodeTriggerOf(node.type)?.key; // NODE-01 part A: `trigger.key` (families/triggers.js)
+				const matches = device === 'keyboard' ? node.data?.code === code : device === 'gamepad' && node.data?.button === code;
 				if (!matches) return;
 				const edge = node.data?.edge ?? 'down';
 				const fires = kind === 'up' ? edge === 'up' : edge !== 'up';
@@ -6853,6 +6899,7 @@ export function startFlowRuntime() {
 	// animationPreview, so flowRuntime keeps no static edge into it
 	import('./shaderGraph').then((m) => (shaderRef = m));
 	import('./audioDevices').then((m) => (audioDevicesRef = m)); // 23-B3
+	import('./musicClock').then((m) => (musicClockRef = m)); // sound-nodes-a: On Beat and the pattern nodes read the transport
 	import('./scenePost').then((m) => (postRef = m));
 	import('./cameraPreview').then((m) => (previewRef = m));
 	import('./animatedImports').then((m) => (animImportsRef = m));
@@ -6893,12 +6940,15 @@ export function startFlowRuntime() {
 		// 102-boot-diet: the graph watch is the scene loader's moment (a load, a joiner's node sync, a node
 		// added by hand), so the behaviours chunk is fetched while the rest of the scene is still arriving
 		if (!behavioursRef && hasBehaviourNode(allNodes())) loadBehaviours();
+		if (allNodes().some((n) => n.type === 'setwind')) needWind(); // nothing it drives would ask
 		// 36 U11: muted nodes and the editor-only kinds (group, note) are not evaluated; 55 Q1: nor dormant graphs
 		rebuildRuntimeGraph();
 		applyColors();
 	});
 	objectsGroup.subscribe((value) => {
 		sceneObjects = value;
+		// 116: a kit's code reaches its own placed group: engine.inKitScope looks objects up here
+		setSceneLookup(value ? (uuid) => value.getObjectByProperty?.('uuid', uuid) ?? null : null);
 		rebuildRuntimeGraph();
 	});
 	// 92-correct row 2: a kit entity drawn or gone changes the copy instances
@@ -6932,13 +6982,176 @@ export function startFlowRuntime() {
  */
 const RT = {
 	DEFAULT_FLY_SPEED,
+	// NODE-01: what the Animation family's `tickPairs` reach (the animation players)
+	animParamEdge,
+	attachEdge,
+	blendTrackers,
+	logicNow,
+	primeOnAnimState,
+	pushAmbientClips,
+	setExpressionEdge,
+	updateAnimParams,
+	updateAttachSockets,
+	updateBlendSpeed,
+	updatePlayAnim,
+	updateSetExpression,
+	// NODE-01: what the Animation family's `tick` reaches
+	applyAmbientAnimal,
+	applyBodyWave,
+	applyFlowFloat,
+	applyFollowPath,
+	applyHoverAnimate,
+	applyOrientVelocity,
+	applyOscillate,
+	applyPathPatrol,
+	applyPatrolOnPath,
+	applyToggleAnim,
+	applyTween,
+	applyWander,
+	firePathEvent,
+	isLocked,
+	jointCommand,
+	/** @param {string} key a Wind Sway / Flowing Water (node, object) key driven this frame */
+	noteLiveSway: (key) => liveSway.add(key),
+	softNow,
+	windNow,
+	noteTweenRead,
+	originOffsetOf,
+	originPivotOf,
+	pathPreviewHeld,
+	pickServo,
+	rotorTick,
+	roundCutoff,
+	setServoCommand,
+	spinAngle,
+	spinPositionAbout,
+	/** the players' positions, read once per tick by the first animal that needs them */
+	tickPlayers: () => {
+		if (!tickPlayers) tickPlayers = playerPositions();
+		return tickPlayers;
+	},
+	toSyncedStamp,
+	turntableAsRotor,
+	tweenPosition,
+	get capturingPathNode() {
+		return capturingPathNode;
+	},
+	get pauseOffset() {
+		return pauseOffset;
+	},
+	get synced() {
+		return synced;
+	},
+	// NODE-01 part D: what the Logic family's effect `tick`s reach
+	lookAtScratch: new THREE.Vector3(),
+	setConstraintOverride,
+	writeUniformSlot,
+	/** the shader module (lazy, null until it lands): Set Shader Uniform writes through it */
+	get shaderRef() {
+		return shaderRef;
+	},
+	// NODE-01: what the Effects family's `tick` / `tickPairs` reach
+	applyHighlight,
+	applyLightCycle,
+	applyLightFlicker,
+	applyLightIntensity,
+	applyLightSwitch,
+	applyPress,
+	effectTime,
+	effectStamp,
+	isHovered,
+	lightOpens,
+	/** @param {string} key a light (node, object) key driven this frame */
+	noteLiveLight: (key) => liveLights.add(key),
+	/** @param {string} key a Highlight (node, object) key driven this frame */
+	noteLiveHighlight: (key) => liveHighlights.add(key),
+	openEvent,
+	triggerStampFor,
+	tweenStamps,
+	updateParticles,
+	updateSounds,
+	// NODE-01: what the Game family's `fire` / `tick` reach
+	aimedHere,
+	applyCameraRig,
+	applyFollow2d,
+	blendLatticeTo,
+	fireRestart,
+	formOffsets,
+	formedInPlay,
+	localStamps,
+	lookThroughCamera,
+	normalizeLattice,
+	resetGame,
+	runGameFeelAction,
+	runGameFeelFx,
+	runPlayLook,
+	/** Lightning / Set Storm @param {any} node @param {any} data @param {number} stamp */
+	runStorm: (node, data, stamp) => runStorm(node.type, { data, id: node.id, at: stampWall(stamp) / 1000 }),
+	relief,
+	/** Set Rain: the trigger's stamp (flow clock, s) as session time, so every screen starts the same soak
+	 * @param {any} level @param {any} seconds @param {number} stamp @param {number} time */
+	runPlayRain: (level, seconds, stamp, time) => wet('runPlayRain', level, seconds, sessionNow() - Math.max(0, time - stamp) * 1000),
+	wet,
+	runVibrate,
+	sandboxedWrite,
+	sendToPage,
+	setGameState,
+	/** Set Look's "nothing looks through that camera" toast (the caller shows it once a session) */
+	toastLookSilent: () =>
+		showToast('Set Look changed a camera look, but nothing is looking through that camera. Turn on "look through it too", or use a Set Active Camera node.'),
+	storeValue,
+	withVariants,
+	writeGameVar,
+	// NODE-01: what the HUD family's `fire` / `hudState` reach
+	hudDocKeyFor,
+	hudDocOf,
+	hudElementShown,
+	hudListRows,
+	hudOptionLists,
+	pulseHudElement,
+	pushHudRows,
+	resolveScreen,
+	setHudValue,
+	showHudScreen,
+	visibleScreen,
+	/** the debugger's sandboxed game overlay (48 D1), null when none */
+	get sharedOverlay() {
+		return sharedOverlay;
+	},
+	get levelsRef() {
+		return levelsRef;
+	},
+	get postRef() {
+		return postRef;
+	},
+	get previewRef() {
+		return previewRef;
+	},
+	/** Set Look's "nothing looks through that camera" toast, once per session */
+	get lookSilentToasted() {
+		return lookSilentToasted;
+	},
+	set lookSilentToasted(v) {
+		lookSilentToasted = v;
+	},
 	OVER_WINDOW,
-	SEQUENCE_STEPS,
+	roundRetired, // NODE-01 part D: Latch / Once push (21-F2 perRound)
+	vectorFrom, // NODE-01 part D: Impulse / Set Velocity read a wired vector, else the dials
+	toWorldVector, // NODE-01 part D: Impulse in local space
+	/** NODE-01 part D: physics.js, PRIMED (null until the import lands); the physics actions write through it */
+	get physicsRef() {
+		return physicsRef;
+	},
+	/** NODE-01 part D: joints.js, PRIMED; Joint creates through it (one undo entry, one message) */
+	get jointsRef() {
+		return jointsRef;
+	},
 	bodyDistance,
 	bool,
 	charControl,
 	colliderSpecOf,
 	contactOthers,
+	contactHits,
 	doors,
 	edgesInto,
 	evalNode,
@@ -6956,6 +7169,7 @@ const RT = {
 	gameSettingValue,
 	get,
 	handleStamp,
+	stampAfter,
 	hashString,
 	hitInfo,
 	firedObjectOf, // 102b-flows
@@ -6987,21 +7201,38 @@ const RT = {
 	scheduledFireAt,
 	scriptApi,
 	scriptInputValue,
+	codeNode,
+	codeNodeRefused,
+	runCodeNodeValue,
 	scriptInputs,
 	scriptOutputs,
 	scriptValueMemo,
 	settingIdOf,
 	socketCount,
 	storedKey,
+	storedReadKey,
 	switcherHandle,
 	switcherIndexOf,
 	switcherItems,
 	switcherRadioIndex,
+	THREE, // NODE-01 part A: Switcher's drive builds its shape (the families stay import-free leaves)
+	charTargetOf, // NODE-01 part A: the Character actions' target
+	setPlayMoveSpeed, // NODE-01 part A: Move Speed's `set`
+	sessionNow, // NODE-01 music: Note Trigger dates a note by its stamp
+	stampWall, // sound-nodes-a: a stamp's wall time (a note's `at`)
+	upcomingBeatStamp, // sound-nodes-a: the look-ahead that puts a note on the beat
+	snapStamp, // sound-nodes-a: Note Trigger's snap
+	transportBeatAt, // sound-nodes-a: the pattern nodes' step clock
+	inputAt, // sound-nodes-a: a wired input read at the note's own moment
 	triggerPoints,
 	typedFallback,
 	variadicExtras,
 	viewGame,
 	viewGameVar,
+	/** NODE-01 music: the audio devices, PRIMED (null until the import lands) */
+	get audioDevicesRef() {
+		return audioDevicesRef;
+	},
 	get animRef() {
 		return animRef;
 	},
@@ -7017,7 +7248,15 @@ const RT = {
 	get inputRuntimeRef() {
 		return inputRuntimeRef;
 	},
+	/** NODE-01 part A: possess.js, PRIMED (null until the import lands); the Character actions drive it */
+	get possessRef() {
+		return possessRef;
+	},
 	get sceneObjects() {
 		return sceneObjects;
+	},
+	/** NODE-01: the live edges (a tick's wiring reads; reassigned on every rebuild) */
+	get edges() {
+		return edges;
 	}
 };

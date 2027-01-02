@@ -2,9 +2,12 @@
 // connector tool name). It makes any object an enemy exactly the way the "Make this an enemy" sheet does:
 // the sheet and this call share ONE recipe, the navigation module's `apply(uuid, spec)` registered through
 // `api.registerObjectAction` — so "the sheet builds the same guard" holds by construction. The module is
-// installed from the gallery on first use (only scenes with NPCs pay for it).
+// loaded on first use (only scenes with NPCs pay for it), and only after the person said so: the official copy,
+// through the official-module question (showTool.gateOfficialModule).
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore.js';
+import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
+import { aiTool } from '../agent/catalog/index.js';
 
 export const NPC_TOOL_NAMES = ['set_npc'];
 
@@ -26,110 +29,78 @@ const SPEC_KEYS = [
 	'remove'
 ];
 
+/** what the AI reads when the enemy recipe has no Navigation module to run with */
+export const NPC_NEEDS_MODULE = 'game_setup {npc} needs the Navigation module, which is not running on this device.';
+
 /**
- * @param {string} name @param {any} args
+ * The module is never started or installed here without the person: a call that finds it not running asks through
+ * showTool.gateOfficialModule (the official copy only; a copy of the person's own, or one they switched off, is not
+ * started for an AI on a call alone).
+ * @param {string} name @param {any} args @param {{by?: string, owner?: string}} [opts]
  * @returns {Promise<any>}
  */
-export async function npcTool(name, args) {
+export async function npcTool(name, args, opts) {
 	if (name !== 'set_npc') return { error: 'unknown npc tool ' + name };
 	const a = args ?? {};
 	const uuid = typeof a.object === 'string' ? a.object : '';
-	if (!uuid) return { error: 'object: the uuid of the object to make an enemy (list_scene)' };
-	const object = objectOf(uuid);
-	if (!object) return { error: 'object: no object ' + uuid.slice(0, 40) + ' (list_scene)' };
-	if (object.userData?.terrain)
+	if (!uuid) return { error: 'object: the uuid of the object to make an enemy (' + sayTool('list_scene') + ')' };
+	if (!objectOf(uuid)) return { error: 'object: no object ' + uuid.slice(0, 40) + ' (' + sayTool('list_scene') + ')' };
+	if (objectOf(uuid).userData?.terrain)
 		return { error: 'object: a terrain cannot walk — pick the object that should be the enemy' };
-	const { ensureNavigationModule, NAV_MODULE_ID } = await import('../npcEntry.js');
-	const wasLoaded = (await import('../moduleSDK.js')).isModuleLoaded?.(NAV_MODULE_ID) ?? false;
-	const got = await ensureNavigationModule({ ask: false });
-	if ('error' in got) return { error: got.error };
-	if (typeof got.action.apply !== 'function')
+	const { enemyActionNow, enemyActionSoon, NAV_MODULE_ID } = await import('../npcEntry.js');
+	/** @param {{module?: string, loaded?: boolean}} [how] */
+	const apply = async (how = {}) => {
+		// the person may have answered minutes later: the object is looked up again
+		if (!objectOf(uuid)) return { error: 'object: no object ' + uuid.slice(0, 40) + ' (' + sayTool('list_scene') + ')' };
+		const action = enemyActionNow() ?? (how.loaded ? await enemyActionSoon(10000) : null);
+		if (!action)
+			return {
+				error: NPC_NEEDS_MODULE + ' ' + (how.module || (how.loaded ? 'It loaded but did not register its sheet.' : 'The person can install it or turn it on in Modules.')),
+				refused: true
+			};
+		if (typeof action.apply !== 'function')
+			return {
+				error:
+					'The Navigation module on this device is too old for game_setup {npc}: update it (Modules ▸ User).'
+			};
+		/** @type {Record<string, any>} */
+		const spec = {};
+		for (const k of SPEC_KEYS) if (a[k] !== undefined) spec[k] = a[k];
+		let result;
+		try {
+			result = await action.apply(uuid, spec);
+		} catch (error) {
+			return {
+				error:
+					'The enemy recipe failed: ' +
+					(error instanceof Error ? error.message : String(error)).slice(0, 200)
+			};
+		}
+		if (!result || result.error) return { error: result?.error ?? 'The enemy recipe did nothing.' };
+		const warnings = [...(Array.isArray(result.warnings) ? result.warnings : [])];
+		if (how.loaded)
+			warnings.unshift(
+				'Loaded the Navigation module on this device; every player needs it (the scene asks them when they open it).'
+			);
 		return {
-			error:
-				'The Navigation module on this device is too old for game_setup {npc} — update it (Modules ▸ User).'
+			updated: [{ uuid, ok: true }],
+			npc: result.npc ?? null,
+			note: result.note ?? '',
+			...(warnings.length ? { warnings } : {})
 		};
-	/** @type {Record<string, any>} */
-	const spec = {};
-	for (const k of SPEC_KEYS) if (a[k] !== undefined) spec[k] = a[k];
-	let result;
-	try {
-		result = await got.action.apply(uuid, spec);
-	} catch (error) {
-		return {
-			error:
-				'The enemy recipe failed: ' +
-				(error instanceof Error ? error.message : String(error)).slice(0, 200)
-		};
-	}
-	if (!result || result.error) return { error: result?.error ?? 'The enemy recipe did nothing.' };
-	const warnings = [...(Array.isArray(result.warnings) ? result.warnings : [])];
-	if (!wasLoaded)
-		warnings.unshift(
-			'Installed the Navigation module on this device; every player needs it (the scene asks them when they open it).'
-		);
-	return {
-		updated: [{ uuid, ok: true }],
-		npc: result.npc ?? null,
-		note: result.note ?? '',
-		...(warnings.length ? { warnings } : {})
 	};
+	if (!a.confirmId) {
+		if (enemyActionNow()) return apply({});
+		// a build that does not list the module has nothing to offer (and loads none of the question's code)
+		if (!(await import('../moduleIntegrity.js')).officialEntry(NAV_MODULE_ID)) return apply({});
+	}
+	const { gateOfficialModule } = await import('./showTool.js');
+	const by = opts?.by && opts.by !== 'AI assistant' ? (opts.by === 'AI app' ? 'An AI app' : opts.by) : 'The assistant';
+	return gateOfficialModule(NAV_MODULE_ID, a, by, apply, { owner: opts?.owner });
 }
 
 export const NPC_AI_TOOLS = [
-	{
-		type: 'function',
-		function: {
-			name: 'set_npc',
-			description:
-				'Make an object an ENEMY (an NPC): it walks the navmesh (baked from the scene, round walls), patrols a Path, ' +
-				'sees the player in a cone (sight angle + range, blocked by walls), hears noises (hearing radius; louder noises reach further), ' +
-				'chases, attacks in attack range (an "attack" event every attack.every s), gives up after giveUp s without the player and walks ' +
-				'back to its path or home spot. A target it cannot reach stops it at the closest point with an "unreachable" event. ' +
-				'path = a Path object uuid, "new" (a loop path around it) or "none" (guard the spot). Fields you leave out keep their value ' +
-				'(the defaults on a new enemy). remove: true makes it an ordinary object again. Same as the object menu\'s "Make this an enemy" sheet. One undo step (two with path "new": the path, then the enemy).',
-			parameters: {
-				type: 'object',
-				properties: {
-					object: { type: 'string', description: 'the uuid of the object that becomes the enemy' },
-					path: { type: 'string', description: 'a Path object uuid, "new" or "none"' },
-					sight: {
-						type: 'object',
-						properties: {
-							angle: { type: 'number', description: 'degrees, 10..360 (default 100)' },
-							range: { type: 'number', description: 'm (default 12)' }
-						}
-					},
-					hearing: {
-						type: 'number',
-						description: 'm, how far a normal noise is heard (default 6)'
-					},
-					chase: {
-						type: 'number',
-						description: 'm, it gives up when the player gets further than this (default 25)'
-					},
-					attack: {
-						type: 'object',
-						properties: {
-							range: { type: 'number', description: 'm (default 1.6)' },
-							every: { type: 'number', description: 's between attacks (default 1)' }
-						}
-					},
-					speed: { type: 'number', description: 'walking speed on patrol, m/s (default 1.6)' },
-					run: { type: 'number', description: 'chase speed, m/s (default 3.6)' },
-					giveUp: {
-						type: 'number',
-						description: 's without seeing or hearing the player before it returns (default 4)'
-					},
-					alert: {
-						type: 'number',
-						description: 's it looks toward a noise before searching (default 1.5)'
-					},
-					remove: { type: 'boolean' }
-				},
-				required: ['object']
-			}
-		}
-	}
+	aiTool('set_npc')
 ];
 
 export const NPC_PROMPT =

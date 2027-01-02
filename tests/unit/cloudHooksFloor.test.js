@@ -3,6 +3,8 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { canApply, setCapabilityProvider } from '../../src/lib/cloudHooks.js';
+import { STATE_PULLS } from '../../src/lib/wire/registry.js';
+import { applySource, handshakeSource } from './helpers/wireSource.js';
 
 // 49 J1: the six older domains' requests and the replies that must stay content
 const J1_REQUESTS = ['gethuds', 'gethudvalues', 'getshadergraphs', 'getanim', 'getscenepost', 'getroomanchor'];
@@ -13,7 +15,7 @@ describe('cloudHooks ALWAYS_ALLOWED floor', () => {
 
 	it('lets a viewer request the sequences (48 S2 getseqs), as it does nodes and triggers', () => {
 		setCapabilityProvider(() => false);
-		for (const t of ['getseqs', 'getnodes', 'gettriggers', 'getobjects']) expect(canApply('v', t)).toBe(true);
+		for (const t of ['getseqs', 'getnodes', 'gettriggers', 'getobjects', 'getmissed']) expect(canApply('v', t)).toBe(true);
 	});
 
 	it('keeps the seqs REPLY gateable (content, not protocol)', () => {
@@ -33,9 +35,12 @@ describe('cloudHooks ALWAYS_ALLOWED floor', () => {
 	});
 
 	it('has every request of the late-joiner burst (requestFullState) on the floor', () => {
-		const src = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
-		const body = src.slice(src.indexOf('requestFullState(conn, opts'), src.indexOf('sendHandshake(conn, peerId'));
-		const sent = [...body.matchAll(/type: '(get[a-z]+)'/g)].map((m) => m[1]);
+		const src = handshakeSource();
+		const body = src.slice(src.indexOf('requestFullState(self, conn, opts'), src.indexOf('sendHandshake(self, conn, peerId'));
+		// the requests written out in the body, plus the list the burst loops (NET-05: wire/registry.js STATE_PULLS)
+		expect(body).toContain('for (const type of STATE_PULLS) {');
+		const sent = [...new Set([...[...body.matchAll(/type: '(get[a-z]+)'/g)].map((m) => m[1]), ...STATE_PULLS])];
+		expect(sent).toContain('getobjects');
 		expect(sent.length).toBeGreaterThan(10);
 		setCapabilityProvider(() => false);
 		for (const t of sent) expect(canApply('v', t), t).toBe(true);
@@ -52,11 +57,11 @@ describe('cloudHooks ALWAYS_ALLOWED floor', () => {
 	});
 
 	it('has every get* REQUEST the dispatcher answers on the floor, bar the recorded few', () => {
-		const src = readFileSync(new URL('../../src/lib/peerHandler.svelte.js', import.meta.url), 'utf8');
-		const answered = [...new Set([...src.matchAll(/data\.type == '(get[a-z]+)'/g)].map((m) => m[1]))];
+		const src = applySource();
+		const answered = [...new Set([...src.matchAll(/^\t(get[a-z]+)\(self, conn, data, dispatch\) \{$/gm)].map((m) => m[1]))];
 		expect(answered.length).toBeGreaterThan(10);
 		// still off the floor, recorded for the orchestrator (fix-live STATUS): each needs its own look
-		const KNOWN_OFF = ['gettransport', 'getgame', 'getkitentities', 'getpatch'];
+		const KNOWN_OFF = ['getkitentities'];
 		setCapabilityProvider(() => false);
 		for (const t of answered) expect(canApply('v', t), t).toBe(!KNOWN_OFF.includes(t));
 	});

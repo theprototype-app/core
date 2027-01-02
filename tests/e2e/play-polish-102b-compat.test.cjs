@@ -24,6 +24,9 @@ process.on('exit', (c) => c && process.kill(process.pid, 'SIGKILL'));
 const SCENES_REPO = [path.resolve(__dirname, '../../../theprototype.app-scenes'), path.resolve(__dirname, '../../../scenes')].find((p) => fs.existsSync(p));
 const SLUG = process.env.PLAY_SLUG || 'stars-room';
 const oldScene = (() => {
+	// the published 1.96 file first: the scenes checkout holds the 2.0 re-save, which is not an old scene any more
+	const kept = path.join(__dirname, '..', 'fixtures', 'builtin-1.96', 'games', SLUG, 'scene.tpscene');
+	if (!process.env.PLAY_SLUG && fs.existsSync(kept)) return kept;
 	const dir = process.env.SHELL_SCENES_DIR;
 	const p = dir ? path.join(dir, SLUG, 'scene.tpscene') : SCENES_REPO && path.join(SCENES_REPO, 'games', SLUG, 'scene.tpscene');
 	return p && fs.existsSync(p) ? p : null;
@@ -74,7 +77,10 @@ h.run(async () => {
 		}
 		const r = await roundTrip(A.page, fs.readFileSync(oldScene));
 		check(r.count >= 1, `A: the old scene loads (${r.count} objects)`);
-		check(JSON.stringify(r.physicsAfter) === JSON.stringify(r.physicsBefore), `A: its physics block re-saves unchanged (${JSON.stringify(r.physicsAfter?.play ?? null)})`);
+		// 197-int (owner ruling, read old, write new): the re-save adds play.feet 'capsule' (the old eye height, now written out) and nothing else
+		const lessFeet = (/** @type {any} */ p) => JSON.stringify(p && p.play ? { ...p, play: Object.fromEntries(Object.entries(p.play).filter(([k]) => k !== 'feet')) } : p);
+		check(r.physicsAfter?.play?.feet === 'capsule', `A: the re-save writes the old eye height out (play.feet ${r.physicsAfter?.play?.feet})`);
+		check(lessFeet(r.physicsAfter) === lessFeet(r.physicsBefore), `A: the rest of its physics block re-saves unchanged (${JSON.stringify(r.physicsAfter?.play ?? null)})`);
 		check(!r.physicsAfter || !('touch' in (r.physicsAfter.play ?? {})), 'A: no play.touch appears');
 		check(
 			JSON.stringify(r.notesAfter) === JSON.stringify(r.notesBefore) && r.notesAfter.every((n) => !('visitors' in n) && !('picture' in n)),

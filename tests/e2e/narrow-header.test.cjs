@@ -28,7 +28,7 @@ const WINDOWS = [
 	['hudEditorClose', 'HUD editor', '#hud-dock', ['primary', 'main', 'props']],
 	['profilerClose', 'Profiler', '#profiler-dock', ['primary', 'main', 'details', 'settings']]
 ];
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 
 async function showOnly(P, which) {
 	await S(P, ({ which, closers }) => {

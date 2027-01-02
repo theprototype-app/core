@@ -77,12 +77,12 @@
 					<option value={chosen}>({data.levelName || 'missing scene'})</option>
 				{/if}
 				{#if nameGone}
-					<option value={chosen}>({chosenName} — not in the project yet)</option>
+					<option value={chosen}>({chosenName}, not in the project yet)</option>
 				{/if}
 			</select>
 		</label>
 		<span class="text-[10px] text-text-muted"
-			>everyone travels — peers pull the scene and load it themselves; the game state carries</span
+			>everyone travels: peers pull the scene and load it themselves; the game state carries</span
 		>
 	</div>
 </NodeWrapper>

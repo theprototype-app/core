@@ -1,13 +1,13 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
-import { writable, get } from 'svelte/store';
+import { get } from 'svelte/store';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { globalScene, objectsGroup } from '../stores/sceneStore';
 import { colliderSpecOf } from './colliderSpec';
 import { wireframeActive } from './viewMode';
 import { scenePhysicsGround } from './scenePhysics';
-import { safeStorage } from './safeStorage';
 import { helpersHidden } from './helperLayer';
+import { showColliders, colliderVizObjects, setColliderViz } from './colliderViz.js'; // the switches, and who loads this
 
 // CL-A A7: collider visualization (the lightHelpers pattern). Per tracked
 // object a wireframe built FROM colliderSpecOf — the SAME spec physics
@@ -15,13 +15,7 @@ import { helpersHidden } from './helperLayer';
 // ROOT (never in objectsGroup) so they stay out of GLTF saves and peer sync;
 // they follow the object per frame from Scene's useTask.
 
-/** global toggle (scene ▸ View), LOCAL pref, default OFF */
-export const showColliders = writable(
-	typeof localStorage !== 'undefined' && safeStorage.getItem('showColliders') === 'true'
-);
-/** per-object opt-in (Inspector ▸ Physics "Show collider") — session-local,
- * NOT persisted or replicated. @type {import('svelte/store').Writable<Set<string>>} */
-export const colliderVizObjects = writable(new Set());
+export { showColliders, colliderVizObjects, setColliderViz };
 
 /** @type {Map<string, {object: any, group: any, key: string, localCenter: any}>} */
 const entries = new Map();
@@ -41,6 +35,21 @@ function lineMaterial(color) {
 	return new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 });
 }
 
+/** the line geometry of one primitive collider (mirrors physics.shapeDesc) @param {string} kind @param {any} he */
+function primitiveLines(kind, he) {
+	if (kind === 'sphere')
+		return new THREE.WireframeGeometry(new THREE.SphereGeometry(Math.max(he.x, he.y, he.z), 12, 8));
+	if (kind === 'capsule') {
+		const radius = Math.max(he.x, he.z, 0.02);
+		const half = Math.max(he.y - radius, 0.01);
+		return new THREE.WireframeGeometry(new THREE.CapsuleGeometry(radius, half * 2, 4, 8));
+	}
+	const r = Math.max(he.x, he.z, 0.02);
+	if (kind === 'cylinder') return new THREE.EdgesGeometry(new THREE.CylinderGeometry(r, r, he.y * 2, 16));
+	if (kind === 'cone') return new THREE.EdgesGeometry(new THREE.ConeGeometry(r, he.y * 2, 16));
+	return new THREE.EdgesGeometry(new THREE.BoxGeometry(he.x * 2, he.y * 2, he.z * 2));
+}
+
 /**
  * Wireframe group for one object's collider spec. Geometry mirrors
  * physics.shapeDesc: sphere = max extent, capsule/cylinder along local Y,
@@ -56,6 +65,19 @@ function buildWireframe(spec, sensor) {
 	const geometries = [];
 	if (spec.pieces) {
 		for (const piece of spec.pieces) {
+			if (piece.prim) {
+				// a per-part collider's primitive, at its own place and turn in the piece frame
+				const part = primitiveLines(piece.prim.kind, piece.prim.he);
+				part.applyMatrix4(
+					new THREE.Matrix4().compose(
+						new THREE.Vector3().fromArray(piece.prim.pos),
+						new THREE.Quaternion().fromArray(piece.prim.quat),
+						new THREE.Vector3(1, 1, 1)
+					)
+				);
+				geometries.push(part);
+				continue;
+			}
 			if (piece.indices) {
 				// 36 X2: the exact mesh IS the collider — draw its feature edges (a
 				// 20° crease threshold keeps a tessellated bowl readable)
@@ -75,22 +97,7 @@ function buildWireframe(spec, sensor) {
 				// degenerate piece (coplanar verts): skip its wireframe
 			}
 		}
-	} else if (spec.kind === 'sphere') {
-		const r = Math.max(he.x, he.y, he.z);
-		geometries.push(new THREE.WireframeGeometry(new THREE.SphereGeometry(r, 12, 8)));
-	} else if (spec.kind === 'capsule') {
-		const radius = Math.max(he.x, he.z, 0.02);
-		const half = Math.max(he.y - radius, 0.01);
-		geometries.push(new THREE.WireframeGeometry(new THREE.CapsuleGeometry(radius, half * 2, 4, 8)));
-	} else if (spec.kind === 'cylinder') {
-		const r = Math.max(he.x, he.z, 0.02);
-		geometries.push(new THREE.EdgesGeometry(new THREE.CylinderGeometry(r, r, he.y * 2, 16)));
-	} else if (spec.kind === 'cone') {
-		const r = Math.max(he.x, he.z, 0.02);
-		geometries.push(new THREE.EdgesGeometry(new THREE.ConeGeometry(r, he.y * 2, 16)));
-	} else {
-		geometries.push(new THREE.EdgesGeometry(new THREE.BoxGeometry(he.x * 2, he.y * 2, he.z * 2)));
-	}
+	} else geometries.push(primitiveLines(spec.kind, he));
 	geometries.forEach((geometry) => {
 		const lines = new THREE.LineSegments(geometry, material);
 		lines.raycast = () => {}; // decorative — never a pick target (the D8 rule)
@@ -213,7 +220,7 @@ function sync() {
 		if (!object) return;
 		const p = object.userData?.physics;
 		// 36 X2: a dynamic body's exact pick is shown as the hull it will get
-		const spec = colliderSpecOf(object, p?.collider, { dynamic: p?.mode === 'dynamic' });
+		const spec = colliderSpecOf(object, p?.collider, { dynamic: p?.mode === 'dynamic', nested: object.parent !== group });
 		if (!spec) return;
 		const sensor = !!p?.sensor;
 		const key = keyOf(object, spec, sensor);
@@ -257,31 +264,16 @@ export function updateColliderHelpers() {
 	});
 }
 
-/** Inspector ▸ Physics per-object toggle. @param {string} uuid @param {boolean} on */
-export function setColliderViz(uuid, on) {
-	colliderVizObjects.update((set) => {
-		const next = new Set(set);
-		if (on) next.add(uuid);
-		else next.delete(uuid);
-		return next;
-	});
-}
-
 /** @type {any} */ let syncTimer = null;
 
-export function startColliderHelpers() {
+export function drawColliders() {
 	if (started || typeof window === 'undefined') return;
 	started = true;
 	objectsGroup.subscribe(() => {
 		clearTimeout(syncTimer);
 		syncTimer = setTimeout(sync, 100);
 	});
-	showColliders.subscribe((value) => {
-		try {
-			safeStorage.setItem('showColliders', String(value));
-		} catch {}
-		sync();
-	});
+	showColliders.subscribe(() => sync());
 	colliderVizObjects.subscribe(() => sync());
 	// B4: the ground proxy follows the shared config, not an object
 	scenePhysicsGround.subscribe(() => syncGround());

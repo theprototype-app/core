@@ -1,4 +1,5 @@
 <script>
+	import Lazy from '../../shared/Lazy.svelte';
 	// 37-settings (R21) — Settings ▸ Shortcuts on the redesign kit (docs/settings-inventory.md §3.5).
 	// Phase 5's EDITOR (the Unity Shortcut Manager model), moved out of Settings.svelte unchanged in
 	// behaviour: click a row's keys and press the combo you want; a row with no action of its own
@@ -124,14 +125,11 @@
 	{#if $nonLatinLayoutSeen && !layoutLabels}
 		<!-- 24-A1: the browser cannot tell us the printed labels, but a keydown already showed a
 		     non-Latin layout — say how letters resolve -->
-		<p id="shortcut-layout-note" class="sc-note">Letter shortcuts use the physical key position on this layout — the key where the letter sits on a QWERTY keyboard.</p>
+		<p id="shortcut-layout-note" class="sc-note">Letter shortcuts use the physical key position on this layout: the key where the letter sits on a QWERTY keyboard.</p>
 	{/if}
 	<!-- 103 H5: the keymap preset + the two fly prefs, a LAZY card (the boot rule: the preset tables
 	     load only when this page or a stored preset needs them) -->
-	{#await import('./KeymapSettings.svelte') then mod}
-		{@const KeymapCard = mod.default}
-		<KeymapCard onchange={() => version++} />
-	{/await}
+	<Lazy load={() => import('./KeymapSettings.svelte')} onchange={() => version++} />
 	{#key `${version}:${$settingsResetTick}:${$keymapPreset}:${$flyWithWasd}`}
 		<div id="shortcut-grid" class="sc-groups">
 			{#each groups as group (group)}

@@ -88,6 +88,9 @@ vi.mock('../../src/lib/idb.js', () => ({
 	idbKeys: async () => [...stored.keys()]
 }));
 
+// the flow runtime's lazy parts reach the page router
+vi.mock('$app/navigation', () => ({ pushState() {}, replaceState() {}, goto() {}, beforeNavigate() {}, afterNavigate() {} }));
+
 let autosave, objectsGroup, objectToJSON, packRefs, flowRuntime, layers, objectActions, helperLayer, fileHandler, saveAs;
 beforeAll(async () => {
 	({ objectsGroup } = await import('../../src/stores/sceneStore'));
@@ -379,5 +382,339 @@ describe('2. drafts lifted across an async export', () => {
 		const json = JSON.parse(await written.text());
 		expect(json.nodes.map((n) => n.name)).toEqual(['box']);
 		expect(blob).toBeDefined();
+	});
+});
+
+describe('5. a moving object keeps moving while a save is written', () => {
+	it('the live object goes on in the window, the snapshot holds its authored place', async () => {
+		const { flowGraphs } = await import('../../src/stores/flowStore');
+		const { isLocked } = await import('../../src/stores/sceneStore');
+		const raf = globalThis.requestAnimationFrame;
+		globalThis.requestAnimationFrame = () => 0;
+		try {
+			isLocked.set(true); // the editor rests motion effects; Play runs them
+			globalThis.window = { addEventListener() {}, removeEventListener() {} }; // the runtime starts only in a page
+			flowRuntime.startFlowRuntime();
+			delete globalThis.window;
+			flowGraphs.set({ [other.uuid]: { nodes: [{ id: 'mv', type: 'bounce', position: { x: 0, y: 0 }, data: { height: 3, speed: 1.3 } }], edges: [] } });
+			other.position.set(4, 5, 6);
+			let now = 1000;
+			const tick = () => flowRuntime.pumpFlowTick((now += 100));
+			const heights = () => [0, 1, 2].map(() => (tick(), vi.advanceTimersByTime(170), other.position.y));
+			vi.useFakeTimers({ toFake: ['Date', 'performance'], now: 1_700_000_000_000 });
+			expect(new Set(heights()).size, 'premise: it moves').toBeGreaterThan(1);
+			const { saving, open } = await autosaveHeld();
+			const inWindow = heights();
+			// a second save in the window parks the poses again, and lets go of them after
+			const restore = flowRuntime.parkAnimatedAtBase();
+			const parkedAt = other.position.y;
+			restore();
+			const after = other.position.y;
+			open();
+			await saving;
+			expect(new Set(inWindow).size).toBeGreaterThan(1);
+			expect(parkedAt).toBe(5);
+			// back where it stood at once: a frame drawn before the next tick showed it at rest
+			expect(after).toBe(inWindow.at(-1));
+			const node = (snapshotScene()?.nodes ?? []).find((n) => n.name === 'other');
+			expect(node.matrix.slice(12, 15)).toEqual([4, 5, 6]);
+		} finally {
+			vi.useRealTimers();
+			await vi.dynamicImportSettled(); // the runtime's lazy parts
+			delete globalThis.window;
+			isLocked.set(null);
+			flowGraphs.set({});
+			globalThis.requestAnimationFrame = raf;
+		}
+	});
+
+	it('while a script poses bones, the moving objects are held for the whole write', async () => {
+		const { flowGraphs } = await import('../../src/stores/flowStore');
+		const { isLocked } = await import('../../src/stores/sceneStore');
+		const { loadSandbox } = await import('../../src/lib/sandbox/engine.js');
+		const scripts = await import('../../src/lib/sandbox/scripts.js');
+		await loadSandbox();
+		const rig = new THREE.Group();
+		const knee = new THREE.Bone();
+		knee.name = 'knee';
+		rig.add(knee);
+		const raf = globalThis.requestAnimationFrame;
+		globalThis.requestAnimationFrame = () => 0;
+		try {
+			isLocked.set(true);
+			globalThis.window = { addEventListener() {}, removeEventListener() {} };
+			flowRuntime.startFlowRuntime();
+			delete globalThis.window;
+			flowGraphs.set({ [other.uuid]: { nodes: [{ id: 'mv', type: 'bounce', position: { x: 0, y: 0 }, data: { height: 3, speed: 1.3 } }], edges: [] } });
+			other.position.set(4, 5, 6);
+			let now = 1_000_000; // later than the ticks of the test before
+			vi.useFakeTimers({ toFake: ['Date', 'performance'], now: 1_700_000_000_000 });
+			const heights = () => [0, 1, 2].map(() => (flowRuntime.pumpFlowTick((now += 100)), vi.advanceTimersByTime(170), other.position.y));
+			expect(new Set(heights()).size, 'premise: it moves').toBeGreaterThan(1);
+			expect(scripts.compileInGuest('hold', 'effect', "api.bone('knee').rotateX(0.7);")).toBeFalsy();
+			scripts.runEffectInGuest('hold', true, rig, null, {}, 0, {}, {});
+			expect(scripts.scriptBonesPosed(), 'premise: a bone is posed').toBe(1);
+			const { saving, open } = await autosaveHeld();
+			const inWindow = heights();
+			open();
+			await saving;
+			expect(inWindow).toEqual([5, 5, 5]);
+		} finally {
+			scripts.restoreScriptBones();
+			vi.useRealTimers();
+			await vi.dynamicImportSettled();
+			delete globalThis.window;
+			isLocked.set(null);
+			flowGraphs.set({});
+			globalThis.requestAnimationFrame = raf;
+		}
+	});
+
+	it('an object that hangs on a bone is left to the old way', async () => {
+		const { withPoses } = await import('../../src/lib/exportView.js');
+		const bone = new THREE.Bone();
+		const hat = mesh('hat', '00000000-0000-4000-8000-00000000000a');
+		bone.add(hat);
+		group.add(bone);
+		expect(withPoses(group, [hat], new Map())).toBe(null);
+		expect(withPoses(group, [box], new Map()).get(box).pose.position.toArray()).toEqual([1, 2, 3]);
+	});
+});
+
+describe('6. the Timeline, motion clips and constraints keep going while a save is written', () => {
+	let anim, props, sync, constraints, imports;
+	beforeAll(async () => {
+		anim = await import('../../src/lib/animationPreview.js');
+		props = await import('../../src/lib/propPlayback.js');
+		constraints = await import('../../src/lib/rig/constraintRuntime.js');
+		imports = await import('../../src/lib/animatedImports.js');
+	});
+	const savedNode = (name) => snapshotScene().nodes.find((n) => n.name === name);
+	const savedAt = (name) => (savedNode(name).matrix ?? new THREE.Matrix4().elements).slice(12, 15);
+	const savedMaterial = (name) => {
+		const s = snapshotScene();
+		return s.materials[s.meshes[savedNode(name).mesh].primitives[0].material];
+	};
+	const track = (channel, to) => ({ id: channel, channel, keys: [{ t: 0, v: 0 }, { t: 100, v: to }] });
+	const clipOn = (object, tracks) => {
+		anim.animations.set({ [object.uuid]: { active: 'default', clips: { default: anim.normalizeClip({ duration: 100, loop: 'loop', tracks }) } } });
+		return () => {
+			anim.stop(object.uuid);
+			anim.animations.set({});
+			anim.playback.set({});
+		};
+	};
+
+	it('Timeline: the object goes on, the snapshot holds its authored place', async () => {
+		let y = 10;
+		const tick = () => (props.applyProps('run', [{ target: other.uuid, path: 'position.y', value: ++y }, { target: other.uuid, path: 'visible', value: 0 }]), other.updateMatrix(), other.position.y);
+		other.position.set(4, 5, 6);
+		tick();
+		const { saving, open } = await autosaveHeld();
+		const held = [other.position.y, other.visible];
+		const inWindow = [tick(), tick()];
+		open();
+		await saving;
+		expect(held, 'the frame after the save began').toEqual([11, false]);
+		expect(inWindow).toEqual([12, 13]);
+		expect(other.position.y).toBe(13);
+		expect(savedAt('other')).toEqual([4, 5, 6]);
+		props.releaseProps('run');
+		expect(other.position.y).toBe(5);
+	});
+
+	it('motion clip: the object goes on in place and look, the snapshot holds both as authored', async () => {
+		other.position.set(4, 5, 6);
+		const undo = clipOn(other, [track('pos.y', 50), track('opacity', 0.5), track('metalness', 1)]);
+		vi.useFakeTimers({ toFake: ['Date', 'performance'], now: 1_700_000_000_000 });
+		try {
+			anim.play(other.uuid);
+			const tick = () => (vi.advanceTimersByTime(2000), anim.tickAnimationPreview(), other.position.y);
+			const before = tick();
+			expect(before, 'premise: it moves').toBeGreaterThan(5);
+			const { saving, open } = await autosaveHeld();
+			const held = other.position.y;
+			const inWindow = tick();
+			open();
+			await saving;
+			expect(held).toBeCloseTo(before, 6);
+			expect(inWindow).toBeGreaterThan(before);
+			expect(other.position.y).toBeCloseTo(inWindow, 6);
+			expect(savedAt('other')).toEqual([4, 5, 6]);
+			expect(savedMaterial('other').alphaMode).toBeUndefined();
+			expect(savedMaterial('other').pbrMetallicRoughness.metallicFactor).toBe(0);
+		} finally {
+			vi.useRealTimers();
+			undo();
+		}
+	});
+
+	it('a paused clip keeps its shown frame', async () => {
+		other.position.set(4, 5, 6);
+		const undo = clipOn(other, [track('pos.y', 50)]);
+		try {
+			anim.scrub(other.uuid, 50);
+			const shown = other.position.y;
+			expect(shown).toBeGreaterThan(5);
+			const { saving, open } = await autosaveHeld();
+			const held = other.position.y;
+			open();
+			await saving;
+			expect(held).toBeCloseTo(shown, 6);
+			expect(savedAt('other')).toEqual([4, 5, 6]);
+		} finally {
+			undo();
+		}
+	});
+
+	it('an object that follows a Timeline target through a constraint goes on with it', async () => {
+		constraints.resetConstraintRuntimeForTest();
+		box.userData.constraints = [{ id: 'a', kind: 'copy', position: [false, true, false], rotation: false, target: { uuid: other.uuid } }];
+		constraints.markConstraintsDirty();
+		let y = 10;
+		let now = performance.now() / 1000;
+		const tick = () => {
+			props.applyProps('run', [{ target: other.uuid, path: 'position.y', value: ++y }]);
+			group.updateMatrixWorld(true);
+			constraints.tickConstraints({ now: (now += 0.02) });
+			return box.position.y;
+		};
+		tick();
+		const { saving, open } = await autosaveHeld();
+		const inWindow = [tick(), tick()];
+		open();
+		await saving;
+		expect(inWindow).toEqual([12, 13]);
+		expect(savedAt('box')).toEqual([1, 2, 3]);
+		props.releaseProps('run');
+		constraints.resetConstraintRuntimeForTest();
+	});
+
+	it('a playing parts clip goes on, the snapshot holds the part at rest', async () => {
+		const flap = mesh('flap', '00000000-0000-4000-8000-00000000000b');
+		kitPiece.parent.remove(kitPiece);
+		box.add(flap);
+		expect(imports.ensureClipModel(box)).toBe(true);
+		imports.addClipAction(box.uuid, new THREE.AnimationClip('Up', 100, [new THREE.VectorKeyframeTrack('flap.position', [0, 100], [0, 1, 0, 0, 101, 0])]), 'h');
+		imports.setClipPlayback(box.uuid, [{ name: 'Up', loop: false }]);
+		imports.setAnimationState(box.uuid, { clip: 'Up', playing: true, speed: 1, at: 0 }, false);
+		imports.tickAnimatedMixers();
+		const shown = flap.position.y;
+		expect(shown, 'premise: the clip poses the part').toBeGreaterThan(1);
+		const { saving, open } = await autosaveHeld();
+		const held = flap.position.y;
+		imports.tickAnimatedMixers();
+		open();
+		await saving;
+		expect(held).toBe(shown);
+		expect(savedAt('flap')).toEqual([0, 0, 0]);
+	});
+
+	it('a clip that turns a bone goes on, the snapshot holds the skeleton at rest', async () => {
+		const bone = new THREE.Bone();
+		bone.name = 'arm';
+		bone.position.set(0, 7, 0);
+		const hat = mesh('hat', '00000000-0000-4000-8000-00000000000c');
+		bone.add(hat);
+		other.add(bone);
+		const undo = clipOn(other, [track('@arm/pos.x', 50)]);
+		try {
+			anim.scrub(other.uuid, 50);
+			const shown = bone.position.x;
+			expect(shown, 'premise: the clip moves the bone').toBeGreaterThan(1);
+			const { saving, open } = await autosaveHeld();
+			const held = bone.position.x;
+			bone.position.x = 40;
+			bone.updateMatrix();
+			open();
+			await saving;
+			expect(held).toBeCloseTo(shown, 6);
+			expect(savedAt('arm')).toEqual([0, 7, 0]);
+		} finally {
+			undo();
+		}
+	});
+
+	it('a light a clip fades and a mesh with two materials are saved as authored', async () => {
+		const lamp = new THREE.PointLight(0xffffff, 3);
+		const two = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), [mat(), mat(), mat(), mat(), mat(), mat()]);
+		two.position.set(0, 1, 0);
+		group.add(lamp, two);
+		const clip = (tracks) => ({ active: 'default', clips: { default: anim.normalizeClip({ duration: 100, loop: 'loop', tracks }) } });
+		anim.animations.set({ [lamp.uuid]: clip([track('light.intensity', 50)]), [two.uuid]: clip([track('pos.y', 50)]) });
+		try {
+			anim.scrub(lamp.uuid, 50);
+			anim.scrub(two.uuid, 50);
+			expect([lamp.intensity === 3, two.position.y === 1], 'premise: both are driven').toEqual([false, false]);
+			const { saving, open } = await autosaveHeld();
+			const later = new THREE.PointLight(0xff0000, 9); // added while the save is written
+			group.add(later);
+			open();
+			await saving;
+			const snap = [...stored.values()].find((v) => v?.scene);
+			const light = (l) => snap.lights.find((e) => e.uuid === l.uuid).element.object.intensity;
+			expect(light(lamp)).toBe(3);
+			expect(light(later)).toBe(9);
+			expect(snap.lights.length).toBe(2);
+			const { matrix } = snap.multiMaterial.find((e) => e.uuid === two.uuid).element.object;
+			expect(matrix.slice(12, 15)).toEqual([0, 1, 0]);
+		} finally {
+			anim.stop(lamp.uuid);
+			anim.stop(two.uuid);
+			anim.animations.set({});
+			anim.playback.set({});
+		}
+	});
+
+	it('a material shared with an object no clip moves is saved as authored too', async () => {
+		layered.material = other.material;
+		const undo = clipOn(other, [track('opacity', 0.5)]);
+		try {
+			anim.scrub(other.uuid, 50);
+			expect(other.material.opacity).toBeLessThan(1);
+			const { saving, open } = await autosaveHeld();
+			anim.scrub(other.uuid, 60); // the clip goes on before the writer reaches the material
+			open();
+			await saving;
+			expect(savedMaterial('layered').alphaMode).toBeUndefined();
+			expect(savedNode('layered')).toBeTruthy();
+		} finally {
+			undo();
+		}
+	});
+
+	it('a reader that parks while a save is held still gets the authored pose, and the motion comes back', () => {
+		other.position.set(4, 5, 6);
+		let y = 10;
+		const tick = () => props.applyProps('run', [{ target: other.uuid, path: 'position.y', value: ++y }]);
+		tick();
+		const outer = flowRuntime.parkAnimatedAtBase();
+		tick();
+		const inner = flowRuntime.parkAnimatedAtBase();
+		const read = other.position.y;
+		inner();
+		outer();
+		expect(read).toBe(5);
+		expect(other.position.y).toBe(12);
+		props.releaseProps('run');
+		expect(other.position.y).toBe(5);
+	});
+
+	it('an animated import is saved at its authored place', async () => {
+		const rig = mesh('rig', '00000000-0000-4000-8000-00000000000e');
+		const { uuid } = rig;
+		rig.position.set(4, 5, 6);
+		group.add(rig);
+		imports.registerAnimatedImport(rig, [], new ArrayBuffer(8));
+		expect(imports.hasAnimatedImport(uuid), 'premise: it is an animated import').toBe(true);
+		const tick = (value) => props.applyProps('run', [{ target: uuid, path: 'position.y', value }]);
+		tick(11);
+		const { saving, open } = await autosaveHeld();
+		tick(12);
+		open();
+		await saving;
+		props.releaseProps('run');
+		const snap = [...stored.values()].find((v) => v?.scene);
+		expect(snap.animated.find((e) => e.uuid === uuid).pos).toEqual([4, 5, 6]);
 	});
 });

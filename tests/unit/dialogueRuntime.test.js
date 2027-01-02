@@ -143,4 +143,50 @@ describe('dialogue runtime', () => {
 		expect(get(dialogueView)).toBe(null);
 		expect(e.fired).toEqual(['d1']);
 	});
+
+	test('gaps-logic-nodes: [if] steps over lines, jumps and choices that do not hold', () => {
+		const script = `[if bread = 1] -> thanks
+Aldric: Fresh bread, two coins.
+[if gold < 2] Aldric: You look short of coin.
+> [if gold >= 2] Buy bread [set bread = 1] -> thanks
+> Not today -> end
+# thanks
+Aldric: Enjoy it!`;
+		const open = (/** @type {Record<string, any>} */ vars) => {
+			closeDialogue();
+			const s = makeSeam();
+			s.seam.getVar = (/** @type {string} */ name) => vars[name];
+			const n = { id: 'd' + Math.random(), type: 'dialogue', data: { script } };
+			s.liveOn = true;
+			tickDialogues([n], s.seam, 2, null);
+			return s;
+		};
+		const view = () => /** @type {any} */ (get(dialogueView));
+		// no bread, no gold: the offer, then the poor line, whose only offered choice is "Not today"
+		let s = open({});
+		expect(view().text).toBe('Fresh bread, two coins.');
+		dialogueAdvance();
+		expect(view().text).toBe('You look short of coin.');
+		expect(view().choices).toEqual(['Not today']);
+		dialogueChoose(0); // index 0 is the choice the player READS, not the script's first
+		expect(view()).toBe(null);
+		expect(s.vars).toEqual([]);
+		// gold but no bread: the poor line is stepped over, so the offer is the last line and has no choices of its own
+		s = open({ gold: 5 });
+		expect(view().text).toBe('Fresh bread, two coins.');
+		expect(view().last).toBe(true);
+		// bread already bought: the jump at the top holds
+		s = open({ bread: 1 });
+		expect(view().text).toBe('Enjoy it!');
+		// the choice shows with gold while the poor line holds for a text value compare elsewhere
+		closeDialogue();
+		const s2 = makeSeam();
+		s2.seam.getVar = (/** @type {string} */ name) => ({ gold: 3 })[name];
+		s2.liveOn = true;
+		tickDialogues([{ id: 'dx', type: 'dialogue', data: { script: 'Aldric: Bread?\n> [if gold >= 2] Buy [set bread = 1] -> end\n> [if not gold] Beg -> end\n> Leave -> end' } }], s2.seam, 2, null);
+		expect(view().choices).toEqual(['Buy', 'Leave']);
+		dialogueChoose(1);
+		expect(s2.vars).toEqual([]);
+		expect(s2.fired).toEqual(['dx']);
+	});
 });

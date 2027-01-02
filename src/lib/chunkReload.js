@@ -18,6 +18,7 @@ import { CHUNK_LOAD_RE } from './errorReportCore.js';
 export const RETRY_MS = 400;
 
 /** the suites' view */
+/** @type {{retries:number,recovered:number,failed:number,notices:number,autoReloads?:number,autoSkip?:string}} */
 export const chunkReloadDebug = { retries: 0, recovered: 0, failed: 0, notices: 0 };
 
 /** a browser's "this code chunk could not be fetched", in any engine's words @param {any} err */
@@ -74,9 +75,47 @@ export function quietly(load) {
 	return load().finally(() => quiet--);
 }
 
-/** say so ONCE per page; the person decides when to reload */
+/** 1.99.1 (T99-5): sessionStorage key: the automatic reload happens at most once per tab session (no reload loop) */
+export const AUTO_RELOAD_KEY = 'tp-stale-auto-reload';
+
+/** @type {(() => boolean) | null} */
+let dirtyProbe = null;
+
+/** App.svelte hands in "is a change waiting to be saved?" (autosave's isDirty); without it nothing reloads by itself */
+export function setReloadGuard(/** @type {() => boolean} */ isDirty) {
+	dirtyProbe = isDirty;
+}
+
+/** the suites' view of why no automatic reload happened */
+function skip(/** @type {string} */ why) {
+	chunkReloadDebug.autoSkip = why;
+	return false;
+}
+
+/** reload by itself ONCE per session, only when nothing is unsaved; true = the reload was started @param {() => void} [reload] */
+export function tryAutoReload(reload = () => location.reload()) {
+	try {
+		if (!dirtyProbe || dirtyProbe()) return skip(dirtyProbe ? 'dirty' : 'no-guard');
+		const store = globalThis.sessionStorage;
+		if (!store || store.getItem(AUTO_RELOAD_KEY)) return skip('already');
+		store.setItem(AUTO_RELOAD_KEY, '1');
+	} catch {
+		return skip('storage'); // storage blocked: no guard against a loop, so keep the toast
+	}
+	chunkReloadDebug.autoReloads = (chunkReloadDebug.autoReloads || 0) + 1;
+	reload();
+	return true;
+}
+
+/** say so ONCE per page; a clean scene reloads once by itself, otherwise the person decides when to reload */
 export function noteStaleCode() {
 	if (noticed || quiet) return;
+	// no network: a missing file says nothing about a new version, and a reload now would lose the page
+	if (globalThis.navigator?.onLine === false) return;
+	if (tryAutoReload()) {
+		noticed = true;
+		return;
+	}
 	noticed = true;
 	chunkReloadDebug.notices++;
 	dismissToastById(UPDATE_TOAST_ID);
@@ -84,7 +123,8 @@ export function noteStaleCode() {
 	// got to it (gone 4 of 5 runs), or left under the Reload press so the press did nothing. Sticky cards also sit
 	// outside the transient stack's 3-card cap, so later toasts cannot push it out of sight.
 	const text = 'A new version is ready – Reload to keep working.';
-	showInfoToast(STALE_TOAST_ID, text, [{ label: 'Reload', action: () => location.reload() }]);
+	// play-reload-card: Play hides every toast, so the card is mirrored into PlayNotices too (sticky, one per session)
+	showInfoToast(STALE_TOAST_ID, text, [{ label: 'Reload', action: () => location.reload() }], undefined, false, { play: 'refresh-cw' });
 	pushNotification(text, 'info');
 }
 
@@ -95,6 +135,14 @@ export function installChunkReload() {
 	if (installed || typeof window === 'undefined') return;
 	installed = true;
 	/** @type {any} */ (globalThis).__tpImportRetry = retryImport;
+	// stale-tab-500: the app is up, so static/boot-prefs.js stops covering the page for a failed chunk. A card it
+	// already showed was for a chunk the boot could do without (a primed lazy load): this notice takes its place.
+	/** @type {any} */ (globalThis).__tpAppUp = true;
+	const bootCard = globalThis.document?.getElementById('stale-boot');
+	if (bootCard) {
+		bootCard.remove();
+		noteStaleCode();
+	}
 	// after the retry failed (or a CSS preload failed): vite still throws to the caller
 	window.addEventListener('vite:preloadError', () => noteStaleCode());
 	// an import vite did not wrap, or a caller that let it go unhandled

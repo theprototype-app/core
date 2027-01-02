@@ -1,7 +1,7 @@
 // 93 LP1 / LP3 — THE PORTAL AND CHECKPOINT OBJECT KINDS (Add ▸ Game ▸ Portal / Checkpoint). Both are
 // ordinary meshes from the replicated `/create Portal` / `/create Checkpoint` (deterministic on every peer)
 // carrying their record on userData (`portal` / `checkpoint`), so wire, saves, prefabs and undo need nothing
-// new: a record edit is an `objectParameters` message + a `props` undo entry (the flowPath precedent).
+// new: a record edit is an `objectparams` message + a `props` undo entry (the flowPath precedent).
 //
 //   Portal       a doorway frame with a glowing membrane and a floor arrow. Walking through it (its TRIGGER
 //                box, below) takes THIS player to the target: a Levels-table level, a project scene and / or a

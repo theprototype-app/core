@@ -30,10 +30,20 @@ const makeBox = (peer) =>
 		);
 	});
 
-/** the script-nodes idiom: script -> objectselector, both stores written, both broadcast */
+/**
+ * the script-nodes idiom: script -> objectselector, both stores written, both broadcast. The text is marked
+ * made here first, as the code editor does on Save: this suite measures the guard on the person's OWN code.
+ * Code written straight into the stores without that mark is someone else's and runs in the shared sandbox
+ * slot, where one runaway pauses that whole slot on purpose (community-sandbox covers that path).
+ */
 const addScript = (peer, id, code, uuid) =>
 	peer.page.evaluate(
-		([nodeId, src, target]) => {
+		async ([nodeId, src, target]) => {
+			const mh = await (async () => {
+				for (let i = 0; i < 200 && !window.__tp?.test?.v1?.madeHere; i++) await new Promise((r) => setTimeout(r, 100));
+				return window.__tp?.test?.v1?.madeHere;
+			})();
+			if (!mh?.markMadeHere(src)) throw new Error('script-guard: could not mark the fixture made here');
 			const nodes = [
 				{
 					id: nodeId,
@@ -75,12 +85,12 @@ h.run(async () => {
 	// first script; on a starved CI runner's dev server that load alone ate the row's 15 s (badge null, 4
 	// frames in 3 s). Load it first as a timed premise, so the 15 s below measure the loop guard only.
 	const engineMs = await A.page
-		.waitForFunction(() => !!window.__stores?.sandbox, null, { timeout: 60000 })
+		.waitForFunction(() => !!window.__tp?.test.v1?.sandbox, null, { timeout: 60000 })
 		.then(() =>
 			A.page.evaluate(async () => {
 				const t0 = performance.now();
-				await window.__stores.sandbox.loadSandbox();
-				return window.__stores.sandbox.sandboxReady() ? Math.round(performance.now() - t0) : -1;
+				await window.__tp.test.v1.sandbox.loadSandbox();
+				return window.__tp.test.v1.sandbox.sandboxReady() ? Math.round(performance.now() - t0) : -1;
 			})
 		)
 		.catch((e) => String(e).slice(0, 120));
@@ -135,13 +145,20 @@ h.run(async () => {
 	// ---- 3. a healthy node beside it still works ---------------------------------------
 	const uuid2 = await makeBox(A);
 	await addScript(A, 'healthy', 'object.position.y = base.pos[1] + Math.sin(time * 3);', uuid2);
-	await A.page.waitForTimeout(1200);
-	const moved = await A.page.evaluate((id) => {
+	// poll, not one read after a fixed wait: a slow CI runner draws ~1 frame/s beside the runaway, so 1200 ms
+	// could pass before the new node's first frame (y=0 exactly, 18 Dec on three PRs while main was green)
+	const readY = () => A.page.evaluate((id) => {
 		let g;
 		window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 		const o = g.getObjectByProperty('uuid', id);
 		return o ? o.position.y : null;
 	}, uuid2);
+	let moved = null;
+	for (const end = Date.now() + 10000; Date.now() < end; ) {
+		moved = await readY();
+		if (moved !== null && Math.abs(moved) > 0.0001) break;
+		await A.page.waitForTimeout(400);
+	}
 	h.check(
 		moved !== null && Math.abs(moved) > 0.0001,
 		`a healthy script node beside the runaway still animates (y=${moved})`
@@ -238,7 +255,10 @@ h.run(async () => {
 	);
 
 	// ---- 5. safe mode boots paused -------------------------------------------------------
-	const S = await h.setupPage(browser, 'S', { hash: '#safe' });
+	// the slow-node page above is still alive and busy: close it so the boot below has the runner to itself, and give the
+	// boot its own floor (CI red 3 times on main at this line on a slow runner boot, green on rerun)
+	await A.ctx.close().catch(() => {});
+	const S = await h.setupPage(browser, 'S', { hash: '#safe', atLeast: 180000 });
 	const paused = await S.page.evaluate(() => {
 		let v = { paused: false, reason: '' };
 		window.__tp.test.v1.flowPaused.subscribe((p) => (v = p))();

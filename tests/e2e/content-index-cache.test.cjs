@@ -1,6 +1,6 @@
 // 1.19.1: the General tab / packs / module gallery kept a WEEK-OLD list.
 //
-// jsDelivr answers a branch ref (`scenes@format-2`, `packs@format-1`, `modules@format-1`)
+// jsDelivr answers a branch ref (`scenes@format-3`, `packs@format-1`, `modules@format-2`)
 // with `cache-control: public, max-age=604800`, and every index fetch used the default
 // cache mode — so after 1.19.0 shipped three new General levels, any device that had
 // opened the tab in the last week kept showing the old list (a fresh browser saw the new
@@ -206,7 +206,7 @@ h.run(async () => {
 		version = 3;
 		const B = await A.ctx.newPage();
 		await B.goto(h.URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
-		await B.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, { timeout: 30000 });
+		await h.waitForBoot(B, 'B (new tab)');
 		await B.waitForTimeout(1500);
 		await openGeneral(B);
 		await h.eventually(

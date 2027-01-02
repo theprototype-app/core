@@ -276,7 +276,7 @@
 			</span>
 		</div>
 		{#if demo}
-			<p class="tle-hint">This scene has no action buttons of its own — arranging the usual Fire and Jump here sets the layout games start from.</p>
+			<p class="tle-hint">This scene has no action buttons of its own, so arranging the usual Fire and Jump here sets the layout games start from.</p>
 		{/if}
 		{#if scope === 'scene'}
 			<p class="tle-hint" id="touch-layout-scene-hint">Saved into this scene: every player starts from this layout. A player who arranges their own buttons keeps theirs.</p>

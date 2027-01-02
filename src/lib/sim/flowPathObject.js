@@ -5,7 +5,7 @@ import { normalizeFlowPath, FLOW_PATH_DEFAULTS, arcLengths } from './flowPathCor
 // 36-fb F24: the FLOW PATH object (Add ▸ Water ▸ Flow path). Its geometry is a pure function
 // of `userData.flowPath` (the spline-tube rule): a river is a flat ribbon along the path at its
 // water surface, a pipe a thin tube; every peer rebuilds the same vertices from the same record,
-// so only the record travels (objectParameters 'flowPath', props undo). It is a SENSOR for
+// so only the record travels (objectparams 'flowPath', props undo). It is a SENSOR for
 // physics (a ribbon must never be a floor a boat rests on) and never a fluid collider.
 // A LEAF over three (geometries.svelte.js / objectActions / commandsHandler call it).
 

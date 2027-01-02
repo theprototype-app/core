@@ -10,7 +10,7 @@ const SIZES = [
 	{ name: 'landscape-short', viewport: { width: 781, height: 380 } },
 	{ name: 'folded-short', viewport: { width: 390, height: 560 } }
 ];
-const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep: nap } = require('./helpers.cjs');
 
 /** the surface's box, the visible height and whether it (or its own scroller) can scroll */
 const look = (page, sel) =>

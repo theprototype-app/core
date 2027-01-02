@@ -48,6 +48,7 @@ export const GUEST_RIG = String.raw`
 		worldPosition() { return worldOf(this.index).p.clone(); },
 		worldQuaternion() { return worldOf(this.index).q.clone(); }
 	};
+	if (globalThis.__lockdownExtra) globalThis.__lockdownExtra.protos.push(BONE); // a shared context freezes it (engine.js)
 	// .rotation is an Euler made only when a script reads it (21 bones of asin / atan2 a frame was
 	// measurable in the guest); once read, a write to it is noticed against the snapshot
 	Object.defineProperty(BONE, 'rotation', {

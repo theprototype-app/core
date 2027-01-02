@@ -55,11 +55,13 @@ h.run(async () => {
 	);
 	const defaultsMatch = await sp(
 		page,
+		// walker-feet-above-ground (1.96): the page's scene is a NEW one, so it is NEW_SCENE_PHYSICS (the default walker on);
+		// DEFAULT_SCENE_PHYSICS stays what a file that says nothing means (no walker: the eye-height pin)
 		'const { changedAt: a, ...live } = sp.scenePhysicsDebug();' +
-			'const { changedAt: b, ...def } = sp.DEFAULT_SCENE_PHYSICS;' +
-			'return JSON.stringify(live) === JSON.stringify(def)'
+			'const { changedAt: b, ...def } = sp.normalizeScenePhysics(sp.NEW_SCENE_PHYSICS);' +
+			'return JSON.stringify(live) === JSON.stringify(def) && live.play.walker === true && sp.DEFAULT_SCENE_PHYSICS.play.walker === undefined'
 	);
-	h.check(defaultsMatch, '1.7 the live default state deep-equals DEFAULT_SCENE_PHYSICS');
+	h.check(defaultsMatch, '1.7 the live default state deep-equals a new scene (NEW_SCENE_PHYSICS: walker on; DEFAULT_SCENE_PHYSICS: no walker)');
 
 	// ---------------------------------------------------------------- section 2
 	console.log('\n=== 2. the normalizer clamps, and clamps live in ONE place ===');
@@ -171,7 +173,14 @@ h.run(async () => {
 		page,
 		'sp.scenePhysicsRestore(sp.DEFAULT_SCENE_PHYSICS);' + 'return sp.scenePhysicsSnapshot()'
 	);
-	h.check(noKey === null, '5.1 a DEFAULT scene snapshots to null — no `physics` key in the file');
+	// 197-int (owner ruling, read old, write new): a scene that never said where its walker's feet stand keeps the old
+	// eye height, and the file now says so: the snapshot is the defaults plus play.feet 'capsule', nothing else.
+	// 2.0 (upgrade step U05): play.walker is always written too; a block that does not say is on (a FILE that does not
+	// say is opened with walker: false, suite scene-steps)
+	h.check(
+		noKey !== null && noKey.play?.feet === 'capsule' && noKey.play?.walker === true && JSON.stringify(Object.keys(noKey.play)) === JSON.stringify(['interaction', 'grounded', 'simOnPlay', 'walker', 'feet']),
+		`5.1 a DEFAULT scene snapshots to the defaults with its old eye height written out (play ${JSON.stringify(noKey?.play ?? null)})`
+	);
 
 	const round = await sp(
 		page,
@@ -220,7 +229,7 @@ h.run(async () => {
 
 	const B = await h.setupPage(browser, 'B');
 	await sp(page, 'sp.setScenePhysics({ ground: { height: 7.5 }, play: { interaction: "click" } })');
-	await h.connect(A, B);
+	await h.connect(B, A); // B dials: whoever dials with an empty scene takes the room's settings, and A has no object
 
 	const bState = await sp(B.page, 'return sp.scenePhysicsDebug()');
 	h.check(bState.ground.height === 7.5, '6.1 the late joiner inherits the ground height (' + bState.ground.height + ')');

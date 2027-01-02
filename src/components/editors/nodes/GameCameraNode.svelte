@@ -88,7 +88,7 @@
 				</select>
 			</label>
 			<span class="gc-note">
-				Every peer looks here when the game reaches this state — including someone who
+				Every peer looks here when the game reaches this state, including someone who
 				joins later. A setting, not an event: it never pulses (use On Play start).
 			</span>
 		{:else if isLook}

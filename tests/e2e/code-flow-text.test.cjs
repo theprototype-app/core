@@ -12,7 +12,7 @@
 // Run: APP_URL=https://theprototype.app:6995/ npm run e2e -- code-flow-text
 const h = require('./helpers.cjs');
 
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 const read = (page, path) =>
 	page.evaluate((p) => {
 		const [mod, name] = p.split('.');

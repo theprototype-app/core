@@ -15,6 +15,7 @@
 
 import { fromArrays, toArrays, geometryArrays } from './meshKernel/index.js';
 import { MAX_SNAPSHOT } from './meshBudget';
+import { seamUnwrapArrays } from './meshKernel/seamUnwrap.js';
 
 /** the editor's weld — faceEdit's keyOf (Math.round(x * 1e4) per axis; K1 QUESTIONS #1). 99 K4: by KEY, not by
  * distance, so the session kernel's vertices are exactly the ones the operators weld (meshOps OP_WELD) and an
@@ -220,6 +221,95 @@ export function idsToSelection(maps, geometry, ids) {
 		if (pa !== undefined && pb !== undefined) edgeAttrs.push([pa, pb]);
 	}
 	return { tris, attrs: [...attrs].sort((x, y) => x - y), edgeAttrs };
+}
+
+/**
+ * Stage 4 (DESIGN 6.2): seam unwrap of a geometry in its own worker (the session worker's file, a job per
+ * instance, so Cancel terminates it). Its K9 seam marks ride the geometry's `__edges` channel. Without a
+ * Worker (node) it runs in-thread. Resolves `{ uv, islands, problems, solved, ms }` (uv per source triangle
+ * corner, NaN = left as it was), `{ cancelled: true }` or `{ error }`.
+ * @param {any} geometry
+ * @param {{ onlyTris?: number[]|null, fit?: number[]|null, margin?: number, auto?: boolean, onProgress?: (done: number, total: number) => void, signal?: AbortSignal }} [opts]
+ * @returns {Promise<any>}
+ */
+export async function runSeamUnwrap(geometry, opts = {}) {
+	let arrays;
+	try {
+		arrays = geometryArrays(geometry).arrays;
+	} catch (error) {
+		return { error: String(/** @type {any} */ (error)?.message ?? error) };
+	}
+	const options = { onlyTris: opts.onlyTris ?? null, fit: opts.fit ?? null, margin: opts.margin, auto: !!opts.auto };
+	if (typeof Worker === 'undefined') {
+		try {
+			return seamUnwrapArrays(arrays, SESSION_WELD, { ...options, onProgress: opts.onProgress });
+		} catch (error) {
+			return { error: String(/** @type {any} */ (error)?.message ?? error) };
+		}
+	}
+	if (opts.signal?.aborted) return { cancelled: true };
+	/** @type {Worker} */
+	let job;
+	try {
+		job = makeWorker();
+	} catch (error) {
+		return { error: String(/** @type {any} */ (error)?.message ?? error) };
+	}
+	return new Promise((resolve) => {
+		const finish = (/** @type {any} */ value) => {
+			opts.signal?.removeEventListener('abort', abort);
+			job.terminate();
+			resolve(value);
+		};
+		const abort = () => finish({ cancelled: true });
+		opts.signal?.addEventListener('abort', abort);
+		job.onmessage = (event) => {
+			const data = event.data ?? {};
+			if (data.progress) return void opts.onProgress?.(data.progress[0], data.progress[1]);
+			finish(data.error ? { error: data.error } : data);
+		};
+		job.onerror = (event) => finish({ error: event?.message || 'the unwrap worker failed' });
+		job.postMessage({ id: 1, type: 'seamUnwrap', arrays, weld: SESSION_WELD, options });
+	});
+}
+
+/**
+ * Plan 99 K7: one job on a worker of its own (the seam unwrap's shape: progress messages `{progress: [done, total]}`,
+ * cancel = terminate). Resolves the worker's answer, `{ cancelled: true }`, `{ error }`, or null when there is no
+ * Worker here (node, or the worker could not start): the caller then runs the job in-thread.
+ * @param {Record<string, any>} message @param {{ onProgress?: (done: number, total: number) => void, signal?: AbortSignal }} [opts]
+ * @returns {Promise<any>}
+ */
+export function runSessionJob(message, opts = {}) {
+	if (typeof Worker === 'undefined') return Promise.resolve(null);
+	if (opts.signal?.aborted) return Promise.resolve({ cancelled: true });
+	/** @type {Worker} */
+	let job;
+	try {
+		job = makeWorker();
+	} catch {
+		return Promise.resolve(null);
+	}
+	return new Promise((resolve) => {
+		const finish = (/** @type {any} */ value) => {
+			opts.signal?.removeEventListener('abort', abort);
+			job.terminate();
+			resolve(value);
+		};
+		const abort = () => finish({ cancelled: true });
+		opts.signal?.addEventListener('abort', abort);
+		job.onmessage = (event) => {
+			const data = event.data ?? {};
+			if (data.progress) return void opts.onProgress?.(data.progress[0], data.progress[1]);
+			finish(data);
+		};
+		job.onerror = (event) => finish({ error: event?.message || 'the mesh worker failed' });
+		try {
+			job.postMessage({ id: 1, ...message });
+		} catch (error) {
+			finish({ error: String(/** @type {any} */ (error)?.message ?? error) });
+		}
+	});
 }
 
 /** test seam: replace the worker factory @param {() => Worker} make */

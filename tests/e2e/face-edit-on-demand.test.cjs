@@ -51,7 +51,7 @@ h.run(async () => {
 			res.on('end', () => resolve(body));
 		}).on('error', () => resolve(''));
 	});
-	const built = /_app\/immutable\//.test(html) && !/@vite\/client/.test(html) && fs.existsSync(MANIFEST);
+	const built = /_app\/immutable\//.test(html) && !/@vite\/client/.test(html) && fs.existsSync(MANIFEST) && (await h.servedIsLocalBuild(ROOT)); // another build's chunk names would be looked for
 	const browser = await h.launch();
 
 	if (!built) h.sectionNotRun('0-2 the built chunk loads on demand', 'built', 'not a built app: npm run build, then serve it with scripts/serve-build.cjs');

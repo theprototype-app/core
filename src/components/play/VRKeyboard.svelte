@@ -5,10 +5,10 @@
 	// @ts-ignore - the Text typing re-exports a const enum that clashes with verbatimModuleSyntax
 	import { Text } from '@threlte/extras'
 	import { vrMenuHand } from '../../stores/sceneStore'
-	import { vrHovered, vrKeyboardGroup, controllerIndexFor } from '$lib/vrControls'
-	import { vrKeyboardTarget, KEY_ROWS, keyLabel } from '$lib/vrKeyboard'
-	import { applyWindowPose } from '$lib/vrWindowPoses'
-	import { menuPoseFromController } from '$lib/vrRadialMenu'
+	import { vrHovered, vrKeyboardGroup, controllerIndexFor } from '$lib/vr/vrControls'
+	import { vrKeyboardTarget, KEY_ROWS, keyLabel } from '$lib/vr/vrKeyboard'
+	import { applyWindowPose } from '$lib/vr/vrWindowPoses'
+	import { menuPoseFromController } from '$lib/vr/vrRadialMenu'
 
 	// VR keyboard (116, expert call: native key grid over an external dep). Key
 	// meshes are named vrkey-* for the vrControls raycast; presses route through

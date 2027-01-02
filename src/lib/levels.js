@@ -29,11 +29,13 @@
 // would close the TDZ cycle (the moduleSDK rule).
 
 import { writable, get } from 'svelte/store';
+import { APP_VERSION } from './version.js';
+import { shareHeldAgentLines } from './agentLog';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
 // 36 F20: a hop claims its load before its awaits (a leaf: svelte/store only)
-import { claimLoad, isLive, endLoad } from './sceneLoader';
-import { showToast, showInfoToast, dismissToastById, peers } from '../stores/appStore';
-import { TOO_LARGE_TOAST } from './sessionSize.js'; // 141.2: the size toast, a leaf
+import { claimLoad, isLive, endLoad, loading, loadSettled } from './sceneLoader';
+import { showToast, showToastById, showInfoToast, dismissToastById, peers, toastStore } from '../stores/appStore';
+import { TOO_LARGE_TOAST, cannotOpenText, overShareLimitNote } from './sessionSize.js'; // 141.2: the size toast, a leaf
 // R22 round 34: the adopt message names the peer who saved. `sessions.js` — which this
 // module already imports — imports lockControl too, so this closes no new edge.
 import { nameOf } from './lockControl';
@@ -42,7 +44,8 @@ import {
 	emptySessionPayload,
 	exportSessionZip,
 	readSessionZip,
-	applySession
+	applySession,
+	keepLook
 } from './sessions';
 import {
 	explorerFolders,
@@ -51,12 +54,14 @@ import {
 	createFolder,
 	addItemFromBytes,
 	itemByHash,
+	libraryIndexAtRisk,
 	itemBlob,
 	deleteItem,
 	setItemHidden,
 	loadExplorer,
 	nextCopyName,
-	renameItemsWhere
+	renameItemsWhere,
+	MAX_ITEM_BYTES
 } from './explorer';
 // ROADMAP 22 R5 — the local half of a scene rename rewrites the LIVE Travel nodes. Both
 // are leaves (flowStore is svelte/store only; nodesHandler is flowStore + appStore), so
@@ -70,6 +75,7 @@ import { rewriteTravelNodes } from './sceneRename';
 import { sceneCopyBytes } from './importDuplicates';
 import { requestAsset } from './assetShare';
 import { gameState, gameStateRestore } from './gameState';
+import { physicsForSignature } from './scenePhysics'; // 197-int: play.feet written out is not a change
 // 21-G2: the manifest is the project's one mutable document; travel-away publishes
 // the departing scene into it. connectionState answers "are we the writer".
 import {
@@ -93,17 +99,24 @@ import {
 	renameProjectScene,
 	resolveProjectSceneName,
 	sceneRenames,
-	sceneOfHash
+	sceneOfHash,
+	projectWritten
 } from './projectManifest';
+import { underlaySceneNamed } from './underlays';
+import { copySceneValues } from './gameStorage'; // 1.96 values-by-scene-id (a leaf)
 import { sessionHost } from './connectionState';
-import { myKind } from './inviteStore';
+import { peerFacts } from './inviteStore';
 // loose-scenes fix: the prompt is for an EDITOR, so it stands down in play mode (see
 // armSaveIntoProject). sceneStore is a leaf; sceneEntry answers "does the project know
 // this exact file", which is what makes a dragged-in .tpscene loose.
-import { isLocked } from '../stores/sceneStore';
+import { isLocked, isVRMode, objectsGroup } from '../stores/sceneStore';
+import { nodeTravelHeld, nodeTravelAsk, travelLabel } from './travelHold.js';
 import { registerPerfContext } from './perf/perfMarks.js';
 import { ensureGameId } from './gameIdentity.js';
+import { beginPrivateOpen, privateOpenInFlight, privateLeft } from './privateHold.js'; // a leaf
 import { withoutLocalObjects, noteLocalObjectsExcluded } from './objectPermissions';
+import { liveSceneRoot, rebindSceneRoot, sceneCounts, saveMismatch } from './transientObjects';
+import { armActions } from './askArm.js';
 
 /** 21-G1: the name of the conventional scenes folder. It is freely renamable and
  * deletable, because it is NOT how a scene is found: `levelItems()` discovers by KIND
@@ -134,6 +147,16 @@ export function liveSceneSignature(name) {
 	return sceneSignature(filePayload(name).payload);
 }
 
+/**
+ * followups: does this opened file need its baseline taken from the LIVE scene? A file written by an older
+ * build re-serializes with newer fields (materials) the file never held, so a baseline taken from the file
+ * reads as changed the moment it opens. Same build = same fields = the file's own signature is right (and
+ * saves one whole-scene serialization per open). @param {any} payload
+ */
+export function payloadNeedsLiveSignature(payload) {
+	return payloadHoldsDrafts(payload) || payload?.appVersion !== APP_VERSION;
+}
+
 /** does a session payload carry local-only objects (a file saved before drafts were kept out)?
  * @param {any} payload */
 export function payloadHoldsDrafts(payload) {
@@ -150,8 +173,95 @@ export function payloadHoldsDrafts(payload) {
  * never leaves this machine and no scene content crosses in either direction. It rides
  * HERE rather than in a store of its own so that every later writer of this record clears
  * it by construction: travelling elsewhere, or `set(null)`, is leaving the private scene.
- * @type {import('svelte/store').Writable<{hash: string, name: string, signature?: string, unsaved?: boolean, private?: boolean} | null>} */
+ * @type {import('svelte/store').Writable<{hash: string, name: string, signature?: string, unsaved?: boolean, adopted?: boolean, private?: boolean} | null>} */
 export const currentLevel = writable(null);
+
+/** Is this scene kept private here: marked so in this session, or open that way now (the marks end with the session,
+ * the record does not)? What reopens it by itself (a version, an AI's switch, Back) opens it private again.
+ * @param {string} name @returns {boolean} */
+export function keptPrivate(name) {
+	const at = get(currentLevel);
+	return isScenePrivateHere(name) || (at?.private === true && at.name === name);
+}
+/**
+ * Bring back what this device kept of a private scene (the autosave's copy, a saved backup): it comes back PRIVATE, whatever
+ * the scene on screen is. Nothing of it is sent while it loads (the mark), and its record says private from there on.
+ * @param {string} name @param {() => boolean} live is its load still the one running?
+ * @param {() => Promise<boolean | null>} load true = it is on screen; null or false = it is not
+ * @returns {Promise<boolean | null>} what `load` answered
+ */
+export async function openKeptPrivate(name, live, load) {
+	const scene = String(name || 'Private scene');
+	const putLookBack = keepLook();
+	let takenBack = false;
+	// (its own end is heard apart from the look: over a stopped open the look put back is that one's)
+	const end = beginPrivateOpen(scene, live, putLookBack, () => {
+		takenBack = !loading(); // cleared by a Cancel, not by a newer load's own clear
+	});
+	let opened = false;
+	try {
+		const done = await load();
+		if (done) {
+			if (get(currentLevel)?.private === true) privateLeft(); // the undo steps of the one it replaces stay behind
+			setScenePrivateHere(scene, true);
+			currentLevel.set({ hash: '', name: scene, unsaved: true, private: true });
+			opened = true;
+			showToast('"' + scene + '" is still private: only you see it until you share it.');
+		}
+		return done;
+	} finally {
+		end(opened);
+		if (!opened) void afterStoppedOpen(end, () => takenBack);
+	}
+}
+/** A kept copy's open stopped. A newer load that applies clears what stands of it; one that does not leaves that to us. With
+ * nothing loading any more, the people here are asked for the scene they still have: the clear was this device's alone.
+ * @param {(opened?: boolean) => boolean} end @param {() => boolean} takenBack */
+async function afterStoppedOpen(end, takenBack) {
+	const newer = loading();
+	while (loading()) await loadSettled();
+	const standing = end();
+	if (standing) (await import('./commandsHandler.svelte')).clearSceneLocal();
+	if (newer && !standing && !takenBack()) return; // the newer load's scene is on screen
+	const { sameRoomOrUnknown } = await import('./peerScenes');
+	// (still holding a scene = it stopped before its clear: asking then would read over there as two scenes meeting)
+	if (loading() || get(objectsGroup)?.children?.length) return;
+	/** @type {any} */
+	const peer = get(peers);
+	for (const [id, conn] of Object.entries(peer?.connections ?? {}))
+		if (/** @type {any} */ (conn)?.open && sameRoomOrUnknown(id)) peer.requestFullState?.(conn);
+}
+/** Share is writing the record: the scene stays, it is not left */
+let sharingRecord = false;
+/** the private record last seen: one that goes any other way than by Share was left @type {any} */
+let privateRecord = null;
+currentLevel.subscribe((/** @type {any} */ v) => {
+	const was = privateRecord;
+	privateRecord = v?.private === true ? v : null;
+	if (was && !privateRecord && !sharingRecord) privateLeft();
+});
+
+/**
+ * 1.96 values-by-scene-id: WHOSE stored values a flow reads and writes — the open scene's
+ * name and its manifest id. A loose file or an untitled scene has no entry, so no id, and
+ * keeps the name namespace. A merge that changes the open scene's id (two peers minted
+ * one each) hands this device's values on to the id that won.
+ * @returns {{name: string|null, id: string|null}}
+ */
+export function currentSceneValueScope() {
+	const at = get(currentLevel);
+	const name = at?.name ?? null;
+	const entry = name && !at?.unsaved ? /** @type {any} */ (get(projectManifest).scenes[name]) : null;
+	const id = entry?.id ? String(entry.id) : null;
+	if (name && id) {
+		const was = lastValueScope;
+		if (was && was.name === name && was.id !== id) copySceneValues(was.id, id, { move: true });
+		if (!was || was.name !== name || was.id !== id) lastValueScope = { name, id };
+	}
+	return { name, id };
+}
+/** @type {{name: string, id: string} | null} */
+let lastValueScope = null;
 // 34 PF: a performance recording says which scene it was taken in (the recorder cannot import us)
 registerPerfContext('scene', () => get(currentLevel)?.name || null);
 
@@ -178,7 +288,8 @@ export function sceneSignature(payload) {
 		joints: payload.joints ?? [],
 		post: stripStamps(payload.post ?? null),
 		environment: stripStamps(payload.environment ?? null),
-		physics: stripStamps(payload.physics ?? null),
+		// 197-int: play.feet 'capsule' written out by a save is not a change (scenePhysics physicsForSignature)
+		physics: stripStamps(physicsForSignature(payload.physics)),
 		music: stripStamps(payload.music ?? null),
 		// 102b-sound: a trim or a fade is scene data worth a save — keyed in only when present
 		...(payload.soundEdits ? { soundEdits: payload.soundEdits } : {}),
@@ -197,8 +308,15 @@ export function sceneSignature(payload) {
 		// (the branch's own merge note asked for exactly this)
 		transport: stripStamps(payload.transport ?? null),
 		patch: stripStamps(payload.patch ?? null),
-		// 2.0-n3c: a custom node definition is scene data worth a save — keyed in only when present
-		...(payload.nodeDefs ? { nodeDefs: payload.nodeDefs } : {})
+		...(payload.nodeLibrary ? { nodeLibrary: payload.nodeLibrary } : {}), // LIB-01
+		// a panel made for this scene is work too; keyed in only when present, as above
+		...(payload.scenePanels?.length ? { scenePanels: stripStamps(payload.scenePanels) } : {}),
+		// what an embedding page may read and call. Its page list is left out: a device that never allowed a page
+		// holds it back, so there it differs from the file with nobody having touched it. (The session `seed` is left
+		// out for the same kind of reason: a load can roll one.)
+		...(payload.embed?.events?.length || payload.embed?.values?.length
+			? { embed: [payload.embed.events ?? [], payload.embed.values ?? []] }
+			: {})
 	};
 	return JSON.stringify(pick);
 }
@@ -491,7 +609,7 @@ export async function armSaveIntoProject(name) {
 			if (at?.name !== scene || !at?.unsaved) return;
 			showInfoToast(
 				'save-into-project',
-				'"' + scene + '" is not part of your project yet — your edits live only in the autosave.',
+				'"' + scene + '" is not part of your project yet: your edits live only in the autosave.',
 				[
 					{
 						label: 'Save into project',
@@ -542,6 +660,7 @@ export function renameOpenLooseScene(hash, fileName) {
 	if (!next || next === at.name) return false;
 	// the SIGNATURE is content identity and the content did not change, so it rides
 	// across unchanged - renaming a scene must not make it look edited
+	underlaySceneNamed(at.name, next);
 	currentLevel.set({ ...at, name: next });
 	return true;
 }
@@ -567,7 +686,8 @@ export function levelSceneName(fileName) {
  * @param {string} name
  * @param {string|null} [folderId] 21-G9: land it HERE when it is a real library folder
  *   (the Explorer's active folder); 21-H1: the library ROOT otherwise
- * @param {{label?: string, consent?: boolean, prune?: boolean}} [opts] 21-G7: `label` NAMES this version in
+ * @param {{label?: string, consent?: boolean, prune?: boolean, facts?: any}} [opts] `facts`: an object that takes
+ *   what the save wrote (objectCount, onScreen, drafts, transient, bytes, mismatch, refused). 21-G7: `label` NAMES this version in
  *   the history panel (the manual "Save version…" path); absent = "Auto".
  *   R22 round 33: `consent: false` withholds the C4 publish consent — see below. Absent
  *   means consent, so every existing caller is byte-identical.
@@ -578,9 +698,26 @@ export async function saveSceneAsLevel(name, folderId = null, opts = {}) {
 	const target = await targetFolder(folderId);
 	// 36-community (C4): a deliberate save gives the scene its permanent game id (forks a remix)
 	ensureGameId();
+	// the stores read the root the renderer draws, before anything is serialized
+	rebindSceneRoot();
+	// REPORTED: read where we WERE before the save moves us: a LOOSE scene is about to
+	// become a project scene, and its source file is the only record of what it looked
+	// like before this save. Read HERE, with the content: another scene can open while the file is written.
+	const cameFrom = get(currentLevel);
 	// 80a D2: a scene save is a file — drafts stay out of it, said once
 	const { payload: built, excluded } = filePayload(String(name ?? '').trim() || 'Scene');
 	const payload = /** @type {any} */ (built);
+	// the save guard: a file that would hold NOTHING while the scene shows objects is never written (it would
+	// replace the scene's newest version with an empty one and still read as saved); `opts.facts` takes the counts
+	const counts = sceneCounts(liveSceneRoot());
+	const mismatch = saveMismatch(Number(payload.count ?? 0), counts);
+	if (opts.facts) Object.assign(opts.facts, { objectCount: Number(payload.count ?? 0), onScreen: counts.live, drafts: counts.drafts, transient: counts.transient, mismatch: mismatch?.text ?? null });
+	if (mismatch?.empty) {
+		if (opts.facts) opts.facts.refused = mismatch.text;
+		showToast('Not saved: ' + mismatch.text);
+		noteLocalObjectsExcluded(excluded);
+		return null;
+	}
 	noteLocalObjectsExcluded(excluded);
 	delete payload.workspace;
 	// 56 C10: the scene's OWN file keeps every chat (a download of it later is a door and filters)
@@ -602,10 +739,12 @@ export async function saveSceneAsLevel(name, folderId = null, opts = {}) {
 		target
 	);
 	if (!item) return null;
-	// REPORTED: read where we WERE before the save moves us — a LOOSE scene is about to
-	// become a project scene, and its source file is the only record of what it looked
-	// like before this save. Captured here because currentLevel.set below destroys it.
-	const cameFrom = get(currentLevel);
+	if (opts.facts) opts.facts.bytes = bytes.byteLength;
+	// saved here, and over what a peer or a publish takes: said now, not found out by the peer who never gets it
+	const overLimit = overShareLimitNote(bytes.byteLength, MAX_ITEM_BYTES);
+	if (overLimit) showToast(overLimit);
+	// saved, but short of what the scene shows for no known reason: said, never silent
+	if (mismatch?.unexplained) showToast('Check this save: ' + mismatch.text);
 	// R22 ROUND 35 — A SAVE IS NOT A PUBLISH WHILE THE SCENE IS PRIVATE, and this is the one
 	// `currentLevel` writer that deliberately CARRIES the flag forward rather than clearing
 	// it. Every other writer clearing it is right: travelling elsewhere is leaving. Saving is
@@ -652,13 +791,17 @@ export async function saveSceneAsLevel(name, folderId = null, opts = {}) {
 	// while our row still says we are in it, and only then do we move — the receivers see
 	// manifest -> sceneadopt -> atscene, in that order, on one ordered conn. Measured before
 	// the reorder: scene-adopt's headline red, `told: 0`, the host never took the name.
-	const announced = await announceSceneName(cameFrom, payload.name, item.hash, opts);
-	currentLevel.set({
-		hash: item.hash,
-		name: payload.name,
-		signature: sceneSignature(payload),
-		...(staysPrivate ? { private: true } : {})
-	});
+	// …and only while that scene is still the one on screen: one opened meanwhile keeps its own name
+	const announced = stillAt(cameFrom) ? await announceSceneName(cameFrom, payload.name, item.hash, opts) : { told: 0, note: '' };
+	// a first name, or a new one for a scene not saved yet. Saved under a second name, the first keeps its own images
+	if (stillAt(cameFrom) && (!cameFrom?.name || cameFrom.unsaved)) underlaySceneNamed(cameFrom?.name ?? '', payload.name);
+	if (stillAt(cameFrom))
+		currentLevel.set({
+			hash: item.hash,
+			name: payload.name,
+			signature: sceneSignature(payload),
+			...(staysPrivate ? { private: true } : {})
+		});
 	// ADOPT THE FILE WE CAME FROM. Reported as: open a dragged-in cube.tpscene, rename
 	// it, move something, then save — and a SECOND cube2.tpscene appeared beside the
 	// first. Both cards were real and different (the save is a new version), but the
@@ -677,11 +820,25 @@ export async function saveSceneAsLevel(name, folderId = null, opts = {}) {
 	if (opts.label) setVersionLabel(payload.name, item.hash, opts.label);
 	// 21-G7: one visible card per scene name — the pointer we just wrote
 	hideOldVersions(payload.name);
+	await projectWritten();
+	// dataloss-index: the Library index did not take this save (it retries): old versions keep
+	// their bytes, and the toast does not call the scene saved in the Library until it is
+	if (libraryIndexAtRisk()) {
+		showToast(
+			'Scene saved in this tab, but the Library could not record it yet. It will try again: keep this tab open until it does.'
+		);
+		return item;
+	}
 	if (opts.prune !== false) pruneSceneVersions(payload.name);
 	showToast(
-		'Scene saved: ' + payload.name + ' (' + (payload.count ?? 0) + ' objects)' + announced.note
+		'Scene saved: ' + payload.name + ' (' + (payload.count ?? 0) + ' objects, ' + sizeText(bytes.byteLength) + ')' + announced.note
 	);
 	return item;
+}
+
+/** a file size for the save toast @param {number} n */
+function sizeText(n) {
+	return n < 1024 ? n + ' B' : n < 1024 * 1024 ? Math.round(n / 1024) + ' KB' : (n / 1024 / 1024).toFixed(1) + ' MB';
 }
 
 /**
@@ -698,6 +855,13 @@ export async function saveSceneVersion(name, label) {
 	// invented `Scenes` folder). A version is not a new scene: it belongs beside the
 	// version it supersedes, which is the rule the travel-away write-back already used.
 	return saveSceneAsLevel(name, sceneFolderOf(name), { label: String(label ?? '').trim() });
+}
+
+/** Is the scene on screen still the one a save began with? (a file takes time to write, and another scene can open)
+ * @param {any} from the level as it was when the save read its content */
+function stillAt(from) {
+	const now = /** @type {any} */ (get(currentLevel));
+	return now === from || ((now?.hash ?? '') === (from?.hash ?? '') && (now?.name ?? '') === (from?.name ?? ''));
 }
 
 /**
@@ -762,11 +926,14 @@ export async function publishCurrentIfChanged(opts = {}) {
 	// without this a private HOST travelling away would consent to its own secret. The
 	// ordinary autosave still protects the work.
 	if (at.private) return false;
+	// …and one still half loaded on screen is not this scene's content
+	if (privateOpenInFlight()) return false;
 	if (get(sessionHost) !== null) return false; // not the writer
 	// 55 (41): an AI agent's page is never the writer — a host-less agent (its host left) would otherwise
 	// read as one and publish a version of a scene it was only helping with
-	if (myKind() === 'agent') return false;
+	if (!peerFacts.mayBeAuthority()) return false;
 	if (!opts.force && autoVersionsOff()) return false; // fork 10: auto-versions off
+	rebindSceneRoot();
 	/** @type {any} */
 	let payload = null;
 	try {
@@ -777,6 +944,12 @@ export async function publishCurrentIfChanged(opts = {}) {
 	delete payload.workspace;
 	const signature = sceneSignature(payload);
 	if (signature === at.signature) return false; // untouched since its hash — no ghost versions
+	// the manual save's guard: a file that would hold nothing while the scene shows objects never becomes its newest version
+	const mismatch = saveMismatch(Number(payload.count ?? 0), sceneCounts(liveSceneRoot()));
+	if (mismatch?.empty) {
+		showToast('Not saved: ' + mismatch.text);
+		return false;
+	}
 	// 21-H1: a NEW VERSION of a scene belongs beside the version it supersedes — the
 	// folder the pointer's item lives in, whatever that is, and the library ROOT when
 	// this machine does not hold those bytes. It used to premake `Scenes`, which is
@@ -804,24 +977,22 @@ export async function publishCurrentIfChanged(opts = {}) {
 	if (published) {
 		// where we ARE is now this hash and this content — so a second call (travel runs
 		// this too, right after a restore checkpoint) has nothing left to publish
-		currentLevel.set({ hash: item.hash, name: at.name, signature });
+		if (stillAt(at)) currentLevel.set({ hash: item.hash, name: at.name, signature });
 		hideOldVersions(at.name);
-		pruneSceneVersions(at.name);
+		// dataloss-index: never delete old bytes while the index that names the new one is unwritten
+		if (!libraryIndexAtRisk()) pruneSceneVersions(at.name);
 	}
 	return published;
 }
 
 /**
- * 21-G7 fork 13 — RESTORE an older version, DCC-standard: nothing is ever destroyed by
- * going back.
- *   1. CHECKPOINT the current scene (forced — you asked, so the auto-versions setting
- *      does not get to lose your unsaved work),
- *   2. RE-APPEND the old hash so the pointer moves TO it (the G2a rule: history is
- *      append-only, and "we went back to v3" is itself an event worth recording),
- *   3. load it here.
- * There is no new message: the manifest replicates, so every peer already knows where
- * the scene's pointer went and can travel to it. Saying so in the toast is the whole
- * "offer travel for the session" half of the fork.
+ * 21-G7 fork 13 — RESTORE an older version: nothing is ever destroyed by going back.
+ *   1. CHECKPOINT the current scene ONLY if it changed since its own version (forced —
+ *      you asked, so the auto-versions setting does not get to lose your unsaved work;
+ *      `publishCurrentIfChanged` is already a no-op for an untouched scene),
+ *   2. load the old version here. 1.99: restore is LOAD ONLY — it no longer re-appends
+ *      the old hash as the newest version (that ate the keep-10 window: two restores
+ *      cost two rows). A new version appears when you change something and save.
  * @param {string} name @param {string} hash @returns {Promise<boolean>}
  */
 export async function restoreSceneVersion(name, hash) {
@@ -831,11 +1002,11 @@ export async function restoreSceneVersion(name, hash) {
 	try {
 		await publishCurrentIfChanged({ force: true });
 	} catch {}
-	publishSceneVersion(scene, key);
-	const loaded = await travelToLevel(key, scene);
+	// an earlier version of a scene kept private is as private as the one it replaces
+	const loaded = await travelToLevel(key, scene, { private: keptPrivate(scene) });
 	if (!loaded) return false;
 	hideOldVersions(scene);
-	showToast('Restored an earlier version of ' + scene + ' — peers can travel to it too.');
+	showToast('Restored an earlier version of ' + scene + '. Save to keep it as the newest.');
 	return true;
 }
 
@@ -883,12 +1054,15 @@ export function pruneSceneVersions(name) {
  * @returns {number} how many things moved
  */
 export function applySceneRenames() {
+	/** was the open scene without edits before anything here touched it? @type {boolean | null} */
+	let clean = null;
 	const renames = sceneRenames();
 	let touched = 0;
 	let rewrote = 0;
 	for (const from of Object.keys(renames)) {
 		const to = resolveProjectSceneName(from);
 		if (to === from) continue;
+		underlaySceneNamed(from, to);
 		const line = sceneEntry(to)?.history ?? [];
 		if (line.length) touched += renameItemsWhere(line, levelFileName(from), levelFileName(to));
 		const at = get(currentLevel);
@@ -899,7 +1073,15 @@ export function applySceneRenames() {
 			currentLevel.set({ ...at, name: to });
 			touched++;
 		}
-		for (const p of rewriteTravelNodes(allNodes(), from, to, line)) {
+		const patches = rewriteTravelNodes(allNodes(), from, to, line);
+		if (patches.length && clean === null) {
+			try {
+				clean = liveSceneSignature(get(currentLevel)?.name ?? '') === get(currentLevel)?.signature;
+			} catch {
+				clean = false;
+			}
+		}
+		for (const p of patches) {
 			updateFlowNodeData(p.id, p.data, p.graphId);
 			touched++;
 			rewrote++;
@@ -912,7 +1094,8 @@ export function applySceneRenames() {
 	// the replicated record, so a file that still says the old name is brought up to date
 	// the moment it loads, and nothing here needs saving. One whole-scene serialization,
 	// paid once per rename that touched a node — the same price an editing session pays.
-	if (rewrote) {
+	// Only a scene that HAD no edits: one with unsaved work keeps saying so.
+	if (rewrote && clean) {
 		const at = get(currentLevel);
 		if (at?.name && typeof at.signature === 'string') {
 			try {
@@ -940,7 +1123,7 @@ export function renameScene(from, to) {
 	if (a === b) return { ok: true, reason: 'same' };
 	// a change of CASE only is the same key to `sceneNameTaken` and a real rename to a person
 	if (a.toLowerCase() !== b.toLowerCase() && sceneNameTaken(b)) {
-		showToast('A scene called "' + b + '" already exists — choose another name');
+		showToast('A scene called "' + b + '" already exists: choose another name');
 		return { ok: false, reason: 'taken' };
 	}
 	if (sceneEntry(a)) {
@@ -949,7 +1132,7 @@ export function renameScene(from, to) {
 		else if (verdict !== 'ok') showToast('Could not rename "' + a + '" (' + verdict + ')');
 		if (verdict !== 'ok') return { ok: false, reason: verdict };
 		applySceneRenames();
-		showToast('Renamed "' + a + '" to "' + b + '" — its files follow');
+		showToast('Renamed "' + a + '" to "' + b + '": its files follow');
 		return { ok: true, reason: 'project' };
 	}
 	const at = get(currentLevel);
@@ -960,6 +1143,7 @@ export function renameScene(from, to) {
 	const hash = at?.name === a && at.hash ? at.hash : held?.hash;
 	if (!hash) return { ok: false, reason: 'missing' };
 	renameItemsWhere([hash], file, levelFileName(b));
+	underlaySceneNamed(a, b);
 	if (at?.name === a && at.hash === hash) currentLevel.set({ ...at, name: b });
 	showToast('Renamed "' + a + '" to "' + b + '"');
 	return { ok: true, reason: 'loose' };
@@ -969,9 +1153,9 @@ export function renameScene(from, to) {
  * 21-G2 TRAVEL BY NAME: resolve a scene NAME through the replicated manifest to its
  * CURRENT pointer at fire time. Deterministic across peers — the manifest is the one
  * shared truth about where "the latest of Arena" is, unlike any local folder order.
- * @param {string} name @returns {Promise<boolean>}
+ * @param {string} name @param {{node?: boolean, private?: boolean}} [opts] @returns {Promise<boolean>}
  */
-export async function travelToScene(name) {
+export async function travelToScene(name, opts = {}) {
 	// R5: a Travel node authored before a rename — in a saved graph nobody rewrote — names
 	// the scene as it was. The record is replicated, so every peer resolves it the same.
 	const scene = resolveProjectSceneName(String(name ?? '').trim());
@@ -981,8 +1165,60 @@ export async function travelToScene(name) {
 		showToast('No scene called "' + scene + '" in this project yet.');
 		return false;
 	}
-	return travelToLevel(hash, scene);
+	return travelToLevel(hash, scene, opts);
 }
+
+/**
+ * A Travel node (or the Levels kit) asked for a scene. Not a person's own open, so it is not followed while a hold is on,
+ * and work that only this device holds is kept as a backup before the scene goes (travelToLevel, `node`).
+ * Outside Play nobody pressed Play: the open scene never goes by itself. The person gets one question (Go / Stay,
+ * a plain toast with buttons: no agent kind, no level answers it); Stay, or no answer, changes nothing.
+ * @param {{sceneName?: string, hash?: string, levelName?: string}} to @returns {Promise<boolean>}
+ */
+export async function travelFromNode(to) {
+	const sceneName = String(to?.sceneName ?? '').trim();
+	const hash = String(to?.hash ?? '').trim();
+	if (!sceneName && !hash) return false;
+	const levelName = String(to?.levelName ?? '').trim();
+	if (nodeTravelHeld(travelLabel(sceneName || levelName))) return false;
+	const go = () => (sceneName ? travelToScene(sceneName, { node: true }) : travelToLevel(hash, levelName, { node: true }));
+	if (get(isLocked) === true || get(isVRMode) === true) return go();
+	if (get((await import('./playMode')).embedMode)) return go(); // a game page: there is no editor scene to keep
+	// The target is read ONCE: the question names exactly the version Go opens. The name is the project's own for that
+	// version, or the stored file's; never the node's label (words somebody typed).
+	const scene = sceneName ? resolveProjectSceneName(sceneName) : '';
+	const key = sceneName ? (scene ? latestSceneHash(scene) || '' : '') : hash;
+	const name = scene || (key && (sceneOfHash(key) || String(itemByHash(key)?.name ?? '').replace(/\.tpscene$/i, ''))) || '';
+	// one line at a time, however many names a graph asks for (it is words from the node)
+	if (sceneName && !key && Date.now() - noSceneAt >= 20_000) {
+		noSceneAt = Date.now();
+		showToastById('node-travel-none', 'No scene called "' + travelLabel(scene || sceneName) + '" in this project yet.');
+	}
+	if (!key || !name) return false; // nothing this device can name: nothing to ask, nothing opens
+	const label = travelLabel(name);
+	const id = 'node-travel:' + key;
+	// one card per name shown: while it is up a second ask never swaps its buttons or stacks a twin (another version,
+	// another id under the same name), and Stay is not asked away
+	if (get(toastStore).some((t) => t && typeof t === 'object' && String(t.id ?? '').startsWith('node-travel:') && (t.id === id || t.text === 'The game wants to go to "' + label + '".'))) return false;
+	if (!nodeTravelAsk(label)) return false;
+	showToastById(id, 'The game wants to go to "' + label + '".', armActions([
+		{
+			label: 'Go',
+			action: () => {
+				// a Play the person did not start is on now (their AI's, a check): the scene stays, as for any game travel
+				if (nodeTravelHeld(label)) return void showToast('Play is running for your AI: your scene stayed open.');
+				// bytes this device does not hold are pulled, but the press does not stay armed: no scene within the limit, no travel
+				void travelToLevel(key, name, { node: true, within: TRAVEL_PULL_MS }).catch(() => {});
+			}
+		},
+		{ label: 'Stay', action: () => {} }
+	]));
+	return false;
+}
+/** a Go outside Play waits this long for a scene's bytes from a peer */
+const TRAVEL_PULL_MS = 30_000;
+/** when the "no scene called" line last showed */
+let noSceneAt = 0;
 
 /**
  * A brand-new EMPTY scene asset — it deliberately captures nothing from the open scene.
@@ -990,7 +1226,11 @@ export async function travelToScene(name) {
  */
 export async function newLevel(name, folderId = null) {
 	const target = await targetFolder(folderId);
-	const payload = emptySessionPayload(String(name ?? '').trim() || 'New scene');
+	// a scene IS its name: an empty file under a taken one would be folded away as an old version of that scene
+	const wanted = String(name ?? '').trim() || 'New scene';
+	let free = wanted;
+	for (let n = 2; sceneNameTaken(free); n++) free = wanted + ' ' + n;
+	const payload = emptySessionPayload(free);
 	const bytes = await exportSessionZip(payload, { assets: false, packs: false, flow: true });
 	const item = await addItemFromBytes(
 		bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
@@ -1074,7 +1314,7 @@ export async function addSceneFromBytes(buffer, name, folderId = null, opts = {}
 	const scene = levelSceneName(name);
 	if (!scene) return null;
 	if (sceneNameTaken(scene)) {
-		showToast('A scene called "' + scene + '" already exists — choose another name');
+		showToast('A scene called "' + scene + '" already exists: choose another name');
 		return null;
 	}
 	const bytes = await sceneCopyBytes(buffer, scene, { workspace: false });
@@ -1120,17 +1360,25 @@ export async function duplicateScene(item, newName, opts = {}) {
 		thumbnail: item.thumbnail ?? null,
 		private: secret
 	});
-	if (made) showToast('Duplicated ' + from + ' as ' + levelSceneName(made.name));
+	if (made) {
+		// 1.96 values-by-scene-id: the copy starts with its source's stored values (on this device)
+		const m = get(projectManifest);
+		const fromId = /** @type {any} */ (m.scenes[from])?.id;
+		const toId = /** @type {any} */ (m.scenes[levelSceneName(made.name)])?.id;
+		if (fromId && toId) copySceneValues(fromId, toId);
+		showToast('Duplicated ' + from + ' as ' + levelSceneName(made.name));
+	}
 	return made;
 }
 
 /**
  * Resolve a level hash to its Explorer item, PULLING it from peers when missing — the
  * LUT precedent: ask once, then WATCH the library until the bytes land, never a second
- * attempt that never comes. Resolves null only if watching is impossible.
- * @param {string} hash @returns {Promise<any>}
+ * attempt that never comes. Resolves null only if watching is impossible, or when `within` (ms) is given
+ * and nothing landed in that time.
+ * @param {string} hash @param {number} [within] @returns {Promise<any>}
  */
-export function resolveLevelItem(hash) {
+export function resolveLevelItem(hash, within = 0) {
 	const item = itemByHash(hash);
 	if (item) return Promise.resolve(item);
 	requestAsset(hash);
@@ -1154,6 +1402,13 @@ export function resolveLevelItem(hash) {
 			});
 		};
 		unsubs.push(explorerItems.subscribe(check), hiddenItems.subscribe(check));
+		if (within > 0 && !done)
+			setTimeout(() => {
+				if (done) return;
+				done = true;
+				for (const u of unsubs) u();
+				resolve(null);
+			}, within);
 	});
 }
 
@@ -1181,7 +1436,7 @@ export function registerTravelCarry(carry) {
  * the load. `gameStateRestore` stamps a fresh changedAt on purpose — each peer stamps
  * its own, the content is identical, and latest-wins converges.
  * @param {string} hash @param {string} [name] display name for the toast/store
- * @param {{private?: boolean, askModules?: boolean, freshGame?: boolean}} [opts] R22 round 35: open it PRIVATELY — no C4 consent, no
+ * @param {{private?: boolean, askModules?: boolean, freshGame?: boolean, node?: boolean, within?: number}} [opts] `within`: ms to wait for bytes this device does not hold (0 = until they land). `node`: a Travel node asked (travelFromNode). R22 round 35: open it PRIVATELY: no C4 consent, no
  *   "save into project" nag, no arrival re-sync, and the record carries the flag that
  *   isolates it. Absent means today's behaviour byte for byte, which is what keeps the
  *   travel NODE and every other caller untouched.
@@ -1204,26 +1459,35 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 	// replaced by this one when its awaits come back
 	const job = claimLoad(name || 'scene');
 	let adopted = false;
+	/** @type {((opened?: boolean) => void) | null} */
+	let endPrivateOpen = null;
+	let opened = false;
 	try {
 		// 21-G2 fork 9: the departing scene's edits are PUBLISHED before the world is
 		// replaced (writer-only, signature-gated — see publishCurrentIfChanged)
 		try {
 			await publishCurrentIfChanged();
 		} catch {}
-		const item = await resolveLevelItem(key);
+		const item = await resolveLevelItem(key, Number(opts.within) || 0);
+		// a Go outside Play (`within`): bytes that did not come in time end the press, and a Play the person did not start
+		// that began while they were on their way keeps the scene, as it would have at the press
+		if (opts.within && !item && isLive(job)) showToast('The scene did not arrive in time: nothing changed.');
+		if (opts.within && item && nodeTravelHeld(travelLabel(name))) return false;
 		if (!item || !isLive(job)) return false;
 		const blob = await itemBlob(item.id);
 		if (!blob || !isLive(job)) return false;
 		/** @type {any} */
 		let payload = null;
+		let tooBig = '';
 		try {
 			payload = await readSessionZip(await blob.arrayBuffer());
-		} catch {
+		} catch (error) {
 			payload = null;
+			tooBig = /** @type {any} */ (error)?.expandsPastMb ? cannotOpenText(name, error) : '';
 		}
 		if (!isLive(job)) return false;
 		if (!payload) {
-			showToast('That scene could not be read.', undefined, { play: 'triangle-alert' });
+			showToast(tooBig || 'That scene could not be read.', undefined, { play: 'triangle-alert' });
 			return false;
 		}
 		if (opts.askModules === true) {
@@ -1232,9 +1496,24 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 			if (!go || !isLive(job)) return false;
 			go.run();
 		}
+		// a Travel node on the device that holds the scene: work no publish kept (never saved, a loose file, private,
+		// versions off) goes into Sessions first. No backup written = no travel (sessionApply 141.2).
+		let keep = false;
+		// (a player-only page, an exported game or an embed, holds nobody's work: nothing to keep there)
+		if (opts.node === true && get(sessionHost) === null && !get((await import('./playMode')).embedMode)) {
+			try {
+				const at = get(currentLevel);
+				keep = at?.name && typeof at.signature === 'string' ? (await import('./sceneIdentity.js')).recomputeSceneDirty() : (await import('./sessionFormat.js')).sceneHasWork();
+			} catch {
+				keep = true;
+			}
+			if (!isLive(job)) return false;
+		}
 		// fork 3: capture the LIVE game before the world is replaced… (33 L4: unless a person
 		// is opening this scene fresh — then the file's own game state applies)
-		const fresh = opts.freshGame === true;
+		// (and a private scene's game and look stay behind with it)
+		const leavesPrivate = get(currentLevel)?.private === true;
+		const fresh = opts.freshGame === true || leavesPrivate;
 		let carried = fresh ? null : { ...get(gameState), vars: { ...get(gameState).vars } };
 		/** @type {any} 93 LP4 */
 		let extra = null;
@@ -1242,7 +1521,10 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 			extra = fresh ? null : (travelCarry?.capture() ?? null);
 		} catch {}
 		adopted = true;
-		if (!(await applySession(payload, { backup: false, replicate: false, game: fresh, workspace: false, job }))) return false;
+		// a private open holds from before its content loads, so no request in between is answered with it
+		if (opts.private === true) endPrivateOpen = beginPrivateOpen(sceneOfHash(key) || name || payload.name || item.name, () => isLive(job), keepLook());
+		if (!(await applySession(payload, { backup: keep, replicate: false, game: fresh, workspace: false, job }))) return false;
+		if (leavesPrivate && !payload.post) (await import('./scenePost')).postStacks.set({});
 		// 93 LP4: a game with a keep list carries only what the list names
 		try {
 			if (carried && extra && travelCarry?.shapeGame) carried = travelCarry.shapeGame(carried, extra);
@@ -1288,16 +1570,19 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 		// publishes the private shape once — a two-step would broadcast the NAME first and
 		// take it back a tick later, which is a leak with a stack trace.
 		const secret = opts.private === true;
+		// from one private scene into another: the first one's undo steps stay behind too
+		if (secret && get(currentLevel)?.private === true) privateLeft();
 		currentLevel.set({
 			hash: key,
 			name: here,
 			// 80a migration: an old file that still holds drafts loads them as drafts, and the
 			// signature is then the live scene's as a file sees it (drafts left out), or the scene
 			// would read as changed the moment it opened
-			signature: payloadHoldsDrafts(payload) ? liveSceneSignature(here) : sceneSignature(payload),
+			signature: payloadNeedsLiveSignature(payload) ? liveSceneSignature(here) : sceneSignature(payload),
 			...(tracked ? {} : { unsaved: true }),
 			...(secret ? { private: true } : {})
 		});
+		opened = true;
 		// C4: travelling INTO a scene is opening it, which is the consent that lets this
 		// machine's copy of that scene's history leave it. Keyed by the name the project
 		// files it under, which is the key the scope is keyed by too.
@@ -1328,10 +1613,13 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 		try {
 			const m = await import('./peerScenes');
 			m.resyncRoomPeers();
+			await (await import('./physics')).arriveInScene();
 		} catch {}
 		return true;
 	} finally {
 		inFlight.delete(key);
+		// it failed with its content standing and no newer load to replace it: take it off the screen
+		if (endPrivateOpen?.(opened) && !loading()) (await import('./commandsHandler.svelte')).clearSceneLocal();
 		// a hop that stopped before its apply (no item, unreadable, declined, superseded)
 		if (!adopted) endLoad(job);
 	}
@@ -1384,7 +1672,9 @@ export function adoptSceneIdentity(name, hash) {
 	// joiner unasked, and consent must be an act the user performed — and it would buy
 	// nothing anyway, because the name arrived in the host's manifest and is therefore
 	// already inside `sessionSceneNames`.
-	currentLevel.set({ hash: '', name: scene, unsaved: true });
+	// `adopted`: the name came from the session (the host's manifest), unlike a file opened from disk, which
+	// merely carries one (sessionProjectCore.sceneOwnFiles)
+	currentLevel.set({ hash: '', name: scene, unsaved: true, adopted: true });
 	return true;
 }
 
@@ -1434,7 +1724,7 @@ async function announceSceneName(cameFrom, name, hash, opts) {
 	if (!here.length || !shared) return { told: 0, note: '' };
 	// the note is about SHARING and not about naming, so it rides every consented save
 	// made with company — a re-save publishes this version to the room just the same
-	const note = ' — shared with this session.';
+	const note = '. Shared with this session.';
 	if (!wasUnnamed) return { told: 0, note };
 	try {
 		/** @type {any} */
@@ -1552,9 +1842,22 @@ export async function sharePrivateScene() {
 	noteSceneOpened(scene);
 	const next = { ...at };
 	delete next.private;
-	currentLevel.set(next);
+	sharingRecord = true;
+	try {
+		currentLevel.set(next);
+	} finally {
+		sharingRecord = false;
+	}
 	try {
 		sendProjectManifest('');
+	} catch {}
+	// the autosave's copy still says private: written again
+	try {
+		(await import('./autosave')).markAnnotationsDirty();
+	} catch {}
+	// what was held back as part of this scene goes with it: its AI activity lines
+	try {
+		shareHeldAgentLines(scene);
 	} catch {}
 	try {
 		const m = await import('./peerScenes');

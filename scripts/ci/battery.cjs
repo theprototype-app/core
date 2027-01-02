@@ -28,6 +28,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const { remoteOnlyHost, onGpuSlot, REFUSED } = require('./battery-host.cjs');
 const quarantine = require('./quarantine.cjs');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -38,7 +39,7 @@ const BATTERY = path.join(ROOT, 'tests', 'e2e', 'battery.json');
  *   pc?: {games: string[], levels: string[]}, skip: Record<string, string>, optional: Record<string, string>, setup: Record<string, string>,
  *   suites: Record<string, number>, modules?: Record<string, number>, desk?: Record<string, string[]>, exclude?: Record<string, string[]>,
  *   tiers?: string, tier1_always?: string[], tier1_always_files?: string[], tier1_cap?: number, tier1_shared_suites?: number,
- *   ci?: {comment?: string, timeouts?: Record<string, number>, fullDraw?: Record<string, string>, pauseIdle?: Record<string, string>, optionalTags?: Record<string, string>, keepRequired?: Record<string, string>} }} Battery
+ *   ci?: {comment?: string, optionalNeutralOnly?: string, timeouts?: Record<string, number>, fullDraw?: Record<string, string>, pauseIdle?: Record<string, string>, optionalTags?: Record<string, string>, keepRequired?: Record<string, string>} }} Battery
  * @typedef {{ name: string, status: 'pass'|'flaky'|'quarantined'|'fail'|'timeout'|'gone'|'notrun', required: boolean, rc: number|null, secs: number,
  *   retrySecs?: number, pass: number, fail: number, last: string, shard: number, minFps?: number, slow?: boolean, slowWaits?: number }} SuiteResult
  */
@@ -76,7 +77,11 @@ function ciOptional(b) {
 /** the runnable suites of one set, longest first @param {Battery} b @param {BatterySet} set @returns {[string, number][]} */
 function suitesOf(b, set) {
 	const opt = ciOptional(b);
-	return runnable(b).filter(([n]) => set === 'all' || (set === 'optional') === n in opt);
+	// TEST-24: on the runner an optional suite that is not renderer-neutral cannot gate (software draw), so it is not run there
+	const neutral = b.ci?.optionalNeutralOnly ? /** @type {Record<string, boolean>} */ (/** @type {any} */ (b).rendererNeutral ?? {}) : null;
+	return runnable(b)
+		.filter(([n]) => set === 'all' || (set === 'optional') === n in opt)
+		.filter(([n]) => !neutral || !(n in opt) || neutral[n]);
 }
 
 /** @param {Battery} b @param {BatterySet} [set] @returns {number} */
@@ -308,6 +313,11 @@ async function run(argv) {
 	const ciOpt = ciOptional(b);
 	const byTag = mine.filter((n) => !(n in b.optional) && n in ciOpt);
 	if (byTag.length) console.log(`[battery] optional on this runner by tag (${byTag.length}): ${byTag.map((n) => `${n} — ${ciOpt[n]}`).join('; ')}`);
+	// a host with no GPU for its own browser starts no browser suite off a GPU slot (battery-host.cjs)
+	if (remoteOnlyHost() && !onGpuSlot() && mine.some((n) => !b.desk?.['no-browser']?.includes(n))) {
+		console.log(REFUSED);
+		process.exit(97);
+	}
 	// the suites' own default is a hosts-file origin: say where the app is
 	const url = (process.env.APP_URL ||= `https://localhost:${port}/`);
 	let server = argv.includes('--serve') && mine.length ? await serve(port, path.join(out, 'logs', 'dev-server.log')) : null;
@@ -381,6 +391,12 @@ async function run(argv) {
 			const last = quarantinedChecks.length ? 'quarantined: ' + quarantinedChecks.join(' | ').slice(0, 140) : r.last;
 			results.push({ name, status, required, rc: r.rc, secs: r.secs, retrySecs, pass: r.pass, fail: r.fail, last, shard, minFps: r.minFps, slow: r.slow, slowWaits: r.slowWaits });
 			save();
+			// a red (or a flaky first run) says how long each page took to boot: the CI log otherwise shows only the
+			// summary line, and a boot-cap miss (script-guard, 78 s of 90 s) cannot be told from a slow runner
+			if (status !== 'pass') {
+				const boots = String(r.text || '').split('\n').filter((l) => l.startsWith('[helpers] boot'));
+				for (const l of boots.slice(0, 12)) console.log(`  ${name} ${l}`);
+			}
 			if (status === 'pass' || status === 'flaky' || status === 'quarantined') fs.rmSync(path.join(out, 'evidence', name), { recursive: true, force: true });
 			console.log(`${name} ${status}${required ? '' : ' (optional)'} rc=${r.rc} pass~${r.pass} fail~${r.fail} ${r.secs}s${retrySecs ? ` retry ${retrySecs}s` : ''}${slowRunner(r)}${r.slowWaits ? ` slow-waits=${r.slowWaits}` : ''} :: ${last}`);
 		}
@@ -496,7 +512,7 @@ function write(b) {
 	const any = b;
 	const tierKeys = ['tiers', 'tier1_always', 'tier1_always_files', 'tier1_cap', 'tier1_shared_suites'];
 	for (const k of tierKeys) if (any[k] !== undefined) body.push(`\t${JSON.stringify(k)}: ${JSON.stringify(any[k])}`);
-	// any key this writer does not know (61-int's `gpu`, from gpu-neutral-suites.cjs) is kept, never dropped:
+	// any key this writer does not know (`rendererNeutral`, from gpu-neutral-suites.cjs) is kept, never dropped:
 	// a refresh that silently lost 342 gpu rows is how deps-2026-11 found this
 	const known = new Set(['comment', 'refs', 'shards', 'pc', 'skip', 'optional', 'setup', 'suites', 'modules', 'desk', 'exclude', ...tierKeys]);
 	for (const k of Object.keys(any)) {
@@ -598,6 +614,10 @@ function plan(argv = []) {
 	if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, line);
 }
 
+// exported BEFORE the command runs: `run` loads tests/e2e/localSignal.cjs, which loads helpers.cjs, which reads
+// ciEnvError from this module while it is still running (a require cycle sees only what is exported so far)
+module.exports = { load, assign, shardCount, onlyMatrix, runnable, counts, ciEnvError, ciSuiteEnv, ciOptional };
+
 if (require.main === module) {
 	const [cmd, ...argv] = process.argv.slice(2);
 	const ciError = ciEnvError(process.env);
@@ -614,5 +634,3 @@ if (require.main === module) {
 		process.exit(2);
 	}
 }
-
-module.exports = { load, assign, shardCount, onlyMatrix, runnable, counts, ciEnvError, ciSuiteEnv, ciOptional };

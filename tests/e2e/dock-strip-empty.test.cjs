@@ -18,7 +18,7 @@ const OUT = process.env.OUT || '/tmp';
 const DESK = { viewport: { width: 1440, height: 900 } };
 const UNFOLD = { viewport: { width: 770, height: 850 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2.9 };
 const THEMES = ['dark', 'light', 'green', 'bit8', 'contrast'];
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 
 async function pressT(page) {
 	await S(page, () => document.activeElement instanceof HTMLElement && document.activeElement.blur());

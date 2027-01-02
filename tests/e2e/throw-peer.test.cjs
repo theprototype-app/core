@@ -19,6 +19,14 @@ const phys = (page, body) =>
 const bodyOf = (page, uuid) =>
 	page.evaluate((uuid) => window.__tp.test.v1.physics.physicsDebug().find((b) => b.uuid === uuid), uuid);
 
+/** SR2: the grab indicators a page draws (GrabIndicators.svelte), as their holders' peer ids */
+const grabAvatars = (page) =>
+	page.evaluate(() => {
+		let scene;
+		window.__tp.test.v1.globalScene.subscribe((s) => (scene = s))();
+		const g = scene?.getObjectByName('grab-indicators');
+		return { group: !!g, avatars: (g?.children ?? []).filter((c) => c.name === 'grab-avatar').map((c) => c.userData.grabAvatar) };
+	});
 const posOf = (page, uuid) =>
 	page.evaluate((uuid) => {
 		let group = null;
@@ -160,6 +168,17 @@ h.run(async () => {
 		'1.8 A turned B\'s move stream into an external hold (' + claimed?.hold + ')'
 	);
 	h.check(!!claimed?.holdPeer, '1.9 ...claimed by B\'s peer id, so a second stream cannot fight it');
+	// SR2: B's carry stream says `held`, so A draws B's avatar over the crate (the grab indicator, in Play too)
+	await h.eventually(
+		() => grabAvatars(A.page),
+		(v) => v.avatars.length === 1,
+		'1.10 A shows ONE grab indicator while B carries the crate'
+	);
+	// h.eventually returns the check, not the polled value: read the avatars again
+	const shown = await grabAvatars(A.page);
+	h.check(shown?.avatars[0] === claimed?.holdPeer, '1.11 ...and it is B\'s avatar (' + shown?.avatars[0] + ')');
+	const mineShown = await grabAvatars(B.page);
+	h.check(mineShown.avatars.length === 0, '1.12 B draws no indicator over its own carry');
 
 	// ---------------------------------------------------------------- section 2
 	console.log('\n=== 2. the release arrives exactly, and immediately ===');
@@ -170,6 +189,21 @@ h.run(async () => {
 			window.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true }));
 	});
 	await B.page.waitForTimeout(120);
+	// A's first frame after the release: the body's velocity is read on A's own frame clock the moment the
+	// hold lets go, not after a fixed wall-clock wait (under CPU load a fixed wait lets A's sim run many steps,
+	// and friction / a wall then lower the speed: that measured the read latency, not the throw)
+	await A.page.evaluate((uuid) => {
+		window.__firstApplied = null;
+		let held = false;
+		const tick = () => {
+			const b = window.__tp.test.v1.physics.physicsDebug().find((x) => x.uuid === uuid);
+			if (b && b.hold === 'external') held = true;
+			if (held && b && b.hold === null && b.bodyType === 0 && !window.__firstApplied)
+				window.__firstApplied = { x: b.linvel?.x ?? 0, y: b.linvel?.y ?? 0, z: b.linvel?.z ?? 0 };
+			if (!window.__firstApplied) requestAnimationFrame(tick);
+		};
+		requestAnimationFrame(tick);
+	}, crate);
 	await pointer(B.page, 'pointerup');
 
 	const sent = await h.eventually(
@@ -184,9 +218,14 @@ h.run(async () => {
 
 	// read A within a frame or two — the point of the message is that A does NOT
 	// wait 250 ms for the external hold to expire
-	await A.page.waitForTimeout(80);
+	await h.eventually(
+		() => A.page.evaluate(() => window.__firstApplied),
+		(v) => !!v,
+		'2.3b A let go of the external hold (waited on A\'s frames, not a fixed delay)'
+	);
 	const applied = await bodyOf(A.page, crate);
-	const appliedVec = [applied?.linvel?.x ?? 0, applied?.linvel?.y ?? 0, applied?.linvel?.z ?? 0];
+	const first = await A.page.evaluate(() => window.__firstApplied);
+	const appliedVec = [first.x, first.y, first.z];
 	const appliedSpeed = Math.hypot(...appliedVec);
 	// 78 F25 + 78-int u1: the vote handoff is ON here, and it must wait while B carries and while the throw flies
 	// (headless frame times differ a lot between two pages, so without that guard B took the world mid-carry and
@@ -219,6 +258,12 @@ h.run(async () => {
 	h.check(dot > 0.99, '2.6 ...in the same DIRECTION (horizontal cos = ' + dot.toFixed(4) + ')');
 	void appliedSpeed;
 	void sentSpeed;
+	// SR2: let go = the indicator goes (the throw ends B's hold on A at once; at worst the stream's 400 ms)
+	await h.eventually(
+		() => grabAvatars(A.page),
+		(v) => v.avatars.length === 0,
+		'2.9 the grab indicator is gone on A after the throw'
+	);
 
 	// the crate flies the way it was thrown, and both peers agree where it lands
 	// wait for AGREEMENT rather than a fixed sleep: the watching peer interpolates

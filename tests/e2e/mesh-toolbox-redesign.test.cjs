@@ -534,7 +534,8 @@ h.run(async () => {
 		return document.querySelector('#mesh-keys-popover')?.textContent ?? '';
 	});
 	h.check(/Tab/.test(sheetText), 'the cheat sheet lists Tab');
-	h.check(/Shift ?Tab/i.test(sheetText), 'and Shift+Tab for the backwards step');
+	// a Mac spells the chord in Apple glyphs (keyLabel: Shift+Tab -> \u21E7Tab), everyone else in words
+	h.check(/(?:Shift ?|\u21E7)Tab/i.test(sheetText), 'and Shift+Tab for the backwards step');
 	h.check(!/Switch to Vertices/.test(sheetText), 'and no longer teaches 1/2/3 as element modes');
 	await A.page.evaluate(() => document.querySelector('#mesh-keys-close')?.click());
 	await A.page.waitForTimeout(200);

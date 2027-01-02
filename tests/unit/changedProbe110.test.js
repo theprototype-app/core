@@ -24,13 +24,37 @@ function call(name, args, edit, result, opts) {
 	const probe = beginChanged(name, args, opts, noBase);
 	const made = edit?.();
 	const answer = typeof result === 'function' ? result(made) : result;
-	return probe ? endChanged(probe, args, answer, noBase) : answer;
+	// these rows pin the FULL block: `verbose: true` asks for it (the short default has its own rows at the end)
+	const full = short ? args : { ...args, verbose: true };
+	return probe ? endChanged(probe, full, answer, noBase) : answer;
 }
+/** set by the short-default rows only */
+let short = false;
 
 beforeEach(() => {
 	group = new THREE.Group();
 	objectsGroup.set(group);
 	resetChangedProbe();
+});
+
+describe("Edit Mesh's helper wireframe", () => {
+	it('is not reported as an object the call added or removed', () => {
+		const a = box('Vase');
+		const overlay = () => {
+			const o = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial());
+			o.name = 'edit-overlay';
+			return o;
+		};
+		const first = overlay();
+		a.add(first);
+		const r = call('edit_mesh', { uuid: a.uuid }, () => {
+			a.remove(first);
+			a.add(overlay());
+			a.scale.y = 2;
+		}, { updated: [{ uuid: a.uuid, ok: true }] });
+		expect(JSON.stringify(r.changed)).not.toContain('edit-overlay');
+		expect(JSON.stringify(r.changed)).toContain('Vase');
+	});
 });
 
 describe('which tools get a changed block', () => {
@@ -125,7 +149,7 @@ describe('created and deleted', () => {
 
 	it('a new group is ONE row with its parts inside its box', () => {
 		const r = call(
-			'import_model',
+			'import_asset',
 			{},
 			() => {
 				const g = new THREE.Group();
@@ -227,7 +251,7 @@ describe('words a snapshot cannot show', () => {
 	it('key_object is keyed, create_flow_nodes wired (on the graph owner)', () => {
 		const a = box('Lid');
 		expect(call('key_object', { object: a.uuid, at: 1 }, null, { object: a.uuid, keyed: ['rot'] }).changed.objects[0].what).toEqual(['keyed']);
-		const r = call('create_flow_nodes', { graph: a.uuid, nodes: [] }, null, { graph: a.uuid, created: [] });
+		const r = call('create_flow_nodes', { graph: a.uuid, text: '' }, null, { graph: a.uuid, created: [] });
 		expect(r.changed.say).toBe('Lid: wired');
 		// a scene-graph edit names no object: the block is there and says so
 		expect(call('create_flow_nodes', { nodes: [] }, null, { graph: 'scene', created: [] }).changed).toEqual({ say: "no object's pose, shape, colour or name changed", objects: [], added: 0, removed: 0, more: 0 });
@@ -242,17 +266,17 @@ describe('an animated object is read at its authored pose', () => {
 		a.position.set(0.7, 0.5, 0); // the flow moved it on between the two reads
 		a.rotation.y = 1;
 		a.material.color.set('#00ff00');
-		const r = endChanged(probe, {}, { updated: [{ uuid: a.uuid, ok: true }] }, () => base);
+		const r = endChanged(probe, { verbose: true }, { updated: [{ uuid: a.uuid, ok: true }] }, () => base);
 		expect(r.changed.objects[0].what).toEqual(['recoloured']);
 		expect(r.changed.bounds.after).toEqual({ min: [-0.5, 0, -0.5], max: [0.5, 1, 0.5] });
 	});
 });
 
-describe('undo_last', () => {
+describe('history', () => {
 	it('the undo itself answers what it put back', () => {
 		const a = box('Box');
 		call('update_objects', { updates: [{ uuid: a.uuid }] }, () => a.position.setX(2), { updated: [{ uuid: a.uuid, ok: true }] }, { owner: 'c1' });
-		const r = call('undo_last', {}, () => a.position.setX(0), { undone: [{ tool: 'update_objects', text: 'moved Box' }], count: 1 }, { owner: 'c1' });
+		const r = call('history', { action: 'undo' }, () => a.position.setX(0), { undone: [{ tool: 'update_objects', text: 'moved Box' }], count: 1 }, { owner: 'c1' });
 		expect(r.changed.say).toBe('Box: moved by [-2, 0, 0] m');
 	});
 
@@ -262,20 +286,20 @@ describe('undo_last', () => {
 		const made = call('create_objects', { objects: [{}] }, () => box('Lamp', 5), (m) => ({ created: [{ uuid: m.uuid }] }), { owner: 'c1' });
 		expect(made.changed.added).toBe(1);
 		const preview = { preview: true, wouldUndo: [{ tool: 'create_objects', text: 'created 1 object (Lamp)' }, { tool: 'update_objects', text: 'moved Box' }], count: 2 };
-		const r = call('undo_last', { preview: true, count: 2 }, null, preview, { owner: 'c1' });
+		const r = call('history', { action: 'undo', preview: true, count: 2 }, null, preview, { owner: 'c1' });
 		expect(r.changed.preview).toBe(true);
 		expect(r.changed.say).toBe('if undone: Lamp: removed; Box: moved by [-2, 0, 0] m');
 		expect([r.changed.added, r.changed.removed]).toEqual([0, 1]);
 		expect(a.position.x).toBe(2);
 		// another caller's preview sees none of it
-		expect('changed' in call('undo_last', { preview: true }, null, preview, { owner: 'c2' })).toBe(false);
+		expect('changed' in call('history', { action: 'undo', preview: true }, null, preview, { owner: 'c2' })).toBe(false);
 	});
 
 	it('after a real undo the kept call is gone: the next preview does not offer it again', () => {
 		const a = box('Box');
 		call('update_objects', { updates: [{ uuid: a.uuid }] }, () => a.position.setX(2), { updated: [{ uuid: a.uuid, ok: true }] });
-		call('undo_last', {}, () => a.position.setX(0), { undone: [{ tool: 'update_objects', text: 'moved Box' }], count: 1 });
-		const r = call('undo_last', { preview: true }, null, { preview: true, wouldUndo: [{ tool: 'update_objects', text: 'x' }], count: 1 });
+		call('history', { action: 'undo' }, () => a.position.setX(0), { undone: [{ tool: 'update_objects', text: 'moved Box' }], count: 1 });
+		const r = call('history', { action: 'undo', preview: true }, null, { preview: true, wouldUndo: [{ tool: 'update_objects', text: 'x' }], count: 1 });
 		expect('changed' in r).toBe(false);
 	});
 });
@@ -299,5 +323,70 @@ describe('snapObject', () => {
 		group.add(light);
 		const s = snapObject(light, { root: group });
 		expect([s.color, s.bounds, 'counts' in s]).toEqual(['#ff8800', null, false]);
+	});
+});
+
+describe('fw-mcp-enhance M1: the short block by default', () => {
+	const shortCall = (/** @type {any[]} */ ...a) => {
+		short = true;
+		try {
+			return /** @type {any} */ (call)(...a);
+		} finally {
+			short = false;
+		}
+	};
+	it('a move answers the sentence and no boxes, sizes or counts', () => {
+		const a = box('Crate');
+		const r = shortCall('update_objects', { updates: [{ uuid: a.uuid, position: [2, 0.5, 0] }] }, () => a.position.set(2, 0.5, 0), { updated: [{ uuid: a.uuid, ok: true }] });
+		expect(typeof r.changed.say).toBe('string');
+		expect(r.changed.say).toContain('Crate');
+		expect(r.changed.bounds).toBeUndefined();
+		expect(r.changed.counts).toBeUndefined();
+		expect(r.changed.objects).toBeUndefined(); // the tool's own row names it already
+	});
+	it('verbose: true brings the full block back', () => {
+		const a = box('Crate');
+		const r = shortCall('update_objects', { verbose: true, updates: [{ uuid: a.uuid, position: [2, 0.5, 0] }] }, () => a.position.set(2, 0.5, 0), { updated: [{ uuid: a.uuid, ok: true }] });
+		expect(r.changed.bounds.after).toBeTruthy();
+		expect(r.changed.objects[0].uuid).toBe(a.uuid);
+	});
+	it('an object the answer does not name keeps a short row', () => {
+		const a = box('Crate');
+		const r = shortCall('update_objects', { updates: [{ uuid: a.uuid, position: [2, 0.5, 0] }] }, () => a.position.set(2, 0.5, 0), { ok: true });
+		expect(r.changed.objects).toEqual([{ uuid: a.uuid, name: 'Crate', what: r.changed.objects[0].what }]);
+	});
+	it('a group and its child in one call are counted once', () => {
+		const a = box('Leaf');
+		const g = new THREE.Group();
+		g.name = 'Pivot';
+		const r = call(
+			'update_objects',
+			{ updates: [{ uuid: a.uuid, color: '#ff0000' }] },
+			() => {
+				group.add(g);
+				g.add(a);
+				a.material.color.set('#ff0000');
+				return g;
+			},
+			(made) => ({ updated: [{ uuid: a.uuid, ok: true }], group: made.uuid })
+		);
+		expect(r.changed.counts.after.triangles).toBe(12);
+	});
+	it('M4: create_bones says the object was rigged, not that a second one was added', () => {
+		const a = box('BoneArm');
+		const r = call(
+			'create_bones',
+			{ object: a.uuid, chains: [] },
+			() => {
+				const skin = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial());
+				skin.name = 'BoneArm';
+				a.add(skin);
+			},
+			{ ok: true, uuid: a.uuid, bones: ['arm1'] }
+		);
+		expect(r.changed.added).toBe(0);
+		expect(r.changed.objects.map((o) => o.uuid)).toEqual([a.uuid]);
+		expect(r.changed.objects[0].what).toContain('rigged');
+		expect(r.changed.say).toMatch(/rigged/);
 	});
 });

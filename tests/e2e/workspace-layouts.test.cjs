@@ -10,6 +10,17 @@ h.run(async () => {
 	const page = A.page;
 
 	const st = (/** @type {string} */ k) => page.evaluate((key) => localStorage.getItem(key), k);
+	// test-health-6dec: wait for an outcome (a slow runner applies a layout in more than the old fixed 600-1500 ms),
+	// then read it; returns the last value (the check after it reports a miss)
+	const settle = async (/** @type {() => Promise<any>} */ read, /** @type {(v: any) => boolean} */ ok, ms = 6000) => {
+		const t0 = Date.now();
+		let v = await read();
+		while (!ok(v) && Date.now() - t0 < ms) {
+			await page.waitForTimeout(150);
+			v = await read();
+		}
+		return v;
+	};
 	const rectOf = (/** @type {string} */ sel) =>
 		page.evaluate((s) => {
 			const el = document.querySelector(s);
@@ -79,7 +90,8 @@ h.run(async () => {
 
 	// ---- 3. apply Alpha
 	const okA = await page.evaluate((id) => window.__tp.test.v1.uiLayouts.applyLayout(id), ids[0].id);
-	await page.waitForTimeout(600);
+	await settle(() => rectOf('#chat-window'), (r) => !!r && Math.abs(r.left - chatAlpha.left) <= 2 && Math.abs(r.top - chatAlpha.top) <= 2);
+	await settle(() => rectOf('#flow-window'), (r) => !!r?.shown);
 	h.check(okA === true, 'applyLayout(Alpha) resolves true');
 	const afterA = await page.evaluate(() => {
 		const s = window.__tp?.test.v1;
@@ -107,7 +119,7 @@ h.run(async () => {
 
 	// ---- 4. apply Beta
 	await page.evaluate((id) => window.__tp.test.v1.uiLayouts.applyLayout(id), ids[1].id);
-	await page.waitForTimeout(600);
+	await settle(() => rectOf('#chat-window'), (r) => !!r && Math.abs(r.left - chatBeta.left) <= 2);
 	const chatAfterB = await rectOf('#chat-window');
 	h.check(Math.abs(chatAfterB.left - chatBeta.left) <= 2, `Beta: the chat window moved to Beta's spot (${chatAfterB.left} vs ${chatBeta.left})`);
 	const flowB = await page.evaluate(() => {
@@ -120,7 +132,7 @@ h.run(async () => {
 	// ---- 5. a docked flag on a mounted panel follows the layout (the panel re-read)
 	await page.evaluate(() => localStorage.setItem('flowDocked', 'true'));
 	await page.evaluate((id) => window.__tp.test.v1.uiLayouts.applyLayout(id), ids[0].id);
-	await page.waitForTimeout(600);
+	await settle(async () => !!(await rectOf('#flow-window'))?.shown && (await st('flowDocked')) === 'false', (ok) => ok);
 	h.check(!!(await rectOf('#flow-window'))?.shown && (await st('flowDocked')) === 'false', 'a stale docked flag is overwritten: Alpha re-floats the node editor');
 
 	// ---- 6. the UI: menu ▸ Layouts popover saves, lists, applies, renames, deletes
@@ -139,7 +151,7 @@ h.run(async () => {
 	await page.waitForTimeout(200);
 	h.check((await page.$$('#layouts-menu-list li')).length === 3, 'saving the same name (any case) updates instead of adding');
 	await page.click('#layouts-menu-list li:nth-child(1) .wl-apply');
-	await page.waitForTimeout(700);
+	await settle(() => st('uiLayouts:active'), (a) => a === ids[0].id);
 	h.check(await page.evaluate(() => localStorage.getItem('uiLayouts:active')) === ids[0].id, 'clicking a row applies it (Alpha marked active)');
 	// rename Beta via the pencil
 	await page.click('#open-layouts').catch(() => {});
@@ -175,11 +187,11 @@ h.run(async () => {
 	await page.evaluate(() => window.__tp.test.v1.settingsOpen.set(true));
 	await page.waitForTimeout(500);
 	await page.getByText('Interface', { exact: true }).first().click();
-	await page.waitForTimeout(300);
+	await settle(() => page.$$eval('#settings-layouts-list li', (els) => els.length).catch(() => 0), (n) => n === 2);
 	const inSettings = await page.$$eval('#settings-layouts-list li', (els) => els.length).catch(() => 0);
 	h.check(inSettings === 2, `Settings ▸ Interface lists the layouts (${inSettings})`);
 	await page.click('#settings-layouts-list li:nth-child(1) .wl-apply');
-	await page.waitForTimeout(800);
+	await settle(async () => (await page.evaluate(() => { let v; window.__tp.test.v1.settingsOpen.subscribe((x) => (v = x))(); return !v; })) && !!(await rectOf('#flow-window'))?.shown, (ok) => ok);
 	const settingsClosed = await page.evaluate(() => {
 		let v;
 		window.__tp.test.v1.settingsOpen.subscribe((x) => (v = x))();
@@ -220,7 +232,7 @@ h.run(async () => {
 	h.check((await codeOpen()) === true && !!(await rectOf('#flow-window'))?.shown === flowBeforeAsk, 'nothing is applied while it asks (Code still open, the node editor where it was)');
 	if (asked) {
 		await page.locator('#code-ws-confirm-all-cancel').click();
-		await page.waitForTimeout(700);
+		await page.locator('#code-ws-confirm-all').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
 	}
 	h.check((await codeOpen()) === true && (await page.locator('#code-ws-confirm-all').count()) === 0, 'Cancel keeps the Code window open');
 	h.check(!!(await rectOf('#flow-window'))?.shown === flowBeforeAsk && (await st('uiLayouts:active')) === ids[0].id, 'Cancel applies nothing (the node editor and the active layout unchanged)');
@@ -286,7 +298,7 @@ h.run(async () => {
 	const CODE_EDIT_10 = 'object.position.y = 9; // unsaved 141.9904b';
 	// typed into its editor, as a person does (a store write under a mounted editor is overwritten by its buffer)
 	await page.locator(`[data-pane="${codeTab}"] .cm-content`).click();
-	await page.keyboard.press('Control+A');
+	await page.keyboard.press('ControlOrMeta+A');
 	await page.keyboard.insertText(CODE_EDIT_10);
 	await page.waitForTimeout(300);
 	// a window scene A's layout closes: proof the rest of the layout was applied
@@ -294,7 +306,8 @@ h.run(async () => {
 	h.check((await dirtyCode()).includes(CODE_EDIT_10), 'premise (10): the Code tab holds unsaved text');
 	await page.waitForTimeout(300);
 	await setScene('Layouts 10 A');
-	await page.waitForTimeout(1500);
+	// the layout applies after the Code ask resolves: wait for its outcome (toast + Explorer) up to 10 s, not a fixed 1.5 s (slow hosts)
+	{ const t0 = Date.now(); while (Date.now() - t0 < 10000 && ((await keptToasts()).length === 0 || (await v1('explorerClose')) !== true)) await page.waitForTimeout(150); }
 	h.check((await page.locator('#code-ws-confirm-all').count()) === 0, 'opening a scene asks nothing (no Save all / Don\'t save / Cancel)');
 	h.check((await codeOpen()) === true, "the scene's layout leaves the Code window open over its unsaved tab");
 	h.check((await dirtyCode()).includes(CODE_EDIT_10), '...with the unsaved text still in its tab');

@@ -8,7 +8,7 @@
 	import Segmented from '../../ui/Segmented.svelte';
 	// the level reader through environment's re-export: importing shadowLevelCore here would split it out of
 	// environment's boot chunk
-	import { environment, setSceneShadowLevel, shadowTier, shadowLevelOf, drawnShadowLevel } from '$lib/environment';
+	import { environment, setSceneShadowLevel, shadowTier, shadowLevelOf, drawnShadowLevel } from '$lib/environmentEdit.js';
 	import { cappedNote } from '$lib/shadows/shadowLevelParams.js';
 	import { cinematicState } from '$lib/cinematic/cinematicStore.js';
 	import { shadowQuality } from '$lib/lightParams';

@@ -94,7 +94,7 @@ h.run(async () => {
 		s.peers.subscribe((p) => (peer = p))();
 		peer.send({ type: 'move', uuid: id, pos: o.position.toArray(), rot: o.rotation.toArray(), scale: o.scale.toArray() });
 		o.userData.physics = { mode: 'dynamic', mass: 2 };
-		peer.send({ type: 'objectParameters', parameter: 'physics', uuid: id, physics: o.userData.physics });
+		peer.send({ type: 'objectparams', parameter: 'physics', uuid: id, physics: o.userData.physics });
 		s.flowGraphsCtl.createObjectGraph(id);
 		s.nodesHandler.createFlowNode({ id: 'k-click', type: 'onclick', position: { x: 0, y: 0 }, data: { type: 'onclick', pulse: 0.3 } }, id);
 		s.nodesHandler.createFlowNode(
@@ -380,7 +380,7 @@ h.run(async () => {
 		await window.__tp.test.v1.modelWatch.pollAll();
 	});
 	// the toast store is rendered twice (the stack + the Connect drawer's Toasts tab): scope to one card
-	const reloadToast = A.page.locator('.tp-toast', { hasText: 'Crate.glb changed — reload "Crate"?' }).first();
+	const reloadToast = A.page.locator('.tp-toast', { hasText: 'Crate.glb changed. Reload "Crate"?' }).first();
 	await h.eventually(() => reloadToast.isVisible().catch(() => false), (v) => v, 'T7a: saving it again offers Reload', 10000);
 	await shot(A.page, '05-watch-reload-toast.png');
 	await reloadToast.getByRole('button', { name: 'Reload', exact: true }).click();
@@ -410,6 +410,21 @@ h.run(async () => {
 	const sizeAfter = (await factsOf(A.page, crate)).size;
 	h.check(sizeAfter.every((v) => Math.abs(v - 1) < 0.01), `T7c: the FBX crate is back to metres (${sizeAfter}; was ${sizeBefore})`);
 	await h.eventually(() => factsOf(B.page, crate), (f) => f?.size && f.size.every((v) => Math.abs(v - 1) < 0.01), 'T7c: the fixed size reached B (mesh sync)', 20000);
+
+	// ---------- replaced while the first file is still on its way: the late first file must not land ----------
+	const copies = (page, id) => page.evaluate((u) => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); let n = 0; g.traverse((o) => void (o.uuid === u && n++)); return n; }, id);
+	for (const round of [1, 2, 3]) {
+		const racer = await A.page.evaluate(async ({ v1, v2 }) => {
+			const s = window.__tp.test.v1;
+			const id = await s.fileHandler.importFile(new File([new Uint8Array(v1)], 'racer.glb'), 'Racer');
+			await s.modelReplace.replaceModelFromFile(id, new File([new Uint8Array(v2)], 'racer2.glb'), { fixes: 'skip' });
+			return id;
+		}, fixtures);
+		await h.eventually(() => factsOf(B.page, racer), (f) => f?.clips?.includes('Interact'), `late file ${round}: B holds the replaced model`, 20000);
+		await B.page.waitForTimeout(3000);
+		const late = await factsOf(B.page, racer);
+		h.check((await copies(B.page, racer)) === 1 && late.clips.includes('Interact'), `late file ${round}: ...and the first file does not land after it (${await copies(B.page, racer)} held, ${late.clips})`);
+	}
 
 	h.check(h.pageErrors(A).length === 0 && h.pageErrors(B).length === 0, 'no page errors on A or B');
 	await h.finish(browser);

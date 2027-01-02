@@ -4,7 +4,7 @@
 // no guard, and the editor's <OrbitControls> stays MOUNTED in play (only its zoom
 // stands down). Chromium refuses a pointer capture while the page holds a pointer
 // lock — InvalidStateError — and the throw lands before `_addPointer`, so EVERY press
-// in play threw once and, after leaving play, surfaced as "Something went wrong".
+// in play threw once and, after leaving play, surfaced as "Unexpected error".
 //
 // Headless has no real pointer lock, so the suite supplies Chromium's rule itself: a
 // `document.pointerLockElement` getter that answers the canvas while "locked", and a
@@ -142,14 +142,14 @@ h.run(async () => {
 	});
 	h.check(reDisabled === false, `...and the next frame stands it down again (enabled=${reDisabled})`);
 
-	// ---- leave play: no "Something went wrong", and the editor still orbits ----
+	// ---- leave play: no "Unexpected error", and the editor still orbits ----
 	await page.evaluate(() => {
 		window.__p0lock(false);
 		window.__tp.test.v1.isLocked.set(false);
 	});
 	await page.waitForTimeout(2600); // Controls' own effect walks false -> null
-	const toast = await page.evaluate(() => document.body.innerText.includes('Something went wrong'));
-	h.check(!toast, 'no "Something went wrong" toast after leaving play');
+	const toast = await page.evaluate(() => document.body.innerText.includes('Unexpected error'));
+	h.check(!toast, 'no "Unexpected error" toast after leaving play');
 	const locked = await page.evaluate(() => {
 		let v;
 		window.__tp.test.v1.isLocked.subscribe((x) => (v = x))();

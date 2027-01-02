@@ -16,12 +16,9 @@
 // Run: e2e-slot --dev <tree> 5872 -- node tests/e2e/agent-look.test.cjs
 const path = require('path');
 const zlib = require('zlib');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 const TOOLS = ['set_material', 'list_materials', 'get_material', 'create_shader', 'edit_shader', 'assign_shader', 'describe_shader_nodes', 'set_post', 'get_post', 'create_post_graph', 'uv_unwrap', 'set_uv'];
 const WRITERS = ['set_material', 'create_shader', 'edit_shader', 'assign_shader', 'set_post', 'create_post_graph', 'uv_unwrap', 'set_uv'];
@@ -67,26 +64,9 @@ const postOnHost = (page) => page.evaluate(() => JSON.parse(JSON.stringify(windo
 async function answer(page, text, word) {
 	const toast = page.locator('.tp-toast').filter({ hasText: text }).last();
 	await toast.waitFor({ timeout: 30000 });
-	await toast.getByRole('button', { name: word, exact: true }).click({ timeout: 30000 });
+	if (!(await h.pressArmed(toast.getByRole('button', { name: word, exact: true }), { timeout: 30000 }))) throw new Error('the "' + word + '" button took no press'); // a question's buttons wait, then take a real press
 }
 
-async function startBridge(args, onChanged) {
-	const { Client } = await sdk('client/index.js');
-	const { StdioClientTransport } = await sdk('client/stdio.js');
-	const { ToolListChangedNotificationSchema } = await sdk('types.js');
-	const transport = new StdioClientTransport({
-		command: process.execPath,
-		args: [path.join(agentDir, 'src/cli.js'), 'mcp', ...args, '--verbose'],
-		env: { ...process.env },
-		stderr: 'pipe'
-	});
-	const client = new Client({ name: 'claude-code', version: 'e2e' });
-	client.setNotificationHandler(ToolListChangedNotificationSchema, () => onChanged && onChanged());
-	await client.connect(transport);
-	return { client, transport };
-}
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 const short = (v) => JSON.stringify(v ?? null).slice(0, 220);
 
 /** a real PNG of one colour, so the app's decode + re-encode has something to chew on */
@@ -123,7 +103,6 @@ setTimeout(() => {
 	console.error('SCRIPT FAILED: agent-look passed its ' + CAP_MS / 60000 + ' min cap');
 	process.exit(2);
 }, CAP_MS).unref();
-const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms).unref())]);
 
 h.run(async () => {
 	const browser = await h.launch();
@@ -185,7 +164,7 @@ h.run(async () => {
 		await h.eventually(() => onHost(A.page, sign), (o) => o?.driven === true, '3. the host\'s Sign wears the shader', 20000);
 		await h.eventually(() => uniformOnHost(A.page, sign, 'u_glow_value'), (v) => v === 2, '3. the host compiled it: u_glow_value = 2', 30000);
 
-		const flow = json(await call(B.client, 'create_flow_nodes', { graph: sign, nodes: [{ type: 'setuniform', data: { uniform: 'u_glow_value', value: 7 } }] }));
+		const flow = json(await call(B.client, 'create_flow_nodes', { graph: sign, text: 'n1 = setuniform {uniform: "u_glow_value", value: 7}' }));
 		h.check(!flow.error && !flow.partial, '3. a setuniform node in the Sign\'s flow: ' + short(flow));
 		await h.eventually(() => uniformOnHost(A.page, sign, 'u_glow_value'), (v) => v === 7, '3. the flow node DRIVES the uniform on the host (2 → 7)', 30000);
 

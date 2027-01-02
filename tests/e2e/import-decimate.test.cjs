@@ -303,7 +303,7 @@ h.run(async () => {
 		await new Promise((r) => setTimeout(r, 300));
 		return { tooBig, ok, undo: window.__undoDepth() - before, restored, back: window.__probe(uuid) };
 	});
-	h.check(big.tooBig, 'premise: the reduced model is past the create/delete snapshot ceiling');
+	h.check(!big.tooBig, 'premise: the reduced model fits a create/delete snapshot (the ceiling was 5 MB before 2.6.0)');
 	h.check(big.ok && big.restored.triangles > big.back.triangles && big.back.sameUuid === 1, `…and its restore is STILL one undoable step (${big.back.triangles} -> ${big.restored.triangles} -> ${big.back.triangles})`);
 
 	const missing = await A.page.evaluate(() => window.__tp.test.v1.fileHandler.restoreOriginalImport('no-such-uuid'));

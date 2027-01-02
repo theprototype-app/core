@@ -1,13 +1,17 @@
 import { writable, derived, get } from 'svelte/store';
 import { normalizeLayers } from './layersCore.js';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
+import { createSingletonSync, nextStamp } from './singletonSync.js'; // NET-08
 import { peers } from '../stores/appStore';
 import { normalizeLocomotion, normalizeSpawn } from './locomotionPolicy'; // 30b P3/P4
 import { normalizeBounds } from './teleportRules'; // 31 K1
 import { normalizeReach } from './playReach'; // 31-towers P1
+import { startsValue } from './startSettings'; // roadmap 112 (a leaf)
 import { normalizePassThrough, PASS_DEFAULTS } from './selectThrough'; // 36 F22 (a leaf)
 import { normalizeLevelsTable } from './gameLevels/table.js'; // 93 LP0 (a leaf)
 import { coerceTouchLayout } from './touchActions'; // 102b-play: the author's touch layout (a leaf)
+import { storedVisitors } from './playVisitors.js'; // what visitors may click (a leaf)
+import { cleanSoundSet } from './worldSound/surfaces.js'; // world sounds (a leaf)
 import { normalizeGameMenus } from './gameMenusCore.js'; // 92: title / pause / saves / auto-admit (pure)
 
 // CL-A A6 / 21-B B1: scene-wide physics settings. ONE shared object for the
@@ -29,6 +33,8 @@ export const DEFAULT_GRAVITY = -9.81;
 
 /** The shipped default state — anything equal to this writes NO `physics` key
  * into a save, so an older build sees exactly the file it wrote before. */
+/** 197-int: where a walker's shown feet (and so its eye) stand: see `play.feet` in normalizeScenePhysics */
+export const PLAY_FEET = ['capsule', 'ground'];
 export const DEFAULT_SCENE_PHYSICS = Object.freeze({
 	gravity: DEFAULT_GRAVITY,
 	ground: { enabled: true, height: 0, friction: 0.6, restitution: 0 },
@@ -212,6 +218,8 @@ export function normalizeScenePhysics(raw) {
 				// scene that never used them stays byte-identical
 				...optional('locomotion', normalizeLocomotion(playRaw.locomotion)),
 				...optional('spawn', normalizeSpawn(playRaw.spawn)),
+				// roadmap 112: the start rule {rule, teams, fall} — present only when the scene set one (absent = ring)
+				...optional('starts', startsValue(playRaw.starts)), // the default and any extra key (a seed) leave no block
 				// 31 K1: the bounded teleport's area, present only when authored
 				...optional('bounds', normalizeBounds(playRaw.bounds)),
 				// 31-towers P1: grab REACH in metres from the player's body — present only when
@@ -224,14 +232,34 @@ export function normalizeScenePhysics(raw) {
 				// 95 SM3: a published game's players may share moments (the last 10 s) — present only
 				// when the author allowed it (absent = off, every scene before it)
 				...(playRaw.moments === true ? { moments: true } : {}),
+				// world sounds: steps and hits are heard (worldSound/door.js). Present only when on: a new scene has it
+				// (NEW_SCENE_PHYSICS), a scene saved before 2.10 does not say and stays silent
+				...(playRaw.worldSounds === true ? { worldSounds: true } : {}),
+				// which version each surface plays and who is not heard walking (worldSound/surfaces.js); kept when the switch is off
+				...optional('soundSet', cleanSoundSet(playRaw.soundSet)),
+				// walker-feet-above-ground: walking with no Character Controller node is the DEFAULT WALKER (gravity, a
+				// jump, standing on boxes, climbing steps). ALWAYS a boolean (2.0): a block that does not say is ON, the one
+				// default; false = the eye-height pin. A file from before formatMinor 6 that did not say meant the pin, and
+				// is opened with `walker: false` written out (format/sceneSteps.js, step U05); nothing here reads a missing
+				// key as "an old scene". Anything else that is not `true` (a `null` from an older writer) is off.
+				walker: playRaw.walker === undefined ? true : playRaw.walker === true,
+				// 197-int (owner ruling, 8 Dec): READ OLD, WRITE NEW. Where the eye and the feet a walker shows stand:
+				// 'capsule' = on the capsule's bottom, a skin over the ground (every release to 1.96: a file that does not
+				// say keeps its eye height), 'ground' = on the ground under it (charController's rest gap; a new scene,
+				// NEW_SCENE_PHYSICS). ALWAYS present, so a file that did not say is saved with its old height written out.
+				feet: pick(playRaw.feet, PLAY_FEET, 'capsule'),
 				// 102b-play: the AUTHOR's touch-button layout, shipped with the scene — present only
 				// when one was saved (a player's own layout on their device still wins, item by item)
 				...optional('touch', normalizeSceneTouch(playRaw.touch)),
+				// no walk stick on a touch screen (a scene to look at and tap): present only when switched off
+				...(playRaw.walkStick === false ? { walkStick: false } : {}),
 				// 92 (GC1/GC2/GC5/GC8): the game's title screen, pause rule, save slots and auto-admit —
 				// present only when authored (gameMenusCore.js; a newer app's config is kept verbatim)
-				...optional('menus', normalizeGameMenus(playRaw.menus))
+				...optional('menus', normalizeGameMenus(playRaw.menus)),
+				// what visitors may do besides touching things: present only when set (absent = touch only; a rule this version cannot read is kept, and is touch only)
+				...optional('visitors', storedVisitors(playRaw.visitors))
 			},
-			['interaction', 'grounded', 'simOnPlay', 'cursor', 'locomotion', 'spawn', 'bounds', 'reach', 'rayHits', 'banner', 'moments', 'touch', 'menus']
+			['interaction', 'grounded', 'simOnPlay', 'cursor', 'locomotion', 'spawn', 'bounds', 'reach', 'rayHits', 'banner', 'moments', 'worldSounds', 'soundSet', 'walker', 'feet', 'touch', 'walkStick', 'menus', 'starts', 'visitors']
 		),
 		// A1: the 20 ceiling is throwVelocity's MAX_LINVEL, restated rather than imported —
 		// this module is store-only and the response clamps through clampThrow anyway
@@ -296,7 +324,10 @@ export function normalizeScenePhysics(raw) {
 }
 
 /** the shared scene state (B1: the whole object, not just gravity) */
-export const scenePhysicsState_ = writable(normalizeScenePhysics({}));
+/** walker-feet-above-ground: what a NEW scene starts with (the app's first scene, New scene, Clear everything): the
+ * default walker on, its feet on the ground. */
+export const NEW_SCENE_PHYSICS = Object.freeze({ play: Object.freeze({ walker: true, feet: 'ground', worldSounds: true }) });
+export const scenePhysicsState_ = writable(normalizeScenePhysics(NEW_SCENE_PHYSICS));
 
 /** convenience view: just the gravity number (physics + UI read this) */
 export const sceneGravity = writable(DEFAULT_GRAVITY);
@@ -306,7 +337,7 @@ scenePhysicsState_.subscribe((s) => sceneGravity.set(s.gravity));
 export const scenePhysicsGround = derived(scenePhysicsState_, (s) => s.ground);
 /** out-of-bounds config. NOT named `sceneBounds` — that is sceneBounds.js */
 export const scenePhysicsBounds = derived(scenePhysicsState_, (s) => s.bounds);
-/** play-mode block ({interaction, grounded, simOnPlay, cursor?: 'free', spawn?: {position, yaw}, banner?, moments?: true}) */
+/** play-mode block ({interaction, grounded, simOnPlay, cursor?: 'free', spawn?: {position, yaw}, banner?, moments?: true, walker?: true}) */
 export const scenePlay = derived(scenePhysicsState_, (s) => s.play);
 /** A1: the knock block ({enabled, gain, maxSpeed, minSpeed, radius, spin, predict}) */
 export const sceneKnock = derived(scenePhysicsState_, (s) => s.knock);
@@ -339,12 +370,10 @@ export function setScenePhysics(partial) {
 	// previous stamp so the sequence stays strictly increasing
 	const state = normalizeScenePhysics({
 		...merged,
-		changedAt: Math.max(sessionNow(), (current.changedAt ?? 0) + 1)
+		changedAt: nextStamp(current.changedAt ?? 0)
 	});
 	scenePhysicsState_.set(state);
-	/** @type {any} */
-	const peer = get(peers);
-	if (peer) peer.send({ type: 'scenephysics', ...state });
+	scenePhysicsSync.broadcast({ type: 'scenephysics', ...state });
 	return state;
 }
 
@@ -371,13 +400,19 @@ export function resetSceneGravity() {
  * document is refused — an ordered DataConnection means an equal stamp arrived
  * later, so it is the newer intent. @param {any} data */
 export function applyRemoteScenePhysics(data) {
-	if ((data?.changedAt ?? 0) < (get(scenePhysicsState_).changedAt ?? 0)) return;
+	if (!scenePhysicsSync.newer(data?.changedAt ?? 0, get(scenePhysicsState_).changedAt ?? 0)) return;
+	// THE WIRE, until protocol 2: a build before 2.0 sends `play.walker` only when on, so a message whose play block
+	// does not say comes from one and means off (every 2.0 build sends the boolean). The file half is step U05.
+	const play = data?.play && typeof data.play === 'object' ? data.play : {};
+	if (typeof play.walker !== 'boolean') data = { ...data, play: { ...play, walker: false } };
 	scenePhysicsState_.set(normalizeScenePhysics(data));
 }
 
 /** Handshake payload (singleton push, like environmentState/musicState). */
+const scenePhysicsSync = createSingletonSync({ type: 'scenephysics', state: () => get(scenePhysicsState_), equalWins: true });
+
 export function scenePhysicsState() {
-	return { type: 'scenephysics', ...get(scenePhysicsState_) };
+	return scenePhysicsSync.message();
 }
 
 /** Save payload — null when the scene is at defaults, so a default scene writes
@@ -389,6 +424,41 @@ export function scenePhysicsSnapshot() {
 	const { changedAt: _default, ...defaults } = DEFAULT_SCENE_PHYSICS;
 	if (JSON.stringify(rest) === JSON.stringify(defaults)) return null;
 	return { ...rest, changedAt: state.changedAt };
+}
+
+/**
+ * 197-int (read old, write new): the physics block as a scene SIGNATURE reads it. A scene that never said where its
+ * walker's feet stand is saved with `play.feet: 'capsule'` written out; that is the file saying what it always meant,
+ * not a change, so the signature leaves the key out (and a block that is the defaults but for it is no block): an
+ * old scene opened and left alone is not "changed", and every signature taken before 1.97 stays what it was.
+ * @param {any} p @returns {any}
+ */
+export function physicsForSignature(p) {
+	if (!p || typeof p !== 'object') return null;
+	// 2.0 (step U05): the same for a walker that is off. A scene from before formatMinor 6 is opened with `play.walker:
+	// false` written out, which is what its missing key always meant, so the signature leaves that out too.
+	if (!p.play || (p.play.feet !== 'capsule' && p.play.walker !== false)) return p;
+	const play = { ...p.play };
+	if (play.feet === 'capsule') delete play.feet;
+	if (play.walker === false) delete play.walker;
+	const out = { ...p, play };
+	const { changedAt: _stamp, ...rest } = out;
+	const { changedAt: _default, ...defaults } = DEFAULT_SCENE_PHYSICS;
+	return JSON.stringify(rest) === JSON.stringify(defaults) ? null : out;
+}
+
+/** walker-feet-above-ground: has the author set anything up here — not at the defaults, and not just a new scene's
+ * start either (Clear's "is there a setup" question; a save still writes the new scene's `play.walker`) */
+export function scenePhysicsSetUp(snap = scenePhysicsSnapshot()) {
+	if (!snap) return false;
+	const { changedAt: _s, ...rest } = snap;
+	const { changedAt: _d, ...fresh } = normalizeScenePhysics(NEW_SCENE_PHYSICS);
+	// 197-int: a scene saved before `play.feet` existed loads with its old feet written out: that is not a setup either
+	// 2.0: ...and with its walker off written out (step U05), or with no block at all
+	const { changedAt: _o, ...older } = normalizeScenePhysics({ play: { walker: false } });
+	const { changedAt: _n, ...none } = normalizeScenePhysics(null);
+	const now = JSON.stringify(rest);
+	return now !== JSON.stringify(fresh) && now !== JSON.stringify(older) && now !== JSON.stringify(none);
 }
 
 /** Restore from a save. `replicate` re-broadcasts, so loading a scene into a

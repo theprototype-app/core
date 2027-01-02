@@ -42,6 +42,27 @@ export function storedPartition(geometry) {
 }
 
 /**
+ * K9: the stored edge marks (`userData.__edges`, corner-keyed) as the import's channel, or null when none or
+ * they no longer fit the triangle count (the same rule as meshTopology.readStoredEdges: a whole channel that
+ * does not fit is dropped, never re-fitted).
+ * @param {any} geometry @returns {{ at: ArrayLike<number>, val: ArrayLike<number> } | null}
+ */
+export function storedEdgeChannel(geometry) {
+	const stored = geometry?.userData?.__edges;
+	const at = stored?.at;
+	const val = stored?.val;
+	if (!at?.length || !val || val.length !== at.length) return null;
+	const position = geometry?.attributes?.position;
+	const corners = geometry?.index ? geometry.index.count : (position?.count ?? 0);
+	const cornerCount = corners - (corners % 3);
+	for (let i = 0; i < at.length; i++) {
+		const c = Number(at[i]);
+		if (!(c >= 0 && c < cornerCount) || c !== Math.floor(c)) return null;
+	}
+	return { at, val };
+}
+
+/**
  * A geometry as the import's plain arrays.
  * @param {any} geometry @returns {{ arrays: import('./arrays.js').MeshArrays, dropped: string[] }}
  */
@@ -65,7 +86,8 @@ export function geometryArrays(geometry) {
 			index,
 			attributes,
 			groups: geometry.groups?.length ? geometry.groups : null,
-			faces: storedPartition(geometry)
+			faces: storedPartition(geometry),
+			edges: storedEdgeChannel(geometry)
 		},
 		dropped
 	};

@@ -3,7 +3,7 @@
 // pointer it is PARKED: at the bottom, at chrome level (every sheet, menu and window covers it), and hidden while
 // Film is open (it would sit under the viewfinder's stick and record button). Desktop keeps the top-centre card.
 const h = require('./helpers.cjs');
-const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep: nap } = require('./helpers.cjs');
 const card = (page) =>
 	page.evaluate(() => {
 		const t = [...document.querySelectorAll('.tp-toast, [class*=toast]')].filter((e) => /Lowered/.test(e.textContent || '')).pop();

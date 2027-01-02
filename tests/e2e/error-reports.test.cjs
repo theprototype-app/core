@@ -1,6 +1,7 @@
 // 48 O1 — anonymous error + crash reports (client), against a MOCK endpoint.
 //
-//   A. no endpoint (a dev server, an OSS build): nothing is sent, the Privacy row says so
+//   A. no endpoint (a dev server, an OSS build): nothing is sent, the Privacy row says so; on a production build
+//      (endpoint built in) the driven browser's report goes out filed as dev, and the row has its switch
 //   B. an endpoint: the Privacy switch is ON by default; an uncaught error goes out as ONE
 //      text/plain JSON beacon with exactly the agreed fields and a SCRUBBED message (no quoted
 //      name, no URL), our own frames only; the same error again is not re-sent; a rejection,
@@ -25,8 +26,8 @@ h.run(async () => {
 	/** @type {{type: string, contentType: string, body: any, at: number}[]} */
 	let requests = [];
 	/** @param {any} ctx */
-	const mock = (ctx) =>
-		ctx.route(/errors\.mock\.test/, async (route) => {
+	const mock = (ctx, what = /errors\.mock\.test/) =>
+		ctx.route(what, async (route) => {
 			const req = route.request();
 			let body = null;
 			try {
@@ -81,22 +82,41 @@ h.run(async () => {
 			await h.finish(browser);
 			return;
 		}
-		h.check((await page.evaluate(() => window.__tp.test.v1.errorReports.errorReportsUrl())) === null, 'A1 a dev server with no override has no endpoint');
-		await throwUncaught(page, 'e2e no-endpoint boom');
-		await page.waitForTimeout(800);
-		const d = await dbg(page);
-		h.check(requests.length === 0 && (d?.skipped['no-endpoint'] ?? 0) >= 1, `A2 an uncaught error sends nothing (${requests.length} requests, skipped ${JSON.stringify(d?.skipped)})`);
-		await openSettings(page, 'privacy');
-		const row = page.locator('#row-error-reports');
-		h.check((await row.count()) === 1 && (await page.locator('#send-error-reports').count()) === 0, 'A3 Settings ▸ Privacy has the row, with no switch to flip');
-		h.check(/sends no error reports/.test((await row.textContent()) || ''), 'A4 ...and says nothing leaves this device');
+		const builtUrl = await page.evaluate(() => window.__tp.test.v1.errorReports.errorReportsUrl());
+		if (builtUrl === null) {
+			h.check((await page.evaluate(() => window.__tp.test.v1.errorReports.errorReportsUrl())) === null, 'A1 a dev server with no override has no endpoint');
+			await throwUncaught(page, 'e2e no-endpoint boom');
+			await page.waitForTimeout(800);
+			const d = await dbg(page);
+			h.check(requests.length === 0 && (d?.skipped['no-endpoint'] ?? 0) >= 1, `A2 an uncaught error sends nothing (${requests.length} requests, skipped ${JSON.stringify(d?.skipped)})`);
+			await openSettings(page, 'privacy');
+			const row = page.locator('#row-error-reports');
+			h.check((await row.count()) === 1 && (await page.locator('#send-error-reports').count()) === 0, 'A3 Settings ▸ Privacy has the row, with no switch to flip');
+			h.check(/sends no error reports/.test((await row.textContent()) || ''), 'A4 ...and says nothing leaves this device');
+		} else {
+			// a production build (the release check on the live site): the endpoint is built in, and this driven browser's
+			// report is filed as dev (section E's rule, 1.99). The real endpoint is routed to the mock: nothing leaves.
+			const builtHref = new URL(builtUrl, page.url()).href;
+			await mock(A.ctx, (/** @type {URL} */ u) => u.href.startsWith(builtHref));
+			h.check(typeof builtUrl === 'string' && builtUrl.length > 0, `A1 a production build has its endpoint built in (${builtUrl})`);
+			await throwUncaught(page, 'e2e built-endpoint boom');
+			await waitRequests(page, 1);
+			h.check(requests.length === 1 && requests[0]?.body?.env === 'dev', `A2 an uncaught error from this automated browser sends one report, filed as dev (${requests.length} requests, env ${requests[0]?.body?.env})`);
+			await openSettings(page, 'privacy');
+			const row = page.locator('#row-error-reports');
+			h.check((await row.count()) === 1 && (await page.locator('#send-error-reports').count()) === 1, 'A3 Settings ▸ Privacy has the row, with its switch');
+			h.check(!/sends no error reports/.test((await row.textContent()) || ''), 'A4 ...and does not say that nothing is sent');
+			requests = [];
+		}
 		await h.closePeer(A);
 	}
 
 	// ================================================================ B. an endpoint
 	{
 		requests = [];
-		const B = await h.setupPage(browser, 'B', { storage: { 'errorReports:url': MOCK } });
+		// a person's browser: Playwright's own says `navigator.webdriver`, which reports as 'dev' (section E)
+		const person = () => Object.defineProperty(Navigator.prototype, 'webdriver', { configurable: true, get: () => false });
+		const B = await h.setupPage(browser, 'B', { storage: { 'errorReports:url': MOCK, 'tp.testRun': 'false' }, init: person, context: { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36' } });
 		const page = B.page;
 		await mock(B.ctx);
 		await openSettings(page, 'privacy');
@@ -193,8 +213,7 @@ h.run(async () => {
 				return real.call(this, k);
 			};
 		});
-		await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
-		await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.errorReports, null, { timeout: 90000 });
+		await h.freshReload({ page }, { atLeast: 90000, ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.errorReports });
 		await waitRequests(page, 1, 8000);
 		const crash = requests.find((x) => x.body?.kind === 'crash');
 		h.check(!!crash && crash.body.area === 'edit' && crash.body.frames.length === 0, `D2 the next load reports kind crash with the area it died in (${JSON.stringify(crash?.body ?? requests.map((x) => x.body?.kind))})`);
@@ -205,6 +224,23 @@ h.run(async () => {
 		});
 		h.check((await page.evaluate(() => sessionStorage.getItem('tp.errorReports.alive'))) === null, 'D3 a clean unload (pagehide) clears the flag');
 		await h.closePeer(D);
+	}
+
+	// ================================================================ E. a driven browser
+	{
+		requests = [];
+		const E = await h.setupPage(browser, 'E', { storage: { 'errorReports:url': MOCK } });
+		await mock(E.ctx);
+		await throwUncaught(E.page, 'e2e: link down');
+		await waitRequests(E.page, 1);
+		h.check(requests[0]?.body?.env === 'dev', `E1 an error from an automated browser on the production host is filed as dev (${requests[0]?.body?.env})`);
+		// E2: a driver that hides navigator.webdriver is still a test run: the helpers' flag files it as dev
+		await E.page.evaluate(() => Object.defineProperty(Navigator.prototype, 'webdriver', { configurable: true, get: () => false }));
+		requests.length = 0;
+		await throwUncaught(E.page, 'e2e: hidden driver');
+		await waitRequests(E.page, 1);
+		h.check(requests[0]?.body?.env === 'dev', `E2 a test run that hides webdriver is still filed as dev (${requests[0]?.body?.env})`);
+		await h.closePeer(E);
 	}
 
 	await h.finish(browser);

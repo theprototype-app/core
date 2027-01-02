@@ -17,29 +17,55 @@
 // converted with the renderer's own tone mapping + exposure — screenshotCore.js.
 
 import * as THREE from 'three';
+import { refProblem } from '../ai/objectRefScene.js';
 import { get } from 'svelte/store';
 import { globalRenderer, globalScene, globalCamera, objectsGroup, TControls, selectedObjects, lockedObjects } from '../../stores/sceneStore';
 import { peers, userdata } from '../../stores/appStore';
 import { isEditorHelper } from '$lib/water/waterRuntime.js';
-import { planShot, viewPose, boundsOf, linearFrameToSrgb, contentSplit, CONTENT_VIEWS, frameText, planExtras, boxEdges, dimLines, dimLabel, wordsRows } from './screenshotCore.js';
+import { planShot, viewPose, boundsOf, linearFrameToSrgb, contentSplit, CONTENT_VIEWS, frameText, planExtras, boxEdges, dimLines, dimLabel, wordsRows, mm } from './screenshotCore.js';
 import { postState, renderWithPost } from './postShot.js';
 import { planSuggest, candidateViews, scoreView, rankViews, suggestAnswer, clippedRect, SUGGEST_GRID, SUGGEST_GRID_SMALL } from './viewpointCore.js';
 // 55 A7 (union): every peer draws the "AI" camera marker where this shot looked (agentLog is store-only)
 import { noteAgentView } from '$lib/agentLog';
 import { createRenderTarget, readPixelsSync } from '../render/renderTargets.js'; // 101 F3: the one factory
 import { addRigOverlay } from './screenshotRig.js'; // 96 R4: bones / weights, drawn into this one shot
+import { studioLight } from './studioShot.js'; // shading "studio"
 import { holdCapture } from '../captureHold.js'; // 1.92 int (#820 L3)
+import { mainContextReleased } from '../render/view.js';
 
 /** supersampling factor (the target is not multisampled: an MSAA target reads back as zeros) */
 const SUPERSAMPLE = 2;
 /** the target's largest side, whatever the request */
 const TARGET_CAP = 4096;
 
+/** the longest a picture waits for a light that was just added: the hold itself ends by then (render/lightArrival.js ARRIVAL_MS) */
+const LIGHT_WAIT_MS = 4000;
+
+/**
+ * A new light is kept out of every drawing until its programs are made (holdLight): a mask test of its own on the light,
+ * there from the moment it is added. A picture asked for meanwhile would be one without it, so it waits until each
+ * light is in, at most `ms`. None on its way = no wait, and nothing is loaded.
+ * @param {any} scene @param {number} [ms] @returns {Promise<boolean>} false = one is still held, the picture lacks it
+ */
+export async function lightsShown(scene, ms = LIGHT_WAIT_MS) {
+	const held = () => {
+		let any = false;
+		scene.traverse((/** @type {any} */ o) => void (any ||= !!o.isLight && Object.hasOwn(o.layers, 'test')));
+		return any;
+	};
+	const until = Date.now() + ms;
+	while (held()) {
+		if (Date.now() >= until) return false;
+		await new Promise((r) => setTimeout(r, 30));
+	}
+	return true;
+}
+
 /** what the last screenshot used, or why it could not be taken @type {any} */
 export let lastShot = null;
 
 /** @param {any[]} objects @returns {{min: number[], max: number[]} | null} one box around them all */
-function boxOfAll(objects) {
+export function boxOfAll(objects) {
 	const boxes = objects.map(boxOf).filter((b) => !!b);
 	if (!boxes.length) return null;
 	return {
@@ -65,6 +91,13 @@ function topLevelItems(group) {
 		items.push({ uuid: o.uuid, name: String(o.name || o.type), kind: water ? 'water' : ground ? 'ground' : 'object', box: b });
 	}
 	return items;
+}
+
+/** the box a sheet or a strip frames: the objects asked for, else the content (a sea or a big ground plane left out)
+ * @param {any} group @param {string[]} uuids @returns {{min: number[], max: number[]} | null} */
+export function subjectBox(group, uuids) {
+	const of = uuids.length ? uuids : contentSplit(topLevelItems(group)).keep;
+	return boxOfAll(of.map((uuid) => group.getObjectByProperty('uuid', uuid)).filter(Boolean));
 }
 
 /** 104 A5: each top-level object's share of the picture (its projected box, clipped to the frame), biggest first
@@ -138,6 +171,16 @@ export function shotAnswer(a) {
 	lastShot = typeof a?.error === 'string' ? { error: a.error, at: Date.now() } : { answer: a, at: Date.now() };
 }
 
+/** 2.0 (AGEN-15): a photo-mode shot leaves its facts (place, samples, notShown, saved) where a shot's camera is read @param {any} facts */
+export function shotPhoto(facts) {
+	lastShot = { photo: facts, at: Date.now() };
+}
+
+/** a look or a strip (sheetShot.js) leaves its facts here; a strip sent as a list also its pictures @param {any} facts @param {string[] | null} [images] */
+export function shotSheet(facts, images = null) {
+	lastShot = { ...facts, ...(images ? { images } : {}), at: Date.now() };
+}
+
 /** 110-tour: a top-level object that is not a thing to look at (a camera, a light rig) @param {any} o */
 function notAProp(o) {
 	if (o.userData?.camera || o.isLight || o.isCamera || isEditorHelper(o)) return true;
@@ -173,7 +216,7 @@ function suggestViews(opts, group, fov, aspect) {
 		subjectName = 'the scene';
 	} else {
 		const o = group.getObjectByProperty('uuid', plan.subject);
-		if (!o) return { problem: 'subject: no object with that uuid (or "scene")' };
+		if (!o) return { problem: 'subject: ' + refProblem(plan.subject) + ' (or "scene")' };
 		let root = o;
 		while (root.parent && root.parent !== group) root = root.parent;
 		subjectSet = new Set([root.uuid]);
@@ -257,6 +300,12 @@ function refuse(why) {
 	throw new Error(why);
 }
 
+/** is every pixel the same? (stops at the first that differs) @param {CanvasRenderingContext2D} ctx @param {number} w @param {number} h */
+function oneColour(ctx, w, h) {
+	const d = new Uint32Array(ctx.getImageData(0, 0, w, h).data.buffer);
+	return d.every((p) => p === d[0]);
+}
+
 /** @param {any} renderer */
 function toneMappingName(renderer) {
 	const tm = renderer?.toneMapping;
@@ -314,7 +363,8 @@ export function hideHelpers(scene, renderer, keepGrid = false, more = {}) {
 		}
 	scene.traverse((/** @type {any} */ n) => {
 		if (!n.visible || n === scene) return;
-		if (keepGrid && n.name === 'editor-grid') return;
+		const grid = n.name === 'editor-grid' || n.name === 'cinematic-grid'; // the second: what the Cinematic view draws in its place
+		if (keepGrid && grid) return;
 		// people live outside the scene's objects; an object a user NAMED like a peer id is still scene
 		if (more.people && isPerson(n, self) && !isInside(n, objects)) {
 			n.visible = false;
@@ -322,7 +372,7 @@ export function hideHelpers(scene, renderer, keepGrid = false, more = {}) {
 			return;
 		}
 		if (more.keep?.(n)) return;
-		if (isEditorHelper(n) || n.isTransformControlsRoot || n.isTransformControlsGizmo || n.isTransformControlsPlane) {
+		if (grid || isEditorHelper(n) || n.isTransformControlsRoot || n.isTransformControlsGizmo || n.isTransformControlsPlane) {
 			n.visible = false;
 			hidden.push(n);
 		}
@@ -358,6 +408,27 @@ function isolate(group, keep) {
 		}
 	};
 	walk(group);
+	return () => {
+		for (const n of hidden) n.visible = true;
+	};
+}
+
+/**
+ * Fur and long hair hang under the scene, not under their object: with `only` the coats of what is left out go too,
+ * and the grey view shows none (it is about the form under them).
+ * @param {any} scene @param {any} group @param {boolean} all @returns {() => void} put them back
+ */
+function hideCoats(scene, group, all) {
+	/** @type {any[]} */
+	const hidden = [];
+	for (const n of scene.children) {
+		if (!n.visible || !n.userData?.coatOf) continue;
+		let on = !all;
+		for (let o = on ? group?.getObjectByProperty?.('uuid', n.userData.coatOf) : null; o && on; o = o.parent) on = o.visible;
+		if (on) continue;
+		n.visible = false;
+		hidden.push(n);
+	}
 	return () => {
 		for (const n of hidden) n.visible = true;
 	};
@@ -438,12 +509,13 @@ function isInside(n, root) {
  * @param {import('./contract.js').TpAgentScreenshotOptions} [opts]
  * @param {{uvPicture?: (o: any) => Promise<{url: string, facts: any} | {error: string}>,
  *   referencePicture?: (o: any) => Promise<{url: string, facts: any} | {error: string}>,
- *   references?: {ids: string[], notShown?: {id: string, name: string, why: string}[]}, lastChange?: () => any}} [deps] 108 V1: view 'uv' is drawn
+ *   references?: {ids: string[], notShown?: {id: string, name: string, why: string}[]}, lastChange?: () => any, cell?: {fov?: number, shared?: any, canvas?: HTMLCanvasElement, flat?: string | null}}} [deps] 108 V1: view 'uv' is drawn
  *   by lookTools.uvPicture, handed in by tpAgent (which already holds it): an import here would split the tool chunk,
  *   since chat attachments load this module without the tools. 110 reference-trace: a reference image's PICTURE comes in
  *   through `deps` only, never through `opts`: tpAgent hands `referencePicture` (screenshot {reference}) and `references`
  *   (the ids the frame may draw, screenshot {references: true}) AFTER the picture gate allowed them (ai/referenceAsk.js),
- *   so no caller's arguments can put a reference into a frame by themselves
+ *   so no caller's arguments can put a reference into a frame by themselves. `cell` (sheetShot.js): one picture of a
+ *   sheet: its own lens, shared reflections, no words about the frame, and the canvas in `cell.canvas` instead of a URL
  * @returns {Promise<string|null>} a `data:image/png;base64,…` URL
  */
 export async function takeScreenshot(opts = {}, deps = {}) {
@@ -483,6 +555,9 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		return null;
 	}
 	if (!renderer || !scene || renderer.xr?.isPresenting) return null;
+	// before anything is read or hidden: the wait is the only pause a new light costs
+	const lit = await lightsShown(scene);
+	if (renderer.xr?.isPresenting) return null; // VR began meanwhile
 	const canvas = renderer.domElement;
 	const canvasAspect = canvas?.width && canvas?.height ? canvas.width / canvas.height : 16 / 9;
 	// mcp-diorama2 (26): view 'camera' looks through a scene camera — its framing aspect unless one is asked for
@@ -494,14 +569,14 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		if (!through) return refuse('view camera: ' + opts.uuid + ' is not a camera in the scene (list_scene shows the cameras)');
 		if (opts.aspect === undefined || opts.aspect === null) opts = { ...opts, aspect: co.aspectRatio(co.cameraSpec(through).aspect) || canvasAspect };
 	}
-	// 110 (110-data-eyes-2): compare "undo" = the last AI edit undo_last would take back, framed on what it changed
+	// 110 (110-data-eyes-2): compare "undo" = the last AI edit history {action: "undo"} would take back, framed on what it changed
 	/** @type {any} */
 	let compare = null;
 	if (/** @type {any} */ (opts).compare === 'undo') {
 		// handed in by tpAgent like uvPicture (changedProbe is in the tool chunk; an import here would split it)
 		if (!deps.lastChange) return refuse('compare "undo" is answered by an agent or a connector tab only');
 		compare = deps.lastChange();
-		if (!compare) return refuse('compare "undo": no AI edit in this tab to compare yet (undo_last has nothing to take back)');
+		if (!compare) return refuse('compare "undo": no AI edit in this tab to compare yet (history {action: "undo"} has nothing to take back)');
 		const there = compare.objects.filter((/** @type {any} */ o) => o.after && group?.getObjectByProperty?.('uuid', o.uuid)).map((/** @type {any} */ o) => o.uuid);
 		const aimed = opts.uuid || (Array.isArray(opts.uuids) && opts.uuids.length) || opts.camera || opts.view;
 		if (!aimed && there.length) opts = { ...opts, view: 'focus', uuids: there, margin: opts.margin ?? 1.6 };
@@ -542,7 +617,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	const subjectUuids = plan.uuids.length ? plan.uuids : (extras.only ?? []);
 
 	const spec = through ? (await import('$lib/cameraObjects')).cameraSpec(through) : null;
-	const fov = spec ? Number(spec.fov) || 50 : Number(userCamera?.fov) || 50;
+	const fov = spec ? Number(spec.fov) || 50 : deps.cell?.fov || Number(userCamera?.fov) || 50;
 	const camera = new THREE.PerspectiveCamera(fov, w / h, 0.05, 2000);
 	/** @type {number[] | null} */
 	let aimedAt = null;
@@ -634,8 +709,12 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	// avatars: false — it is what the person sees); looking through a camera, its own body is out of the frame too
 	const people = /** @type {any} */ (opts).avatars === true ? false : /** @type {any} */ (opts).avatars === false ? true : !plan.current;
 	const wire = extras.shading === 'wireframe';
-	// an Edit Mesh pick stays in a selection shot; the ground's shadow disc is no wire
-	const catcher = wire ? scene.getObjectByName?.('env-shadow-catcher') : null;
+	// shading "studio": neutral light instead of the scene's, for this one render
+	const grey = extras.shading === 'grey';
+	const studio = grey || extras.shading === 'studio' ? studioLight(renderer, scene, eye, deps.cell?.shared, grey) : null;
+	// one material on everything would draw the ground's shadow disc as a floor
+	const catcher = wire || grey ? scene.getObjectByName?.('env-shadow-catcher') : null;
+	// an Edit Mesh pick stays in a selection shot
 	// fix-autosave-stamp: the helpers (and the camera marker we look through, which IS scene content) are
 	// hidden only around the SYNCHRONOUS render + read, never across an await — an autosave or a peer sync
 	// that serialised the scene in an await here used to save the marker `visible: false`.
@@ -664,6 +743,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		});
 		for (const mesh of drawn) mesh.layers.enable(0);
 		const unisolate = extras.only && group ? isolate(group, extras.only) : null;
+		const uncoat = grey || extras.only ? hideCoats(scene, group, grey) : null;
 		const overrideBefore = scene.overrideMaterial;
 		const backgroundBefore = scene.background;
 		/** @type {any} */
@@ -673,8 +753,10 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 			scene.overrideMaterial = wireMaterial;
 			scene.background = new THREE.Color(0x15171c);
 		}
+		const unstage = studio?.stage() ?? null;
 		return () => {
 			try {
+				unstage?.();
 				if (wireMaterial) {
 					scene.overrideMaterial = overrideBefore;
 					scene.background = backgroundBefore;
@@ -682,6 +764,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 					wireMaterial = null;
 				}
 				unisolate?.();
+				uncoat?.();
 				for (const mesh of drawn) mesh.layers.disable(0);
 			} finally {
 				restoreHelpers();
@@ -702,6 +785,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		const dry = addRigOverlay(scene, framed, rigOpts);
 		if ('error' in dry) {
 			target.dispose();
+			studio?.dispose();
 			return refuse(dry.error);
 		}
 		dry.restore();
@@ -729,8 +813,15 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	// mcp-diorama2 (item 7): through the post stack this tab draws, when asked and when it draws one
 	/** @type {{postEffects: 'applied' | 'unavailable', reason?: string, detail?: string, how?: string | null} | null} */
 	let post = null;
+	/** the picture, drawn by the Cinematic view: it has the graphics card, this renderer's context is given away @type {{ canvas: HTMLCanvasElement, notShown: string } | null} */
+	let cinematic = null;
 	try {
-		const wanted = /** @type {any} */ (opts).postEffects === true && !wire ? postState() : null;
+		if (mainContextReleased()) {
+			const { viewShot } = await import('$lib/cinematic/cinematicView.js');
+			cinematic = await viewShot({ camera: eye, width: w, height: h, hide, plain: wire || !!studio, ...(studio ? { exposure: 1 } : {}) });
+		}
+		if (cinematic && /** @type {any} */ (opts).postEffects === true) post = { postEffects: 'unavailable', reason: 'cinematic view', detail: 'the Cinematic view is on in this tab and draws its own light and glow instead', how: null };
+		const wanted = cinematic ? null : /** @type {any} */ (opts).postEffects === true && !wire && !studio ? postState() : null;
 		if (wanted && !wanted.live) post = { postEffects: 'unavailable', reason: /** @type {string} */ (wanted.reason), detail: wanted.detail ?? undefined, how: wanted.how };
 		if (wanted?.live) {
 			const shot = await renderWithPost(renderer, scene, eye, rw, rh, wanted.entries, hide);
@@ -741,7 +832,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 				post = { postEffects: 'applied', detail: wanted.entries.map((/** @type {any} */ e) => e.kind).join(', ') };
 			}
 		}
-		if (post?.postEffects !== 'applied') {
+		if (!cinematic && post?.postEffects !== 'applied') {
 			const restore = hide();
 			try {
 				renderer.autoClear = true;
@@ -757,16 +848,22 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		renderer.setRenderTarget(previous);
 		renderer.autoClear = autoClear;
 		target.dispose();
+		studio?.dispose();
 	}
-	const rgba = linearFrameToSrgb(pixels, rw, rh, {
-		toneMapping: /** @type {any} */ (toneMappingName(renderer)),
-		exposure: Number(renderer.toneMappingExposure) || 1,
-		bytes
-	});
-	const big = document.createElement('canvas');
-	big.width = rw;
-	big.height = rh;
-	big.getContext('2d')?.putImageData(new ImageData(/** @type {Uint8ClampedArray<ArrayBuffer>} */ (rgba), rw, rh), 0, 0);
+	/** @type {HTMLCanvasElement} */
+	let big;
+	if (cinematic) big = cinematic.canvas;
+	else {
+		const rgba = linearFrameToSrgb(pixels, rw, rh, {
+			toneMapping: /** @type {any} */ (toneMappingName(renderer)),
+			exposure: studio ? 1 : Number(renderer.toneMappingExposure) || 1,
+			bytes
+		});
+		big = document.createElement('canvas');
+		big.width = rw;
+		big.height = rh;
+		big.getContext('2d')?.putImageData(new ImageData(/** @type {Uint8ClampedArray<ArrayBuffer>} */ (rgba), rw, rh), 0, 0);
+	}
 	const out = document.createElement('canvas');
 	out.width = w;
 	out.height = h;
@@ -775,6 +872,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	ctx.imageSmoothingEnabled = true;
 	ctx.imageSmoothingQuality = 'high';
 	ctx.drawImage(big, 0, 0, w, h);
+	const flat = oneColour(ctx, w, h);
 	// mcp-diorama2 (26): the game HUD this tab shows, on top (DOM never reaches a readback)
 	/** @type {any} */
 	let hud = null;
@@ -841,7 +939,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	/** @type {string | null} */
 	let frame = null;
 	try {
-		frame = frameText({
+		if (!deps.cell) frame = frameText({
 			from: camera.position.toArray(),
 			target: aimedAt ?? camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(5).add(camera.position).toArray(),
 			inView: group ? sharesInView(group, eye, through) : [],
@@ -853,6 +951,9 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	} catch {
 		frame = null;
 	}
+	// a picture of one colour with things in the frame is a fault (or a wall right before the eye): said, never handed out silently
+	const seen = flat && group ? sharesInView(group, eye, through) : [];
+	const warning = seen.length ? 'the whole picture is one colour although ' + seen[0].name + ' is in the frame: do not take it for what the person sees' : null;
 	// 110 (110-data-eyes-2): words = the frame as rows (the caller sends no picture); compare = what was drawn
 	/** @type {any} */
 	let words = null;
@@ -863,18 +964,22 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 			words = { rows: [] };
 		}
 	}
+	// fw-mcp-enhance B: the answer's camera in millimetres (15 digits a number cost ~60 tokens a shot and say nothing more)
 	lastShot = {
-		position: camera.position.toArray(),
-		target: aimedAt ?? camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(5).add(camera.position).toArray(),
-		fov,
-		zoom: camera.zoom,
+		position: mm(camera.position.toArray()),
+		target: mm(aimedAt ?? camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(5).add(camera.position).toArray()),
+		fov: mm([fov])[0],
+		zoom: mm([camera.zoom])[0],
 		width: w,
 		height: h,
 		view,
 		subject,
 		...(post ?? {}),
+		...(lit ? {} : { lights: 'a light that was just added is still being prepared and is not in this picture: take it again, do not add another' }),
 		avatars: !people,
-		...(wire ? { shading: 'wireframe' } : {}),
+		...(cinematic ? { drawnIn: 'the Cinematic view, which is on in this tab' + (cinematic.notShown ? '. ' + cinematic.notShown : '') } : {}),
+		...(warning ? { warning } : {}),
+		...(wire || studio ? { shading: extras.shading } : {}),
 		...(extras.ortho ? { projection: 'ortho', orthoHeight: Math.round(orthoHeight * 1000) / 1000 } : {}),
 		...(extras.only ? { only: extras.only } : {}),
 		...(dims ? { dims } : {}),
@@ -889,5 +994,10 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	};
 	// 56 C8: a PERSON's "ask about this selection" picture is not where an agent looked
 	if (!(/** @type {any} */ (opts).quiet)) noteAgentView(camera);
+	if (deps.cell) {
+		deps.cell.canvas = out;
+		deps.cell.flat = seen[0]?.name ?? null;
+		return '';
+	}
 	return out.toDataURL('image/png');
 }

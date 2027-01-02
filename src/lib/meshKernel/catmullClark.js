@@ -22,6 +22,38 @@
 
 import { NONE } from './kernel.js';
 
+// ---- K11 the rule table (ONE, shared with meshKernel/subdiv.js; DESIGN K11) -------------------------------------
+// - An edge is HARD when it is not used by exactly two face sides of two DIFFERENT faces (an open border, a
+//   non-manifold edge, a face using it twice): its edge point is the midpoint, and it counts as sharpness HARD.
+// - A manifold edge with sharpness s (stored crease c in 0..1 -> s = 10 c^2): s >= 1 midpoint, 0 < s < 1 the blend
+//   (1 - s) smooth + s midpoint; its two halves get s - 1 when s >= 1, else 0; edges made inside a face get 0.
+// - A vertex with K = its hard or creased edges, k = |K|, w = clamp(mean over K of s, 0, 1): k < 2 smooth;
+//   k = 2 w * crease(K) + (1 - w) smooth, crease = (6 v + the two far ends) / 8; k > 2 w * v + (1 - w) smooth
+//   (a CORNER: so a bow-tie or a fin end stays put, whatever the edit history; BUG-B1 / B2).
+// Uncreased manifold meshes and plain open borders give the same numbers as before K11, bit for bit.
+
+/** sharpness an open border or a non-manifold edge counts as */
+export const HARD_SHARPNESS = 10;
+/** stored crease (0..1) -> semi-sharp sharpness. 10 c^2 is Blender's mapping as recalled (not yet checked in its
+ * source by this lane); it decides import / export parity only. @param {number} c */
+export const creaseToSharpness = (c) => (c > 0 ? 10 * c * c : 0);
+/** the inverse (clamped to 0..1) @param {number} s */
+export const sharpnessToCrease = (s) => (s > 0 ? Math.min(1, Math.sqrt(s / 10)) : 0);
+/** a split edge's halves @param {number} s */
+export const childSharpness = (s) => (s >= 1 ? s - 1 : 0);
+/** the share of the smooth edge point on a manifold edge of sharpness s (the rest is the midpoint) @param {number} s */
+export const edgeSmoothShare = (s) => (s >= 1 ? 0 : s > 0 ? 1 - s : 1);
+export const RULE_SMOOTH = 0;
+export const RULE_CREASE = 1;
+export const RULE_CORNER = 2;
+/** the vertex rule from k (hard or creased incident edges) and the sum of their sharpness
+ * @param {number} k @param {number} sum @returns {{ kind: number, w: number }} */
+export function vertexRule(k, sum) {
+	if (k < 2) return { kind: RULE_SMOOTH, w: 0 };
+	const w = Math.min(1, Math.max(0, sum / k));
+	return { kind: k === 2 ? RULE_CREASE : RULE_CORNER, w };
+}
+
 /** @typedef {import('./kernel.js').MeshKernel} MeshKernel */
 
 /**
@@ -30,19 +62,23 @@ import { NONE } from './kernel.js';
  *   children: number[][],
  *   facePoint: number[],
  *   edgePoint: Map<number, number>,
- *   sourceEdges: number[]
+ *   sourceEdges: number[],
+ *   sharpness: Map<number, number>
  * }} CatmullClarkStep
  * `faces` = every new quad in parent order then corner order; `children[i]` = the quads of the i-th source face
  * (corner order, the first one keeps its ID); `facePoint[i]` = its face point vertex; `edgePoint` = source edge
- * -> edge point vertex; `sourceEdges` = the split edges in first-seen order (face order, corner order).
+ * -> edge point vertex; `sourceEdges` = the split edges in first-seen order (face order, corner order);
+ * `sharpness` = both halves of every split edge -> their sharpness for the next level (float64; the kernel's
+ * stored crease is also rewritten to match, so a later call reads the same up to Float32 rounding).
  */
 
 /**
- * One Catmull-Clark level on `faces` (default every live face) of `mesh`, in place.
- * @param {MeshKernel} mesh @param {Iterable<number> | null} [faces]
+ * One Catmull-Clark level on `faces` (default every live face) of `mesh`, in place, crease-aware (K11 rules above).
+ * `sharpness` overrides the stored crease per edge (catmullClark passes the previous level's, in float64).
+ * @param {MeshKernel} mesh @param {Iterable<number> | null} [faces] @param {Map<number, number> | null} [sharpness]
  * @returns {CatmullClarkStep}
  */
-export function catmullClarkStep(mesh, faces = null) {
+export function catmullClarkStep(mesh, faces = null, sharpness = null) {
 	/** @type {number[]} */
 	const S = [];
 	const inS = new Uint8Array(mesh.fTop);
@@ -51,7 +87,7 @@ export function catmullClarkStep(mesh, faces = null) {
 		inS[f] = 1;
 		S.push(f);
 	}
-	const empty = { faces: [], children: [], facePoint: [], edgePoint: new Map(), sourceEdges: [] };
+	const empty = { faces: [], children: [], facePoint: [], edgePoint: new Map(), sourceEdges: [], sharpness: new Map() };
 	if (!S.length) return empty;
 	const P = mesh.vPos;
 
@@ -101,16 +137,27 @@ export function catmullClarkStep(mesh, faces = null) {
 		}
 	}
 
+	/** sharpness of a live edge (the override, else the stored crease) @param {number} e */
+	const sharpOf = (e) => sharpness?.get(e) ?? creaseToSharpness(mesh.eCrease[e]);
+	/** two face sides of two different faces @param {number} e */
+	const manifold = (e) => mesh.edgeValence(e) === 2 && mesh.edgeFaces(e).length === 2;
+
 	// edge points
 	const epx = new Float64Array(E.length * 3);
 	E.forEach((e, i) => {
 		const a = mesh.eVert[e * 2] * 3;
 		const b = mesh.eVert[e * 2 + 1] * 3;
 		const fs = mesh.edgeFaces(e);
-		if (fs.length === 2 && inS[fs[0]] && inS[fs[1]] && fs[0] !== fs[1]) {
+		const sm = fs.length === 2 && inS[fs[0]] && inS[fs[1]] && manifold(e) ? edgeSmoothShare(sharpOf(e)) : 0;
+		if (sm === 1) {
 			const p = /** @type {number} */ (slot.get(fs[0])) * 3;
 			const q = /** @type {number} */ (slot.get(fs[1])) * 3;
 			for (let k = 0; k < 3; k++) epx[i * 3 + k] = (P[a + k] + P[b + k] + fpx[p + k] + fpx[q + k]) / 4;
+		} else if (sm > 0) {
+			const p = /** @type {number} */ (slot.get(fs[0])) * 3;
+			const q = /** @type {number} */ (slot.get(fs[1])) * 3;
+			for (let k = 0; k < 3; k++)
+				epx[i * 3 + k] = (sm * (P[a + k] + P[b + k] + fpx[p + k] + fpx[q + k])) / 4 + ((1 - sm) * (P[a + k] + P[b + k])) / 2;
 		} else for (let k = 0; k < 3; k++) epx[i * 3 + k] = (P[a + k] + P[b + k]) / 2;
 	});
 
@@ -123,15 +170,32 @@ export function catmullClarkStep(mesh, faces = null) {
 		for (const f of vf) if (!inS[f]) pinned = true;
 		if (!pinned) {
 			const edges = mesh.vertexEdges(v).filter((e) => mesh.eCorner[e] !== NONE);
-			const border = edges.filter((e) => mesh.edgeValence(e) === 1);
-			if (border.length >= 2) {
-				const n0 = mesh.otherVertex(border[0], v) * 3;
-				const n1 = mesh.otherVertex(border[1], v) * 3;
-				for (let k = 0; k < 3; k++) vpx[i * 3 + k] = (6 * P[o + k] + P[n0 + k] + P[n1 + k]) / 8;
+			/** @type {number[]} */
+			const K = [];
+			let sum = 0;
+			for (const e of edges) {
+				const hard = !manifold(e);
+				const s = hard ? HARD_SHARPNESS : sharpOf(e);
+				if (s > 0) {
+					K.push(e);
+					sum += s;
+				}
+			}
+			const rule = vertexRule(K.length, sum);
+			const n = vf.length;
+			const canSmooth = n > 0 && edges.length > 0;
+			if (rule.w === 1 || (rule.kind !== RULE_SMOOTH && !canSmooth)) {
+				if (rule.kind === RULE_CREASE) {
+					const n0 = mesh.otherVertex(K[0], v) * 3;
+					const n1 = mesh.otherVertex(K[1], v) * 3;
+					for (let k = 0; k < 3; k++) vpx[i * 3 + k] = (6 * P[o + k] + P[n0 + k] + P[n1 + k]) / 8;
+				} else for (let k = 0; k < 3; k++) vpx[i * 3 + k] = P[o + k];
 				return;
 			}
-			const n = vf.length;
-			if (n && edges.length) {
+			if (canSmooth) {
+				const w = rule.kind === RULE_SMOOTH ? 0 : rule.w;
+				const n0 = w > 0 && rule.kind === RULE_CREASE ? mesh.otherVertex(K[0], v) * 3 : -1;
+				const n1 = w > 0 && rule.kind === RULE_CREASE ? mesh.otherVertex(K[1], v) * 3 : -1;
 				for (let k = 0; k < 3; k++) {
 					let F = 0;
 					for (const f of vf) F += fpx[/** @type {number} */ (slot.get(f)) * 3 + k];
@@ -139,7 +203,12 @@ export function catmullClarkStep(mesh, faces = null) {
 					let R = 0;
 					for (const e of edges) R += (P[mesh.eVert[e * 2] * 3 + k] + P[mesh.eVert[e * 2 + 1] * 3 + k]) / 2;
 					R /= edges.length;
-					vpx[i * 3 + k] = (F + 2 * R + (n - 3) * P[o + k]) / n;
+					const smooth = (F + 2 * R + (n - 3) * P[o + k]) / n;
+					if (w === 0) vpx[i * 3 + k] = smooth;
+					else {
+						const sharp = n0 >= 0 ? (6 * P[o + k] + P[n0 + k] + P[n1 + k]) / 8 : P[o + k];
+						vpx[i * 3 + k] = w * sharp + (1 - w) * smooth;
+					}
 				}
 				return;
 			}
@@ -153,11 +222,24 @@ export function catmullClarkStep(mesh, faces = null) {
 	/** @type {Map<number, number>} */
 	const edgePoint = new Map();
 	const isEdgePoint = new Set();
-	E.forEach((e, i) => {
-		const { vertex } = mesh.splitEdge(e, 0.5);
+	/** @type {Map<number, number>} both halves -> the next level's sharpness */
+	const childSharp = new Map();
+	const sOld = E.map((e) => (manifold(e) ? sharpOf(e) : 0));
+	// BUG-B4: one pass, every face re-laid once (a split per edge re-laid an n-gon n times)
+	mesh.splitEdges(E, 0.5).forEach(({ vertex, edge }, i) => {
+		const e = E[i];
 		mesh.setPosition(vertex, epx[i * 3], epx[i * 3 + 1], epx[i * 3 + 2]);
 		edgePoint.set(e, vertex);
 		isEdgePoint.add(vertex);
+		const c = childSharpness(sOld[i]);
+		childSharp.set(e, c);
+		childSharp.set(edge, c);
+		if (sOld[i] > 0) {
+			// a creased manifold edge: both halves store what is left (a hard edge keeps its stored value)
+			const stored = sharpnessToCrease(c);
+			mesh.eCrease[e] = stored;
+			mesh.eCrease[edge] = stored;
+		}
 	});
 
 	// each face of S (now 2n corners, original and edge points alternating) -> n quads round its face point
@@ -213,7 +295,7 @@ export function catmullClarkStep(mesh, faces = null) {
 	});
 
 	V.forEach((v, i) => mesh.setPosition(v, vpx[i * 3], vpx[i * 3 + 1], vpx[i * 3 + 2]));
-	return { faces: out, children, facePoint, edgePoint, sourceEdges: E };
+	return { faces: out, children, facePoint, edgePoint, sourceEdges: E, sharpness: childSharp };
 }
 
 /**
@@ -223,7 +305,13 @@ export function catmullClarkStep(mesh, faces = null) {
  */
 export function catmullClark(mesh, levels, faces = null) {
 	let cur = faces ? [...faces] : null;
-	for (let l = 0; l < levels; l++) cur = catmullClarkStep(mesh, cur).faces;
+	/** @type {Map<number, number> | null} */
+	let sharp = null;
+	for (let l = 0; l < levels; l++) {
+		const step = catmullClarkStep(mesh, cur, sharp);
+		cur = step.faces;
+		sharp = step.sharpness;
+	}
 	return { faces: cur ?? [] };
 }
 

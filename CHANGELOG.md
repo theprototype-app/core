@@ -6,6 +6,1451 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 2.10.2: A loading screen for play links, and a Cinematic view that starts or says why not
+
+- **Added:** play links show a loading screen from the first moment: the scene's name, one bar and one plain line in real numbers ("Downloading 12 of 43 MB", "Loading objects 34 of 120", "Getting the picture ready"). The game starts when the ground and everything near the start stand, and far things may arrive later. After 20 seconds there is a Start anyway button, and objects that did not load are named. The game's HUD, sounds and timers stay quiet until the start.
+- **Changed:** the editor's load bar is now one slim line at the top with the same numbers. Guests see it while the host's objects arrive, and it stays visible in Play started before everything is there.
+- **Added:** a connected AI reads the same loading line: `status` carries `loadingLine` and `notLoaded`.
+
+### Cinematic and the view
+
+- **Fixed: pictures are no longer empty while the Cinematic view is on.** Saved scenes, save slots, checkpoints, scene files, film shots, exports, gallery and cloud covers, the picture through a camera object, Screenshot in the viewport menu and the view you attach in the AI chat were blank then, without a word. Covers of exports and of the cloud also leave out the editor grid and other people now, as saved scenes do, and rain, 2D sprites, splats and dust stay in every cover.
+- **Fixed:** The Cinematic view no longer stays at "entering" when the graphics card does not answer. After 30 seconds without any answer it gives up with one message and the standard view comes back. You can also switch it off while it starts: press Preview again, pick Off in its menu or press Shift+Z. Water and subdivided objects look right again after such a start.
+- **Fixed:** The Cinematic view no longer stays black while saying it is on. It waits for a real picture, however slow the first one is, and goes back to the standard view with a plain reason if none comes.
+- **Fixed:** A recording or export no longer waits for ever when the view draws nothing: it stops and says so. A page whose graphics context is lost right after the start gets its second chance too.
+- **Fixed: entering VR or AR from the Cinematic view.** The view is turned off first, then the session starts. If that takes too long, the app asks you to press again. Bake to texture says that it needs the standard view.
+- **Fixed: Play in the Cinematic view keeps your camera.** A scene played from behind, from the side or from above showed the first person view, without your own figure, while Cinematic was on. A camera shake shows there now too.
+
+- **Fixed: Cinematic keeps the quality you picked when it starts.** The first time you turned it on, the view could drop a step (High became Standard) on a fast computer too, and stay there, because it counted the slow pictures of its own start. It now waits for the first finished picture before it judges the speed. A computer that stays slow is still lowered a step.
+- **Fixed: on a Mac in Chrome, switching the Cinematic view on again after switching it off no longer hangs.** It used to wait up to 20 seconds, or until it gave up; it now comes on within a few seconds.
+
+### Hair and fur
+
+- **Fixed: more people with long hair than your screen grows hair on** (six on a computer, two on a phone): in the Cinematic view the others were bald. They now wear painted hair in their own colour, dry and in the rain, as in the normal view.
+- **Fixed:** Bare skin no longer glints through short fur close up. The lowest layer of a coat's undercoat now has no holes, in the Normal and in the Cinematic view.
+- **Improved:** Short fur, as on a face, shows its hairs from a step away, where it used to blur into a smooth surface. In the Normal and in the Cinematic view, as bright as before.
+- **Fixed:** Fur in the Cinematic view is lit more evenly. Short fur that lies toward the sun was nearly black there, as above a cat's eye and on its ears, and a pale film lay over some coats.
+- **Fixed: long hair that stopped comes back by itself.** When drawing the hair of a head failed once, that head stayed bald until a reload. Now its hair grows anew after about two seconds.
+
+### Files
+
+- **Fixed: a very large scene opens again when its shapes hold a "minus zero".** Before, one such number, which is common in rounded normals and rotations, was enough to refuse the file as too big for this browser.
+
+- **Fixed: a scene you have only just opened survives a reload.** It is saved for recovery about two seconds after it has loaded. Before, a reload in the first half minute brought back nothing.
+
+### Working together
+
+- **Fixed: a guest on a play link that joins a session starts as soon as the host's objects are here.** Before, one press of Play could wait up to a minute although everything had arrived.
+- **Fixed:** after a reload inside a shared session, choosing Restore no longer takes an imported model, its animation keys or a multi-material object back to your last draft while the others keep the newer version. What the session holds stays, what only your draft holds comes back for everybody. If a model in your draft differs from the shared one, a message says the shared version was kept and your draft stays available as the earlier copy. That copy is no longer replaced by the next automatic save: it stays for 7 days, until you restore it outside the session or pass it over in the restore question. If that copy cannot be written because the earlier copy already holds other work, the message says your own version is not saved and offers one button, Keep mine as the earlier copy; if the browser cannot write it, the message says so and offers Try again.
+- **Fixed: your own name no longer hangs over your own character** when you play from behind, from the side or from above. It was drawn there turned away from you, so you read it mirrored or as a thin line. Everyone else still sees your name as before.
+- **Fixed: a photo as your face now looks at you in those views** instead of turning to the side.
+
+### Known limits
+
+- On a Mac in Chrome, switching the Cinematic view on again can take up to about 5 seconds.
+- Someone who joins in the short moment after an assistant builds something can miss a change made in that same moment, and a model of more than 400 parts made then does not reach them.
+- Curly hair seen from very close costs a phone about 2.4 ms more per picture than in 2.9.1 (about 53 instead of 58 pictures a second on an Honor foldable).
+
+## 2.10.1: Cinematic without a crash
+
+- **Fixed:** In Cinematic, picking a sky or opening a scene with a sky no longer ends in "This page did not load". Adding an effect such as Bloom no longer stops the picture, and two skies picked quickly both count. For a new sky the view starts again once.
+
+### Cinematic and the view
+
+- **Fixed:** In Cinematic, changing the light in a scene with a sky picture no longer turns the scene dark.
+- **A scene that starts slowly keeps its full Cinematic quality.** Before, some were stepped down to a lower quality although the computer was fast enough.
+- **Fixed:** with the Cinematic view on, the AI's first picture of a new head shows its long hair and its hand-painted colours.
+- **Deleting a light and switching its shadow no longer stop the picture:** in a scene with hair or fur, deleting a light froze the view for about a second and switching on its shadow for up to four and a half. The view now goes on while the new shaders are made beside it: a deleted light goes dark at once, a shadow appears or goes a moment later. Undoing the delete brings the light back the same way. When it takes longer than a second, a small "Preparing light" line stands under the Preview button until the picture has the change.
+- **Fixed:** The first time something gets wet the picture no longer stands still for up to a second.
+
+### Hair
+
+- **Changed:** dry bob and long hair: a softer shine from behind, a soft hairline, narrower locks and no dark slits on the crown (computer).
+- **Changed:** long hair in Cinematic comes in softly at the start instead of jumping from coarse to fine.
+- **Fixed:** first rain on coloured curly hair no longer turns dark for a moment.
+
+### Working together
+
+- **What an assistant builds reaches everyone before its next step.** A connected assistant that built an object with a program, or imported a model, and changed it right away (a coat, a moved part) could leave the others with an empty object for a while: the change went out before the shape did. The answer "built" now comes when the shape is on its way to everyone.
+- **A guest gets what others were just making.** Someone who joined while another person or their assistant was still adding a model could keep an empty object, or miss it, until the next reload. Now it arrives as soon as they are linked to each other. What that person deleted in the same moment is gone for the guest too.
+- **Two players who press Play at the same moment get one game.** Before, the second page could take the run over a little later: the ball stood still, or a run that was stopped came back by itself.
+- **Fixed:** in a shared game the ball no longer stands still when another player's page runs the physics. An object somebody is editing during a run now starts to move once they let go of it.
+- **A short network drop is no longer taken for a new version.** A style file lost on the way is now asked for a second time, as a code file already was, so the part of the app you just opened still shows. The card "A new version is ready" no longer appears, and the page no longer reloads by itself, only because the network is off.
+- **Fixed:** with shadows on Soft or Far, a light that was duplicated, saved in a prefab with other objects, or brought back by Restore lost its own shadow softness. It now keeps its own, and changing Softness while Soft or Far is on is no longer lost either. A light already saved with the wrong softness stays as it is: set Softness again.
+
+### Play, animation and saving
+
+- **W A S D walks right away**: a button on a game's screen no longer has to be pressed first. The arrows, Tab and Enter still drive the buttons until you walk; screens marked as a menu keep the player still, as before. A game whose start screen is not marked as a menu can now be walked behind: set its input to menu.
+- **Fixed:** a character with Animation states no longer gets stuck around midnight UTC. A setting made just before 00:00 UTC blocked every later one, so a bird told to fly could not be told to land; a clip that plays once, a fade between two clips and a blend by speed now go on through midnight too.
+- A four-legged animal that has sat down, stood up or howled goes on from the beginning of its sitting or idle movement. Before, it went on from a random point of it, so a paw could lift or slide at once. Animals whose movements were made earlier get this when the movements are made again.
+- The speed you give a movement in the Animation window now also counts for movements that play once inside the Animation states, and for the moment such a movement is over.
+- **Fixed:** a lamp or glowing material driven by a light node (Light Switch, Light Intensity, Light Flicker, Light Colour Cycle) is saved with the brightness and colour you gave it, also when the save takes many frames.
+- **Fixed:** a floor laid level with the ground now sounds like that floor, not like stone, when something lands on it. On Impact names it too.
+
+### Known limits
+
+- With Cinematic on, screenshots can come out empty, and VR may not start: turn Cinematic off first.
+- With Cinematic on, a scene played from behind, from the side or from above shows the first person view; turn Cinematic off for it.
+- Someone who joins in the short moment after an assistant builds something can miss a change made in that same moment, and a model of more than 400 parts made then does not reach them.
+- Curly hair seen from very close costs a phone about 2.4 ms more per picture than in 2.9.1 (about 53 instead of 58 pictures a second on an Honor foldable).
+
+## 2.10.0: Bones, movements and hair colours
+
+### Bones and movements
+
+- **Add skeleton: make a still animal move, on the phone too.** Open the object menu of a four-legged model without bones, then Edit & add › Add skeleton. The app guesses the joints and marks in orange the ones it is not sure of; you drag those to the right place, with a magnifier under your finger. Then look at the bones, try a walk or a sprint, and press Keep. One undo takes all of it back.
+- **A connected AI can ask where the joints are** (`edit_shape` bones with `guess: true`): it gets the points and which are unsure, and nothing changes until it makes the bones.
+- **Fixed:** undoing one step that had added both bones and movements could leave the Animation states behind on your own screen.
+- **Animations window.** Every movement a figure can do in one place: its own clips, the ones made for its body (four legs), the Motion pack, the avatar motions, clips of other figures and clip files. Each is shown moving on your own figure. Find one by name, use it, and everyone in the session sees it. One undo takes it back. Open it from Inspector ▸ Character ▸ Animations or the object menu.
+- The movements are a low row under the figure, with the scene in sight, also on a phone. One press uses a movement, one undo gives back what played before. The 87 movements of the Motion pack show as moving pictures from one small file (about 100 KB), so looking through them no longer loads 6 MB. Prefer a big page that shows a movement large first? View ▸ Place ▸ Big page. What a press does is a switch there too.
+- A clip that was made for another skeleton says so in the list, with the reason, instead of being tried and looking broken.
+- **Connected AI:** `animate_parts` with action `list` tells which movements fit a figure and how to use each. `creature` takes `clip` to make just one.
+- The Animations window replaces the Apply clip dialog and the Make four-legged clips menu. "Moves like" (its body, wolf or dog, cat) and "Use all" are in the window.
+- Two movements put on a figure right after each other: the second person sees the last one play, not the first in the list.
+- A movement that was used before is played again instead of being added a second time.
+- **Bones for a model you built bend better.** A head stays hard when it turns up or opens its mouth: eyes, teeth and cheeks stay where they belong. Elbows, wrists, knees and hocks keep their volume when they bend, and the skin tears far less. It works on four-legged animals and other bodies skinned as one piece, and a downloaded model takes the movement along.
+- **Four-leg bones** now work with ears that point to the side and legs that stand out to the side. A model that cannot walk is refused with a plain reason.
+- **Legs bend at the joint and stay straight in between.** Forearms and shins of a model you gave bones no longer bow like a hose, and wrists and knees keep their thickness. A model with very few points in its legs gets some at elbow, wrist, knee and hock when it gets its bones, so no hole opens there; undo takes them away again.
+- **Scales and fur cards lie on a bent joint.** A loose piece of a model you gave bones follows all the skin it covers, not one point of it, so scales no longer stand up like spikes in a bent elbow or knee.
+- **Scales and fur cards keep their shape at a bent joint.** Beside a knee or elbow they are no longer pressed into thin strips.
+- **A cut mouth stays dark between closed lips.** The red inside no longer shows from the front, and it no longer disappears when the animal lifts its head. Close up, the eyes and whiskers of an animal that lifts its head no longer vanish either. A mouth that was cut before keeps its red strip until it is cut again from the closed model.
+- **A behaviour's own event starts an animation**: `this.emit('open')` wired into a Play Animation node plays it. Before, only sound nodes heard such an event, and nothing said so. The same goes for every node that waits for its trigger to go up, such as Impulse and Set Expression.
+
+### Hair
+
+- **Colour hair by hand.** In Properties, under Hair colour, press Colour by hand: a brush colours the hair you stroke, on both sides of the head at once. Choose one colour, or two or three from root to tip, and whether a stroke takes only that place, the whole hair, the roots or the tips. Take off brings the hair's own colour back.
+- **Colour a part by name:** all of it, roots, tips, inside, left, right or front.
+- The colours are saved with the hair, everyone in the session sees a stroke while you draw it, one undo takes it back, and they stay when you change the haircut. A connected AI can colour parts too.
+- **Colour looks for hair.** In Properties, under Hair colour, press Colour looks: eight ready colours, Honey balayage, Copper melt, Rose gold, Pink dip, Mermaid, Sunset, Galaxy and Black cherry, each with a small moving picture that turns gently from the face to both sides. One tap puts a look on the head in place of the colours it had, one undo takes it off, and a brush can go on from there. A connected AI can use a look by its name too.
+- **Dark hair looks cleaner.** Thin hairs at the hairline of dark hair no longer show as light threads, and the shine on black hair in Cinematic is softer. Colours by hand have a new part, Grown-out roots, and each lock takes one colour, so two colours meet in a clean line.
+- **Curls spring a little**: when a head stops, or you give hair more curl, its free curls pull up, swing past a little and settle. How much is the new slider Spring of curls; 0 turns it off.
+- **Wet curls hang in solid locks**: with a lot of curl, wet hair keeps its clumps and its shine instead of looking dry. Neighbouring locks lie beside each other, not across each other as a net, they bend without corners, and their ends run out to a point. On a phone wet curls no longer turn redder than straighter wet hair.
+- **Wet curls look wet at any curl**: they keep the dark, calm shine of straighter wet hair, hang in fewer, thicker locks that end in a point, and lie flat on the crown. Bends are rounder from every side.
+- **On a phone** the crown of wet curls is no longer black, and long wet curls bend without corners up close.
+- **Wet locks shine as a whole**: each lock of wet waves and curls has one broad, soft shine in the hair's own colour, no longer thin white threads. In the Cinematic view they are no black mass, and the colour you picked stays. On a phone wet curls bend rounder, the long hairs at the temple hang in their locks, and the forehead has fewer stray ticks.
+- **Wet locks are made of strands**: up close a wet curl shows its single strands with narrow streaks of shine, no two locks are as wide, and they thin out to their ends. Tight curls hang in longer, rounder waves when they are heavy with water. On a phone the locks beside the face are no longer black.
+- **Tight soaked curls up close**: on a phone, from a curl of about 0.5 on, the locks beside a face bend in smooth curves, no longer in straight pieces with corners, and no lone hair hangs over the cheek. From 0.75 on the dark ticks on the forehead are gone too. Soaked blond curls are a deep honey colour everywhere, no longer olive.
+- **Soaked curls, one more round**: soaked blond curls have narrow bright streaks of water on some locks and are a little darker, and the scalp under them has the colour of wet hair, no longer mustard. On a phone the bends beside a face are round, and the forehead has no ticks, from the first waves on. As you turn the curl up, soaked hair changes slowly from waves to curls, with no jump at the middle.
+- **Wet blond curls are honey**: soaked blond curls turn to a honey colour. They were khaki. Dry hair and all other hair colours stay as they are.
+- **Finer hair on a phone.** On phones and tablets that keep up, the closest head gets finer after some seconds: twice the hairs, a round outline and a clean parting. It goes back when the device cannot keep up. On every head the back is no longer a dark sheet, and from near wide hairs no longer look like flat blades, curls beside the face are round, no bare skin shows between the locks there, and the hairline is soft.
+
+### Play and the Flow editor
+
+- **On Restart**, a new event node in the Flow editor: it fires once for everyone when the game is started over (Restart in the Play menu on a screen or in a headset, a button or node that does a full reset, or Reset game in the Users panel), so a scene made of triggers and physics can put itself back to the start.
+- **Reset Physics**, a new node in the Flow editor: every physics object goes back to where it started, at rest, while Play goes on. Wire it to a Reset button or to On Restart. Spawned copies go too, so a Spawn on the same trigger deals new ones; with "target" it moves one object only.
+- **A connected AI can use it** through `create_flow_nodes` (type `resetphysics`), like any other node.
+- **A scene can switch the walk stick off** on touch screens: Configure Scene, Play, "Walk stick on touch screens". With it off the whole screen looks around and taps, for a scene to look at rather than walk in. A connected AI sets it as `play.walkStick`.
+- **A connected AI can choose the mouse cursor of Play** (`play.cursor`: free or locked), and is told how to make a sound node when it asks for one in a flow.
+- **Tap anywhere on a phone**: in Play a short tap on the left half of the screen now reaches the scene, also while the walking stick is on. Dragging there still walks, and the drawn stick stays the stick's.
+- **Highlight keeps a glow that is already there**: a lit lamp shade gets brighter while you point at it instead of darker.
+- **Walk on after pressing a game's button**: a button that stays on screen, such as Start again, no longer keeps W A S D and the arrows. Press it and the keys are the player's again, on a phone's move stick and a gamepad too. Tab, or the gamepad's d-pad, takes the button ring back; screens marked as a menu work as before.
+- **A click is answered at once in a scene with a very large node graph.** On Click, On Grab, On Hover, On Enter, On Exit, On Hit and On Impact no longer search every wire each time.
+- **Changed:** a trigger zone (Sensor on) no longer reacts to another trigger zone. Before, a moving zone that passed through a second zone set off On Enter and On Exit on both; now a zone hears objects and players only. A scene that used one moving zone to set off another needs a normal object inside the moving one. None of the app's own templates, games and examples did.
+- **Fixed:** Restart now puts every Latch, Once and Light Switch set to "reset each Play" back to its start, in any scene and for everyone. Before, only a new Play did.
+- **Fixed:** a Latch or Once set to both "reset each round" and "reset each Play" in a scene without rounds was never put back. Restart now puts it back there. A plain new Play still leaves it alone, so a collected gem and its score stay together.
+- **Fixed:** a Latch or Once set to both "reset each round" and "reset each Play" in a scene without rounds went back on neither; it now resets each Play there.
+
+### Working together
+
+- **A guest who visits another scene and comes back** no longer takes the game over from the host, and has floor and walls.
+- **Fixed:** a guest who presses Play while the scene is still arriving no longer gets a round that never runs. The press is kept, the app says so, and Play starts as soon as the scene is here. Pressing Play again starts at once, with what has arrived. Known gap: entering VR on a headset is not held back yet.
+- **Fixed:** when the host reloaded while a guest stayed, the pieces a Spawn node had made came back beside the new ones. A new run now starts without the old copies, and when another player takes the run over, max alive counts the copies already there.
+
+### Connected AI and the Cinematic view
+
+- **A connected AI sees your scene again while the Cinematic view is on.** With the Cinematic view on, the AI's picture was one flat colour. It now shows the scene, with the hair colours you painted a moment ago. The picture under water and the bone weights picture are right in Cinematic too.
+- **Adding a light no longer stops the picture:** in a scene with hair or fur a new light froze the standard view for about 0.8 s, a second one for about 3 s. Now no stop is longer than 0.2 s: the light is prepared beside the drawing and appears one to two seconds later, while its marker, selection and settings are there at once. The same holds for a light the connected AI or another person in the session adds.
+
+### Speed and size
+
+- **Many animals in one scene cost less.** A rigged animal draws only as many triangles as you can see from where you stand, and so does its undercoat. Twelve furred cats take about 40 to 50 % less time to draw on a Mac, near and across a yard. Each change is under half a pixel, and the coat keeps its brightness. It is automatic, on your own screen only: nothing about it is saved or sent. Models whose face moves by shape keys keep all their triangles.
+- **Pointing at a detailed animal is cheap**: with the mouse or the crosshair near a rigged model, Play worked out every one of its triangles for every look, and a detailed cat could slow the whole scene down. The test now takes well under a millisecond and answers exactly the same, for hovers, clicks and brushes alike.
+- **A leg or a tail that moves is hit where you see it**: before, a part that had swung out of the model's first pose could be missed.
+- **Clicks reach a rigged model again**: an animal or a person with bones that was moved could let every click, tap and hover through to whatever stood behind it. Now it takes them wherever it stands.
+- **On Hover follows a free mouse cursor**: in a game that plays with a free cursor, On Hover reacts to what the mouse points at. Before, it always took the thing in the middle of the screen.
+- **A shared game starts with less to download**: file readers for sky pictures and the editor's move tool were sent to every visitor, although a game does not use them at the start. They now load only when something needs them.
+- **Smaller scene files:** a picture used on several objects is now saved once in scene files, stored sessions and checkpoints. A test scene went from 34 MB to 7 MB. Older files open as before. Files saved with 2.10 show some repeated pictures as a plain colour in older versions; do not save them there.
+- With five heads of long hair in view, we measured no clear difference in speed from 2.9.1 on an RTX 4090, in the Standard or the Cinematic view. On a Mac, the Cinematic view may take a few tenths of a millisecond longer per picture.
+- Very close to curly hair, some phones drop from about 59 to 52 pictures a second.
+- In a shared football match the ball can stay still from the start. This is an older fault, a fix comes with 2.10.1.
+- Some water scenes may start the Cinematic view at Standard quality. You can set it back to High.
+- In the Cinematic view, the AI's first picture of a newly added head with long hair can miss the hanging hair. The next picture has it.
+
+### Smaller fixes
+
+- **Fixed:** an object could stay lit for good after its Highlight went off, when the app was saving a copy in the background at that moment. The same is fixed for lights driven by the light nodes.
+- **A lamp driven by a light node keeps its brightness and colour through a save:** when a save ran just as the node changed the level (at Play start, or with a flicker), the lamp's momentary value could be taken for the maker's own setting and the next save wrote it into the scene, so a lamp that was off stayed dark for good. The same for a colour cycle and for glowing materials.
+- **Fixed:** while you edit, a scene's own HUD button can no longer cover the app's Play button or the toolbar. In Play the scene's HUD is on top, as before.
+- **Fixed:** when a scene saved itself while you were editing a mesh, an old outline could stay on the object after you marked a face or left mesh editing.
+- **Fixed:** a scene that spawns its pieces again on every Reset no longer keeps the old pieces' shapes in graphics memory.
+
+## 2.9.1: Your work stays
+
+### Working together
+
+- **What others did stays when somebody reloads, drops out or joins.** The newest node values, notes and deletions are kept, and when the host reloads and restores, everybody's changes since then stay too.
+- **Stash & join** brings you into the room with its scene, and the backup holds your latest edits.
+- Joining with an empty scene no longer changes the host's sky or game.
+- An object somebody just added shows as theirs at once, so two people do not edit it at the same time.
+- A shared file download always ends: if it fails, it says so and can be started again.
+
+### Saving, opening and Undo
+
+- **A box, sphere or plane you reshaped keeps its shape** after save and open, delete and Undo, and in copies and prefabs. A file saved before this version does not hold the moved points.
+- **Restore brings back more**: hidden objects, draw order, painted copies of a prefab, and scenes with only a menu, notes or a panel.
+- **Export all keeps hidden objects**, marked as hidden. An object that cannot be read is named when the scene opens.
+- A save the browser could not store is no longer reported as saved. A project file keeps old scene versions, HUD pictures, decals and looks.
+- Undo stays inside the open scene, and an animated object that also falls is back at its place after Stop.
+- **The image editor keeps edits made while a save is running**, and opening another image during a save no longer mixes the two up.
+- An exported character prefab holds the model with its skeleton, clips and settings.
+- A model exported while an autosave runs keeps its baked light and its shader colours. Earlier versions could lose them without a word.
+- **Saving while physics runs** keeps the places you gave things, not where they fell to.
+- Undo puts a camera back that was flown from its preview.
+
+### Characters and rigged models
+
+- **A skeleton edit keeps what belongs to the model**: its group, physics, constraints and the objects standing in it. They follow a bone that is renamed or deleted, and Undo turns all of it back.
+- **Duplicate makes a real second character** with its own skeleton and clips. Undo after deleting a rigged model brings it back with its clips, for everyone.
+- An object dropped onto a character or one of its bones in the object list follows that part, and is saved and shared.
+- Ungroup on a rigged model, and changing only one part of it, now say why this cannot be kept yet and change nothing. The model as a whole can be renamed, moved, grouped and deleted as before.
+- The weight tools work on models with 8-bit weights, and adding bones to a compressed model keeps its shape.
+- Copies from a spawner whose template stands in a group are gone after Stop.
+
+### Play, animation and flow
+
+- **Reset and Undo after Play put things back where they were built**, also an object that swings and falls. A door saved open with Auto close keeps its pose.
+- **Undo of a movement you or the AI gave an object puts it back for good.** The next save used to move it again, for everybody in the session.
+- An object you move, turn or size by hand after its movement was stopped or paused keeps the change.
+- An object a Visibility node hides is no longer saved as hidden when somebody moves it. In scenes already saved that way, show it once with the eye.
+- Flow events and timers keep working after midnight UTC, and Timers wired in a ring no longer stop the flow.
+- For the connected AI: keying a movement again at another place really moves the object, opening another scene keeps the edits made meanwhile, and the agent package connects again after its page has died.
+
+### Two tabs at once
+
+- Two tabs no longer lose each other's prefabs, and a mounted project keeps what another window saved.
+- Reference images and installed modules added in one tab stay when another tab saves.
+- **Lists, themes, presets and screen layouts saved in one tab stay when another tab saves.** What you remove stays removed.
+- **The same assistant chat open in two tabs keeps every turn.** A deleted chat no longer comes back from another tab, and a chat that cannot be saved because storage is full says so.
+- Lists that could not be read are never written over.
+- Invites, AI permissions and who may join your room follow your last change in every open tab.
+
+### Hair, fur and the view
+
+- **Opening a scene no longer takes the fur off** on a slower computer, and fur that was taken away comes back once it is calm.
+- In the Cinematic view, fur that changed while the view was opening no longer goes missing.
+- **Long and curly hair stays out of the forehead.** Locks no longer swing into the forehead or a temple and come out lower with a cut-off end. A curl lies on the head where it touches it and opens as it leaves it.
+- **The Curl slider goes evenly from straight hair to curls.** At 0.5 the hair used to change its cut at once.
+- Close views of long and curly hair can take up to 6 % longer per frame for this.
+- At the strongest curl, neighbouring locks no longer wave in step and draw a grid.
+- The short haircut no longer has a band of dark specks where long hair meets short.
+- If the graphics card takes the 3D view away while the page starts, the page tries once more by itself.
+
+## 2.9.0: Hair that looks and moves like hair
+
+### Hair
+
+- **Long hair is drawn anew.** Every cut ends in fine single hairs, with loose hairs, a softer hairline and shade between the locks. Spiky hair is tufts of single hairs. The short cut has a fine neckline.
+- **Wet hair looks wet.** It joins into clumps, gets darker and shines in the light. A wet bob covers the neck and a wet short cut ends in points.
+- **Moves in the wind now goes from calm to wild.** At 0 the hair is calm. It is no longer fully still, as it was in 2.8.0. With reduced motion switched on, hair stays still.
+- **New row: Hair over the face and head.** At 0 the wind leaves the face clear, at 1 locks wrap over it.
+- **New row: Wet hair, tidy to soaked.** It shows when the hair is wet.
+- **New choice: Hair collides with.** Off, Body only (as it comes), or Body + chosen: pick up to four objects the hair lies on, such as a chair or a bag.
+- **Soaked spiky hair lies down.**
+- Long straight hair falls down at the temples.
+- **Hair turns with the head at once** when a character turns round in one step.
+- Hair throws a soft shadow on the face it frames, not dark spots with square steps.
+
+### Rain
+
+- **Rain wets hair and fur on big heads, on animals and on figures made in one piece.** With Shelter on, they used to stay dry. A hat no longer counts as a roof. Under a real roof they stay dry, and out from under it they get wet over a few seconds.
+- **Wet skin keeps a natural colour.** Heads, necks and faces no longer turn dark orange in the rain.
+
+### Cinematic view
+
+- The two nearest heads have hair drawn as thin single hairs, with warm shade between them. Curls have depth again.
+- A head with long hair keeps the colour of its skin and its parting in the rain.
+- Hair shows the colour you set more truly, so browns can look darker than before, and the same colour can look different in the two looks. In the normal look hair is a little brighter and warmer. Pick a lighter colour if you liked the old one.
+- While the view starts, the last picture stands still instead of a dark area. Switching it on and off quickly ends as you last asked.
+- When you pick another haircut, the old one stays whole until the new one is drawn. Picked quickly one after the other, the last one stays, and the head is never without hair.
+
+### Games
+
+- **Games remember your best.** The finish screen shows your time and score with your best on this device, and says New best! when you beat it. It works in any game and in exported games. A time counts when you win the round. The switch "time and best" on a finish screen turns it off.
+- The Game Kit's own best score and best race time are now kept for each game. Games without a level set used to share one, so such an old best starts again.
+
+### Speed
+
+- **On phones, a scene that drops to 30 pictures a second now steps quality down** to run smoothly again.
+
+### Smaller fixes
+
+- A face a module shows on your screen only stays out of exports, saves and Add bones.
+- Text and node editors use newer libraries: damaged fonts are handled better, and Shift no longer stays stuck in the node editor after a screenshot on a Mac.
+
+### For the connected AI
+
+- The AI can set the new hair rows too: `hairOver`, `hairSoaked` and `hairCollides`. `hairSway` at 0 is calm now, not still. The person picks the chosen objects in the Inspector.
+- `showBest` on a finish screen turns the time and best lines on or off, and the AI can read the finished round's time, score and best in your own tab.
+- When it groups an animal that walks, it is told to put the pivot on the ground first.
+
+### Known limits
+
+- A new haircut appears after about 0.5 to 2 seconds; the old one stays whole until the new one is drawn. In 2.8.0 it changed at once.
+- Switching to the Cinematic view: the first time ever the picture stands still for about 2.8 seconds (2.8.0: about 2.5 seconds dark), later for about 1.4 seconds (2.8.0: about 1.0 seconds dark). It is a little slower than 2.8.0, but never dark. Right after it the hair first shows as simpler ribbons and gets finer.
+- When you add a light or switch its shadow on while hair is in view, the picture can stand still for about one and a half to two seconds. This happens in the editor, not in Play.
+- Opening a scene with hair: the first picture comes about 0.6 to 0.8 seconds later than in 2.8.0, all hair is finished about 0.6 to 0.7 seconds sooner. Until then every head has painted hair.
+- On older graphics cards the Cinematic view may go back to the normal view at Standard quality.
+- A scene with several heads of long hair that opens in the Cinematic view shows its hair about 1 to 2 seconds later than in 2.8.0. There 2.8.0 lowers its picture quality by itself.
+- On a phone, the first visit shows dry hair after about 2.3 seconds (2.8.0: about 1.8 seconds).
+- The first time rain falls on a scene with hair, the picture stands still for about 0.8 seconds with five heads (2.8.0: about 0.4 seconds).
+
+## 2.8.0: Animals that move, steady films
+
+### Animals
+
+- **Animals bend like animals.** The bones step can weigh a whole body as one skin: a jaw, an ear or a tail gets its own area, small hard parts (horns, teeth, claws) stay stiff, and a closed mouth is cut and lined so the jaw opens without pulling the snout. Loose teeth and scales at an opened mouth are named, with where they are and how to fix them.
+- **Make four-legged clips**: an animal on four legs gets its movement from its own skeleton: idle, walk, trot, gallop, sit and call, picked by how fast it moves. Object menu, Character. A cat moves like a cat, a dog like a wolf; the app tells them apart by the body, or you pick.
+- Animation states can hold a sprint next to walk and run, and keep the steps of all three in time while the speed changes.
+- **Fur by body part**: an animal with bones can have its coat worked out from them, short on the face and the legs, long on the neck and the tail, each part combed its own way. Every part's length can be changed on its own. A horse can have a mane, a forelock and a long tail.
+- **Faces**: a model with face shapes (a blink, a snarl) keeps them when it is saved, replaced or shared. The Inspector has a Face slider for each, and the Set Expression node drives them too. Fur follows the face as it moves.
+- Animated models made of several pieces draw faster: all pieces of one animal share one skeleton. They look and move the same.
+
+### Films
+
+- **Long hair no longer jerks in an exported film.** Hair, fur, cloth, physics, springs, wind, rain, water and a flow's motion go by the film's own time, so each picture shows exactly its own moment, however long it took to draw. The scene settles in its first pose before the first picture.
+- **A film keeps its quality from the first picture to the last.** On a slow computer or phone the Cinematic view and the automatic quality stepped down in the middle of an export.
+- Things a flow moves no longer flash back to their resting place for one picture when the scene saves itself.
+
+### Hair and fur
+
+- **Long hair has the row Moves in the wind**: 0 keeps it still, 0.5 is what it did before.
+- **Hair says what this device does with it.** Where only a few heads grow strands (2 on a phone), the Inspector names the ones that show the painted look, and why. Of heads of the same size the longer hair grows first.
+- The shadow of long hair and fur follows them while they swing, lean in the wind or get wet, and stays the same from near and far. A furry animal that stands still throws the shadow of its whole coat.
+- A tuned hair style is named after the one it came from: "custom (bob, tuned)".
+- On a phone a coat costs less, and far away the painted coat is shown instead.
+
+### Cinematic view
+
+- **Grass on a big ground** no longer turns the Cinematic view off.
+- Hair and fur at the front of the picture are drawn with their own hairs. Now and then they showed large flat patches.
+- A furry animal with bones, a texture and colours can be shown in the Cinematic view.
+- Models with bones no longer disappear from the standard view after the Cinematic view was switched on and off. After a Cinematic view fails to start, the normal view goes on drawing.
+
+### Brushes and touch
+
+- **A brush in hand no longer turns the view by accident**: one finger, or the left mouse button, only paints. Beside the object it does nothing. Two fingers or a right-button drag turn the view. This holds for painting on a model, sculpting, terrain paint, scatter, bone weights and freehand drawing.
+- **Two-finger zoom while brushing is off** until you switch it on beside the brush's other settings. The mouse wheel zooms as before.
+- **Pen only draws**: once a pen is seen, one finger does nothing and two move the view.
+- **Stop ends Play every time**, also while you look around as a possessed object. A touch screen no longer names the Esc key; the button that does the same is right there.
+
+### Scenes and speed
+
+- **A faster start**: the app and shared games download about 220 KB less before the first picture. The Timeline's video tools and the code for hair and fur load when a scene or a person uses them.
+- **A sky on a big saved scene comes by itself.** It used to give up while the storage was busy and leave the scene black. A sky that arrives late is as bright as one that was there first.
+- **New node: Light Flicker** (fire, candle, lantern). Put it on a light or a lantern model; wire a Latch into level to light it and put it out. Everyone sees the same flame.
+- No outline is left behind after you deselect while the scene is being saved.
+- **Undoing a replaced model** waits while another person is editing it, and a viewer can no longer do it.
+- The model check has firmer limits for very large or unusual files.
+
+### For the connected AI
+
+- The AI can do all of this too: give an animal its skeleton from a few named points, make its four-legged clips, set the length of each part's fur, hold a face, set `hairSway` and add a `lightflicker`.
+- It can name the film it makes, and knows before it starts that a phone films 20 seconds at most.
+- Groups it makes have their pivot in the middle of their members. A call with a wrong field makes nothing and says what to send.
+- Asset search finds what matches any of several words, the best match first. A one-sided ground that faces down is named in the answer to a build.
+- When it points at a field further down a panel, the panel scrolls to it.
+- Wind, rain and storm have a question of their own, and it now says so: an Always for the sky does not cover them. Nothing about what is allowed has changed.
+
+### For module makers
+
+- **Official modules can give your model a face**: `api.setShapes` adds shapes such as a blink to the model you have selected, as one undo step. Everyone in the session sees them, and they save with the scene. `api.holdFace` shows a face, on your screen only or for everyone.
+
+## 2.7.1: Bigger scenes, better hair
+
+### Saving and opening
+
+- **Very large scenes open again**: a scene past about 127 MB in memory could end as an empty scene with no message, because the browser refused to store it as one piece. It is now stored in parts and opens. If opening still fails, a message says so. One saved session that cannot be read no longer hides the others.
+- **A big rigged model is never left out of a saved scene**: a model with bones over 12 MB used to be missing from the saved scene, with only a short message. It is now saved with smaller textures, its bones and clips intact, and you are told; the model on screen does not change. When smaller textures do not help, it is saved whole.
+- The connected AI can pose and animate a character of any size; one over 12 MB was refused before.
+
+### Long hair
+
+- Long hair looks finer: short fine hairs along the hairline and the parting that thin out, a parting that is a soft strip of skin, and smooth strand edges from a distance.
+- Wet long hair joins into thick, curved, pointed locks.
+- In the Cinematic view the head under long hair takes the hair's colour and shade, and the highlight takes the hair's colour.
+- Long hair swings in its own natural time and calms down after a move. It used to swing twice too fast and could whip itself up.
+
+### Looks and speed
+
+- **Dark areas stay dark with a colour grade**: Brightness / contrast together with Hue / saturation could draw dark parts of the picture white, as dots or whole surfaces. Seen on a Mac and on an NVIDIA graphics card.
+- A game with a big node graph runs smoother, most of all on phones: each frame looks only at the nodes and wires that matter to it. In a test game with about 1,200 nodes the graph takes about 40% less of each frame.
+
+### For the connected AI
+
+- **The connected AI judges its work the way you would.** `screenshot {look: true}` draws one sheet with the same four cameras every time, turned with the thing's front: once in the scene's light and once in plain grey, where only the form is left. The answer's `hold` brings back exactly the same cameras after a change.
+- **Blind compare**: `screenshot {look: {blind: true}}` with two to four objects shows them as A, B and so on in a hidden order. The AI judges first and asks which is which afterwards.
+- **The AI can look at movement.** `screenshot {strip: {seconds, frames}}` takes 2 to 12 pictures over up to 10 seconds from one still camera, with their times, on one sheet. It also says how much each picture changed, and when nothing moved.
+- `screenshot {shading: "grey"}` shows any single picture in plain grey.
+- A picture of one object alone no longer shows the fur or long hair of the objects it leaves out.
+
+## 2.7.0: Breaking, long hair and fur
+
+### Breaking
+
+- **Things can break.** Turn on Breakable for any solid object or group (Inspector, Breakable), or add a ready-made glass pane, brick wall, stone pillar, wooden gate, crate or vase from Add, Breakable. Hit hard enough while the game runs, it comes apart: glass cracks out from the hit, brick loses bricks, wood splinters along its grain, stone breaks in chunks. What nothing holds up any more falls and breaks up where it lands, and can break what it lands on.
+- The hole is a real hole: people, balls and cloth go through it, and what broke the wall flies on with part of its speed. Everyone in the session sees the same pieces come out, someone who joins later too. When the run stops the thing is whole again.
+- **Strength**, **Pieces**, **Held by**, the look of the inside, dust, sound and how long the pieces stay are yours to set.
+- **Nodes**: **On Break** (at the first hit, at every hit, or when nothing stands any more) and **Break** (all of it, only a place, or whole again).
+- The connected AI can set all of it: `breakable.on`, `breakable.like`, `breakable.strength` and the rest.
+- The ready-made crate and gate are made of boards, and every board splits along its own length. Rubble that has come to rest stays until its time is over, also when more comes down.
+- Breaks look broken: stone and clay break along ragged lines with chipped edges, wood tears into fibres along each board, cracks show as bright lines in the glass that still stands. Dust rolls out low and settles around the rubble.
+- The example **Castle Siege** and the ready-made pillar, gate and crate have stone, block and plank surfaces.
+
+### Hair, fur and thick grass
+
+- **Long hair.** Pick Short, Bob, Long, Curly or Spiky under Material in the Inspector and any object grows real strands: they hang, swing when it moves, blow in the scene wind, lie on the head and draw into dark, heavy locks when wet. Length, thickness, curl, hold, volume, colour and how it is combed are sliders.
+- **Hair look** for hair that is already modelled (Natural, Silky, Coarse, Fine, Doll): a white and a coloured highlight, strands, and light coming through at the edges, on Standard and Physical materials. Connected AI apps can set all of it.
+- Soaked hair and tail bones hang heavier and move less in the wind.
+- Long hair costs a known amount: a screen grows it on its biggest few objects (six on a computer, two on a phone, none on a headset yet); the rest keep the hair look. It shows in the Cinematic view and in scene pictures.
+- New example **Hair salon**: five turning heads, a dryer and a shower.
+- **Fur.** Pick Short coat, Thick fur, Long and shaggy, Plush toy or Rug under Material in the Inspector and any object, imported model or group grows a coat: a dense undercoat with real hairs over it that bend. It follows a walking animal, blows in the scene wind and hangs dark and heavy when wet. An animal made of many parts is one coat; its eyes and claws stay bare.
+- **Thick grass.** Lawn and Tall grass cover a ground of any size with blades that stand round wherever you are, on hills too, and move in the same wind.
+- Length, thickness, how flat it lies, tufts, how messy it is, shine, colour and a second colour for the tips are sliders. A model can bring its own fur lengths and directions in a `_FUR` vertex attribute.
+- Copies of a furry object grow their own coat, and a coat is never part of a save. Each device draws what it can: the full coat on a computer, a simpler one on phones, a painted coat in a headset, and one step less when frames are slow. Reduced motion keeps the coat still. It shows in the Cinematic view and in scene pictures. A hanging cloth or a rope gets the painted coat only. While fur or grass is in view, the soft corner shading (ambient occlusion) is weaker everywhere, because it drew dark dots between thin hairs.
+- Add menu, Effects: **Fur ball** and **Tall grass**, ready to try.
+- Connected AI apps can set all of it with the fields they already use for objects. In a program that builds a model (build_with_code), `.fur()` marks where hair grows, how long, and which way it lies.
+- New example **Highland meadow**: shaggy cattle in tall grass, a wind lever, a rain button and a sun button.
+
+### Games and exports
+
+- **A game can bring its own pause screen.** A HUD button has a new `opens` field (menu, settings, accessibility or help). Put a button that opens the menu on a screen shown while the game is paused, and the Menu button and Esc pause into that screen instead of the app's menu. With someone else in Play the app's menu opens, as before.
+- An exported game or play link no longer shows the camera's box and the grid behind its start card, has no Back to editor row, and hides the exit cross where the game menu is offered.
+- A game that opens on its own start screen starts at once on a phone, without the start card in front of it. An export with its VR button off never waits for a headset press.
+- The full screen button of an exported game now leaves full screen when the page around it (itch.io on a phone) turned it on. The browser shows a short message at that moment.
+- Fixed: after leaving Play and pressing Play again, the game's camera was not used. After a pause, moves and swings started by an event came late by the length of the pause. The focus ring no longer shows on a phone before a key or pad is used.
+- Fixed: a scene whose only objects are animated models said it was empty and could not be exported.
+- An exported game without a VR button no longer shows the exit cross on touch screens: it covered a game's own pause button and led only to a Play button.
+
+### Saving and baking
+
+- **A saved scene always opens again**: a scene with many copies of detailed meshes (a forest of the same tree) could be saved and was then refused with "expands to more than 50 MB of meshes". Such a scene is now written so that it opens.
+- **A scene that is too big says so**: a scene file that was refused on opening showed nothing at all, and a save that failed on size gave no reason. Both now say what happened and that your scene did not change. A scene file over 25 MB tells you that it cannot be sent to peers or published.
+- **Bake light works on big surfaces**: baking a scene with a large, finely divided ground stopped with "Maximum call stack size exceeded".
+
+### Modules
+
+- **Build effects** can be installed from Browse in the Modules window: objects and whole groups build themselves from cubes, from their own parts or as a hologram, or come apart.
+- **For module makers**: `api.sandbox.batch` runs a small function from the scene over many items (up to 10000) in the app's sandbox and gives all their positions, turns, sizes and colours back at once. The function gets numbers and returns numbers, every person in the session sees the same, and a function that is wrong or too slow turns itself off with a reason. See `MODULES.md`.
+
+### Sessions, looks and the connected AI
+
+- **Sky changes from others**: a change of sky, fog, exposure or lights made by someone else in the session shows at most twice a second (once in two seconds with reduced flashing), and the newest one is always the one you end on. While someone else drags a sky slider you see it move in steps.
+- **Post effects changes from others**: a change of the scene's post effects made by someone else keeps to the same limit as the sky, shared with it.
+- **Physics hand-over**: a running simulation moves to another device only when the device that runs it says so.
+- **Undo preview**: when a connected AI previews its own undo or redo and that would bring back a storm, rain or wind, the preview says the real call would refuse.
+- **Look changes in Play and on loading**: the same limit now holds where the look is drawn. A Set Look Preset or Set Look node that fires over and over, a scene loaded again and again, and the look of a person you watch change the sky and the post effects at most twice a second (once in two seconds with reduced flashing); the newest one is what you end on. A change you make by hand shows at once, as before.
+- **Rain asks each time**: when a connected AI sets rain through the sky tool, you are asked on every call, as for wind and storms. The question says how hard it would rain.
+- **Undo that brings a storm back asks first**: when a connected AI presses your Undo or Redo and that would start a storm with lightning, you are asked each time and the question says so.
+- **Stop holds during a question**: a destructive call that one agent asked of another no longer runs when its request was stopped or replaced while the owner was still answering.
+- **Agent Chat question**: an invited agent whose Chat question could not be shown, because another of its questions was open, asks again later.
+- **Cloth tearing**: tears are taken from the device that decides them, and someone playing in another scene no longer starts tearing here.
+- **Relief depth**: a surface is drawn no deeper than the Inspector allows, also when a file or another person set a larger depth.
+- **Private scenes**: a private restore that is stopped and then declined asks the people in the session for the scene again.
+- **Scripts and build programs**: an oversized answer from code made elsewhere is refused, a very long error name is cut, and a texture wrap that cannot be scaled is ignored.
+- **Allow once is one call**: when you allow a destructive call that one agent asked of another, a repeat of the same call asks you again.
+- **Session clock**: an absurd time or an answer nobody asked for no longer moves the shared clock.
+
+### For contributors
+
+- For contributors: guidance pages for scene panels, My nodes, agent tasks and the Play check.
+- Dependencies: SvelteKit 3.5.3, Svelte 5.61, Vite 8.4.4, threlte extras 9.24, three-bvh-csg 0.0.19, N8AO 2.1.2, mediabunny 1.66.8, Lucide 1.94, Playwright 1.66.1 and other tooling.
+
+## 2.6.1: Community library on play pages
+
+- **Community library**: play pages now check the list of kits removed from the library too.
+
+## 2.6.0: Weather, cloth and finer surfaces
+
+### Weather
+
+- **Your scene has wind.** Configure Scene, Wind: pick Breeze, Windy, Strong or Storm, then set how hard it blows, where to and how gusty. New plants, flags, grass you scatter, hair and other jiggle, smoke, rain, snow and confetti move in it together, the gusts roll over a field, washing streams out and lifts, a flag droops in a breeze and stands out in a storm, and everyone in the session sees the same one. Scenes you already have look the same; set an object's wind to scene and it follows too.
+- **Fans and wind tunnels**: Add, Effects, Fan or Wind tunnel. Wire a lever to switch one on. In the node editor: Wind Zone (a fan, a tunnel or a blast), Read Wind (for a windmill or a weather vane) and Set Wind (a storm that starts when you say so).
+- **The connected AI can set the wind** along with the sky ("make it a stormy night").
+- **Fixed: Wind Sway on a single object** bends it from its own foot or pole wherever it stands. Away from the middle of the scene a flag stayed stiff and a post slid sideways.
+- **Fixed: two swaying objects in the Cinematic view** each move with their own settings. Two Wind Sways (or two Body Waves) could both be drawn with the settings of one.
+- **Rain and wetness** in Configure Scene: rain falls, surfaces turn dark and glossy, puddles gather on level ground, and anything under a roof stays dry. Pick a preset (Damp, Wet street, Downpour) or press Start rain and Stop rain to watch the scene soak and dry. Everyone in the session sees the same.
+- **Wetness** on any object with a Standard or Physical material (Inspector, Material), and three nodes: Set Rain, Wetness, and Wet Zone (a fire keeps the ground round it dry, a sprinkler wets it). Connected AI apps can set all of it too.
+- **Puddles mirror the scene** on a computer: lit windows, neon and lamps show in standing water and draw out into long lines on wet stone. Nearby lamps light the falling rain, splashes throw up small drops, and water drips off roof edges.
+- **Rain in the Cinematic view**: wet surfaces, puddles and the falling rain are drawn there too.
+- **New example scene: Night street in the rain**, an old town street with neon lettering, a dry spot under the awning and another by the fire.
+- **Storms**: Configure Scene has a Storm section with Distant, Rolling and Violent presets: storm clouds, branching lightning, light that falls on the scene from the strike, and thunder that arrives later the farther away it is. Everyone in the session sees the same strikes, people who join later included. The Lightning, Set Storm and On Lightning nodes put it in a game, and the AI can set it with the sky.
+- **Flashing lights are limited for everyone**: lightning and the Screen Flash node never flash more than twice in one second. Settings, Accessibility, Flashing lights turns them into a slow, soft glow, and follows your reduced motion setting by default.
+
+### Cloth and ropes
+
+- **Cloth.** Add, Cloth and rope: a flag, a curtain, an awning, a cape, a tablecloth, a sail or a banner that hangs, folds and moves in the scene's wind. Or turn any plane or mesh into cloth in the Inspector: pick silk, cotton, canvas, leather or rubber, choose which edge holds it or click the points yourself, gather it like a curtain, fasten it to a figure or one of its bones. It lies on tables and people walk through it. Light comes through thin cloth, so a sail glows with the sun behind it. Everyone sees it hang from the same place in the same wind; the small folds are each device's own, and cloth does not push things.
+- **Ropes, cables and chains.** Tie each end to an object, set the length and it sags and swings. Turn on Holds weight and it carries what hangs on it while the simulation runs. A cable that never swings costs nothing.
+- **Cloth and ropes in the node editor.** Hold Cloth drops a curtain or lets it blow harder, Rope Length is a winch, Read Rope says how taut a rope is.
+- **The connected AI can make and change them** ("hang a red silk flag from the mast and tie the boat to the pier").
+- **Cloth can tear.** Turn on Tears for a cloth (Inspector, Cloth) and it gives way while the game runs: pulled too hard by a gale, hit by something heavy, or cut by an object you pick as its blade. Weak seams give first, torn edges are ragged with loose threads, and everyone in the session sees the same tear in the same place, someone who joins later too. When the run stops the cloth is whole again.
+- **Torn already**: a slider for rags and holes a cloth is made with, for old banners and pirate flags.
+- **Nodes**: **On Tear** (when it starts to tear, at each new tear, or when a piece comes off) and **Tear Cloth**.
+- The connected AI can set all of it: `cloth.tear`, `cloth.tearStrength`, `cloth.tearSeam`, `cloth.tearBlade`, `cloth.tearWorn`, `cloth.tearFray`.
+- **Cloth looks like cloth up close.** You see its weave and uneven yarns, creases that run from its pins and from the ends of its tears the way it is pulled, and light coming through from behind. A torn edge runs clean for a stretch, then frays into its own yarns. It goes with the fabric: silk is fine and lets light through, canvas is coarse. Leather and rubber have no weave.
+
+### Surfaces and modelling
+
+- **Deep relief**: a height picture drawn as real depth. Stones stand out of a flat face, hide each other and shade each other, with ten ready surfaces (cobbles, bricks, stone blocks, rough stone, planks, roof tiles, cracked earth, metal panels, hexagon tiles, carved stone), or a height made from a normal map or a picture. In the Inspector under Material, Maps, Height; a **Relief Depth** node moves it, and a connected AI can put it on. In the rain, water stands flat in the gaps and the stones rise out of it.
+- **Soft shading where parts meet**: a connected AI can bake contact shading into a whole model's vertex colours. It needs no UVs and keeps tiled textures. Baking an AO map can now count the objects around it too.
+- **Fine relief**: a connected AI can give a surface a weave, wood grain, leather, stone, hammered, brushed or gritty structure, sized in real metres.
+- **Cloth that settles**: a connected AI can let a cloth mesh fall onto what is below it, or hang it from its corners, top edge or chosen points. It keeps the folds as an ordinary mesh.
+- **Paint by rule: Contact and Uneven**: Contact paints where an object touches others, Uneven breaks the paint into patches so wear does not look like an outline.
+- **Vertex colours keep their transparency** when an imported model is painted, on every device in the session.
+- **A light inside a group is picked with its group**: a click on a lit lantern took only the light in it, so a drag left the light behind. The first click now selects the whole lantern; click the same spot again, or Alt+click, to reach the light. A light on a locked layer can no longer be picked in the view.
+
+### Build with a program, and the connected AI
+
+- **Build with a program**: a connected AI app can send a short program that computes one detailed object (bevels, cloth, wood grain, cut-outs, lettering, many small parts). You are asked before every run and can open the whole program on the question; it runs shut off from the page and the network and becomes one model in one undo step.
+- **Studio light for an AI's screenshot**: `shading: "studio"` shows an object in neutral light on a plain backdrop; the scene is not changed.
+- **Undo of large models**: deleting a large model can be undone (it was refused over 5 MB before), and it comes back for everyone in the session.
+- **Groups inside a group** arrive in their right place for people who join and after an undo.
+- **Open questions stay in the bell**: newer notices no longer push out a question that waits for your answer.
+- **Autosave**: a model that comes back by undo or redo is saved again within seconds.
+- **Finer surfaces in Build with a program**: a program can wear down edges, put dirt in corners and grime where parts touch, give a material a fine weave, grain, leather or stone structure, let cloth settle on what is below it, and shade the places where parts meet.
+- **Simple or detailed**: the connected AI is told when plain shapes are the right choice and when a detailed program is, and to look at its work from several sides.
+- **Change with AI in Edit Mesh**: pick faces, edges or vertices and press **Change with AI…**. The Assistant opens with the request started, so you only say what to change; the rest of the object stays as it is. A connected AI app sees the pick too.
+- **Fix**: a message in plain words (for example after opening a template) no longer shows a line of code under it.
+- **Fix**: after an edit in Edit Mesh, a connected AI is no longer told that the editor's own wireframe was added or removed.
+- **What you do while an AI app waits for your answer is your own undo step**: with a question open (a new sky, a light bake, opening a scene), your edits used to join the app's step, so taking back the app's change took yours back too. They now stand on their own, Undo reaches them at once, and a question nobody answers leaves no step with the app's name.
+- **Too many open questions is no longer reported as a No**: with three questions of a connected AI app still open, the next one is not shown. The app was told that the host said no, and had to wait before it could ask to run a program. It now hears that the earlier questions are still open and which ones they are. The limit of three has not changed.
+- **An AI's screenshot with post effects shows the scene again**: it came out black, although the answer said the effects were applied. Ambient occlusion is in the picture now too.
+- **A light an AI adds stands where it was put for everyone**: a light placed and given its brightness in one step appeared at the middle of the scene for the other people in the session, so a lantern's glow stayed away from the lantern when it moved.
+- **A deleted object no longer freezes another one**: when a connected AI deleted something, the group it had just made could stay locked, and physics then left that group hanging still in every later run. Deleting, undoing or leaving Play now keeps the locks exactly as they were. If a run leaves an object still because someone else has it selected, the AI's answer says which one.
+- **Node values are checked for a connected AI**: when it sets a value a flow node cannot take (text for a number, a colour that is none, a number outside its limits), nothing of that node is written and it is told why. A setting name the node does not have is named, with the nearest real one.
+- **Module authors**: `hardMin` / `hardMax` on a control, settings without a control described in `dataDocs`, and an optional `def.validate(patch, data)` that returns the reasons a value is refused (`MODULES.md`).
+
+### Questions, kits and code by other people
+
+- **Community library, the Add card shows all of a kit's code.** Scripts that sit inside a kit's objects (Script nodes, behaviours, HUD code) are now listed under View code and counted in the "Inside:" line, for example "Inside: 3 scripts, 12 objects." A kit with more code than the card can list in full is not added.
+- **A kit's code stays the kit's.** Code that belongs to a kit you added always runs in that kit's own sandbox, also when the same text was saved on this device before you added the kit.
+- **Code your AI app writes** counts as made on this device only in a scene that holds no code by other people and when the AI has not read the community library in this tab. Otherwise it runs like code from someone else until you edit and save it yourself.
+- **Shared code editor:** when someone else typed into a code tab you both have open, your Save keeps the text but does not count it as made on this device. Your next own edit and Save does.
+- **Custom HUD elements** are clipped to their own box in every case.
+- **Questions from an AI app** (Allow, Always, This time, Allow everything) take a press 0.7 seconds after they are in view, so a click already on its way cannot answer one. The same holds for their copies in the notification list and the Connect drawer, and for a few questions other people or a game can raise (control of an object, travel to another scene, a project download).
+- **Scene panels, a script your AI app writes** in a scene that holds panels or code by other people stays off until you press Allow in the panel.
+- **Scene panels, Allow** counts for the panel as it has been on your screen for a moment. A change that arrives just before your press is not allowed by it. The Allow button is off for that moment.
+- **AI assistant threads:** messages relayed to a late joiner are taken from the host; other people's copies count only for what they wrote themselves. A viewer's Stop is not shown as a stop.
+- **Join requests** wait like questions do: View only, Editor access and Approve on a request card take a press 0.7 seconds after the card is in view (the toast and the Connect drawer). Admit in the Play menu and yes on the VR card count once the request has been shown for that long. Reject answers at once.
+- **The offer to download other people's files** takes a press 0.7 seconds after it first shows.
+- **A question that shows a program:** opening "Show the program" does not make its buttons wait a second time.
+- **A question or request whose buttons move while they still wait** (another notice came or went above it) starts its wait again where it now is.
+- **Community library**: a kit that was removed from the library is recognised more reliably in scenes, when you add a kit and on play pages.
+
+### Camera
+
+- **Camera moves in the Timeline**: the new Camera move button makes a finished shot of what you selected: Push in, Pull back, Orbit, Rise up or Follow. Set the length, the easing and how far the orbit goes; the shot lands at the playhead as normal keys you can edit, and one undo takes it away.
+- **Better camera moves from the AI**: an orbit now travels on a true circle and can go all the way round, Rise up is a new move, and Follow really travels with a subject that moves in the same shot.
+- **Timeline ▸ + Track** lists the selected object's properties again; it always said to select an object first.
+- **Your own camera moves**: animate a camera once in the Timeline, pick its shot and press Save as my move. The move then waits in Camera move, under My moves, and fits itself to the size of any object you select, from the side you see. It makes a normal shot with keys you can edit, and one undo takes it away.
+- **Camera moves are files in your Library** (the Camera moves folder), so you can share them, keep them in a project and rename or delete them. The AI can use them by name in a shot list.
+- **Joining a scene opens on its opening view**: when the author, or a connected AI, has chosen where a scene opens, a guest who joins by link now starts there too, not only someone who opens the file. If you already moved your camera, it stays, and **Back to start view** takes you there.
+
+### Physics, scripts and speed
+
+- **The physics engine is up to date (Rapier 0.21).** Fast things no longer fly through thin walls that stay put, even with **Continuous collision** off, bouncy things bounce evenly, and stacks stand steadier. Walking, riding on turning platforms, joints and sliding feel as before.
+- **Scripts keep to their time limit**: a script in a scene that works for too long is stopped after a fraction of a second whatever it is busy with, and the scene goes on. The Script node's loop limit counts every loop.
+- **Play and the editor start with a smaller download.** The picture the anti-aliasing effect needs now loads with the first scene that uses it, and notes meant for developers no longer ship inside the shaders.
+- **Play starts with a little less to download**: the code for Convert to mesh now loads the first time you use it.
+- **Motion keeps going while the scene is saved.** An object moved by the Timeline, a motion clip or a constraint no longer jumps to its starting place when autosave writes the scene.
+- **Autosave keeps the pose you authored.** With a clip or the Timeline playing, the saved copy could hold a moment of the movement, a half-faded material or a dimmed light. It now always holds the pose, look and light you set.
+- The node reference on the docs site lists every node again; the script that builds it no longer skips some of them.
+
+## 2.5.3: Private scenes, scene code and cleaner exports
+
+- **A scene you edit privately** is handled more reliably by Restore previous session, saved sessions and checkpoints.
+- **Scene code that uses too much memory is stopped**, with a notice that says so. The memory it took is given back, and the other scripts, HUD elements and behaviours go on.
+- **Solid 3D text in exported files**: a .glb or .gltf export now carries the letters of solid 3D text; it carried only an empty stand-in. Text the AI names now keeps that name on every device (it read "Text" there).
+- **A texture used on many objects is stored once in an exported file**: a picture or pattern on several objects was written into the .glb once per object, so a scene with one pattern on every plank could come out hundreds of MB.
+- **Smaller GLB files**: meshes built or edited in the app are written with shared corners when you export a .glb or .gltf, about a third fewer vertices for a typical shape. The scene looks the same.
+- **Copies keep a texture set a moment before**: a copy made right after a picture or pattern was put on an object (often by the AI) could stay white on other devices and in their exports.
+- **Convert to mesh keeps vertex colours**: shapes coloured per corner (as the AI often colours them) no longer turn black when merged into one mesh.
+
+## 2.5.2: Steadier saves and scene changes
+
+- **Moving things no longer jump while the scene is saved**: during the automatic save, animated objects went back to their start place for a moment, in the picture and for the physics, so a platform could leave you and things on it could be thrown. They keep moving now, and the saved scene still holds their start place.
+- **A scene you save is in the project at once**, also when the page is reloaded right after the save.
+- **Characters moved by a script** no longer keep a bent pose after the scene is saved automatically.
+- **Shapes the AI builds land where it put them for everyone**: a mesh the AI made with a position or a turn sat in the middle of the scene on every other device, and in their saves and exports, while the AI's own view showed it in place.
+- **A scene keeps its own ground colour** when it is opened again or shared. Since 2.3.0 it was lost on every load.
+- **Scene changes**: leaving a scene you edit privately, opening a project file over one, and changing scenes while files are being sent in a session are handled more reliably.
+- **A second scan placed right after a first one** reaches everyone in the session.
+- **A menu opened by holding a finger** no longer opens a submenu by itself under the finger.
+- **The HUD editor shows text in the font the game uses**, so a label that fits in the game is not cut off in the editor.
+
+## 2.5.1: Scripts carry on when one goes wrong
+
+- **Scripts**: when one script in a scene goes badly wrong, the other scripts, HUD elements and behaviours now carry on with their state. The script that caused it stops, with a notice on its node.
+
+## 2.5.0: Agents that work together, a community library and safer reconnects
+
+### Agents that work together
+
+- **AI apps can follow a task they hand to an agent**: `show {action: "say", say: {to, text}}` now answers a `taskId` (and takes `target`, the object the task is about), and `status {delegated: taskId}` says how that task goes (sent, working, asked, done, stopped, left) with the agent's latest line. Only the app that handed the task over can read it. A viewer cannot hand tasks over, an agent that is away is refused as not listening, and an app keeps at most 5 open tasks. `status {users: true}` rows for agents now say whether the agent takes tasks (listening, working or away).
+- **Let an agent take tasks without asking**: on the AI agent tab of Invite, an Edit invite has a switch "Let my AI apps give this agent tasks without asking me" (off by default, this session only, kept in this tab only). With it on, your own AI apps hand that agent tasks with no question; another person's AI apps still ask them, viewers still cannot, and only the first agent that joined by that invite counts. Each task may swap the model of the one object it names, once (the same object at most once in 10 minutes, at most 5 swaps in 10 minutes); you are still asked before anything else is removed or replaced. "Ask again" on the invite's row in Users, Revoke, or a reload turns it off.
+- **An agent can swap in the model it made**: `import_asset {path or data, replace: "<object uuid>"}` files the model into the Library and replaces the model of that object in place, the way Replace model does: the object keeps its uuid, name, place, flows and physics, and one undo puts the old model back. A task the host's own AI app hands over about one object (`target`) covers one such replace of that object without a further question; another person's AI app, a second replace, another object, or anything else that removes work still asks.
+- **Import**: a spec file that is not JSON is refused without quoting it.
+- **Passing a request that reads as risky to an agent asks you first**: when the task your AI app hands an agent uses plain English words for removing or undoing work, or for changing what is on your screen (open a form, move your view, publish), you see the task and answer This time or No. This is a check of the words in the task, not of what the agent will do: a task worded another way, or in another language, goes out without this question, and the agent's own question before it removes or replaces work stays as it is. Always and the "give this agent tasks without asking me" switch do not cover such a task, and Allow everything still asks while it asks before removing things; a No is for that task only. The question shows the whole task. An agent that another agent asks to open a tool window on your screen waits for the host's Allow once, as it already does before it removes work. What an agent reads from your AI app is marked with your name and "via their AI app".
+- **Stop one task of an agent**: the Activity tab lists each open task of an agent under its row, with who asked and its own Stop task button. Stopping one task leaves the agent's other tasks running; Stop and Stop all still end everything.
+- **A watch outlives its bridge**: `theprototype-agent watch inbox` and `watch file` wait for the bridge to start again (up to 30 minutes), print `reconnected` and go on; `--once` ends the watch when the bridge stops. The answer to `connect` reminds a restarted agent to read its team note again.
+- **Busy markers (agents that work together)**: when an AI agent works on an object, everyone sees it marked: an outline, a label saying which agent is building it, its latest status and progress. Selecting it asks first ("Edit anyway?"), and other agents leave it alone until the work ends. A task handed to another agent marks its object while that agent works on it, and the label follows the agent's latest line. The object menu has Cancel; a marker that fails says why (the agent left, timed out, cancelled) with Keep block-out and Retry. Screen readers hear the label when it changes. Cancel on another agent's marker stays cancelled; a marker holds an object for at most an hour on your screen; Edit anyway also lets your own AI apps edit it; a model swap is refused on an object another agent is building. AI: `update_objects` takes `busy: {label, progress, status}`, `{failed}` or `false` for the agent's own markers.
+- **Busy markers keep a person's answer**: a Cancel or an Edit anyway on another page's busy marker now holds when that marker leaves and comes straight back, and the one hour limit of a marker counts across such a return. A marker that was gone for ten minutes is a new one.
+- **Only a handed-over task marks its object**: an agent marks an object busy for a task only when the task was handed over by a person's AI app; an ordinary message to the agent marks nothing.
+- **Agents and roles**: an agent keeps the role of the person who asked while it works on their request, also when it hands part of the work to another agent.
+
+### Community library
+
+- **Community library**: add kits other people published (a node, a system such as a door or a race kit, or a whole scene) from Templates ▸ Community, the node palette's Community group or theprototype.app/community. Every Add asks you on its own card, every time; a kit's code runs in the sandbox and cannot read your files, your account or the network. In 2.5.0 the ThePrototype team publishes the kits; publishing for everyone follows in a 2.5 update.
+- **Community library, in the app**: with a cloud plugin that offers it, Templates > Community has the chips Scenes / Systems / Nodes, and the node palette has a Community group. A kit's listing shows its author, licence, versions, pictures, what is inside, what it needs and its readme, with Add to scene, Add to My nodes or Open, and Report. Everything in a listing is shown as plain text, and a readme link opens only https addresses and shows where it goes. Adding always asks you first.
+- **Fix**: What's new no longer lets a quote in a link address break out of the link.
+- Add a kit from the community library: Add fetches the published version, checks the file against its published fingerprint and owner, and shows a card that says who made it, what is inside and what its code can reach. Nothing is stored before you press Add, and Add is one undo step. The card answers only your own press: no setting, no voice answer and no AI can answer it, and an AI can only suggest a kit. A kit link opens its listing, never the card. When someone in your session adds a kit, your device names it from the library itself.
+- **Community library for your AI**: a connected AI app can search the community library and read a kit's listing and readme, once you say so. It asks on a card of its own ("For this session" or "Not now"), listed in Settings ▸ Privacy with Revoke; there is no Always, and "Allow everything" does not cover it. The AI gets names, summaries and readmes as plain text marked as written by other people, never a kit's code. It can suggest a kit, but adding one is always your own press on the install card.
+- Code from other people runs apart. Scripts, behaviours and HUD code that were not written on this device (from someone in your session, a file, a play link or a kit) run in their own small sandbox: they reach only what this scene allows, keep their saved values in their own space, and get a time budget. Code that uses too much time is paused, with a Resume button, and the scene keeps its frame rate. Keys and HUD drawing from such code work in Play only. Scenes from the app's own templates count as made here.
+- A kit you add runs on its own. Its code gets its own sandbox, saved values and time budget, and it sees only the objects it placed. Saving a kit's code without changing it does not make it yours. If a kit is taken down while its card is open, Add stops and nothing is written.
+- Community library: a scene that holds code the community library has taken down is checked when it opens, when you join a session and on play pages. That code is paused with the note "This kit was removed from the community library". In the editor you can choose Keep running; on play pages it does not start.
+- **Community library, the kit file format (`.tpkit`).** The groundwork for sharing nodes, systems and scenes: one file reads, checks and packs a kit. A kit is the same kind of zip as a scene file (`session.json` and `assets/` by content hash, plus `bundle.json`), written and unpacked by the same zip library. A kit is refused when it holds anything that could run outside the scene sandbox or fetch from the network, when a file is not the type its name says, when a picture, model or sound is over the limits, or when its contents do not match what it says is inside. A scan finds keys, invite links and personal data before a publish. Node ids that start with `by-` are reserved for published nodes.
+- The community library works by keyboard, screen reader and touch. Opening a kit moves the keyboard into its listing, and Back returns to the kit you came from. A screen reader hears the whole install card and its answers when it appears, and the kit's pictures and code can be scrolled by keyboard. On a touch screen, folded or unfolded, the library's chips and buttons, the install card's buttons, the paused-code notice's Resume and Dismiss, and the node palette's Community button all take a full finger press.
+- **Community library (docs)**: new docs pages [Community library](https://docs.theprototype.app/community-library/) (find a kit, the Add card, what a kit's code may do, reporting) and [Publish a kit](https://docs.theprototype.app/publish-a-kit/) (the checks, licences, limits, versions that never change); OPEN-CORE.md describes the library provider and the `.tpkit` format, NODES.md the `by-` ids of published nodes.
+
+### Modelling
+
+- **Booleans no longer freeze the page**: Union, Subtract and Intersect now cut in the background. A cut that takes longer than a moment shows what it is doing ("Subtract is working: cutting (3 of 4)") with a Cancel button, and you can keep looking around while it runs. If one of the two shapes is moved or edited before the cut lands, nothing is replaced and a toast says to run it again.
+- **Mesh booleans module (Manifold)**: a new official module gives the Boolean tool an engine whose result is always a closed mesh. The first time you run a boolean the app asks "Load the Mesh booleans module?" (Load or Not now; Modules has "Load official modules when a tool needs them": Ask or Always). Without it the built-in boolean works as before. A connected AI asks you before it loads the module (Allow once, Always for official modules, Allow everything, No; Settings, AI: "Load official modules"), and its answer says which engine cut.
+- **Module authors**: `api.registerBooleanBackend(key, label, load)` supplies the evaluate step of the Boolean tool; the app keeps its own checks before and its clean-up after.
+- **Booleans on very big shapes stop instead of freezing the page**: when the background cut breaks (often because the shapes are too big for the device's memory), shapes over 50,000 triangles together are no longer cut again on the page itself, where there is no Cancel; the tool says they are too big. Smaller shapes still finish as before.
+- **Booleans check the scene again after the Mesh booleans module loads**: a shape removed, locked or opened for editing while the module was loading is no longer cut.
+- **Parametric parts edit step by step.** Inspector ▸ Model shows each recipe step of a parametric part as a card with its sliders, and buttons to move a step up or down, switch it off, remove it or add a new step (bevel, subsurf, shell, inset, array, cut, union). A slider shows the change while you drag and saves it as one undo step when you let go.
+- **Drag handles on parametric parts.** Handles in Inspector ▸ Model puts dots on the part in the viewport: drag one to change the shape's width, height, depth or radius. Esc puts it back.
+- **Modules can add controls to an object.** `api.registerObjectControls` gives a module sliders, toggles and buttons in Inspector ▸ Model and drag handles in the viewport (MODULES.md).
+- **Recipe edits keep your hand work.** When a part's mesh was edited by hand, or objects sit parented under it, a slider, handle or recipe change asks once before rebuilding it (the AI passes `force: true`). A change that fails puts the preview back and says why; the controls are off while someone else holds the part or the simulation runs.
+- **Bigger meshes edit in VR**: measured on a Quest 3, the face edit limit is now 5000 triangles (was 2500) and the vertex edit limit 1600 vertices (was 800), so denser models open in Edit Mesh in the headset and on desktop. A device that still holds the old default moves to the new one; a limit you picked yourself in Settings > VR stays.
+- **Paint by rule**: paint a whole object in one go, on the same paint layer the brush paints. **Edges** paints along its outer edges (worn paint, rust), **Cavity** into its inner corners (dirt, grime), **Top** the faces that look up (snow, dust). In the UV editor's Paint panel, **Paint by rule** uses the brush colour (or value), channel and opacity, with a **Rule width**; it is one undo step and everyone in the session sees the result. A mesh without clean UVs gets vertex colours, as the brush does. Only edges inside the one mesh count, not where it touches another object.
+- **For AI agents**: `set_look {action: "paint"}` (`paint_by_rule`) paints by rule: `rule` edges, cavity or top, `color` (or `channel` + `value`), `width` in metres, `angle`, `hardness`, `opacity`; a shared material is answered by `shared`, never a dialog. It answers how much was painted, or why nothing was.
+- **Spread out and Pull in (an exploded view)**: select a group, or two or more objects, and Inspector > Tidy > **Spread out** moves the parts apart from their common centre so you can see how a model fits together; **Pull in** brings them back by the same amount. **Spread by** sets how far (1.5 = each part one and a half times as far out). It only moves the parts, as one undo step that everyone in the session sees.
+- **AI**: `update_objects {uuid: <group>, spread: 2}` spreads a group's parts (0.5 pulls them in, 0.1 to 10); the answer says how many parts moved.
+- **Randomise leaves held objects alone**: Inspector > Tidy > **Randomise** no longer moves an object someone else in the session is holding (dragging or editing it, or a part inside it); the message says how many stayed put.
+- **AI**: `update_objects` now says which fields it did not use. A field it does not know (a typo such as `Visible`, or a field from another tool) is named in the answer's `ignored`, with the close spelling when there is one; the known fields in the same row still apply. A row with only unknown fields changes nothing and says so.
+- **AI character motions**: the connected AI can now make a character move, not only hold a pose. `animate_parts {action: "motion"}` takes keys over time with the same joint words as a pose (`{t: 0.4, joints: {rightLowerArm: [0, 0, 30]}}`), so "make Ana wave", "nod twice" or "a small jump" become one clip on the character. Each key starts from the key before it, and the move between two keys is smooth by default (linear, ease-in, ease-out or stepped on request). Up to 40 keys and 20 seconds.
+- The motion is one clip in the Animation panel (default name "Motion"), saved with the scene and played on every device in the room; like a pose it fits any humanoid character. Asking again on the same clip changes the keys at the times named and keeps the rest; one wrong joint name in any key changes nothing. One undo step per call.
+
+### Saving, restoring and reconnecting
+
+- **Reconnect keeps the newest copy.** When the link between two people drops for a few seconds and both go on working, each object now ends on both screens as the copy that was changed last, and an object removed meanwhile stays removed. Before, the two sides swapped copies: your change went to the other person while their old copy came back to you.
+- **A host that reloads gets the session's scene, not an older autosave.** When the host's page comes back and restores a copy from before the guests' latest changes, the guests' newer objects replace it and what they removed stays removed.
+- **A host that reloads while only an AI is connected gets its scene back.** The AI's page now hands the scene to its own host when the host's page comes back empty. Before, the scene stayed on the AI's page alone.
+- **Save on host never writes an empty file for a full scene.** If the host's page holds no objects while the asking page does, the save is refused and says why, also for the AI's `scene` save.
+- **An AI edit made while its link to the host was away is no longer undone when the link comes back**: the host keeps whichever copy of each object was changed last, takes the AI's newer ones back from the AI's page (only objects the AI changed itself, only in the same scene, judged by the host as any edit), and both pages end the same.
+- **Reconnects keep your newer copy in big scenes and after painting**: a page now remembers when it last changed each object for far more objects (8192, was 512), so after a short drop in a large scene your earlier change is not traded for a peer's older copy; paint strokes on an object now count as a change of it too.
+- **Save on the host waits for a half-restored scene**: a save asked of a host whose page holds under half of the objects on your page (a reload still getting the scene back) is refused with the reason, where before only a host holding none was.
+- **Restore after a reload keeps the session's newer settings**: a host that reloads and presses Restore while others are still connected no longer rolls the room's sky, look, physics or sound patch back to its older draft. Each of those comes back only when the draft's copy is newer than the session's. Alone, Restore puts everything back as before.
+- **A host page that comes back without the scene is told when a view-only person still has it**: view-only people cannot send the scene back, so after a reload that lost it the host is now told to restore its last version in Version history before saving (unless it cleared on purpose) instead of an empty scene that a save would keep.
+- **The restore point keeps an earlier copy**: the session copy a reload offers to restore was a single copy, so one edit made before you answered the restore question replaced it. The copy from before is now kept as well: the restore question names it and has a **Restore earlier copy** button, and Manage storage lists it as "Earlier restore point". A smaller copy does not push a larger earlier one out for a week.
+- **Autosave no longer writes a broken restore point**: when the scene could not be exported, or the app was put away while a scene was still loading, the restore point could be replaced by one with no objects or half the scene. The good copy now stays, autosave says when it could not write, and it tries again.
+- **Restoring an earlier version asks before it replaces unsaved work**: Version history keeps the scene on screen as a version first. Where it cannot (a private scene, a scene opened from a file, a guest) it now asks, with the same Save and open / Open anyway question as opening any scene. The connected AI's restore stops and says the scene needs saving first.
+- **The Library list is safer with two tabs open**: when two tabs of the app save to the Library, each save now keeps what the other tab added, renamed or removed, instead of the last tab to save replacing the whole list. The same holds for scene versions in the project.
+- **A Library list that could not be read is never written over**: if the browser storage was slow or unavailable at start, the app now reads it again later instead of saving a nearly empty list over your files. A save the Library could not record says so, tries again, and keeps old scene versions until it lands.
+- **An older tab no longer replaces a newer recovery copy**: a tab left open in the background does not write its older scene over the crash-recovery copy of a newer change made in another tab.
+- **Open project keeps your Explorer if the open fails**: the old library is removed only after the project file's contents are in. A file that cannot be restored (for example when storage is full) leaves the Explorer exactly as it was and says so, where before it was emptied first.
+- **Sessions**: two music or environment changes made in the same instant (one gesture) both reach the other people now; the second one was dropped on their side.
+- Shared settings stay in step when a peer's clock runs far ahead.
+- A multi-object edit is checked item by item exactly like a single edit, and shared documents (project, game variables, chats, sequences, animation, HUD values) stay in step when a peer's clock runs far ahead.
+- "Require approval to join" now also asks before a guest who reloads comes back, and a guest who came in by an invite link comes back by itself only while that invite is still valid.
+- In the AI assistant, only an agent's own terminal lines are shown and read as terminal lines.
+- System lines from other people in a session are counted like chat lines.
+
+### Sessions, files and scenes
+
+- **My files in a scene: Only ones I added or shared**: a new choice in Settings, Connection, Session, for when you host people you do not know (a class, an open session). A file of yours goes to the session because the scene uses it only when it was in the scene before guests joined, or you shared it. If an Editor makes the scene use another file of yours, it stays with you and you are asked: Share or Keep private. A file the scene only points at is not pushed to the session either. The default, "Any the scene uses", works as before. The Editor role's sentence follows your choice wherever the role is given. "Only people in that scene" is now also kept when a file request is checked a second time.
+- "My files in a scene: Only ones I added or shared" remembers your answers after a reload, and a saved or exported scene file holds only the files you let leave. You are told which files were left out.
+- A scene file opened from disk no longer counts a Library scene with the same name as its own file.
+- The assistant asks before it loads the Navigation module for an enemy ("Let APP load the Navigation module?").
+- Outside Play, a Travel node (or a Levels kit hop) no longer opens another scene by itself: a card asks "The game wants to go to SCENE" with Go and Stay. Stay, or no answer, keeps your scene open. In a Play you start yourself nothing changes.
+- A scene panel press changes exactly the objects it named when it started: two objects that share a name no longer confuse a press that removes or moves several things.
+- When your AI starts Play or runs a Play check, a Travel node does not open another scene: your open scene stays, and the AI is told which scene the game asked for. In your own Play, Travel works as before.
+- A Travel node that leaves a scene with unsaved work on your device keeps a copy in Sessions first ("Backup before ...").
+- Save project as a file from your AI always waits for your press on Download, at every AI trust level.
+- Scene panels keep syncing for everyone after an edit that arrived with a clock far in the future.
+- Under "This project", the people who join see only the names of that project's scenes, not the other scenes on your device.
+- **Scene code runs in a tighter sandbox**: scripts, behaviours, panel scripts and custom HUD elements can only call what the app hands them, by its exact name. Script nodes share one sealed environment: a script cannot change a built-in (`Math`, `Array`, `THREE` and the rest) or the app's helpers for the scripts after it, and cannot keep values on `globalThis` (keep them in the node's data or on the object). Giving an object or an array its own method of the same name as a built-in one still works. A script that recurses without end now gets an error it can catch, and the scripts after it keep running. AI: no change.
+
+### AI apps
+
+- **Claude can draw lines over your screen**: a guide mark of the new kind path is a hand-drawn line, with an arrow head and a few words at its end if Claude wants them. It can underline or circle buttons and rows on your panels and menus (never over a permission or trust control), and the line follows its control when the panel moves. Like every guide mark it is on your screen only, takes no clicks, hides under question cards and dialogs, and ends with Clear, Esc or the Guide marks switch in Settings ▸ Privacy; it is never sent, saved, recorded or exported. Connected apps: show guide_marks takes kind "path" with points and head.
+- Connected AI: the AI can now offer to open a project file (.tp) from your device. You always get a card first, and Choose file opens your own file picker. The file you pick still asks Open project before it replaces anything, and the AI never sees the file.
+- **Connected AI**: when no row of an update applies (a bone of a rigged character, a locked object), the error answer now also carries each row's fields (the character, the joint to pose, denied), not only the words.
+- **Remove nodes from My nodes**: right-click one of My nodes in the node palette for **Remove from My nodes** (every saved version) or **Delete old versions** (keeps the newest). Each asks you once before anything leaves your account. Scenes that use the node keep their own copy, so a saved scene still loads and runs. The AI can only offer it: a card on your screen asks, and only your press removes anything. AI: `update_flow_nodes` takes `remove_from_my_nodes: {id, old_versions}` (prepare only).
+
+### Easier to use
+
+- **Fly mode: Esc goes back, Enter keeps**: in fly mode (Shift+F), Esc now cancels the flight and puts the camera back exactly where it was when fly mode started. Enter, Shift+F or a click keep the new view. Switching tab or window while flying keeps the view too. The fly chip says which is which.
+- **Main menu on a landscape phone**: on a short window (500 px tall or less) with the Connect bar docked, the main menu now opens from the top bar over the Connect bar, so its Settings row no longer covers the + button in the bottom-left corner.
+- **Chat file menu in the Explorer**: a chat's card in the Chats folder has the same "Download as" submenu as its menu in History (Chat file (.tpchat), Markdown (.md)), and its last row is now "Delete".
+- **Easier to use by keyboard, screen reader and touch**: when an AI asks first, a screen reader now hears the answers too, not only the question. The Scene panels list takes the keyboard when you open it, Escape closes it and you are back where you were. On a touch screen the AI question's Dismiss, the Bypass on badge and every button in the Scene panels list and in a scene panel's title bar take a full finger press.
+- **More of the app by keyboard and touch**: the node palette is one stop for Tab; the arrow keys move between nodes and Enter adds the one in focus, as a tap does. A screen reader now reads each node as a button (My nodes included). On a touch screen every icon button in a tool window's title bar, the Clear on an AI's guide marks and the Inspector's Tidy buttons (Spread out, Pull in and the rest) take a full finger press, on an unfolded phone too.
+
+### Under the hood
+
+- **Network code, behaviour unchanged**: the rules that pick one peer to decide something (who keeps the physics world, who takes it over, who runs a game round, who writes shared text, who transcribes captions) now share one helper, so every feature that chooses a peer chooses the same way. Requests an AI agent sends to the host (a mesh job, the simulation) wait for the answer through one shared helper too.
+- **Network code, behaviour unchanged**: shared documents that come as a named set (shader graphs, HUDs, timeline sequences) and the scene-wide settings that hold one value each (environment, music, sound edits, scene physics, look, baked light, music transport, sound patch) now replicate through two shared helpers, so a newcomer joining a session receives them the same way everywhere.
+- Clean-up with no change in the app: every message for one peer now leaves through one send function, with a check that keeps it that way. The wire panel's outbound counts now include replies and handshake lines.
+- Clean-up with no change in the app: what a peer states and asks when a link opens (join, heal, the objects reply) is built from one ordered list, and a new suite pins that order.
+- Clean-up with no change in the app: the peer connection code is split into five parts (links, the answer to an incoming dial, the receive checks, the appliers, the handshake); the order of the receive checks is unchanged.
+- **Cleaner wording**: app messages, Settings search rows and the AI tool descriptions no longer use em dashes (a colon, comma or brackets instead). No behaviour changed.
+- **Dependency**: the `semver` copy pulled in by the image tools moves to 7.8.6 (a fix for slow parsing of crafted version ranges).
+- Test health with no change in the app: a split battery keeps 14 suites that only fail on a Mac (its shortcut names, keyboard focus and a busier desk) on the PC, each with its reason. The official module suites mark their stand-in sections as dev only instead of failing on a built app or the live site. Two noisy rows (a peer's received head height, the extruded text build time) wait for a settled value or measure once more before they judge.
+
+## 2.4.0: Scene panels, My nodes and an AI Play check
+
+- **Scene panels**: make your own tool windows for a scene. App menu ▸ Scene panels lists them; New panel starts a small tool (a slider and a "Make boxes" button) whose script changes the scene when you press it. A panel is saved in the scene, sent to the editors in a room and can be saved as a `.tppanel` file in the Explorer and opened in another scene.
+- Every press is one undo step with one line in the history, and it reaches only what the scene tools can do: add, copy, move and remove objects, at most 200 changes per press, and it may remove at most 10 objects (counting what is inside each, and anything shrunk to nothing or moved far away). Viewers see panels read only. Panels close during Play and are left out of exported games and published copies.
+- A panel from someone else (a room, a scene file, a `.tppanel`) shows "Scripts are off" with Allow and Not now inside the panel; nothing runs until you press Allow, and a later change to the panel turns its scripts off again. Text boxes in panels from someone else are not shown. Settings ▸ Privacy ▸ Panels you allowed lists them with Revoke.
+- Scene panels reach the toolbar, the phone and the headset: pin a panel you made and the optional "Scene panels" toolbar button (Customize toolbar) opens and closes your pinned panels together. On a phone a panel is a bottom sheet. In a headset the board shows scene panels as well, and the laser presses their buttons (panels with scripts you have not allowed are shown but do nothing).
+- **Edit panel**: the pencil on a scene panel opens its editor: the controls top to bottom (add, move up and down, remove, change their labels, ranges and options) beside the script, with a live preview of the panel. Save is one undo step, and a panel you save there is yours on this device, so its script runs here.
+- **Tree tool example**: the Scene panels list has a Tree tool example (how many, how far, Scatter) next to New panel. One press scatters trees around the selected object as one undo step.
+- **The AI builds scene panels**: a connected AI can make, change, list and delete scene panels (`hud` action `scene_panel`), and press the buttons of a panel whose script may run on your device through `show` (`panel` with `press`), asking first as any panel change does. A panel from someone else stays off until you press Allow yourself, and objects a press removes count against what the AI may remove without asking you.
+- Scene panels: Allow and Revoke in one browser tab now hold in your other tabs, and a panel script no longer reads objects you have not shared yet.
+- **My nodes**: keep a node you wrote in your account and add it to any scene. Right-click a node of your own (a Script node written as `node({...})`) and choose **Save to My nodes**; it appears in the Node editor's palette and add menu under **My nodes**. Saving a changed node again keeps the old one and adds the next version (1.0.0, 1.0.1, ...); scenes that use the older version are offered an **Update**, as library nodes are. A scene keeps its own copy of every node it uses, so it opens and runs for anyone, signed in or not, and a node of the same name from someone else never replaces the copy a scene holds. My nodes needs a signed-in account on the hosted site.
+- **Connected AI**: `describe_node_types {source: "mine"}` reads the person's My nodes (with `search` for the best matches), and `create_flow_nodes` places one by its id (`n = mine/door`). `update_flow_nodes {save_to_my_nodes: {id}}` offers to keep a node the AI wrote: a card on the person's screen asks, and only their **Save** keeps it; `{confirmId, wait}` reads the answer. The AI cannot delete from My nodes.
+- **Your AI app can test a game by itself**: a connected AI can now run a short Play check on your screen. It starts Play, can put the player at an object or a point (so walk-up triggers and pickups fire), tells the AI which nodes fired, the game state, the HUD and any errors, then stops Play and puts back what the run changed: objects, game state, HUD values, your view and your selection. It asks you first with its own question, "Let <app> test Play for you?": an earlier "Always" for starting Play does not cover a check, and "Always" on a check covers later checks only. It only runs while nobody else is connected, never in VR, and never on top of a Play or a simulation that is already running. Pressing Esc ends it early.
+- **Play and game-press answers are saved when you press**: when your AI app asks to start and stop Play or to press game buttons, "Always" and "No" are now kept the moment you press them, not when the app comes back for the answer. An "Always" shows in Settings, Privacy right away, and a Revoke after it stays a revoke. A "No" holds for the session even if the app never reads it.
+- **Claude can draw in your scene**: on a note it can leave arrows, rings round things and paths among your objects, to show where to walk, what to move or what it means. The drawing belongs to the note: everyone in the session sees it with the note, it is saved with it, one Undo takes it back, and the Pins switch or the Open / Resolved filter hides it. It never shows in Play, Interact or a recording. Connected apps: update_objects "note:new" and "note:<id>" take marks (arrow, ring, path); list_scene notes read them.
+- **Claude can make an object glow**: a guide mark of the new kind glow outlines the object it points at, on your screen only, and clears itself after a few seconds (Clear or Esc end it sooner). It is the one guide mark that also shows in a VR headset.
+- **A copied session project stays up to date**: when a host shares a project and you use Copy to my library on it, your copy now follows the host's. Each time you are in that host's session again (the same visit, a rejoin or another day), files only the host changed are updated in your copy and new files are added, with one line telling you how many. Files you deleted or never copied are not fetched. If you and the host both changed a file, or the host deleted a file you still have, one question names them: Take the host's version first puts yours into a "Backups" folder inside the copy, Keep mine leaves your copy alone and asks again only when the host changes that file again. Your copy fetches up to 50 MB or 200 files a day on its own; beyond that one line with a Download button waits for you. Nothing of yours is sent to the host. The copy follows the host device it came from: another host that shows the same project does not touch it (you are told once, and a Copy from that host gets its own folder). A connected AI cannot answer the question.
+- **Copy to my library from a shared project always lands in a folder of its own**: a project whose name holds `/`, `\` or `*` could not get its folder and its files were filed by folder name into your Library instead. The folder name now drops those characters, and when the folder cannot be made nothing is copied.
+- **Restore previous session brings back your latest work.** When the tab is in the background (a phone put away, or you are talking to your AI while it builds), a change is now saved within about two seconds instead of waiting for the next autosave, and a change made while a large scene was still being saved is written right after that save instead of minutes later. Closing the tab soon after an AI save no longer leaves an older copy behind.
+- **The restore says when its copy is older.** If the last save could not finish (it timed out or the tab closed first), Restore previous session now says "This copy is older than your last change at (time), so the newest changes are not in it." instead of looking current. Auto-restore adds the same line to its report.
+- **A save can no longer write an empty scene and call it saved.** When the file would hold no objects while the scene shows objects the scene data does not hold, the save is refused and says why, and the scene's last good version stays. Before, a scene whose data had fallen out of step with the screen after a long idle saved as a sky-only file with a normal "saved" answer.
+- **A save says what the file holds.** The AI's save answer now carries `objectCount`, `bytes`, what was left out (`leftOut`: drafts, objects spawned in Play) and a `warning` when the scene shows more than the file took, also for a guest's Save on host. The "Scene saved" toast shows the file size next to the object count.
+- **`list_scene` and the save read the scene that is on screen.** If the scene data points at an old copy of the scene, it is put right first and the list says so. The list also says how many objects are drafts or spawned copies that a save leaves out (`notSaved`).
+- **AI building: real sizes, materials in one call, rotation order**: create_objects and update_objects take `size: [w, h, d]` in metres (a number = the largest side) and set the scale that makes an object that big, a group or model by its whole box. create_objects takes a `material` block (roughness, metalness, emissive, pattern, preset and the other set_material fields) applied with the build, one material call per distinct look. `rotationOrder` ("YXZ" and the others) says in which order a rotation turns, so a yaw and then a tilt needs no maths. Colour and glow on a 3D text now reach all its letters' materials instead of being refused.
+- **AI: labels on a surface, project export**: create_text takes `on` (an object) and `face` (front, back, left, right, top, bottom) and puts the text on that face, its middle, a few millimetres out and upright, and `parentUuid` to nest it in a group. scene {action: "export"} saves the whole project as a .tp file: you are always asked first, and the download starts only when you press Download on the card.
+- **Merge static parts by look**: convert_to_mesh (the AI's Convert to mesh) takes `byLook: true`: parts with the same look (equal colour, numbers and images) share one material slot and draw in one call, so a market of 70 stalls in three colours becomes one mesh drawn in three calls. The answer says how many draw calls it takes. The Preview budget chip's tooltip now names the measure that is over, for example "Lights 5 of 3".
+- **terrain**: a flatten takes `level`, a world height (or "first", the first pad's height in the call), so pads along a track are one height; the pad's inner half is flat. A bowl's `rim` (0 to 40 m) raises its wall above the floor, also on flat ground.
+- **create_objects** `groups[].snap: "floor"`: the whole group stands on what is under it by its lowest part, so raised parts (a banner on pillars) keep their height.
+- A group made at world 0 around parts built elsewhere turns and scales about its parts' bottom-centre, and `lookAt` looks from there, instead of swinging round the world origin.
+- **create_flow_nodes**: a library node's row says what it took (its params, the values given, its inputs).
+- The pickup recipe no longer asks for a sensor (the pickups kit takes a coin on touch by itself), so it needs no Physics tools switch.
+- On the local agent bridge, `play` and `show` (a person's own tools) answer with what the agent page has instead: `playtest` and `screenshot` views.
+- **Latch and Once start each Play fresh**: a new Latch or Once node is set to "reset each Play", so a switch turned on in one Play starts the next one off. Turn the toggle off to keep the state between Plays. Nodes in scenes saved before this keep their state between Plays as they did.
+- **Light Intensity takes on / off**: a true or false wired into a Light Intensity level now means full or off from the first moment of Play, so a lamp driven by a switch starts dark when the switch is off.
+- **Particles and Sound can name their object**: like Set Color and Visibility, a Particles or Sound node can name the object it works on, so a button's click can start the smoke on a pot somewhere else.
+- **A door that opens as you walk up**: animate_parts takes start "near" (with a radius) or "click": the clip is set to play once, and the model gets the On Enter Area or On Click and Play Animation nodes that start it.
+- **The AI's test walk goes to things**: a playtest walk point may be an object; the walk stops a metre short of it. The report also lists the Checkpoint pads reached and the dialogue lines that showed.
+- **A failed save to file says so**: when the browser's storage does not answer (a busy device), Save scene or project as file now says the file was not saved and why, with Try again, instead of an unexpected error and no download.
+- **Animated parts stay right when the scene is shared mid-move**: a part animated by a clip (a door's lid, a lever) is saved and shared in its resting pose even while the clip plays, and a part that a peer sends again keeps playing its clip instead of freezing half way.
+- **The AI's test walk is seen by the game**: a playtest walk now moves the camera Play looks through, so Checkpoint pads, talking characters and area triggers notice the walker.
+- **AI edits answer fast on a slow GPU**: while a connected AI runs a tool, a device that draws fewer than 10 frames a second (a software renderer, a headless page, a very weak GPU) now draws one frame and then leaves time for the tool before the next. One `set_material` went from 12 to 25 seconds to under a tenth of a second on a software-rendered page, and `set_sky` and `set_post` from 14 to 26 seconds to the same. Faster devices, a headset and a video export draw every frame as before, and so does a call that waits more than five seconds (for your answer, for example).
+- **Bold 3D text loads its own font**: flat 3D text set to bold (the AI's `create_text` with `bold: true`, or the Bold switch) now finds its weight 700 font in the app. Before, the file was missing, the console showed "Failure loading font" and the text waited on a font from the internet. Latin letters for now; bold text in another script falls back as before.
+- **Space sky**: a new look preset, Space, puts stars all around on black with no ground and no landscape, so the open walls of a ship or a station show space. Pick it in Configure Scene > Environment, or the AI sets it with `set_look` sky preset `space`. A look file can ask for stars over its own background colour with `stars: true`.
+- **The Editor role says what it covers**: where you give someone the Editor role (the role list, a connection request, an Edit invite) it now reads "Editors can use any file the scene can reference."
+- **A zoomed page can be zoomed back**: on a phone, pinching meant for the 3D view could zoom the whole page and leave no way out. Pinching outside the view no longer zooms the page, and if the page is zoomed anyway a **Reset zoom** button appears and pinching out on a menu works again. To make text bigger use Settings > Accessibility > UI scale, or turn on Allow browser pinch zoom in Settings > Controls.
+- **Games start with less to download**: the play page no longer loads the editor's snap, terrain sculpt and scatter tools, and loads VR game input only when a headset is in use. A shared game downloads about 25 KB less before its first frame (the editor about 12 KB less). Nothing a player or an editor does changes.
+- **Official modules match the app version**: a module from Browse, a scene's module list or an update is installed from the copy this app version was released with, and checked against it when it installs and each time it starts. A copy that does not match is not loaded, and the app says so. A game opened by a play link on the app's own address runs its official modules for that page only.
+- **Nodes keep what they do in their own definitions** (internal, no change to how scenes play): the Triggers, Input, Character, Logic, Physics, Game, HUD and Animation node families now run from their own node files instead of the shared flow runtime and physics files. Saves, sync and the AI tools are unchanged.
+
+## 2.3.2: AI permissions, session projects and a race kit
+
+- **What AI apps may do without asking**: Settings ▸ AI now opens with Permissions. One level covers every AI, your own Assistant included: Ask (asks before each new kind of action), Allow everything (until you close the tab; it still asks before removing or replacing work) or Bypass (never asks; 1 hour, until reload or permanent). Every question from a connected AI app also has an Allow everything button, except a question about removing or replacing work. A folded Safety section keeps some asks above the level: removing or replacing work, spending your AI credits (an AI app handing a task to your Assistant) and an AI seeing your own reference pictures (they leave this device), all on by default; "Bypass everything" turns them off. "Set per connected app" gives your Assistant and each AI app a level and Safety of their own. After you answer an AI question a short note says what you chose and for how long, with "Change in Settings"; when a 1 hour Bypass runs out, a note says so. In hands-free mode these notes are read out. While any AI is on Bypass a "Bypass on" badge shows; press it to change the level, or hide it in Permissions or Edit positions. Sign-in, account, settings, consent and payment stay out of reach at every level, and a level is kept on this device only: it never comes from a settings file, a scene, another person or the AI itself. <!-- ai-trust-toast -->
+- **Session projects**: when the first person joins a session you host, you can turn it into a project so only its files are shared ("Make project" or "Not now", asked once per session). Make project puts a copy of the open scene and every file it uses into a project folder named after the scene (rename it any time). Connect gets **Work in** (your project, a new one for this session, or the Library) and a new **Guests see** choice, **This project**: guests see and can fetch only that project's files, never other Library files or other projects. Files added during the session (drops, pastes, AI imports, saved scenes and versions) land in the project; a file the scene starts using later asks you first before it is copied in. Guests see the project by its name; when the host is away it stays greyed until the same host is back. Making a project and Work in are sharing choices, so the connected AI cannot change them.
+- **Groups collide per part**: a new group now gets one physics shape per object in it, each by that object's own shape (a ball stays a ball, a wall keeps its doorway), in place of one box around the whole group. Banners spread over a square no longer wall the square in, and a scene built inside one group is walkable. Properties > Physics > Collider on a group offers **Per part**; pick **Box** to get one box around the group on purpose. Groups in scenes saved before this keep their one box until you pick Per part. A dynamic group shares its mass between its parts by their size.
+- **Triggers work inside groups**: an object marked as a trigger (Sensor) inside a group now fires On Enter and On Exit for bodies and for the player, and is no longer part of the group's solid shape, so pickups, finish lines and areas can stay tidy in their group. A trigger in a group stays where it stood when the run started, for bodies; the player is tested against where it is now. The connected AI can do the same: `set_physics` and `update_objects` take `collider: "compound"`, groups it makes are per part, and `set_physics` no longer warns about a trigger in a group (it still says so for a body in a group, and when the group around a trigger is one box).
+- **Race kit**: new **Kit: Race** nodes make a race without wiring it by hand. Put a **Race gate** node on each gate and number them 1, 2, 3: players must pass them in that order, a gate out of order counts nothing, and the gate with the highest number is the finish line. **Start race** sets the laps and whether the first to finish wins the round. **Race time** counts up from the start and stops at the finish; wire it into a HUD Text with the format `{t}` to show it as 1:05.32. There are also values for the lap, the last and best lap time and the best time on this device, and events for a gate passed, a lap and the finish. A player who falls comes back at their last gate. Players who join through a play link cannot race yet.
+- **Kart**: the Character Controller has a third mode, **drive**. Forward and back are gas and brake (hold back to reverse), left and right steer, and the kart follows the ground and stops at walls like a walker. Top speed, acceleration and turn rate are on the card. It works with keys, a gamepad stick and the touch stick; in VR the player walks. The player's own avatar is shown from behind (there is no kart model yet).
+- **AI**: the connected AI can do the same. `set_play_camera` takes `mode: "kart"` with `topSpeed`, `accel` and `turnRate`, and now says when a number was outside its range instead of changing it silently. `what_can_you_do {recipe: "race"}` gives the calls for gates, laps, the clock on the HUD and the kart.
+- **Walk-up logic without workarounds**: new **On Enter Area** node pulses when a player (or another object) comes within a radius of an object, with **once** for "only the first time in each Play", so a door that opens when you approach is two nodes and needs no Sensor or physics. New **Turntable** node spins an object at a set number of seconds per turn. Two new library nodes: **When True** turns any true / false value into pulses, and **Objectives** remembers up to eight steps done in any order, with an output per step, a count, how many are left, and a **done** pulse at the last one. The pickups kit gets a **goal** option: a goal pickup pulses **goal collected** instead of **collected** and is not counted towards **all collected**. Dialogue lines and choices can depend on a variable: `[if bread = 1] Aldric: Thanks!` (also `!=`, `<`, `>`, `<=`, `>=`, `[if name]`, `[if not name]`).
+- **Radius rings**: select an object in the editor to see how far its Proximity, On Enter Area and walk-up talk reach, drawn as rings around it (orange for areas, yellow for proximity, teal for a talk). They are hidden in Play and never saved.
+- **Connected AI**: `create_flow_nodes` takes the new node types and accepts `.out` (also `.event`, `.main`) for the main output of a node that has named outputs, and the refusal for an unknown output now lists it. `set_dialogue` takes `if` on lines and choices. `what_can_you_do` has a new recipe, `walk-up`.
+- **Fix**: an event output of a library node (for example Objectives **done**) that follows an input pulse now carries that pulse's time, so a shared Set Variable "add" behind it counts once when several people are connected instead of once per person.
+- **Props in the Add menu**: a Room (four walls with a door and window holes, and a floor), a Mannequin (pick a hat: cap, top hat, wizard, wide brim or helmet), lab glass (beaker, round flask, test tube, measuring cylinder, test tube rack with tubes, Bunsen burner) with a liquid you can fill and colour, a Cyclorama (a seamless studio sweep, with side curves if you like) and a Neon tube (straight, arc, ring, U or zigzag) that glows in its colour and lights what is near it. Every size and choice stays editable in the Inspector. The AI finds them with search_assets (built-in kits, offline: kit:Room, kit:Mannequin, kit:Beaker, kit:Flask, kit:TestTube, kit:MeasuringCylinder, kit:TubeRack, kit:Burner, kit:Cyclorama, kit:NeonTube), places them with place_asset and changes their choices with set_geometry.
+- **Neon signs**: the AI can make a neon sign in one step (create_text with neon: true or a colour): thin, rounded letters glowing in one colour, with a light of the same colour on the sign. The same colours as the Neon tube prop.
+- **Photo textures that work offline**: six CC0 textures from Poly Haven come with the app (cobbles, plaster, thatch, old planks, cast concrete, floor tiles; 162 KB in all). The AI applies them by name like a pattern (set_material pattern "cobbles"); a photo keeps its own colours unless a colour is asked for. Credits: `static/hdri/CREDITS.md` and the third-party notices page.
+- **Rain looks like rain**: the Rain effect draws thin streaks along the fall instead of round specks, and rain or snow over an area may hold up to 4000 drops on quality High or Auto (2000 on Medium; 500 on Low and in a headset). The AI can ask for a density (drops per square metre) over the area instead of a count.
+- **Mannequins breathe**: a Mannequin sways gently while it stands (Idle sway in the Inspector turns it off). The sway is drawn only, so physics, picking and the session keep its rest pose.
+- **HUD text fits its words**: a text element the AI adds with create_hud, and no width or height of its own, is now sized to its text, so a one-line message is no longer cut mid-word in a small box. Changing the words or the font size with edit_hud grows the box to fit.
+- **edit_hud finds the HUD that is there**: with no camera named and no scene HUD, edit_hud uses the only HUD in the scene, and the answer names the HUDs there are instead of saying there is none.
+- **HUD Text shows the value for a format word**: a HUD Text whose format is a single Game Value word such as "text" or "number" now shows the value, not the word.
+- **Each Play starts fresh**: in a scene with a HUD screen set to show "while playing", or with pickups or a score, and no Start button, menu screen or round logic of its own, pressing Play now starts a run. The "while playing" screen shows in plain Play, and pickups, the score and Latch and Once nodes set to "reset each round" start again on every Play, so a second Play no longer opens with the gems gone. Leaving Play puts the game back on the menu. Pressing Play adds no undo step. Scenes that run their own game (a menu or title screen, a Set Game State or round node) work exactly as before.
+- **The AI's test walk stands on the floor**: playtest walk points may be floor points [x, z]; the walk stands on the floor there.
+- **Fewer snags when an AI builds**: `create_objects` answers one name to uuid map (`ids`) with or without groups, and lists the names when a big answer is cut; `update_objects` with no object, or an unknown one, is now an error; the pickup and damage recipes call `create_hud`; lights accept the scene's shadow words (`off`, `basic`, `soft`, `far`) and the scene light accepts `low`, `medium`, `high`; `set_post` accepts common names such as `threshold` for bloom; `set_play_camera` states the speed unit and says when a value was clamped; rectangle lights can be aimed with `aim` or `lookAt`; a procedural pattern on a coloured object now sets the base colour to white so it does not come out near black; the text tools say which font each short name means.
+- **Sharing follows the host's own choices**: what a session answers is decided only by the host's own sharing: files you shared, files someone shared with you and sent, the open scene's files and what your **Guests see** setting shows. Travel by name sends only your own scene files (never one you keep private), and the pictures of shared files follow **Guests see** and **Files added to a scene** the same way the files do. A file of yours that someone deleted for everyone and then restored comes back as your share.
+
+## 2.3.1: Section cut, glTF looks and an axis menu on the gizmo
+
+- **Section cut**: Add > Section cut puts a plane through the scene that hides everything on one side, so you can look inside a building, a machine or a model. Move and turn it with the gizmo; the arrow points at the side you keep. Properties > Section cut has **On**, **Flip side** and **Players can slide it in Play**. Several cuts can work together. Cuts are saved with the scene, everyone in the session sees them, and only editors can change them. In Play and on a shared play page, players get a slider to move each cut along its arrow on their own screen (it is never saved or sent). The cut face is open (no cap) for now. The connected AI can do the same: `create_objects` takes `kind: "section_cut"`, and `update_objects` sets `sectionCut.on`, `sectionCut.flip` and `sectionCut.visitors`.
+- **GLTF export keeps what you see**: objects drawn by a shader, and objects under baked light (Bake light), are written as plain textures, so Blender, game engines and web viewers show the look you see in the app. A shader's colour goes into the colour texture; baked light goes into an emissive texture with its ambient occlusion as the occlusion texture, on a second UV set (light probes stay in the app). Maps you baked from a detailed mesh already leave as they are. The scene itself is never changed. One progress row shows the bake, with Cancel (then no file is made); a summary names every object left plain and why, for example a shader on a mesh with no UVs. Save options > Bake looks into textures (on by default) and Texture size (1024 px or 2048 px). It works for a GLTF save, For Quest / web and Save as > GLB or GLTF, on a desktop; a phone or headset exports plain materials and says so. For now a shader's colour is baked, not its roughness, metalness or glow, and a material's look animation does not follow a baked copy.
+- **Bake to texture works on objects under baked light**: it said "tiling set" because it read the light bake's own map.
+- **GLTF exports of several selected objects no longer carry the blue selection tint** as their glow.
+- **Frame in the visible area.** A new setting (Settings > Interface > Viewport, off by default) makes Focus and Frame (F, the menus, a double-click, and the AI's camera frame) centre the object in the part of the 3D view that open side panels and the bottom dock leave free. While the view is untouched, opening, closing or resizing a panel glides the object back to the middle; orbiting ends that. Phone and VR keep the old framing. The AI's `show` panels answer reports the free rect as `visibleArea`.
+- **Hold a gizmo arrow for its axis menu**: press and hold still for half a second on one arrow, ring or resize handle of the gizmo (finger or mouse) for that axis's menu: **Type X value…** (a small field at the handle: Enter applies as one undo step that everyone in the session sees, Esc cancels; degrees for a ring, a factor for resize), **Snap X to grid** (the snap step), **Reset X to 0** (to 1 for resize), **Lock X** (gizmo drags leave X alone; it uses the axis chips' lock, so the chips show it, and holding the dimmed arrow again frees it), then **Gizmo menu** with the whole gizmo menu. A hold on the gizmo's centre still opens the gizmo menu, and a press that moves before the half second is an ordinary drag. On an object another person holds, the value rows are greyed out and say who holds it. The connected AI makes the same edits with `update_objects` (position, rotation, scale).
+- **A question from your AI app is easier to notice**: when a connected AI asks you something on your screen (start Play, press a button, undo, open a scene, clear, say to agents), a soft sound plays (it follows your sound levels), and Chat shows a line "Claude asks: ..." with the same question, so you see it even when the card is off-screen. In hands-free the question is read aloud, and saying "yes" or "no" (the whole phrase) answers it once, the same as pressing the button. "Always" and "Allow everything" are only ever a tap. While a question is open the AI's call answers at once with "waiting for the person on screen" instead of blocking. What is asked, when, and the buttons are unchanged.
+- **Sliders on touch**: on a phone or tablet every slider works the same way: drag sideways to move it, swipe up or down to scroll the panel (the value stays), and a tap sets the value where you tapped when you lift your finger. Mouse, pen and keyboard are unchanged.
+- **A clip changes only what it keys**: a clip that keys position or rotation no longer puts the colour, metalness, roughness or glow it saw at the start back every frame, so a recolour while it plays stays. A move, turn or resize typed in the Inspector or made by the connected AI after a clip stopped is kept, shows in the scene list and is saved, and a scene saved while a clip plays keeps your latest colour. When a playing clip keys what the AI edits, its answer says so (`drivenByClip`).
+
+## 2.3.0: Review notes, light for moving objects and Animate this
+
+- **Resolve a note thread**: the note card has Resolve and Reopen, and says who resolved it. The Notes drawer has an Open / Resolved / All switch that also picks which pins show in the scene and which notes the card's arrows step through (this device only). Resolving rides the note like a reply, is one undo step and reaches people who join later; notes saved before this load as Open.
+- **Notes in a saved scene work with nobody connected**: open it, read the notes, answer and resolve them; the save keeps it all.
+- **Add note here**: right-click empty space in the 3D view to pin a note at that spot, on no object.
+- Connected apps: list_scene {notes: "open" | "resolved"}, and each note row has position, resolved and the note the person is at (viewing); update_objects "note:<id>" takes resolved (true resolves, false reopens) and "note:new" {position, on?, note} leaves a note at a point; show camera {note: "next" | "previous"} walks the notes as the card's arrows do and opens each card.
+- **Animate this**: right-click (or long press) a value in the Inspector and pick Animate this. It adds a key at the object's playhead with the value it has now, and the Animation window opens in the bottom dock at that track. It works on Position, Rotation and Scale (the whole row, or one axis from its box), Color, Opacity, Roughness, Metalness, Emission strength and a light's Intensity. The connected AI keys the same channels with key_object and reads them with list_clips.
+- **Curves in VR**: in a headset, Selected ▸ Curves opens a panel in front of you with the selected object's animation: a lane for each channel with its curve, its keys and the playhead, and it follows playback and edits as they happen. It is view only; edit curves in the Animation window on a computer or phone, where Graph view now has finger-sized tangent handles.
+- **Motion starter**: a new template with five things that move, one idea each: a bouncing ball, a turning sign, a breathing lamp, a fading cube and a door that opens when you click it. Press Play to see them move, open the Animation window and pick Graph to see each curve. It is built only with the connected AI's own tools (key_object and create_flow_nodes).
+- **Baked light for moving objects**: Bake light now also bakes a grid of light probes, so moving and animated objects (physics bodies, characters, objects a flow graph or a clip moves) pick up the same soft bounced light as the baked room around them, and their tint follows them from sun into shade. A new **Light moving objects** switch in Bake light turns it on or off for the whole scene (one Undo step, no new bake needed). The connected AI can do the same: `bake_light` takes `probes: true` or `false`, and its status says how many probes light the scene.
+- **Scene looks as files**: a look and its named looks (Dusk, Night) now live in `.tpenv` files. `global.tpenv` in your Library holds the project's looks and default look; each scene has its own `scene.tpenv` (Code tab > Looks, and Explorer > Scene > config once it holds named looks). A name means the scene's look first, then the project's, then a built-in preset. Named scene looks save with the scene and reach everyone in the session. Saved presets from before move into `global.tpenv` the first time the app opens; a preset the file has no room for stays on this device (you are told once) and moves after you make room. While `global.tpenv` has an error, nothing writes to it: fix it in the Code tab first. A look file holds at most 32 looks and 64 KB.
+- **Set Look Preset node**: blends this view to a named look in Play, over the seconds you give. Each person blends their own view; the scene look comes back when Play ends.
+- **AI**: `set_look` sky takes a named look as its preset and `saveLook` saves the result as a scene look; `set_look` environment lists the named looks. Files can read and write `global.tpenv`.
+- **Bake a shader into its texture**: Inspector > Material > Bake to texture draws the shader of the selected object (or of its active material slot) into that material's colour texture, so the look stays after you detach the shader. The shader stays on until you detach it, and the bake undoes as one step. Colour only for now; parts that depend on the view are baked from one fixed view in front, and time stops at the bake. Needs UVs and no tiling, on a desktop, with shaders switched on there; your own GLSL bakes once it has drawn in the view. The AI can do the same: `set_look {action: 'shader_bake'}`.
+- **Bake detail from a detailed mesh**: select a detailed mesh (a sculpt or a high-poly model placed over the target), then the target, and press Inspector > Material > Bake detail from. The detail goes into the target's normal and ambient occlusion maps (its active material slot), so the light mesh looks like the heavy one. With one mesh selected the button bakes its own ambient occlusion. The rays run in the background on every core but one; click the button again to cancel. Both maps undo as one step and reach everyone in the session. Needs UVs with no overlap and no tiling, on a desktop, not under a shader. The AI can do the same: `set_look {action: 'mesh_bake'}`.
+- **Bake to texture is safer with your own GLSL**: if the baking copy of your shader does not compile on this device, only that bake is refused and your shader keeps drawing; the bake's first compile no longer counts against the time limit; and if a bake draw takes too long, the object stops drawing that shader at once instead of at its next change.
+- **Sharper slot textures on desktop**: material slot textures from the Explorer now keep up to 2048 px on a desktop. Phones, tablets and headsets stay at 1024 px, and a bigger texture from a desktop peer is redrawn at 1024 px there.
+- **Contact shadows on phones and headsets**: the Contact shadows switch can now be On on every device. Phones and headsets draw them at half resolution (a quarter of the work); desktop stays sharp. Auto still leaves them off.
+- **Sprites that share a sheet draw in one call**: a crowd of sprites with the same image is drawn as one batch, each with its own frame, flip and tint, and turned to the camera as before. On the Quest profile the 2D template with 100 animated sprites went from 269 to 72 draw calls (the budget is 150); on the desktop from 186 to 29. A selected sprite, one that casts a shadow and one with a lit or multi-map material still draw on their own. Nothing in the scene file or the session changes.
+- **Command palette modes**: Ctrl+K opens with `>` for commands, as before. Delete it to search scene objects and Explorer files together, or type `@` for objects only and `#` for files only; Tab cycles the modes. The highlighted object is outlined in the 3D view; Enter selects and frames it, Shift+Enter only frames it, Ctrl+Enter selects it and moves to the Inspector. Enter on a file shows it in the Explorer, Ctrl+Enter opens it.
+- **Fewer Tab stops**: each tool row (toolbox windows, the timeline bar) is one Tab stop with the arrow keys inside, and F6 reaches toolbox windows.
+- **Clearer for screen readers**: the Add search, Object search and command palette are read out as a search box with a list of results, and shader and flow tree rows as tree items with their level.
+- **Paste a picture or a file**: Ctrl+V (Cmd+V on Mac) over the 3D view or the Explorer adds it like a drop. A pasted picture is placed at the view centre at once (a 2:1 PNG or WebP offers Use as sky); a model file imports.
+- **Connect any AI: more presets**: OpenAI, OpenRouter, Ollama, LM Studio, llama.cpp and vLLM, with a Get a key link for the hosted ones. **Find local servers** asks the usual local ports for their model list when you press it; no key or cookie is sent, and a server that blocks this site is listed with the setting to turn on.
+- **The connected AI can give agents a task**: `show {action: "say"}` takes `to` (an agent id or `"agents"`): the connected AI gives agents a task from your tab, asked once per app (new Privacy row).
+- **Clearer errors from your own speech server**: voice typing and spoken replies now say "The speech server is busy or not running right now" when a self-hosted server answers 503, and "does not know this model name" for an unknown model, instead of a generic provider error.
+- **Sharing changes apply to sends already running.** When the host shares less (a narrower share scope, None, or a guest who can no longer see a file), a file already on its way to that guest stops at once, and so do its queued files. The guest drops the part that came and reads "Stopped by the host". Guests who still have access keep receiving. A scene file sent to everyone (a texture, the scene's music) goes only to people in that scene, and stops for someone who leaves the scene while it is on its way. Asking again for a stopped file works as soon as the stop has settled.
+- **Files added to a scene: Whole session or Only people in that scene.** A new room setting in Settings, Connection, Editing together. Whole session (the default) keeps today's behaviour: textures, sounds and other files a scene uses are listed in the session's library and anyone in the session can get them. Only people in that scene keeps them to the people standing in that scene: they are not listed for the session, and someone in another scene cannot fetch them. Files shared by hand in the Explorer reach the whole session either way. The host sets it; everyone follows.
+- **A just-imported object survives a reload.** A new object in the scene (an import, a drop, a placed prefab, a paste) is now saved within about two seconds, even on a heavy scene where the autosave waits minutes between saves. A page that goes hidden or closes also saves its last change right away, so a reload or a crash soon after a drop still offers it in the restore.
+- **A prefab lands where you drop it.** A prefab made from several objects now turns about the bottom centre of the selection, so a dropped copy stands on the drop point with its gizmo on the meshes instead of metres away, and Place keeps it where it was saved. A prefab saved as a .glb file is written around the same point, so the file imports at the drop point too. Prefabs saved before this keep their old offset: save them again to fix them.
+- **Clear all leaves no stray object.** An object that was still being read when the scene was cleared no longer appears afterwards, for you or for anyone in the session.
+- **Shared shaders stay on for people who join.** When an object is sent to someone again (for example after they join), it keeps drawing its shared shader instead of its plain material.
+- **Guests see old texture rotations right.** A texture rotation made before the pivot moved to the corner now looks the same for someone who joins, in an autosave and in a saved GLB.
+- **Phone start cards lead with Play.** On a phone, the play link card and a game's title screen put Play first and Enter VR second; headsets and desktop keep Enter VR first.
+- **Joint edits respect object locks.** A joint whose other object someone else holds is read only in Properties, and Detach joints keeps it and says why.
+- **Two levels and a portal**: a fall from the tower puts you back at your checkpoint.
+- **Play says when physics is still loading**, instead of a silent wait.
+- **Undo no longer sends a second move** from the gizmo, and **LOD keeps working** after a render that failed.
+- **Towers on a phone**: the start menu shows the touch controls (left thumb walks, drag on the right to look) and no keyboard lines. Join toasts name the host by name.
+- **The people list names a newcomer at once** on every screen (it could show a nameless Guest for several seconds), and two newcomers no longer share a Guest number for a moment.
+- **Under the hood**: end-to-end rows for multi-slot meshes on every send path, test health and tooling leftovers, and CI fixes (suite catalog refresh, steadier script-guard and runtime checks).
+
+
+## 2.2.0: Beat nodes, hands-free in VR and module parts
+
+- **On Beat node.** Pulses on the shared music transport every N beats or bars, with an offset in beats. Every player gets the same beats, and a Note Trigger wired to it plays exactly on the beat (the note goes to the audio clock just ahead of time).
+- **Note Trigger: snap to beat.** A pulse from anywhere (a click, a key, a hit) can wait for the next 1/16, 1/8, beat or bar of the transport, so played notes land in time.
+- **Pattern nodes in the Music group.** Euclidean Rhythm (k hits over n steps, with rotation), Scale Note (a note from a scale degree, or a chord tone on it), Arpeggio (a chord's notes in turn: up, down, up and down, or a seeded shuffle) and Random in Key (a random note of a scale from a seed that is part of the node, so every player hears the same melody). The connected AI can place and wire them with the flow tools.
+- **Hands-free in the VR AI panel.** Press Hands-free in the panel's header: it listens, answers aloud and listens again.
+- **In VR the talk button stops the voice** while the assistant speaks; it never turns hands-free on or off. Closing the panel or leaving VR ends it.
+- **Hands-free is not on iPhone and iPad yet**: Safari can make the reply quiet or move it to the earpiece while the microphone is open. On Android, Bluetooth headphones switch to call quality while hands-free listens.
+- **Modules can work like built-in parts.** A module can add its own rows to the Add menu and the Add search, rebuild a model it placed in place (one undo step, synced), show buttons in Inspector > Model, and open its own text in a Code tab where Save applies it. The Parametric modelling module uses these seams.
+- **Parametric parts for the connected AI.** create_part makes a part from one of its six templates and goes to the Parametric modelling module when it is on; set_geometry with a recipe rebuilds a part. list_scene shows a part's recipe on one line with a short note that it is text stored on the object, and create_part and set_geometry answers name the module that made the part.
+- **Model files come in as plain models.** Dropping, importing or using Replace from a file with a model that was once a parametric part (for example after an edit in Blender) gives a plain model: its old recipe no longer travels with the file, so Edit recipe does not rebuild over the outside edit.
+- **Slider previews stay on your screen.** Dragging a live slider on a module node previews only in your tab; someone who joins mid-drag gets the last saved value, and the shared result follows when you let go.
+- **Module buttons that fail stay quiet.** An Inspector button, an object menu row or an Add menu row from a module that fails now only logs a warning about that module.
+- **New in the module gallery: Captions.** Captions the speech in your audio clips on this device (English, nothing is uploaded) and can caption voice chat for people who switch it on. Install it from Modules.
+
+## 2.1.0 — Start points, fly mode and module models
+
+- **Starts by rule**: mark any object as a start point (right-click > Start point, with a team from 1 to 8) and choose how players start in Configure Scene > Play: ring (around the start, as before), slots (one start point each, in order), random (every screen in a session agrees) or team (each team on its own points, 2 to 8 teams). A player who falls out of the world goes back to their start; switch it off in the same rows. Game logic can set starts too: kit.starts sets the start rule, a player's team and a player's own start, and respawns a player, as behaviour calls and flow nodes.
+- **Fly mode (Shift+F)**: press Shift+F in the viewport to fly the editor camera. The mouse looks (the pointer is locked), W A S D move, Q and E go down and up, the wheel sets the speed and a small chip shows it. Shift+F, Enter or Esc leave and keep the view.
+- **Drop a sky on the scene and it becomes the sky**: an HDRI dragged from the Explorer onto the viewport now lights the scene at once. A 2:1 PNG or WebP picture dropped on empty space asks whether it is a 360 photo: Use as sky, or Place as picture. Other images still become a picture.
+- **Smoother throws on other people's screens**: a thrown object keeps flying through a late network update instead of stopping for a moment, then settles exactly where it landed.
+- **See who is carrying what**: while someone else carries an object (Play grab, Interact carry, VR grip), their avatar dot floats over it, in Play too.
+- **Modules can place a model they made**: `api.placeModel(bytes, {name, at})` puts a module-built `.glb` in the shared scene the same way a dropped `.glb` lands (peers receive the mesh, it saves with the scene, one undo step). The Sculpt part module in the modules repo uses it.
+- **Live controls on module nodes**: a module node can show controls made from its own data in the node Properties panel (for example one slider per number in a recipe). A slider previews while you drag and is one undo step when you let go. Module SDK: `api.flow.setNodeData(id, patch, {history: false})` writes a module's own bookkeeping on one of its own nodes without an undo step.
+- **The assistant can add a loaded module's nodes**: node types from modules you have loaded are listed for the assistant (under "From loaded modules") and accepted by its flow edits, the same nodes you can place from the palette. describe_node_types gives a loaded module node its author's doc as one short line, marked as module text.
+- **AI**: `game_setup {action: 'spawn'}` takes `points` (objects to mark, with team and order), `rule`, `teams` and `fall`; `set_look {action: 'environment'}` reads them back.
+- **Under the hood**: the Music nodes keep their behaviour in their own definitions, 18 short end-to-end suites are folded into four family suites, a sweep of tests that went red only on a slow page now wait for what they check, the script-guard smoke test boots its safe-mode page on its own, and CI logs list page boot times for a red suite. No change to scenes or players.
+
+## 2.0.2 — Help where you configure the scene
+
+- **Help links on Configure Scene sections**: Environment, Lights, Scene look, Layers, Levels, Physics, Music, Grid and Snapping (and the object Physics and LOD sections) show a small (i) at the end of the header that opens the matching docs section in a new tab.
+- **Preview an environment preset by hovering it**: rest the mouse on a preset chip (or hold a finger on it) to see that sky, and move away to put yours back. The preview is only on your screen, never saved and never sent to peers. Pressing the chip still applies it.
+- **Drop an image on empty space to place it as a picture**: the picture keeps its true shape, one pixel is one centimetre, the larger side is capped at 5 m, and it stands facing you. One Undo takes it back. Dropping on an object still textures it.
+- **Painting together feels quicker**: paint strokes from others land about a frame after they arrive, and the painting, decal, photo and level tools load only when they are first used.
+- **Asking to take over an AI's edit**: an AI agent can answer your request to take over the object it is holding, and hands it to you within a minute.
+- **Keyed AI requests stay on their address**: requests that carry your own AI key (chat, speech, transcription, captions, mesh generation and the agent package) stop instead of following a redirect.
+- **Person tools keep their names**: a call to `show`, `files`, `scene` or `play_mode` is no longer renamed by the call repair, even when its arguments look like those of an edit tool.
+- **Clearer AI tool text**: `edit_shape` and the flow tools say how to name objects and how mesh edits behave.
+- **Under the hood**: the effects nodes keep their behaviour in their own definitions, the session library and the template author script are split into smaller files, the flow editor library is updated (2.0.3), a texture upload loop is logged once, and the agent results eval can run through a connector window.
+
+## 2.0.1 — Football goals count online
+
+- **Football counts goals on theprototype.app**: in a hosted room, football (and any game whose rules are a behaviour that calls a module during play) never counted a goal when the room's host was not the player who pressed Play. The player running the physics now decides the game rules, so goals, the score and the final whistle work for everyone in the room.
+- **Under the hood**: the release checks measure the 2.0 games again (Escape Room's texture ceiling now covers its three furnished rooms until the kit textures ship compressed), and the AI guidance files use the 2.0 tool names.
+
+## 2.0.0 — One language for tools, nodes and sessions
+
+- **New to 2.0? Start here**: [What is new in 2.0](https://docs.theprototype.app/whats-new-2-0/) is the short tour in plain words, and [Upgrade to 2.0](https://docs.theprototype.app/upgrade-to-2-0/) lists everything that changed name or stopped working, with what to do about each. Everyone in a session needs 2.0: a tab on 1.x is told to reload.
+- Docs: the agent pages, the connector page and the agent skills use the 2.0 tool names. The Console Agent page is retired with the wire engine.
+
+### Changed names for AI apps and agents
+- **One short tool list by default** (agent package, breaking): `npx @theprototype/agent mcp` and `serve` now list the short family list, the same one the Claude connector shows: related tools are one tool with an `action` (`set_look {"action": "sky", "sky": {…}}`), with short descriptions and each tool's full text one `what_can_you_do` call away. That is under half the bytes of the long list at the start of every chat. Every tool still runs, by its family or by its own name; a failed call to a tool the list does not show answers with its fields. `--tools full` lists every tool on its own with its whole text, as before. `--tools compact` still works and is now the same as leaving the flag out.
+- **`--tools basic` is removed** (agent package, breaking): the 16-tool list for small local models scored far below the other lists, because a model rarely asks for a tool it was not shown. Use the default list. A start with `--tools basic` now stops with one line that names the two lists. Tool answers no longer say "a tool that is not in this profile" for the default list: a hint names a grouped tool the way the list shows it (`set_look {action: 'environment'}`).
+- **The `run` tool family is now `inspect` and `play`**: looking and checking (inspect, validate, logs, photo, ui, stats, debug, record, tree) are actions of `inspect`; acting as a player (play, press) are actions of `play`. The fields of each action are unchanged.
+- **Chat lines, the ring on a control and the hand-over are actions of `show`**: `show {action: "say", say: {text}}`, `show {action: "point", point: {id}}` and `show {action: "assistant", assistant: {task}}` replace the tools `chat_say`, `point_at` and `assistant_task`. The questions the person is asked are the same as before.
+- **One import**: `assets {action: "import"}` (the tool `import_asset`) replaces `import_model`, `import_file` and `create_shape {action: "import"}`. What the file is is read from its bytes: a model (`.glb`, `.gltf`, `.obj`; data, chunks or an https url) is copied into the library and placed; an image, JSON, a `.tpanim` clip or a font from a local agent lands in the Explorer as before. Changed fields: `rotation` is in radians for every kind (the old `import_model` and `import_file` took degrees), the parent is `parentUuid` (was `parent` on `import_model`), `scale` is a number or `[x, y, z]`, and a model answers `created`, `parts` and `file` (the old `import_model` answered `nodes` and `provenance`). Through the claude.ai connector the import takes model files, as before; pictures go through `assets {action: "image"}`, sounds and skies through `assets {action: "upload"}`.
+- **Agent bridge**: a local `path` works for every kind the import takes, models included (`.gltf` and `.obj` too, and fonts); `--allow-dir` is unchanged.
+
+- **Some AI tool calls changed shape in 2.0** (beside the renames): `save_scene`, `where_are_users`, `undo_last`, `create_pivot`, `create_shape {action: "shapes"}` and the UV actions of `set_look` have new forms. The old form is refused and none is kept as an alias; the table is in [Upgrade to 2.0](https://docs.theprototype.app/upgrade-to-2-0/).
+
+- **`scene` saves too.** A connected AI saves the open scene with `scene {action: "save"}`; an agent page of its own lists `scene` with that one action. `status {users: true}` says where each person stands and looks; plain `status` is as short as before. `history` needs an `action` on every call.
+
+- The preferences a connected AI can change on your device now have their final names, kept in one table with each row's type, default and tier. Five names change in 2.0 and the old ones are not kept as names: `quality` is now `quality_preset`, `swap_sticks` is `gamepad_swap_sticks`, `invert_look_y` is `gamepad_invert_look_y`, `stick_deadzone` is `gamepad_deadzone` and `look_sensitivity` is `gamepad_look_sensitivity`. A row's Settings label still names it (for example "Swap sticks"). `quality` now lists the quality group, and a group name with a value changes nothing and says so. From 2.0 a name in this table keeps its name; later releases only add rows.
+- `show` (`action: "preference"`) lists each row with its default, so an AI can tell "never chosen" from a choice you made. What it may change is the same as before: 25 rows after the one question, 9 more that it can only prepare for your Apply. Nothing about where your choices are stored changes, so every choice you already made stays.
+- Gizmo style no longer accepts `auto` from an AI. Auto has not been a style since all in one became the default on every device; the four styles are `all_in_one`, `touch_puck`, `separate` and `box`.
+- The page "What an AI can do" lists the name and the default of every preference row.
+- **For agents: `show` takes one object per action.** `show {action: "camera", camera: {frame: [...]}}`: the fields of an action sit in an object named after it, `steps` takes the list itself and `pace` the word, and `confirmId` and `wait` stay beside `action`. A field written beside the action is refused, and the answer says where it goes.
+- **For agents: one tool for an agent page's own panels.** `panels {action: open | update | close | list}` replaces `open_panel`, `update_panel`, `close_panel` and `list_panels`.
+- **For agents: what the person sees is in `show {action: "panels"}`.** Its answer has a `screen` part: selection, inspector, flow, editing, shader, timeline, camera, device, quality, permissions and dialogs. `run {action: "ui"}` is gone.
+- **For agents: a photo is a mode of `screenshot`.** `screenshot {mode: "photo"}` takes the path-traced photo (`samples`, `seconds`, `denoise`, `save`), and with `video: {sequence}` it films a sequence into the Library. `take_photo` and `run {action: "photo"}` are gone. A look-only connection cannot use the photo mode, as before. The Assistant in the app no longer has a photo tool; the Photo window is unchanged.
+
+- **Tool names changed in 2.0**: 33 tool names changed (among them `run` became `inspect` and `play`, `import_model` and `import_file` became `import_asset`, the panel tools became `panels`). A renamed tool answers only to its new name, with no alias; the full list is in [Upgrade to 2.0](https://docs.theprototype.app/upgrade-to-2-0/).
+
+- **For agents: the npm package has one engine and one tool list.** `@theprototype/agent` no longer has `--engine wire` (the light Node peer that listed its own, smaller set of tools), the `--compat` flag (apps older than 1.48) or the optional native dependency (`@roamhq/wrtc`); the `peerjs` and `ws` packages are gone from it too, so installing it is smaller. Every call now goes through the real app in headless Chromium, so the tools are always the ones the app you join offers. The wire-only flags (`--peer-server`, `--turn-url`, `--no-turn`, `--id`) are removed with it. If you started the agent with `--engine wire` or `--compat`, drop the flag.
+- `create_flow_nodes` reads graph lines only: `text` holds one line per node (`s = spin {speed: 2}`) and one per wire (`c -> l.set`). The `nodes` and `edges` arrays are gone; a call that still sends them is told the text form. Wire lines alone join nodes that already exist.
+- Math, Compare, Gate, Select, Map Range and Random are library nodes everywhere. The palette, the add menu and the AI's node list name each of them once, as its library node, and a wire dragged into empty space places the library node too. An old type name in a create request (`m = math {op: "mul"}`) is not refused: it places the library node of that name, with the same inputs and settings.
+- `describe_node_types` lists the built-in types and the library nodes side by side; a group also lists the library nodes of its family, and an old name in `types` answers as its library node. The `library_form` field is gone.
+- Recipes moved from `describe_node_types {recipe}` to `what_can_you_do {recipe}` (`""` lists them), also in the person's own chat. Each step is now the tool call to send, with its real arguments: a behaviour's code, a flow's graph lines. They use library nodes first (Timer, Pickup, Tally, Map Range, Math) and code for rules the library has no node for.
+
+### Working together
+- 
+- Graphs and the node library go only to peers the room allows: a scene you opened privately sends neither, and a library node you add reaches the people in your room, as every other graph edit does.
+- 
+- Opening a scene privately holds its content from the moment the load starts, so a request that arrives while it loads gets the same answer as one that arrives after.
+- **One table for the properties of an object.** The 57 kinds of object property two tabs exchange (from visibility to terrain layers) are now one table with a shape check each, instead of one long chain. A message with a wrong shape is dropped before it changes anything, and the log line names the property and its fields.
+- **One place for what an AI agent's page may do.** The 14 message kinds only an agent's page speaks are one family in the message table, and the rules for an agent's page (it never runs the simulation itself and never writes versions) are kept in one place.
+- **One relay for "an agent asks the host".** A mesh made on the host's provider and the simulation run on the host now share one module, one waiting list and one way to say no. What an agent can ask, and the answers it gets, are the same.
+- [fix] Every new object a peer sends counts toward its edit rate. What your device expects is still not counted: the scene you get when you join or follow the room, an announced import or shared scene, a scene load you accepted, and the copy a peer sends back when it holds the object you edited.
+- [fix] The copy a peer sends back for an object you edited is free only for a short time and a limited count, and a free reply cannot extend its own time window. The Undo of a peer's Clear is free for one minute.
+- Opening a game while a guest is already in the session now loads that game's module for the guest too, so its rules run on both sides.
+- **One table for every session message.** Each kind of message two tabs exchange in a shared session (201 kinds) now has one row that says which checks it goes through: which scene it belongs to, who may send it, how it is rate limited, which object lock it respects. Before, this was spread over 12 separate lists and one 800-line chain. Sessions behave the same; the gates of every message kind were compared with 1.99 one by one.
+- **Every session message has a shape check.** All the message kinds this version applies are now checked for their shape before they reach the scene; 90 of them were applied as they came. A malformed message is dropped and counted, as before. A message kind from a newer version of the app is still passed on.
+- A tab that joins a room, or comes back to one, can ask for the current state of the scene in one request (`getstate`, a protocol 2 feature) where it used to send 14. The answer is the same, in the same order, and a tab without the feature is still asked and answered the old way. Nothing changes for people; later 2.x releases can build on it without a new protocol number.
+- Sessions speak wire protocol 2. A tab still on 1.x cannot join a 2.0 session, and a 2.0 tab cannot join a 1.x one: the older side is told "This session uses a newer version. Reload to update." and the People list shows who needs to reload. Nothing is exchanged until both are on 2.0.
+- Each tab now tells its peers a short list of the features it has, in place of the 1.x capability flags. The fallbacks that existed only for 1.x peers are gone (plain-mesh copies of vector and loft shapes, the older-peer rows in People and Deform, per-slot material repair for old tabs).
+- A new object reaches the other people in a session as the object itself (name, parameters, material, place), not as the command that made it, so everyone holds exactly what was made. The same is true of a new group and a new light.
+- Four message names are spelled regularly (`spectator`, `chat`, `objectparams`, `camerasettings`), four unused request types are removed, and messages no longer carry the sender's own id: the connection says who sent them.
+- A saved scene, a crash-recovery copy and the node handshake hold the scene graph once, under `graphs`. The top-level `nodes` and `edges` copies are no longer written; files that have only those still open. An app from before multiple graphs will not find the scene graph in a 2.0 file.
+- Saves carry the material, texture, shadow and sprite fields three.js r187 writes. 1.94 to 1.99 left them out to match older tabs; files from those versions open unchanged.
+
+### Nodes, code and modules
+- The standard node library, version 1.0.0: Math, Compare, Gate, Select, Map Range and Random now exist as library nodes (`std/math`, `std/compare`, `std/gate`, `std/select`, `std/maprange`, `std/random`). Each one is short, readable code that does exactly what the built-in node of the same name does, with the same sockets and the same settings. A scene that uses one carries a copy of that code in its save, so it opens and runs the same on any version of the app and without a network.
+- Library nodes run at the speed of built-in nodes. When a scene's copy is the exact code this version of the app knows, the app runs its own matching function; any other copy runs in the code sandbox with the same result.
+- Nothing changes in existing scenes yet: the built-in nodes stay as they are until a later step converts them.
+- Opening a scene now converts its Math, Compare, Gate, Select, Map Range and Random nodes into the library nodes of the same name (`std/math`, `std/compare`, `std/gate`, `std/select`, `std/maprange`, `std/random`). Each node keeps its place, its name, its settings and every wire, and gives the same values as before. The scene gains a copy of the library code it uses, and the next save keeps the converted nodes. A draft that the app restores is converted the same way.
+- The conversion is one way: a converted node has no "Convert back". Two edge cases read differently from the old nodes: a number output is never -0, not-a-number or infinite (it reads 0), and a not-a-number value wired into a Gate or into an extra Math input counts as empty.
+- An older version of the app opens a converted scene and keeps the converted nodes and their wires, but it cannot run them, and a scene saved again by the older version loses its copy of the library code.
+- A custom node is a code node now. Opening a scene turns each custom node into a code node that holds its own code and its controls: same place, same name, same values, same wires, same motion. The card shows the controls (a slider, a list, or the value of the wire), and "Edit controls" opens the Node designer on that node. "New custom node…" makes one.
+- There is no shared list of custom node definitions any more, in a scene file or between people in a session: each node carries its code, so a copy can be changed without changing the others. Saving the Node designer removes the wires into a control you deleted, for everyone.
+- Custom node code follows the rules of every code node: `Math.random` and `Date` are not available (the node says what to use), so every person in the session sees the same result. A control that nobody set reads its lowest value, or the first entry of its list.
+- The connected AI makes and edits custom nodes with the tools it has: `create_flow_nodes` and `update_flow_nodes` take the code and the control values, and `list_scene` reads them back.
+- An older version of the app opens such a scene and keeps each custom node as a code node with its code, its values and its wires.
+- Scene code gives the same result on every device. Script and code nodes, behaviours and HUD code can no longer call `Math.random`, `Date` or `performance`: a call stops that node with a message that names what to use instead. Use `random()` for a number from 0 to 1, `random("name")` for a number that stays the same for that name, and `time` for the shared clock. A Script you wrote earlier that calls `Math.random` or `Date` shows that message until you change it. None of the built-in scenes are affected.
+- Random numbers in scene code come from one seed per session. The seed is saved with the scene and sent to everyone who joins, so someone who joins late, or who opens the saved scene tomorrow, sees the same rolls.
+- The Script checker reads the structure of the code, not its text. A method named `eval` or a property named `window` is no longer flagged, and every spelling of a call it warns about is found (`Math['random']`, `const { random } = Math`). It is advice in the code editor now: it no longer stops a Script from running.
+- The assistant can use `random()` in the Script nodes it writes.
+- 
+- The palette on the left of the Node editor now lists library nodes beside the built-in ones, each under its family. A library node shows its name and version; hover it for what it does and its inputs and outputs. Drag it in or tap it, like any other node.
+- Searching the palette is smarter: type a few words and the best matches come first, by name, then by kind, by an input or output, and by the description. Library nodes are in the same results.
+- Adding a library node puts a copy of its code into the scene, so the scene keeps working offline, for everyone in the session, and on a later version of the app.
+- When the app has a newer version of a library node than your scene uses, the palette says so ("1.0.0 here, 1.1.0 available") with an Update button. Nothing updates on its own. Update moves every node of that kind in the scene in one step, keeps your settings and wires, shows for everyone, and one Undo brings the old version back.
+- The right-click "Add" menu in the Node editor has a Library group with the same nodes.
+- 
+- A code node can now be written as one `node({...})` module: its name, a short description, its inputs and outputs (each with its own id), its settings and the code, all in one text. Renaming an input or output in a module keeps its wires, because a wire follows the id and not the name. Script nodes written the old way keep running as they are.
+- Scene files can carry shared library nodes: the scene holds each library module it uses once, with a fingerprint of its text, and every node made from it pins that fingerprint. A node whose module is missing, changed or unreadable does not run and its card says why; it is never swapped for something else without telling you. Nothing in the app creates library nodes yet: the standard library and its palette arrive with the next changes.
+- Working together: the library modules of a scene travel with the scene, and someone who joins later gets the same module text as everyone else.
+- Modules: a module now lists its flow nodes in a manifest on its default export, `provides: { nodes: [...] }`, in the same node shape the built-in nodes use (`inputs`, `outputs`, `params`, `controls`, and `eval` or `run`). The app reads the manifest before `register(api)` runs, so a module's nodes are known without running its code. The four 1.x calls (`registerNodeGroup`, `registerEffect`, `registerValueNode`, `registerNodeDefs`) are removed.
+- Modules: a module must say `sdk: 2`. A module made for 1.x is not loaded and you get the notice "needs updating for this version"; the scene still opens, and that module's nodes in it show as unknown nodes until an updated module is installed. The eight built-in modules are updated; MODULES.md has the upgrade steps.
+- Modules: sixteen api members that no published module used are removed (`closeToolbox`, `toggleToolbox`, `hitLog`, `registerPointerHandler`, `onClickMiss`, `onPlayMode`, `inGame`, `inScene`, `isAuthority`, `keyOf`, `letterOf`, `lod`, `sceneAssets`, `registerShaderBackend`, `registerPostEffect`, `registerPostBackend`). MODULES.md "Removed in 2.0" says what to use instead.
+- 
+- Every node type now has its own version. When a node type changes, a scene made before the change is brought up to date once, as it opens, and is then saved in the new shape; it behaves as it did before. A node made with a newer version of the app than the one you are running is left exactly as it is.
+- Old scenes: On Impact, On Enter, On Exit, Object Selector and Proximity nodes saved before their newer settings existed now get the old behaviour written into the node as an ordinary setting when the scene opens, and a Switcher saved with a single shape gets its list of shapes with the same one picked. Nothing changes in what they do.
+- Custom nodes keep a version on their definition, and it stays through edits in the node designer and through save and reopen.
+- A module's node types can carry a version and upgrade steps (`v` and `upgrade` on a node group item or a shipped definition). The steps run once when the module loads and when an older scene opens later. A version above 1 without a step for every lower version is refused with a line in the console and counts as version 1.
+- The node library gains three game nodes: Timer (on for some seconds after a pulse, with the time left and a pulse when it runs out), Pickup (taken until reset, with a pulse once per take) and Tally (counts what is taken, with a score, how many are left and a pulse when it has them all). They work the same on every device, and the connected AI finds them with `describe_node_types` and places them with `create_flow_nodes`.
+- The "Doors, a bell and a guard" template is now a small game built from them: ring the bell, find three keys before the time runs out, and the vault opens.
+- Stars Room is rebuilt from library nodes: each star is a Pickup, three Tally nodes count the lit stars and a Timer holds the short wait of a restart. A star now lights in free play too, and the stars stay lit on the Round over screen. A new round or the start screen puts them out.
+- Fixed: a pulse output of a library node did not reach the nodes wired to it.
+- Built-in scenes are authored with library nodes: a scene's Math, Compare, Gate, Select, Map Range and Random nodes are written as standard-library nodes, with the module text stored once in the file and each node pinned to it. A scene that would hold a node that cannot run is not written.
+
+### Scenes and files
+- The eleven kept games (Towers, Football, Jam Room, Dungeon Realms, Untangle, Waves, Marble Maze, Mini Golf, Sky Run, Target Toss, Race) were each opened in 2.0, saved again and played through a recorded session. Ten of them hold no Math, Compare, Gate, Select, Map Range or Random node, so opening them changes no node. Jam Room holds 15 (its bar count, its beat, its hint and its "eight bars" check): they are library nodes now, and the same recorded session plays to the same result as with the old nodes.
+- The Jam Room file is saved in the new form: its 15 nodes as library nodes and one copy of the four library modules it uses.
+- A 1.x file's custom node definitions keep the limits they had when they load into code nodes: 200 definitions, 64 KB of code each, 32 controls, 64 options of 80 characters.
+- The "Level blockout" template is now a course you can walk: Play starts on a start pad, a ramp and two steps lead up to a platform with a goal on it, and three markers are hidden on the way. The goal says how many you found, and the start pad puts them back. The markers are Pickup nodes counted by a Tally from the node library.
+- New template "AI starter": the one place to start building with the connected AI. A green plot with a workbench corner (table, lamp, crate, ball, door), a fire pit, a finish arch and four gems to find. It replaces "Agent workshop" and "Game plot". The scene itself is built only with the AI's own tools.
+- The "Starter game" template is rebuilt with kit pieces and is now a game of two levels: a village with cottages, a well and the Guide, a portal past the gate, and a hill where you gather three logs and light the beacon. It keeps the title screen, the pause menu, the save slots and the third-person camera, and adds checkpoints and a loading screen. Its logic is library nodes only: Pickup, Tally, Timer and Gate.
+- Starter Dash, the game the export presets start from, now counts its coins with library nodes: each coin is a Pickup and a Tally keeps the score. It looks and plays the same, and still exports to run with no internet.
+- The Alchemist's Escape is furnished: a fireplace, bookcases, a crystal ball on the desk, a cauldron, a lectern, a telescope, tapestries and chandeliers fill its three rooms. The puzzle is the same.
+- **Two starter scenes retire**: the Physics playground and Lighthouse island cards are gone. Topple tower and Island ocean show the same ideas, newer and better looking.
+- 
+- Crash recovery now keeps the same scene data as a saved scene, from the same code. A sound you trimmed is still trimmed after a reload and Restore; before, the trim was lost.
+- Trimming a sound now counts as a change, so the scene is marked as edited and crash recovery saves it.
+- A crash-recovery copy left by an older version is brought up to date the same way its scene file would be when it opens.
+- New page [`SCENE-FORMAT.md`](https://github.com/theprototype-app/core/blob/main/SCENE-FORMAT.md): every top-level field of a scene file, when it is written and since which revision. It is generated from the table the app itself saves through.
+- Saved scenes are unchanged: same fields, same order, same values. A brand new empty scene no longer writes an empty `sequences` field.
+- 
+- Four old ways a scene could say something are now brought up to date once, as the scene opens, and the scene is then saved in the new shape. It looks and plays as it did before.
+- Spot lights: a spot light from a very old scene that still kept an aim point now aims by its rotation, at the same place.
+- Animations: an animation from before clips existed (one movement and one easing per channel) becomes a clip with two keys per channel and plays the same.
+- Walking in Play: a scene now always says whether "Walk with gravity, jumps and steps" is on. A scene saved before 1.96 opens with it off, as it always played, and the switch in Configure Scene shows that. New scenes start with it on.
+- Colliders: a Wedge, Stairs, Arch or Corner from an old scene keeps its collider when you rename it. Before, the collider of such a block was told from its name, so a rename could change how it collides.
+- A scene saved by this version still opens in 1.96 to 1.99 with the same lights, animations, Play and colliders.
+- The node library modules a scene uses are saved through the same field table as every other part of the scene, in a scene file and in the crash-recovery draft alike.
+- Custom node definitions from a scene saved before 2.0 are still read when the scene is opened, and are not written again: each custom node is a code node of its graph.
+- Templates, examples and games now come from the 2.0 scene set (`scenes@format-3`) and the module gallery from the sdk 2 modules (`modules@format-2`). The 1.x refs stay as they were.
+
+### Agents and the connected AI
+- **For agents: one start page.** The README of `@theprototype/agent` now opens with "Start here": seven steps from a link to a checked build (connect, `status`, `what_can_you_do`, `list_scene`, nodes and code, check, `undo_last`). `AGENT-SESSIONS.md` points to it, its reference sections moved there, and `/llms-full.txt` inlines the README.
+- **"Code node" has one definition.** `NODES.md` has a "Code nodes" section: a Script or a Behaviour is the form that tools, the connected AI and the docs write for values and game rules, while triggers, object wiring and effects stay graph nodes.
+- **For contributors: the Module SDK is described in one place.** `MODULES.md` is the one hand-written description of the module api; the area guidance keeps only the rules for changing the SDK in core.
+- **For contributors: the two skills are short.** `e2e-verify` is a run and pick checklist whose suite catalog is generated from `tests/e2e` (`npm run e2e:catalog`, checked in CI), and `peer-feature` is a checklist with its detail in `reference/` files. Nothing in the app changes.
+- Scene check (run validate) no longer reports a Collect with "Collect on touch" on as an action with no source, and no longer reports a library value node such as Compare, wired on to another node, as an effect that acts on nothing.
+- **For agents: a list or an object written as JSON text is read as meant.** Some models send an array or object argument as the string that spells it (`objects: "[{...}]"`, `position: "[0, 1, 0]"`, `hud {action: "create", create: "{...}"}`). Every tool now reads such text as the list or object it spells, on every path (the Claude connector, `@theprototype/agent` and the in-app assistant), and names each reading in the answer's `coerced`. Only JSON is read: text that is not JSON, or spells another kind, is refused as before with `expected array, got string`. In two test builds this was 281 of 287 refused calls.
+- **A lighter tool list for the claude.ai connector**: no connector tool weighs more than 6,000 bytes now. Five did: `set_look` (13,314), `edit_shape` (9,786), `create_shape` (8,588), `show` (7,017) and `create_objects` (6,525). The whole list is 15,578 bytes smaller (about 3,900 tokens at the start of every chat). Nothing was removed or renamed: the worked examples, limits and field notes that left the list are answered by `what_can_you_do {tool, action}`, and calls are still checked against the full fields. `set_look`, `edit_shape {action: "mesh"}` and `create_shape {action: "text"}` list their actions without fields, so ask `what_can_you_do` for the action before the first call.
+- 
+- Agents look in the library first. `describe_node_types {search}` answers with the library node when a built-in type has one: a search for "math", "compare", "gate", "select", "map range" or "random" gives `std/math`, `std/compare`, `std/gate`, `std/select`, `std/maprange` or `std/random`, and no longer the old type beside it.
+- `describe_node_types` with no arguments lists the library ids next to the groups, with one rule: search, place the library node, and write a node of your own only when nothing fits. The card of an old Math, Compare, Gate, Select, Map Range or Random type names its library form in `library_form`.
+- `create_flow_nodes` reads a library id as a type in graph lines too: `m = std/math {params: {op: "mul"}, values: {b: 2}}`.
+- A library node also takes its settings the short way (`{op: "mul", b: 2}`). A key that is neither a setting nor an input is refused with the real names, never dropped.
+- A third input on a library Math or Gate node (c to h), and a third or fourth slot on Select, join in as soon as the same call gives them a value or a wire.
+- New recipe `library-value` (`describe_node_types {recipe: "library-value"}`): a number or a yes / no worked out of other values, built from library nodes.
+- The tool descriptions, the connector's short listing and the in-app assistant's guidance all say "library first". No new tool.
+- `describe_node_types` takes `search`: the best matches over the built-in types and the library nodes, by name, description, family or socket. A library result carries its sockets, its settings and how to place it.
+- `create_flow_nodes` places a library node by its id as the type, for example `{ type: "std/math", data: { params: {...}, values: {...} } }`.
+- `update_flow_nodes` takes `library_update` (`{}` for the whole scene, `{ lib }` for one kind, `{ ids }` for named nodes): it moves library nodes to the newest version the app has, as one undo step. It only happens when asked. No new tool.
+- `create_flow_nodes` and `update_flow_nodes` take a `node({...})` module in `code`, with `params` (by name) and `values` (by socket id). An agent that renames a socket in the module keeps the wires on it. No new tool.
+- **A shorter tool list for connected AI**: every tool now sends a short description of what it is for and the one rule that matters most, and no single tool weighs more than 6,000 bytes (the heaviest was 16,843). The list a local agent receives went from 321 KB to 255 KB. Nothing was removed or renamed: a tool's full text, limits and worked examples are answered by `what_can_you_do {tool}` (or `{tool, action}`), and calls are still checked against the full fields. `tools/agent/catalog.json` keeps every tool in full and adds `listed`, the short forms.
+- `inspect_runtime` says when a node was made with a newer version of its type, so an agent leaves its settings alone. The five old defaults are ordinary defaults in `describe_node_types`. No new tool.
+- **The assistant costs less per request (prompt caching)**: every request of a chat sends the same tool list and instructions (about 115,000 tokens with the full tool list). With an Anthropic key they are now read from the provider's cache from the second request of a chat on, at a tenth of the input price or less; in a scripted three-prompt chat 99.7% of the input after the first request came from cache, and the input cost per request fell by 75 to 82% depending on the model. The first request of a chat costs a quarter more on that part, and a pause of more than 5 minutes starts the cache again. OpenAI, Gemini and compatible servers cache a repeated request start on their own: the chat now keeps that start byte for byte the same (older turns are sent unchanged, a long chat is cut in one step, a tool looked up later is added at the end), so their caching applies across a whole chat. The reply details say how much came from cache: "2,200 in (1,000 from cache) / 20 out tokens". No tool was added or changed.
+- **A connected AI is told the right place for the gizmo rows.** The gizmo style, handle size and hold rows are under Settings, Controls, Gizmo (they moved there in 1.90); the AI page and the preference list said Settings, Scene, Gizmo.
+- **Error reports from test runs are filed as dev.** A page the e2e helpers drive, or a headless Chrome (no GPU, so a "WebGL could not be created" report), now files its error reports under env dev even when the browser hides `navigator.webdriver`, so the weekly triage no longer counts them as production signatures.
+- The scene setting `play.walker` (`list_scene` to read it, `update_objects` on `scene` to set it) is a plain true or false both ways: off is `false`, where it used to be a missing value. No new tool.
+- **Connected AI can start from a template**: ask "what templates are there?" or "start me from the level blockout" and the AI lists the built-in templates, examples and games and opens the one you pick. The template is filed in your Library as a new scene of your own and opened; the scene you were in is not overwritten, and unsaved changes are handled as with any other scene the AI opens (it saves or drops them only on your words, otherwise you are asked on your screen). For tool authors: the `scene` tool gains the action `templates` and the field `template` on `open` (optional `name` for the new scene); nothing was renamed.
+- Behind the scenes: importing a file that is not a model (an image, JSON, a clip, a font) is open only to a local agent page that says so; every other caller is offered model files, as a connected AI app already was.
+- Fixed: a photo or a film asked for through an AI app follows your role in the session, as the old photo tool did. A viewer still gets the plain picture; a photo, a saved photo and a film need edit rights.
+- Fixed: when a connected AI app films a sequence in your tab, you are asked first, as for any other change of your view. The film then uses your own recording size.
+- Changed: "This time" on the questions "press your Undo and Redo", "start and stop Play" and "press game buttons" now covers that one call. The next call asks again; choose Always to stop being asked. An app that started Play can still stop it without a second question.
+- Behind the scenes: film presence is read as its sender's own, like the other presence messages; an unfinished upload in parts is dropped when a fifth one starts.
+- The local connector (`theprototype-agent mcp`) answers a `create_shape` call that names `shapes` as its action the way the hosted connector does: "shapes is not an action of create_shape: send the list as {"shapes": [...]} with no action". Before, a list sent that way could be dropped.
+- **One tool catalog**: every tool a connected AI can call (its name, text, fields, family, who it is for and what a call needs from you) is now written once, in one folder of plain data. The app's own list, the list an agent receives, the Claude connector's list and the tool tables in the agent README are all made from it, and a check fails when one of them drifts. This step removes and renames nothing: the lists are byte for byte what they were. For people who write about the tools, `npx @theprototype/agent catalog blocks` fills marked tables in a page from the catalog, `catalog scan` checks that every tool name in your text exists, and `catalog lock` pins the catalog your pages were made from.
+- For AI apps: the tool text for starting Play, pressing a game control and pressing the person's Undo or Redo now says what the app does: the person is asked on every call until they answer Always ("This time" covers the one call that asked).
+- For AI apps: `show` keeps one object per action for the three actions that moved into it (say, point, assistant), and a few of its field notes moved from the short tool list into `what_can_you_do {"tool": "show", "action": "…"}` so the list stays small.
+- A window the connected AI opens (Publish / Export, Sessions, Notes and the rest) never takes the keyboard: the cursor stays in the field you were typing in, so a Space or Enter you type cannot press a button in it. Its buttons need your own press (click, or Tab into it on purpose). Windows you open yourself still take focus as before.
+
+### Faster start
+- The editor starts faster: nine panels that most sessions never open (the note card, the phone layout, the Connect side drawer, the post-processing stack, the LOD and Water sections of the Inspector, the Sculpt toolbox, the VR settings page and the Piano roll) now load the first time you open them. The editor's start-up download is about 54 KB smaller (gzip) and its start-up stylesheets 5 KB smaller. Nothing about the panels themselves changes.
+- **A lighter What's new**: the app now carries only the newest releases and links to the full history, so the window opens faster and the download is smaller (the chunk went from 394 KB to 16 KB).
+- The editor and the player start faster: the seven built-in game modules (Towers, Escape room, Marble Maze, Mini Golf, Sky Run, Target Toss, Race) now load together with the scene that uses them, so the first load carries about 34 KB (gzipped) less. A scene, a template card or a peer names the module and it loads before the scene's nodes appear; module ids and old saves are unchanged. The Hello Wave example module now also lives in the modules repo.
+- Parts that load on first use (dialogs, the command palette, Modules, inspector sections and about 70 more) now load through one shared path. A part that cannot be downloaded closes cleanly, so the next open tries again. Nothing else about them changes.
+- The nine views that live in the bottom dock or float as a window (Node editor, Explorer, Timeline, UV editor, HUD editor, Code, Shader editor, Animation, Profiler) share one implementation of docking, floating and resizing. Two small differences are gone with it: docking the Explorer again now also brings a minimised dock back, as it does for the other views, and a shrinking browser window keeps a tabbed Node editor window in its tab group's size.
+- The app now keeps one table of its windows (title, icon, where each can dock, its phone tab, whether it pops out). The dock, the window toggles, the pop-out list and the list of panels a connected AI can name are all read from it, so a window can no longer be known to one of them and missing from another. Stored layouts, tab orders and docked flags keep working as they are.
+- A connected AI can open and close 11 more windows with `show` (`action: "panel"`). Free, under the same one-time question as the other panels: Notes, Layouts, Film mode, Photo, and Layers in a 2D view. Prepare only: Checkpoints, Templates, Modules, Sessions, Storage and Publish / Export. The AI opens a prepare-only window for you and says what it checked; every button inside is yours to press. For 1.5 seconds after such a window opens, a press that was already on its way does nothing, and it never opens over a dialog you are in. Publish / Export opened by its panel name goes the same prepared way as `show` (`action: "publish"`). Sign-in, account, consent, privacy, connected apps, payment and Settings stay closed to the AI, as before.
+- The editor starts with less to download: the stylesheets of 18 parts that open later (Film mode, Publish / Export, the file preview, the asset browser and others) now load with the part. Boot CSS goes from 108 KB to 90 KB compressed, and the build now holds a line on it.
+- The app loads the same code in fewer files: small pieces that load on first use now share a file per place that loads them (865 build files instead of 898). Nothing loads at start-up that did not before.
+
+### Fixes
+- Behind the scenes: the check that reloads a scene holding only nodes (no objects) answers the "restore your last session" question again; it had stopped seeing the draft once saves stopped writing the scene graph twice. Nothing changes in the app.
+- Fixed: what an AI or a person makes reaches everyone else in the session with its name, its group and its place. With the new session protocol a just made object could arrive a moment late, so the rename and grouping sent right after it were lost on the other devices.
+- Fixed: the chat says "created a Box" again when someone adds an object (one line for a whole AI build).
+- Fixed: downloading a scene with the flow editor off no longer writes an empty node list into the file.
+- Where the Cinematic view is not available (for example in Safari, on a phone or in a headset), the Preview menu now shows a greyed-out "Cinematic view" row with the reason beside it, instead of leaving the section out.
+- Recording the last 10 s is off until you turn it on (a test now pins the default).
+- Settings > Privacy shows "Nothing yet" only when nothing is granted.
+- Opening a Library scene from an older version no longer marks it as unsaved.
+- The example machine name in the panel docs is now "my-laptop".
+- The Settings lock recordings no longer change on every re-record.
+
+### Tests and tooling
+- **For contributors and agents**: `AGENTS.md` is the short shared guide and `CLAUDE.md` imports it; rules for one area load where they apply. New drop-downs, checkboxes and sliders come from the shared UI kit (`check:kit-controls`).
+- Two-build checks now pair this build with the 2.0 line; a new check, proto-refusal, confirms a 1.99.1 tab and a 2.0 tab each tell the other to reload.
+- New suites for the node library, node versions and upgrades, the scene file field table and the four save steps; every saved field is in one table (`src/lib/format/sceneFields.js`).
+- The agent score has a new 2.0 baseline: 20.15 of 23 build tasks (10 runs, claude-sonnet-5-5).
+
+## 1.99.1 — Gizmo hold setting, a calmer app menu
+
+### Gizmo and object menus
+- **Gizmo menu**: a new first row, Object, opens the object's own menu (the same rows as a right-click, Drop to ground included). Drop to ground is also a row beside Reset rotation and Reset scale, one undo step for the whole selection.
+- **Hold on gizmo centre opens** (Settings > Controls > Gizmo): choose what a long press on the gizmo's middle opens, the gizmo menu (default) or the object's own menu. It is a setting of this device, and a connected AI may change it after its own question.
+- **Object menu**: Edit mesh, Edit shader, Edit spline, Sculpt, Add note and Add decal here now sit together in a new "Edit & add" submenu, with the same names, so search still finds each. Release and Keep holding are gone (deselecting an object already lets go; the "Still editing?" toast keeps its own buttons).
+- **Transform submenu**: in the object menu, Transform now also holds every control of the gizmo menu (Show chips, Orientation, Lock, Gizmo style, Handle size, Snap, Reset rotation, Reset scale, Gizmo settings), the same list the gizmo menu shows after its Object row.
+
+### App menu
+- **Pinned Search and Settings rows**: the main menu's Search row and Settings row now stay fixed while the list scrolls between them. Rows slide under them, the fade at each edge matches the panel in every theme, a thin line shows only while rows are scrolled under a pinned row, section labels stay at the top while their rows scroll, and Up and Down arrows reach the pinned rows too.
+
+### Toolbar and Connect bar
+- **The bottom toolbar is a compact pill again**: on a wide screen it fits its buttons and sits in the middle, instead of stretching into a long bar while the advanced tools wait for your first Play.
+- **Remove only the Connect bar's More button**: in Edit positions the More button (the small arrow at the end of the Connect bar) can be removed on its own. The bar stays, and its Info, Rooms and Toasts then open from the app menu.
+- **A removed Connect bar stays gone**: a Connect bar or More button removed in Edit positions no longer shows for a moment while the page loads.
+
+### Updates
+- **One automatic reload after an update**: a tab left open across an update now reloads itself once when a new part of the app fails to load and nothing is unsaved. With unsaved changes it keeps the "A new version is ready" card, so nothing is lost.
+
+## 1.99.0 — A menu on every chat, chats in project files
+
+### Chat
+- **A menu on every chat in History**: in the chat window's History, each chat has a "..." button (right-click and long press open the same menu): Rename, Continue in new chat, Save to Explorer, Download as (Chat file .tpchat or Markdown .md) and Delete. The old bin button on History rows is now inside the menu; session logs of other scenes keep a single choice, Delete.
+- **Save to Explorer**: puts the chat into the scene's Chats folder as a chat file and shows "Saved to Chats folder" with a Show button that takes you to it. Saving the same chat again updates that file instead of making a copy. A chat that already lives in the Chats folder offers "Show in Chats folder".
+- **Assistant chats in a project file**: Save options has a new row under "A project (.tp) includes": "Assistant and agent chats" with None (the default), Pick and All. Chats kept on this device then travel in the .tp as chat files, and the file says how many it left out.
+- **Assistant chats say where they live**: chats with the in-app assistant carry the line "Kept on this device only" in History, until you save one to the Explorer or download it.
+- **Rename sticks**: a chat you renamed keeps your title; later replies no longer re-title it.
+- **Undo after Resend**: Retry, Resend and Edit & resend show an Undo button that puts the cut rows (and the saved chat) back.
+
+### Version history
+- **Restore no longer adds versions**: Restore now only loads the older version. Before, each restore added a row, and two restores could push two real versions out of the 10 that are kept. Unsaved changes are still checkpointed first; an untouched scene adds nothing. A new version appears when you change something and save.
+- **Pin is easier to find**: a labelled Pin / Unpin button, a "Pinned" badge on the row, and a "Pinned" filter in the header.
+
+### Animation
+- **Part animations survive a reload**: keys on a part of an imported animated model (a lid, a wheel, a door) are still there after you save the scene and open it again, and they now reach everyone in the session. Before, they were lost at the next open, also when the connected AI had made them.
+- A model inside a group keeps the clips made for its parts after save and open, and a downloaded .tpscene now carries those clip files.
+
+### Accessibility
+- **The main menu no longer greys its bottom row**: Settings and the version stay clear, and the scroll fade sits just above them, only while more rows are hidden below (and at the top once you have scrolled).
+- **Fields have names for a screen reader**: a setting's text, number and password boxes, the search and filter boxes (assets, objects, shortcuts, models, elements, nodes), the custom node parameter fields, the HUD value box and the settings backup passwords are announced by their label ("Host", "API key", "Search assets") instead of by their placeholder or nothing. Nothing looks different.
+- **Edit profile**: the picture is now a real button. Tab reaches it, Enter or Space opens the file chooser, and a screen reader announces "Choose a picture".
+- **Explorer**: files and folders you share now show a diamond, and ones shared by someone else a circle, so the two no longer differ by colour alone. Each also carries a spoken label.
+- **Assistant chat**: the action row under a message (Copy, Details, Raw, Retry) can be reached with the Tab key on a touch screen with a keyboard too.
+
+### Plainer wording
+- **Shorter, plainer text across the app**: menus, windows, toasts and tooltips were reread and rewritten without long dashes and asides. Two examples: an unexpected error now says "Unexpected error: (what happened). Copy diagnostics to report it." and a failed undo says "Could not undo" with the reason, or "Try again."
+
+### Fixes
+- **Proximity in an object's own graph**: with nothing wired into `a`, it now measures from that object (before, `to: player` was never true). Run inspection calls a value node a value node instead of asking it for an event source.
+- **Error reports**: errors from automated test browsers no longer count as production errors, and a report whose message says nothing now carries the error's name and the first place in the app it came from.
+
+## 1.98.0 — Clearer words for the connected AI
+
+### Agents and the connected AI
+- **Clearer tool words for a connected AI**: the tool list an AI reads now keeps look-alike tools apart. Flow nodes are wired and game logic is a code behaviour; a lamp or a spot is made and changed as an object, and the scene light is the sun and ambient only (a call that goes to the wrong one is told where to go); each shape kind (lathe, tube, extrude, mesh, path, vector, loft) says what it is made from. No tool or field changed its name. <!-- #1035 -->
+- **Names accepted for objects**: wherever a tool takes an object's uuid it now also takes the object's exact name, when one object has it. A reference nothing answers gets the same one sentence everywhere, with the near names. <!-- #1037 -->
+- An AI always gets a flow node's code from `describe_node_types` and `list_scene`; the per-browser switch that turned it off is gone. <!-- #1033 -->
+
+### Tests and tooling
+- Scene files: every way a scene comes in (a file, a project, a saved session, a checkpoint) now goes through one door, and what an old save becomes is one ordered list of small upgrade steps. Nothing changes in how a scene opens or saves. A new unit test opens the 42 built-in scenes as published with 1.96 and 13 older fixtures and checks each comes out in the newest shape. <!-- #1030 -->
+- The agent tool catalog (`tools/agent/catalog.json`) gains two tables beside the tools: `permission` (what a call needs from the person: free, ask once, or prepare only) and `audience` (which tools only an agent's own page or the local CLI answers). No tool is added, renamed or listed differently. The connector's action table is now written once, in the app, and read from the catalog by the agent package. <!-- #1032 -->
+- Node definitions carry their aliases, flags and convert-to-code mark; the type lists the runtime and the tools kept by hand are generated from them. `NODES.md` is generated from the definitions (`npm run docs:nodes`) and inlined in `llms-full.txt`. <!-- #1033 -->
+- One repair module reads a tool call for the app and the agent package; the in-app assistant also reads a camelCase tool name. <!-- #1037 -->
+- Test suites reach the app one way (`window.__tp.test.v1`); the `window.__stores` alias is gone, and `check:e2e` refuses a suite that still reads it. Module suites need the modules repo at or after its test-facade change. <!-- #1036 -->
+- Clean-ups with no change in the app: dead code removed (the empty node `wire` slot, 44 uncalled exports), one retry-until-open loop and one viewer floor list on the wire, two editor modals on the shared dialog kit, dated status logs trimmed out of `CLAUDE.md`, the agent package tests as one CI job. <!-- #1034 #1031 #1029 #1028 #1027 -->
+- Files moved, no code change: nine settings sections into `menu/settings/`, `menu/` sorted into `chat/`, `connect/`, `toolbars/`, `dialogs/` and `inspector/`, and the 21 `vr*.js` files into `lib/vr/`. An open branch rebases once. <!-- 198-int -->
+
+## 1.97.0 — Deform and forms
+
+### Deform
+- Deform: a lattice bends any object (a shape, a group, an imported or animated model) without editing its mesh. The Wireframe view, the selection outline, shadows, picking, Frame and array copies follow the bent shape, also on a subdivided object. Apply turns the shape into the mesh as one undo step, for everyone in the session. <!-- #785 -->
+- Deform in the Inspector: points per axis, presets, Edit points with the gizmo on one point, Reset, Apply, Remove. Forms: save a shape under a name, rename, delete, blend to it over seconds with easing. <!-- #795 -->
+- Deform on the timeline: rows for a form's weight and for control points, REC writes keys when a point is let go, a Set form node in flows. Keys can be absolute (default) or relative to where the object stands. <!-- #800 -->
+- Apply subdivision keeps the smooth look the live surface had; the switch to smooth shading is part of the same undo step. <!-- #1007 -->
+
+### The assistant chat
+- **The assistant while it waits**: the in-app chat now shows a running clock and what it is waiting on (request sent, thinking, a tool call, a retry after a rate limit), and says up front when it would stop. A limit never cuts a model off mid-thought: it counts silence only (3 minutes by default, per provider in Settings > AI > chat provider > Stop after silence). After 30 silent seconds you can Keep waiting, Stop or Switch model. <!-- 197-chat-wait -->
+- **Stop keeps what arrived**: the partial reply and the finished tool calls stay, with a line that says what was kept. <!-- 197-chat-wait -->
+- **Errors in plain words**: provider errors read as a sentence, for example "Too large for Groq on_demand tier: this request is 8,421 tokens, your limit is 7,000 tokens/min", a rate limit with the wait and the tries, a retired model with "Choose a model", a busy provider, an empty reply. <!-- 197-chat-wait -->
+- **Details on every reply and error**: provider and model, tokens in and out, time to the first reply and in total, tool calls, retries, the server and its status code, and the provider's raw answer with keys removed. Settings > AI > Always show details line prints the line under each reply. <!-- 197-chat-wait -->
+- **Thinking level per provider**: Default, Off, Low, Medium or High (and a token budget for Gemini) in the chat provider form. A connected AI can set the thinking level and the details line for you after asking. <!-- 197-chat-wait -->
+- **Actions under each chat message**: hover a message in the assistant chat (or tap it) for a small row of buttons. On every message: Copy, Details and Raw. On a message you sent: Resend, and Edit & resend (your words go back into the box; Send replaces that message and everything after it). On a reply: Retry, and Retry with another model. <!-- 197-chat-actions -->
+- **Details, both ways**: a sent message shows its words and characters, the tokens sent and an estimate by part (system, tools, history, scene, your message, pictures), the model, the endpoint and the thinking setting. A reply shows tokens out and thinking tokens, time to the first token, total time, tokens per second, each tool call with its result and time, retries, the stop reason, and a cost when the provider reports one. Copy details is inside the panel. <!-- 197-chat-actions -->
+- **Raw**: the request as plain JSON with keys removed, pictures as their size and the tool schemas folded, and the provider's raw answer or error on the reply. Copy raw is inside the panel. Raw JSON is kept for the session only, never in a saved chat. <!-- 197-chat-actions -->
+- **One summary line**: Settings > AI > Always show details line now prints a short line under each exchange, for example "78.4k in / 312 out · 12 s · 3 tools". <!-- 197-chat-actions -->
+- **Assistant on free and small providers**: the in-app assistant now sends a short tool list (about a tenth of the size) to providers with small limits, and looks up any other tool when it needs it, so a first message fits a free tier. Large-context providers keep the full list. Settings > AI > your provider > Tool list chooses Automatic, Short or Full. <!-- 197-chat-compact -->
+- **Anthropic (Claude) as a chat provider**: Settings > AI > Add provider now lists "Anthropic (Claude)". Paste a key from the Anthropic console and pick a model (the list comes from your account; Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.2 are offered before it loads). The app talks to the Anthropic API directly from your browser: streamed replies, the model's thinking in the status row, and scene tools, with the same Details line and plain-word errors as the other providers (a rejected key, no access to a model, a retired model, a rate limit with its wait, a busy service that is tried again, a request that is too large). <!-- 197-anthropic-provider -->
+- **Thinking for Claude models**: the provider's Thinking setting (Default, Off, Low, Medium, High) maps to each model's own control. On models that always think, Off means the lowest effort. <!-- 197-anthropic-provider -->
+
+### Voice
+- Voice and AI servers on your local network work in the installed app on Android: the browser now asks for local network access instead of failing with "Could not reach". <!-- #1017 -->
+- Hands-free says what is missing when there is no assistant to talk to, instead of starting and dropping what you say. <!-- #1017 -->
+- A spoken message that could not be sent shows "Not sent" with the reason; it is no longer reported as background noise. <!-- #1017 -->
+
+### Play
+- A new scene walks with gravity out of the box: in Play your character stands on the ground, takes steps and slopes, falls off edges and is stopped by walls, with no Character Controller node needed. Older scenes walk as before; the switch is Scene > Play > Walker. <!-- #1023 -->
+- Something hidden is no longer in your way in Play: a collected pickup, a gate opened by hiding it or an object someone deleted lets you walk through, and blocks you again when it is shown. <!-- #1023 -->
+- Scenes you already saved keep the eye height they had in Play. Standing exactly on the ground (about 2 cm lower on a flat floor, more on a slope) is for new scenes; a saved scene now writes its own value into the file the next time it is saved. <!-- 197-int, owner ruling -->
+- A paused shared game stays paused when its host leaves or hides the tab. When someone on an older version starts a held game running again, the others are told. <!-- #1009 #1018 -->
+
+### Agents and the connected AI
+- The connected AI can deform objects, save and blend forms, and key them on the timeline (edit_shape deform / form, timeline keys with form and deform, a Set form flow node). <!-- #785 #795 #800 -->
+- Agent package (`--tools basic` / `compact`): answers of tools that run on the host also name only the tools that profile lists, worded for each caller when two agents relay at once. <!-- #947 #948 -->
+- Agent package, wire engine (`--engine wire`): removing, hiding or moving away more than ten objects is refused whole with one line, and so is clear_scene, because this engine cannot ask the person; use the browser engine for that. <!-- #892 -->
+- Test with players: the role lists name only wire message types. <!-- #1015 -->
+
+### Fixes
+- The page-not-found page no longer raises an error in the console when another page replaces it. <!-- #1019 -->
+
+### Compatibility
+- **Sessions**: a peer on 1.96 joins and works with 1.97. It keeps a deformed object's lattice and saves it back untouched, but draws the plain mesh and does not hear lattice edits, so Apply is refused in words while one is linked.
+- **Scene files**: format 1.5, additive. A deformed object carries its lattice and forms; 1.96 and older open the file, draw the plain mesh and save the lattice back untouched. Scene settings gain `play.feet` (written on save; a file without it reads as before).
+
+### Tests and tooling
+- Template parity tool: fixed a hang on scenes that wait on wall time when Play starts (the starter game); every scene now has a time budget ("shot timed out after N s: <scene> <view>") and the whole run has one, so a browser slot is never held past it. <!-- #1025 -->
+
+## 1.96.1 — Scene sharing
+
+- Custom nodes and AI activity now follow a scene's sharing choice.
+
+### Compatibility
+- **Sessions**: a peer on 1.96.0 still joins and works with 1.96.1. **Scene files**: no format change.
+
+## 1.96.0 — Variants, embeds and an AI that always answers
+
+### Agents and the connected AI
+- AI tools always answer. A tool that throws, fails with no words, or never finishes now answers `<tool>: <what failed> (<cause>)`; a call still running after 150 s answers with a time-out and says to read the scene before calling again. A hung call no longer blocks the calls queued behind it. <!-- #972 -->
+- set_material with image maps answers with the map and the cause when the image cannot be stored (seen on WebKit), instead of giving no answer. <!-- #969 -->
+- Agent package: a page that never answers a tool call gives a timed-out answer after 165 s (60 s for tools, status and system-prompt reads), and the next call runs. A late answer after the time-out is dropped and logged. <!-- #979 -->
+- A tool call with wrongly shaped arguments (wrong type, an object where a list belongs, a missing or unknown field, a name where a uuid belongs, an enum miss) now answers with the expected shape of the field and one example call that the tool accepts, built from the caller's own values. Nothing new is refused, and the connector listing is unchanged. <!-- #992 -->
+- edit_mesh reads common near-miss inputs (a direction word or a list for `select`, one op object instead of a list, `{type: "extrude"}` and similar) and says how it read them. Other wrong shapes (the object by name, an op it does not have, a group) are refused with the caller's input in the right shape. New recipe `describe_node_types {recipe: "undo-extrude"}` for taking back an extrude. <!-- #936 -->
+- create_flow_nodes reads a one-line graph text that uses the two characters `\n` instead of line breaks, and says it did. Edge ends written `<id>.<handle>` (e.g. `"<uuid>.hit"`) now connect. create_behaviour no longer goes missing from an agent's tool list while code behaviours are still loading: status says "loading" and the agent package waits up to 10 s for them. <!-- #938 -->
+- Agent package (`--tools basic` / `compact`): hints inside tool answers name only tools the caller was shown; a tool outside the profile is called "a tool that is not in this profile", with a one-time note to connect with `--tools full`. Answers to a person's tab, the connector and `--tools full` are unchanged. <!-- #943 -->
+- Agent status: an agent page that lost its tools shows "Stalled: tools unavailable" in the Activity tab and the Connect agent list, and its status answer says so. <!-- #975 -->
+- Activity tab: "Waiting for you" rows, one per decision card an agent is holding on you (Allow/Deny, questions, reference-image asks, the chat ask), each with "Go to it", plus a row per Stopped agent. <!-- #975 -->
+- Agents with no direct link to each other can now message through the host. The host passes the text on without showing, logging or saving it; it is not hidden from the host's tab. Muted agents, non-text messages and senders over 30 messages a minute are refused. <!-- #987 -->
+- When the host cannot pass an agent's message on (for example the other agent is on an older release), the sending agent is told: the message shows as not sent in its status and the next wait for messages returns a notice. <!-- #993 -->
+- The in-app Assistant and a connected AI app can build in the same tab at once. Each writer's tool calls take turns one at a time; the Assistant's prompt is still one undo step, each writer's undo takes back only its own work, and your own edits never wait. A call that waits more than 15 s is refused "busy" and changes nothing. The Assistant's status line reads "Waiting for the other writer…" while it waits. <!-- #995 -->
+- The host can let an invited agent make look changes (sky, light, post, bake, preset, or every look and shader change) without asking, for this task, 1 hour or this session, for one agent or for everyone an invite admitted. AI window > Activity shows what is allowed and the time left, with Revoke and a Trust log. Undo, plans, deleting many things, Chat and other people's reference images always ask. A reload of the host's tab goes back to asking for everyone. <!-- #996 -->
+- The connected AI's tool listing is about 3 KB smaller with nothing removed: no tool, action or field changed, and every shortened sentence is still in the tool's full text, which `what_can_you_do {tool, action}` answers. <!-- #1004 (supersedes #950) -->
+
+### Boot and loading
+- A flat-screen /play page and the editor no longer download the VR controls unless the device can enter VR or AR. A headset still gets them before the Enter VR press. <!-- #973 #978 #977 #990 -->
+- Editor boot: the debug hook table and four windows that are closed at boot (Sessions, Templates, Customize Character, Generate a 3D model) load on first open (editor boot -37.5 KB gz). If the window cannot load, the Reload card says so and the next press tries again. <!-- #983 -->
+- Editor boot: the Node editor's canvas loads the first time its panel shows, and is fetched quietly once the editor is idle (editor boot -136.6 KB gz). Until it arrives the panel says "Loading the Node editor…"; if it fails, the panel says so and the next open tries again. The AI's flow tools work without the canvas loaded. <!-- #985 -->
+- A tab left open across a release shows a "A new version is ready" card with Reload, instead of "500 Internal Error" or a page that does nothing. It never reloads by itself. <!-- #999 -->
+
+### Embed and material variants
+- Embed API: the page around an embedded scene can set public stored values, fire public events and hear both, through postMessage. Only pages listed in Publish > Settings > Embed can talk to the scene; with no page listed (the default and every older scene) nothing changes. New flow nodes On Page Event and Send to Page. The AI can set events and values, and can only prepare a page list that you Confirm. <!-- #952 -->
+- Material variants: an object or group holds named looks. Switch them in Inspector > Variants (one undo step), with the Set Variant flow node, in Play, or from an embed. glTF KHR_materials_variants is read on import and written on export. The Product shot template's knot has Red / Teal / Graphite. <!-- #952 -->
+- Clearing a scene (Clear objects, or a peer's clear) now also resets the embed page list, public events and values instead of saving them with the next scene. Undo of the clear brings them back. <!-- #955 -->
+- Publish check: a warning when the embed page list names a page on the viewer's own machine, and a row naming pages still waiting for Confirm (instead of a toast at load). Both offer "Open the embed settings". <!-- #955 -->
+- Set Variant, the variants message and the page nodes cost less at boot: their work moved into the lazy variants file. <!-- #956 -->
+- Stored Values belong to the scene, not its name: two scenes with the same name no longer share values, and a renamed scene keeps them. Existing values move once to the most recently opened scene with that name; a duplicated scene gets a copy. <!-- #984 -->
+
+### Multiplayer and late join
+- A joining peer's avatar shaders are prepared before it first shows, so that first frame stutters less (measured on a Mac at CPU x4: long task median 97 ms -> 62 ms). Re-landed after being reverted from 1.95. <!-- #920 -->
+- Late join: a big scene lands sooner, because the object list and the sidebar handles wait while objects are still arriving and textured parts are parsed in parallel. Measured, 500 objects at CPU x4: the wait from the last plain object to all 500 went from 4-11 s to 1-3 s. <!-- #991 -->
+- Late join on a slow device: a scene of kit pieces (the Tavern template) draws fewer frames while the pieces fill in. Measured, link open to all 419 meshes: 8.7-9.4 s -> 4.8-5.0 s at CPU x1 with the host's drawing held. <!-- #1000 -->
+- Meshes with several material slots now reach peers at any size. Before, a big one stopped with a stack overflow on the sender, and in a join every object after it was missing on the joiner. <!-- #998 -->
+- A shared game keeps running when its host's tab goes to the background (for example a phone host switching apps). The host hands the game to another peer as it leaves; if a host goes silent, the others take over after 5 s. The returning host joins the running game instead of taking it back. Older builds keep the old behaviour. <!-- #1001 -->
+- Fixed: the play-handoff vote now keeps the voter's device, so "a desktop first" applies when a host goes away. An away or frozen host also stands aside as the kit authority, and a paused run moves over still paused. <!-- #1003 -->
+- Fixed: a host whose game is paused and whose tab freezes now hands the paused game over (the new host can resume it), and a background page is never picked to take a game over. <!-- #1005 -->
+
+### Modelling
+- Modifiers: Mirror, Bevel and Solidify as a live stack on a mesh (up to 8), shown on every device and changed in a new Inspector > Modifiers section. The mesh itself changes only on Apply (one undo step). Saves keep the stack; file exports write the applied result. Boolean and Simplify ask you to apply the modifiers first. The AI uses it through edit_mesh. <!-- #997 -->
+
+### Settings
+- Settings > Account > Your settings: Export and Import all settings in one file, and Undo import. Keys are left out unless you choose Include keys, then protected with a password by default (or plain text, with a warning). Sign-in, invites, AI-app permissions and consent answers are never exported or imported. Import shows a preview per section, with Merge or Replace. <!-- #986 -->
+
+### Tests and tooling
+- Agent tooling: per-tool byte table when the listing is over budget, a session-end line from the agent package, a pinned answer shape, settings tier counts. <!-- #976 -->
+- Build: the Code window's kit sources load as one file (build files 896 -> 868); the first-use file holds only files nothing imports at boot. <!-- #988 #946 -->
+- e2e and unit fixes: throw-peer, production-gate suites, WebKit service-worker block, vr-laser-panels fixtures, share-download on Mac, agent-mesh-tools-tail, three load-sensitive rows. Batteries on a no-GPU PC run browsers only on GPU slots. <!-- #974 #959 #962 #966 #967 #968 #1002 #981 -->
+
+## 1.95.0 — Meshes, cuts and a newer renderer
+
+### Meshes
+- Subdivision: a mesh has a Subdivision level (0 to 3) in the Inspector. The smooth surface shows live while you edit the cage, and exports and Apply write the smooth surface. <!-- #877 #878 -->
+- Edge marks: mark edges as crease (with an amount), sharp or seam, clear them, and select by mark. A sharp edge keeps a hard line on the subdivided surface, and a rebuild keeps marks on the pieces of an edge it splits. <!-- #877 #879 -->
+- Seam unwrap: with seams marked, a mesh can be unwrapped into islands. Unwrap new meshes is a setting under AI. <!-- #877 -->
+- Booleans: the faces a cut opens wear the cutter's material, and six Subtracts in a row stay closed. The knife, extrude, inset, bevel and dissolve now work on polygons with more than four sides. <!-- #876 -->
+- Two people editing one mesh at the same moment end up with the same mesh: the edit of the person holding the edit lock is kept, and the other side is told. A mesh undo that is out of date is refused with words. <!-- #877 #880 -->
+- The marks overlay follows a live edit, and a big subdivision surface is built in the background. <!-- #878 -->
+- The connected AI can set the subdivision level, apply it, mark edges and select by mark with edit_mesh. <!-- #878 #877 -->
+- Mac: Shift+Cmd+click makes a path of mesh elements (Ctrl+click is the browser's secondary click there). <!-- #934 -->
+
+### Video cut, captions and sound
+- The Timeline edits a cut: video and title lanes, Import clip, transitions and titles, with two people editing one cut at once. <!-- #860 -->
+- Captions: caption tracks show subtitles everywhere, import and export .srt and .vtt, and can be burned into an export. Voice chat can be subtitled live, with consent asked first. <!-- #860 -->
+- Sound mix: volume curves, fades and ducking per track, and the cut exports with its sound. <!-- #860 #883 -->
+- Camera, Film look: depth of field with a focus target and a focus pull, a letterbox matte, and tap to focus on a phone. <!-- #860 -->
+- The connected AI reaches the cut, captions and mix through the timeline tool. <!-- #860 -->
+
+### Moments and recordings
+- Moment capture: Start and Stop takes, quality presets, a last-seconds buffer (off by default), and a Big label that carries the scene's share link name. <!-- #912 #916 -->
+- A greyed-out MP4 button says why (no WebCodecs: iOS before 16.4). <!-- #912 -->
+- Moments, recordings, library files and the saved Profiler recordings are kept in Safari Private Browsing as well. <!-- #929 #965 -->
+
+### Play and phones
+- Play HUD options: the exit X has its own row, controls can Auto-hide, and the centre dot can be hidden. The exit remark names Esc or Back for the device in your hand. <!-- #918 #927 -->
+- The first-use share tip no longer sits over the top bar on a touch screen. <!-- #953 -->
+- A tiny dot no longer replaces a small visible part, only an object scaled to nothing. <!-- #913 -->
+- A headset session whose VR controls cannot load ends cleanly instead of leaving you in it. <!-- #960 #964 -->
+- When the page's code is out of date, the Reload card shows in Play too. <!-- #964 -->
+- An Android phone is no longer taken for an iPad by the vibration feedback. <!-- #927 -->
+
+### Looks and rendering
+- three.js moves from 0.186 to 0.187. Saved scenes stay as they were; the Cinematic view no longer drops after a room bake, and the half-resolution ambient occlusion and photo mode work on the new version. <!-- #864 -->
+- Cinematic: shadow maps redraw when something changes, not every frame. <!-- #885 -->
+
+### Working together
+- Undo budget: the history is shared fairly between you and each connected AI app, and the answer says when its own steps were dropped. <!-- #902 -->
+- A build from the AI sends one "created" note per batch, a joining peer receives only what it announced, and a build is paced under the receivers' limit. <!-- #897 #899 #915 -->
+- A published link is forgotten when another scene opens. <!-- #916 -->
+- Layouts: a layout over unsaved Code tabs asks instead of closing them. <!-- #931 -->
+- Undone timeline edits converge between peers. <!-- #933 -->
+
+### The AI
+- create_objects builds a whole set of parts, groups, a rig and an animation in one call, checks it first and takes back only its own steps if a part fails. <!-- #897 #917 -->
+- The owner's answer (Allow once, No, or none) reaches the asking agent as an answer, and held answers expire. <!-- #930 -->
+- An agent reads who sent a message from the session list, never from the message. <!-- #939 -->
+- update_objects points to set_physics for physics fields; create_flow_nodes names the graph and the fix for a link across graphs; the basic tool profile lists key_object and names only listed tools. <!-- #925 -->
+- describe_node_types answers without the one-line descriptions when the node manual cannot load. <!-- #954 #961 -->
+- A failed first-use load (sequence file, field menu, Profiler store, look writer) says so and loses nothing. <!-- #944 -->
+
+### Fixed
+- An AI build of many objects reaches every person in the session in full (no edits dropped by their rate limit). <!-- #899 -->
+- Files added from bytes in memory are kept with their contents (scene bundles carry them; a music track's length is read). <!-- #929 -->
+- A timeline video export starts at once when its sequence has no captions. <!-- #860 -->
+
+## 1.94.1 — Session message checks
+
+- Session messages that create or replace objects are checked more strictly.
+
+## 1.94.0 — The AI asks first
+
+### The AI asks before it removes things
+- The AI may remove up to 10 objects on its own; past that you are asked. Removing means deleting, hiding, shrinking to nothing or moving far away, and a group counts with what is inside it. Hiding counts however it is done, also through the Inspector. <!-- #866 -->
+- A plan now lists the exact objects it will delete or hide, by their real names, and your OK covers those objects once, for 10 minutes. If the scene changes while you are being asked so that more would go, nothing runs and you are asked again. <!-- #866 -->
+- Taking a whole turn back asks the host when other people are in the session. On an agent page only the host is asked. <!-- #866 -->
+- Asking by voice, or through another AI, to delete everything or clear the scene asks you first, on your screen. <!-- #866 #888 -->
+- AI window > Activity: Stop all stays in reach on a phone, however many agents are listed. <!-- #890 -->
+
+### Voice and hands-free
+- Hands-free in the AI window: press Hands-free and it listens, answers aloud and listens again. While the assistant speaks the microphone is ignored; Esc, a click on the Speaking line or Stop cuts the voice. With headphones you can interrupt by talking (Settings > AI > Voice > I am wearing headphones); the app turns that off itself if the assistant starts hearing its own voice. Needs voice typing and a speech server (OpenAI or your own); it turns itself off after 5 minutes of silence, when the tab is hidden or the AI window closes, and never starts by itself. A connected AI app cannot switch hands-free or the headphones setting. Not yet: hands-free in the VR AI panel, interrupting by voice on speakers. <!-- #881 -->
+- Scene audio no longer fails under the strict page policy: the audio tap loads from a Blob URL. <!-- #882 -->
+
+### Looks and rendering
+- Shadows (Basic and Soft): objects more than about 15 m from the scene centre on the sun's side cast their shadows again. <!-- #893 -->
+- Contact shadows draw again on an empty scene's ground (the grid stopped writing depth after a library update in 1.93.0; ambient occlusion at the grid is back as in 1.92). <!-- #904 -->
+
+### Editing and tools
+- Agent tool panels: an agent connected through the bridge (or a declared local tool) can open a small tool window for you, with sliders, choices, buttons and an image preview; every change and press goes to the agent as a message, every effect is the agent's own tool call. Panels save as .tppanel, are shared with editors when the owner presses Share, never sent to viewers, and show as a board in a headset. <!-- #859 -->
+- Text: Bake then Undo with no frame in between no longer leaves the baked copy on the text. Fonts are read with opentype.js 2 (bundled fonts unchanged; colour-palette fonts such as Segoe UI Emoji load again). <!-- #868 #856 -->
+- Two new preferences in Settings > Scene > Colours: vertex dot size and Show triangulation; the AI can set them too (show preference, asked once per app). <!-- #869 -->
+- Edit Mesh for the AI: edit_mesh can duplicate, separate and knife the picked faces, and undo_last {redo} brings the AI's own last undone call back. Fixed: an operation and its session close in one call were undone in the wrong order. <!-- #871 -->
+- Knife: a new option cuts only the picked faces (Knife options > only picked faces; edit_mesh knife only_selected). <!-- #873 -->
+- AI window > Activity: a new tab lists every agent in the session with its state and task, with Stop per agent and Stop all. When an agent is asked by another agent or an AI app to delete, clear, undo or overwrite, its owner is asked first (Allow once / No); a person's own request is never held. An Allow once on the owner's card is the press for that call; the card says how many objects go. <!-- #870 #866 -->
+
+
+### For agents
+- BREAKING: plan.delete takes uuids (names or a count are refused); new plan.hide; update_objects takes top-level confirmId and wait. An unknown confirmId on update_objects, and hide rows, now ask instead of running; a removal confirmId can answer "the scene changed ... call again without confirmId". <!-- #866 -->
+- The tool listing is about 2.9 KB lighter: nested schema objects and arrays no longer repeat a type already stated; nothing the AI can do changed. <!-- #884 -->
+- connect called again for the session the agent is in answers "already connected" with what to call instead, and no longer resends the guide. <!-- #889 -->
+- `--tools basic` lists 16 tools for small local models without hiding what they can do; a wrong tool name answers with the right one; where_are_users answers on the local bridge; a list or object argument sent as text is read as what the tool expects (a number or a switch sent as text is read by the app, which names what it read). <!-- #887 -->
+- `--tools compact` for the local bridge: the connector's short family list, about 49.6k tokens instead of 106.5k; list_scene no longer lists default values. <!-- #872 -->
+- Person questions (Undo, Play, game presses, hand-over) are answered per connection for apps without a name of their own; the tool listing no longer names the allow-everything preference while its flag is off. <!-- #874 -->
+
+### Fixed
+- Multiplayer: when someone opens another scene, its nodes now arrive whole; before, a node you had edited since joining could keep your old values (for a game, the previous game's rules kept running). <!-- #896 -->
+- Multiplayer: node values you edit while another person's nodes are arriving are no longer lost when they open a scene or copy a flow in that moment, or when their answer never came. <!-- #898 -->
+- Multiplayer: a flow copied with a duplicated or imported object, and a flow brought back by undoing its delete, now reach other people at once. <!-- #900 -->
+
+### Tests and CI
+- e2e reloads wait for the app's boot state (120 s on remote slots, 30 s locally) and log boot times; about 25 suites whose timeout was silently ignored now honour it. <!-- #886 -->
+- New rendered-picture lighting test (light-pixels) catches light through closed walls, the stale Cinematic sun and the far-caster cut-off. <!-- #895 -->
+- Tests: constraints s5 matches production's solved pose; workspace-layouts waits for outcomes instead of fixed sleeps; game-graphs-peers waits for the round to set up. <!-- #894 -->
+- Unit run no longer exits 1 under load from rapier finalizer errors leaked by the warmupOnce counterfactual. <!-- #901 -->
+- checkSvgText timing test uses CPU time and a looser bound. <!-- #905 -->
+- Five mesh suites (auto-quality-notice, mesh-edit-materials, mesh-fixes-round2/3, mesh-pivot-gizmo) follow 1.93.0 (tests only). <!-- #921 -->
+- New e2e agent-relay-refuse and a connector row: a relayed destructive request is refused or confirmed. <!-- #888 -->
+
+## 1.93.0 — Agents together
+
+### Agents working side by side
+- Two AI agents in one session can talk to each other: reply / ask to an agent's id (or "agents" for all of them) reaches the other agent in about a second, with no shared file and no polling. A message to one agent goes to that agent only. <!-- #837 -->
+- `theprototype-agent watch inbox` and `watch file <Library path>` print one line per event, for Claude Code's Monitor. A line is only a notice; the message and the file text stay where they were. <!-- #837 -->
+- An agent can set its own label, task line and model name; the peer list shows every agent with them. <!-- #837 -->
+- No more lost text between agents that share a notes file: appending adds to the end in one step, a write made from an older read is refused with the current text instead of overwriting it, and an agent can wait for a file to change. <!-- #835 -->
+- Calls built by voice that send a number or a switch as text ("20", "true") just work. <!-- #835 -->
+- A second Connect from an agent that is already in the session keeps the session. <!-- #867 -->
+
+### Guided tours at your pace
+- AI apps get a short burst of screen actions, then a steady pace you choose in Settings > AI > Showing you things: Calm, Normal (default: one every 4 seconds) or Tour. Camera moves can be Slow, Normal or Instant. Closing, collapsing and Back are never counted; an AI can only slow itself down, only you raise the pace. <!-- #838 -->
+- Several steps go in one call with one Back. An AI can open a folder in your Explorer and pick a file there. On a phone an opened panel comes to the front. <!-- #838 -->
+- Back undoes only that app's own step, and the line names the app ("Claude Code opened Objects · Back"). <!-- #838 -->
+
+### AI together: questions on your screen
+- An AI can ask for Tour mode (10 minutes, no "always"); a chip shows the time left and Stop. <!-- #865 -->
+- An AI can answer a "Save changes?" question for you, close a code tab (never one with unsaved changes), post in the session Chat (marked as an AI; the person who invited an agent answers first) and lock what it works on. Each asks once per app; you can unlock anything, and the locks end when the agent leaves or goes idle. <!-- #865 -->
+- Undo one agent's steps at once from the AI window's Agent activity. Steps others made on top stay. <!-- #865 -->
+- A Chat line your AI app posts for you shows your name next to its own, so everyone can tell whose AI wrote; an AI line is as trusted as a line from the person whose tab or agent sent it, and the host's mute hides it. If you say No when an invited agent asks to post in Chat, it is not asked again in that session; a question you leave unanswered goes away after 10 minutes. An AI app sees only the title of an open dialog, except the app's own Save changes question. <!-- #865, fable-read-193 -->
+- The host or an admin can mute a person's AI lines in the Chat (Users > person > Moderation > Mute AI lines). This only hides them on screen; Unmute shows them again. <!-- #865 -->
+- The claude.ai connection caps screen actions at 120 a minute per connection. <!-- #865, cloud #588 -->
+- AI permission questions: review fixes. <!-- #857 -->
+
+### Settings and the AI
+- Every Settings row now has one AI tier: ask once, prepared for your press, never, or read only. A row an AI may not touch is refused by name with the reason; VR comfort rows, the pace and camera speed stay yours. Share materials, Peer hands and Include VR button are no longer refused by mistake, and an unknown name lists the five nearest rows. <!-- #855 -->
+- Spoken replies: the assistant reads its replies aloud. The speaker button in the AI window and the VR AI panel (and Settings > AI > Voice) switch it on. Choose the engine: browser voice (default), OpenAI, or your own OpenAI-style speech server; a voice per language (English, Russian). Esc, the mic, Stop or a new message cut it off at once. An AI app can switch "Speak replies" on or off for this device after the usual ask-once question, and is told (and tells you) that replies are read aloud by your chosen voice engine. <!-- #852 -->
+- Docs: a new page, "What an AI can do in ThePrototype", generated from the app's own code. A test keeps it in step with every release. <!-- #854 -->
+
+### The AI's mesh and answer options
+- Edit answers are short by default (`verbose: true` brings back boxes, sizes and counts): about 58 % fewer tokens on a typical build. Status says whether the simulation runs and when each agent last called; a screenshot's camera is in millimetres; a tube ring comes from a few numbers. Tubes made by an AI now appear in the right place for everyone. <!-- #851 -->
+- edit_mesh can keep your Edit Mesh in the mode you chose and switch its tab, skip a failing step instead of undoing the whole call, pick the outer faces, the largest piece or a union of picks, and answer the mesh facts after an edit, naming flipped, zero-area and non-manifold faces by index. Smooth subdivide says how big the result will be before it runs; a boolean closes Edit Mesh first. <!-- #850 -->
+- The AI can bake what a Script node does to a rigged model's bones into a .tpanim clip. The clip plays without the script and can be trimmed, split, joined, downloaded and shared like any clip. Only the bones are recorded. <!-- #863 -->
+- Agent repl: a model that takes images gets the same screenshot tool as MCP mode, so a local model can check its work; `--max-steps <n>` (AGENT_MAX_STEPS) lets slow local models take longer turns (default 12); at the cap the repl says so and `continue` goes on. <!-- agent-repl-eyes-steps -->
+
+### Connect bar
+- One AI icon (with a count from two up) opens one list: Claude through the AI assistant window and each agent, with Stop / Mute; a row opens the people list at that agent. <!-- #858 -->
+- The bar, its drawer and the toolbar show the same counts, and the people icon stands by its number. A floating bar keeps floating when a sidebar opens (compact, or on its own line) and never runs off the screen; a pinned bar grows instead of covering the toolbar. <!-- #858 -->
+- Agent camera markers are hidden for viewers unless they turn helpers on; the particles notice shows only with particles; an AI's file edit is one short line naming the editor. A light helper whose light was replaced no longer draws at the floor. <!-- #858 -->
+
+### Music
+- Play the music devices from a MIDI keyboard: Music toolbox > MIDI input > Connect MIDI keyboard. Everyone hears it; the sustain pedal works. The browser asks only when you press Connect. <!-- #861 -->
+- A piano roll for every device that plays notes: a looping clip of 1 to 8 bars on the shared transport. <!-- #861 -->
+- Filter cutoffs in Music FX and Music Voice move evenly across low, middle and high. <!-- #861 -->
+
+### VR and phone AR
+- Phone AR (AR table, Join the room, Film's AR walk) no longer runs the headset walker: the phone's view stays on the room, and a phone joining a headset's room lines up at the floor (it read up to 1.6 m off before). <!-- #848 -->
+- Play here in a headset keeps you standing on the surface you picked. <!-- #849 -->
+- Picking from the headset's radial with the stick no longer teleports you when you let go: the teleport waits for the stick to come back to centre. <!-- #849 -->
+
+### Cinematic view
+- Cinematic view: shadows follow the scene again; objects built or moved while the view is on cast and lose their shadows at once. <!-- #864 (3d-three-187 dbcea2180 454ec9272) -->
+
+### Dependencies and build
+- SvelteKit 3.4.1, Vite 8.4.1, Tailwind CSS 4.3.5, threlte 8.7 / extras 9.23, three-vrm 3.6.1, postprocessing 6.39.6, mediabunny 1.66.5, Lucide 1.82, Playwright 1.65.2 and other tooling. The WebXR test emulator moves to 2.9.2. <!-- deps, #848 -->
+- Fewer, larger boot chunks: the export lists 26 fewer files; boot is 3.7 KB smaller on play and 16 KB on the editor (gzip). No behaviour change. <!-- #862 -->
+
+### For AI agents and developers
+- Connected apps: no new tool names; new actions and fields on existing tools. files: append, version, ifVersion; wait_for_edit: path; every tool answers `coerced` for numbers and switches read from text. show: steps, pace, remaining / retryAfterMs / pace on every answer, dialog, code state close_tab, preference by tier and "speak_replies". reveal: open, select. run: ui lists open dialogs, say to chat. update_objects: lock. reply / ask: to an agent id or "agents". status: name, task, model (agent package), agents. what_can_you_do: tool by name or family. edit_mesh: onError, summary, keepMode, view, select outer / largest / list. edit_clip: op bake. edit answers: verbose. create_shape tube: ring. <!-- #835, #837, #838, #850, #851, #852, #855, #863, #865 -->
+- Local agent (agent package): `watch inbox`, `watch file`, `--max-steps`, `--vision on` for models that do not say they take images, and a repl screenshot tool. <!-- #837, agent-repl-eyes-steps -->
+- The connector's tool listing stays under its 116,000-byte budget. <!-- #851 -->
+- Module SDK: `api.audio.onMidi` / `midi()`, `heldNotes`, `onTransport`, `importSample`, `scale: 'log'` on range params. <!-- #861 -->
+
+### Compatibility
+- **Scene files**: no format change.
+- **Sessions**: a peer on 1.92.x still joins and works with 1.93; the new AI features need the peers' tabs on 1.93.
+
+## 1.92.3 — Agent starts on a machine without Chromium
+
+- The agent package (@theprototype/agent) starts on a machine with no Chromium: it downloads Playwright's browser itself (the full Chromium when started with `--headed`), and its install hints name the exact playwright-core version it uses. Update it to 1.92.3 if the agent stopped at launch.
+
+### Compatibility
+- **Sessions**: no change; agents on 1.92.2 and 1.92.3 join the same sessions. **Scene files**: no format change.
+
+## 1.92.2 — Security: agents and invites
+
+- Security: the agent package (@theprototype/agent) is stricter about the files, sites and links it uses. If you use it, update it to 1.92.2. Files an agent imports stay on its own device unless the person running it starts it with `--share-imports`.
+- Security: joining by invite link is checked more strictly, and someone who joins by an agent invite is always treated as an agent.
+- Security: a guest's first request to generate a mesh with the host's provider asks the host first (Allow for this session); Settings > AI sets how many a guest may ask for per session (default 5).
+- Security: mesh edits that arrive from peers are checked before they are applied.
+- Decision cards show the asker's name, with their peer code on a second line.
+
+### Compatibility
+- **Sessions**: a peer on 1.92.1 still joins and works with 1.92.2; a guest on 1.92.1 that asks a 1.92.2 host for a mesh hears "waiting for the host to allow mesh generation" and asks again once the host has allowed it. **Scene files**: no format change.
+
+## 1.92.1 — Agent fixes and the Connect row
+
+- The refresh rate reads the same everywhere: status, ui state, the quality budget and the Profiler. <!-- #834 -->
+- Auto quality comes back on an emptied scene, and a held quality says why it is held and how to release it. <!-- #834 -->
+- Closing a window that asks "Save changes?" tells the AI the close was blocked and names the unsaved files. <!-- #834 -->
+- An AI's open question stays listed until the person answers or dismisses it; questions that do expire say when. <!-- #834 -->
+- On phones, Join on the Connect row is always reachable, floating and pinned, folded and unfolded; one Connect bar, no hidden layout switch. <!-- #840 -->
+- The Connect status is a dot and one round icon per agent (colour and initial, at most 3, then +N; words on a tap) that opens the peer list with that agent picked out; the peer list has an Agents (N) section, and the drawer header shows Hosting or Joined with people and agent counts. <!-- #840 -->
+- Letting someone in from a failed invite's Review gives them that invite's role (never more) when the link was only used up; the failed-invite notice names the link and why: already used, expired, revoked, cannot be confirmed on this device, or made on another device. <!-- #839 -->
+- A peer on 1.92.0 still joins and works with 1.92.1; no scene format change.
+
 ## 1.92.0 — AI hands and eyes
 
 ### Connected AI: modelling with you

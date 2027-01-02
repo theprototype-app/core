@@ -16,6 +16,7 @@
 //           Code tab's "Bound nodes" does it (codeWorkspace.goToNode); select: false sets the scope alone,
 //           which holds until the person's selection changes.
 
+import { endPlayWords } from '../keyLabel.js';
 import { get } from 'svelte/store';
 import { objectsGroup, selectedObjects, isLocked } from '../../stores/sceneStore';
 import { inspectorClose, inspectorKind, specatorMode, anyModalOpen } from '../../stores/appStore';
@@ -48,8 +49,13 @@ async function revealAction(args, ctx) {
 	if (!args.path && !args.id) return ctx.fail('reveal: path (a Library file "Sounds/boom.ogg" or folder "Sounds/") or id');
 	const r = resolveRef({ path: args.path, id: args.id }, folders, items);
 	if (r.type === 'none') return ctx.fail(r.missing?.length ? 'no folder "' + r.missing.join('/') + '" in the Library (files {action: "list"})' : 'no file or folder "' + (r.name ?? args.path ?? args.id) + '" in the Library (files {action: "list"} shows what is there)');
-	const open = String(args.state ?? '') === 'open';
+	// 113 row 5: open: true (the words agents use) = state "open": the Explorer goes INTO the folder
+	const open = String(args.state ?? '') === 'open' || args.open === true || args.open === 'true';
 	const root = r.type === 'folder' && r.id === null;
+	/** 113 row 5: one file in the opened folder to select there (a name or a path inside it) */
+	const pick = open && r.type === 'folder' && args.select ? String(args.select).split('/').pop() : '';
+	const inside = pick && r.type === 'folder' ? items.find((i) => (i.folderId ?? null) === (root ? null : r.id) && String(i.name).toLowerCase() === pick.toLowerCase()) : null;
+	if (pick && !inside) return ctx.fail('no file "' + pick + '" in that folder (files {action: "list", path} shows what is there)');
 	const folder = r.type === 'folder' && !root ? folders.find((f) => f.id === r.id) : null;
 	const prevFolder = get(ex.activeFolder);
 	const wasOpen = await ensurePanel('explorer', ctx);
@@ -57,7 +63,17 @@ async function revealAction(args, ctx) {
 	let lands = /** @type {string | null} */ (null);
 	let card = /** @type {string | null} */ (null);
 	if (root) ex.activeFolder.set(null);
-	else if (r.type === 'file') {
+	if (inside) {
+		card = inside.id;
+		if (!root) {
+			lands = folder.id;
+			ex.expandExplorerTo(folder.id);
+			ex.activeFolder.set(folder.id);
+		}
+		ex.revealItem(inside.id);
+	} else if (root) {
+		/* the Library root: nothing to select */
+	} else if (r.type === 'file') {
 		lands = r.item.folderId ?? null;
 		card = r.item.id;
 		ex.expandExplorerTo(lands);
@@ -98,10 +114,19 @@ async function revealAction(args, ctx) {
 		revealed: r.type,
 		path,
 		...(open || root ? { opened: true } : { selected: seen.selected }),
+		...(inside ? { selected: seen.selected, file: inside.name } : {}),
 		inFolder: lands ? pathOfFolder(lands, folders) + '/' : '/',
+		// 113 row 5: what the person sees there now (the first 30 names), so "show me what is in it" is one call
+		...((open || root) && r.type === 'folder' ? { shows: listed(folders, items, lands) } : {}),
 		...(!seen.at ? { note: 'The Explorer is still opening: it lands there as soon as it is up (screenshot to check).' } : {}),
 		...(ctx.inVR() ? { note: 'The person is in a headset: they see it when they take it off.' } : {})
 	};
+}
+
+/** the folder's subfolders and files, by name, at most 30 @param {any[]} folders @param {any[]} items @param {string | null} at */
+function listed(folders, items, at) {
+	const names = [...folders.filter((f) => (f.parentId ?? null) === at).map((f) => f.name + '/'), ...items.filter((i) => (i.folderId ?? null) === at).map((i) => i.name)];
+	return names.length > 30 ? [...names.slice(0, 30), '… ' + (names.length - 30) + ' more'] : names;
 }
 
 // ---------------------------------------------------------------- select
@@ -110,7 +135,7 @@ const MODES = ['set', 'add', 'remove', 'clear'];
 
 /** @param {any} args @param {ShowCtx} ctx */
 async function selectAction(args, ctx) {
-	if (get(isLocked) === true) return ctx.fail('the person is playing (Play mode): ask them to press Esc first', { refused: true });
+	if (get(isLocked) === true) return ctx.fail('the person is playing (Play mode): ask them to ' + endPlayWords() + ' first', { refused: true });
 	const mode = String(args.mode ?? (args.uuids === undefined && args.frame === undefined ? '' : 'set'));
 	if (!MODES.includes(mode)) return ctx.fail('select: mode set | add | remove | clear (with uuids: the objects, list_scene gives them)');
 	const raw = args.uuids ?? args.frame;
@@ -121,6 +146,7 @@ async function selectAction(args, ctx) {
 	const missing = want.filter((u) => !group?.getObjectByProperty('uuid', u));
 	if (missing.length) return ctx.fail(missing.length + ' of those uuids are not in the scene (list_scene gives real ones)', { missing: missing.slice(0, 10) });
 	const prev = /** @type {string[]} */ ([...(get(selectedObjects) ?? [])]);
+	const prevHeld = (await import('../lockHeld')).heldOf(prev);
 	const prevKind = get(inspectorKind);
 	const oa = await import('../objectActions');
 	const { activeGraphId } = await import('../../stores/flowStore');
@@ -134,7 +160,7 @@ async function selectAction(args, ctx) {
 	const now = /** @type {string[]} */ ([...(get(selectedObjects) ?? [])]);
 	const held = next.filter((u) => !now.includes(u));
 	ctx.push(mode === 'clear' ? 'cleared the selection' : 'changed the selection', () => {
-		if (prev.length) oa.applySelectionSet(prev, false);
+		if (prev.length) oa.applySelectionSet(prev, false, prevHeld);
 		else oa.deselectObject();
 		if (get(inspectorKind) !== prevKind && !get(inspectorClose)) inspectorKind.set(prevKind);
 		return 'put the selection back';
@@ -174,6 +200,8 @@ async function flowAction(args, ctx) {
 		if (!group?.getObjectByProperty('uuid', graph)) return ctx.fail('"' + graph + '" is not an object in the scene (list_scene gives uuids; object: "scene" or nothing = the scene flow)');
 	}
 	const prevSel = /** @type {string[]} */ ([...(get(selectedObjects) ?? [])]);
+	const { heldOf, heldByOther } = await import('../lockHeld');
+	const prevHeld = heldOf(prevSel);
 	const prevGraph = get(fs.activeGraphId);
 	const oa = await import('../objectActions');
 	const select = args.select !== false;
@@ -183,7 +211,6 @@ async function flowAction(args, ctx) {
 		// the Code tab's Bound nodes does — a held object is VIEWED (its flow shows view-only)
 		if (graph === SCENE) oa.deselectObject();
 		else {
-			const { heldByOther } = await import('../lockHeld');
 			if (heldByOther(graph)) oa.selectObject(graph);
 			else oa.applySelectionSet([graph], false);
 		}
@@ -198,7 +225,7 @@ async function flowAction(args, ctx) {
 	const graphDoc = /** @type {any} */ (get(fs.flowGraphs))[graph];
 	ctx.push('showed a flow', async () => {
 		if (select) {
-			if (prevSel.length) oa.applySelectionSet(prevSel, false);
+			if (prevSel.length) oa.applySelectionSet(prevSel, false, prevHeld);
 			else oa.deselectObject();
 		}
 		fs.setActiveGraph(prevGraph);
@@ -258,7 +285,7 @@ async function previewAction(args, ctx) {
 	/** @type {any} */
 	let entry = null;
 	if (delta) {
-		if (!win || !walkIdOf(win)) return ctx.fail('the Preview shows no file yet: show {action: "preview", path} first');
+		if (!win || !walkIdOf(win)) return ctx.fail('the Preview shows no file yet: show {action: "preview", preview: {path}} first');
 		const sib = get(fp.previewSiblings);
 		entry = (win.mode === 'edit' ? fp.stepImage : fp.stepPreview)(sib.entries, walkIdOf(win), delta);
 		if (!entry) {
@@ -361,7 +388,7 @@ export async function publishNotNow(a, ctx) {
 	if (state !== 'open') return ctx.fail('publish: state check (read the publish check) or open (default: fill the form and open it)');
 	const S = await import('../export/exportStores.js');
 	if (!get(S.publishSlot)) return ctx.fail('this app has no publishing (the hosted app at theprototype.app has it): the person can Export instead', { refused: true, noPublish: true });
-	if (get(isLocked) === true) return ctx.fail('the person is playing: the Publish form opens in Edit. Ask them to press Esc first', { refused: true, playing: true });
+	if (get(isLocked) === true) return ctx.fail('the person is playing: the Publish form opens in Edit. Ask them to ' + endPlayWords() + ' first', { refused: true, playing: true });
 	if (get(specatorMode)) return ctx.fail("the person is watching someone else's view: ask them to press Exit first", { refused: true });
 	if (ctx.inVR()) return ctx.fail('the person is in a VR headset: the Publish form is on their screen, not in the headset', { refused: true, vr: true });
 	if (get(anyModalOpen)) return ctx.fail("a dialog is open on the person's screen (Settings, Sessions, ...): ask them to close it first", { busy: true, retryAfter: 5 });
@@ -396,6 +423,7 @@ export async function publishAction(args, ctx) {
 	const at = Date.now();
 	S.publishDraft.set({ ...(before ?? {}), ...fields, by: ctx.by, at });
 	S.publishPressHold.set(at + S.PUBLISH_PRESS_HOLD_MS);
+	if (!wasOpen) (await import('../keyboardNav.js')).agentOpens(); // N2: no keyboard focus for a window the AI opens
 	S.openPublishExport('publish');
 	ctx.push('opened the Publish form', () => {
 		S.publishDraft.set(before);

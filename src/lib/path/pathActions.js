@@ -223,7 +223,7 @@ export function convertPatrolNode(nodeId) {
 	const found = findNodeAnyGraph((/** @type {any} */ n) => n.id === nodeId);
 	if (!found || found.node.type !== 'pathpatrol') return { ok: false, error: 'That node is not a Path patrol.' };
 	const conv = recordFromPatrol(found.node.data);
-	if (!conv) return { ok: false, error: 'This patrol has fewer than two waypoints — nothing to convert.' };
+	if (!conv) return { ok: false, error: 'This patrol has fewer than two waypoints. Nothing to convert.' };
 	const world = { ...conv.record, points: conv.record.points.map((/** @type {any} */ p) => ({ ...p, pos: p.pos.map((/** @type {number} */ v, /** @type {number} */ i) => v + conv.center[i]) })) };
 	return batch('Convert patrol to a Path', () => {
 		const object = placeWorldRecord(world, 'Patrol path');

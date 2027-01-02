@@ -5,13 +5,17 @@ import { showConfirm } from './confirmDialog.js';
 import { get } from 'svelte/store';
 import { registerParkHook } from './parkHooks.js'; // fix-autosave-stamp-2: isolation parks for saves
 import { motionMs } from './motion'; // 53 A5
+import { noteFrame } from './frameVisible'; // frame in the visible area (a no-op while the setting is off)
 import { dropToSurface } from './snapping';
-import { recordTransform, recordEntry, recordObjectPresence, registerHistoryKind, registerHistoryMerge, registerPresenceSelection, sameJson, beginHistoryBatch, endHistoryBatch, historyBatchOpen, undoEntry, undoStack } from './history';
+import { startMarkValue } from './startSettings';
+import { recordTransform, recordEntry, recordObjectPresence, sameJson, beginHistoryBatch, endHistoryBatch, historyBatchOpen, undoEntry, undoStack } from './history';
+import { registerHistoryKind, registerHistoryMerge, registerPresenceSelection } from './historyKinds';
+import { lightElement } from './lightParams';
 import { offerUndo } from './undoToast'; // 37 R25 (a leaf)
 import { cascadeJointDeletes, copyJointsWithin } from './joints';
-import { createGroup } from './geometries.svelte';
+import { createGroup, sendCreated } from './geometries.svelte';
 import { withWireBatch } from './wireBatch'; // 37 R1: a set's edit = ONE replicated batch
-import { suspendAnimation, resumeAnimation, parkAnimatedAtBase, setBaseVisible } from './flowRuntime';
+import { suspendAnimation, resumeAnimation, setBaseVisible } from './flowRuntime';
 import {
 	objectsGroup,
 	TControls,
@@ -39,11 +43,15 @@ import {
 	closeSelectionInspector,
 	specatorMode,
 	showToast,
+	showInfoToast,
 	toggleExpand
 } from '../stores/appStore';
-import { canEditObject, warnViewerReadOnly, draftUuids, clearInboundDraftFlags } from './objectPermissions';
-import { lockMessage, dropMyLocks, heldByOther, lockedView as lockedViewStore } from './lockHeld'; // 80a K3 / K4
+import { UNGROUP_WORDS } from './partKeys.js';
+import { refusePart, withoutParts, canEditObject, warnViewerReadOnly, draftUuids, draftsChanged, clearInboundDraftFlags } from './objectPermissions';
+import { lockMessage, dropMyLocks, heldByOther, heldOf, myLocks, lockedView as lockedViewStore, busyHooks } from './lockHeld'; // 80a K3 / K4 (busyHooks: plan 90 A2)
+import { noteDeleted } from './lockDeleted';
 import { lockOnEdit, editLocksToDrop } from './lockMode'; // 80a K15
+import { isAgentPinned } from './agentLocks.js'; // 113-consent row 6
 import { stripEditOverlays, isEditOverlay } from './editOverlays';
 // B7: the transient marker (a LEAF — two stores only, so no cycle back through history)
 import { markTransient } from './transientObjects';
@@ -57,6 +65,7 @@ import { shareDuplicatedMaterials, linkMaterials } from './materialSharing';
 import { slotIdsOf, ownOf } from './slotDraw.js'; // 105-slot-shaders: a copy keeps its slot ids (a leaf)
 import { applyFlowPathTo } from './sim/flowPathObject.js'; // 36-fb F24 (a three leaf)
 import { applyTextPathTo, bumpTextTurn } from './textPathObject.js'; // 64 D2 (a three leaf)
+import { markLatticesDirty } from './lattice/latticeRuntime.js'; // 111 deform
 import { markConstraintsDirty } from './rig/constraintHub.js'; // 102 M7 (the solver loads on first use)
 import {
 	duplicateCarriesAnimation,
@@ -77,6 +86,8 @@ import('./flowGraphs').then((m) => (graphModule = m));
 import('./shaderGraph').then((m) => (shaderModule = m));
 // 23-A4: the cables internal to a duplicated set ride onto the copies
 import('./audioPatch').then((m) => (patchModule = m));
+/** a copied rigged model gets its own file, clips and mixer @type {any} */ let importsModule = null;
+import('./animatedImports').then((m) => (importsModule = m));
 
 /**
  * 23-A4: old uuid -> new uuid for every node of a duplicated tree, so a cable
@@ -159,6 +170,24 @@ function applyMemberTints(group, uuids) {
 export function selectionTintOriginals(uuid) {
 	return memberTints.get(uuid) ?? null;
 }
+
+// gltf-bake-export: the set tint is a mode-length look, so saves and file exports park it (GLTF wrote the blue
+// highlight as every selected member's emissive)
+registerParkHook(() => {
+	if (!memberTints.size) return null;
+	const group = get(objectsGroup);
+	/** @type {[any, number][]} */
+	const tinted = [];
+	for (const [uuid, original] of memberTints)
+		group?.getObjectByProperty('uuid', uuid)?.traverse((/** @type {any} */ node) => {
+			if (!node.material?.emissive || original[node.uuid] === undefined) return;
+			tinted.push([node.material, node.material.emissive.getHex()]);
+			node.material.emissive.setHex(original[node.uuid]);
+		});
+	return () => {
+		for (const [m, hex] of tinted) m.emissive.setHex(hex);
+	};
+});
 
 /** Re-record the originals of a tinted member whose material was just replaced, and re-tint
  * it, so deselecting restores the NEW look. No-op for an untinted object. @param {string} uuid */
@@ -262,8 +291,10 @@ export function reseatGizmo() {
 }
 
 /** Make a uuid set the current selection. Primary = last entry.
- * @param {string[]} uuids @param {boolean=} openProperties */
-export function applySelectionSet(uuids, openProperties = false) {
+ * @param {string[]} uuids @param {boolean=} openProperties
+ * @param {string[]=} claim the ones to take the lock of (default: all). A set that is PUT BACK passes the ones it
+ *   held before (heldOf): something just made is selected without a lock, and putting it back must not take one */
+export function applySelectionSet(uuids, openProperties = false, claim) {
 	lockedViewUuid = null; // 36 B1: a real selection ends any locked VIEW
 	lockedViewStore.set(null); // 80a K4
 	const group = get(objectsGroup);
@@ -297,9 +328,14 @@ export function applySelectionSet(uuids, openProperties = false) {
 			const drop = editLocksToDrop(clean);
 			if (drop.length) {
 				dropMyLocks(drop);
-				for (const uuid of drop) peer.send({ type: 'unlock', peerId: peer.peer.id, uuid });
+				for (const uuid of drop) peer.send({ type: 'unlock', uuid });
 			}
-		} else peer.send(lockMessage(clean, peer.peer.id));
+		} else {
+			const take = claim ? clean.filter((u) => claim.includes(u)) : clean;
+			if (take.length || !claim) peer.send(lockMessage(take, peer.peer.id));
+			// a lock set replaces every hold of ours (an agent's pinned ones stay); one that takes nothing must do the same
+			else broadcastSelectionRelease([...get(myLocks).keys()]);
+		}
 	}
 	// 15-O: explicit request (double-click / context menu / object list), a
 	// PINNED panel (follows every selection), or a panel already showing the
@@ -327,6 +363,8 @@ function followSelection(openProperties) {
 
 /** 41 G13: what Interact took away, given back when it ends @type {string[]} */
 let interactStash = [];
+/** the ones of them we held the lock of @type {string[]} */
+let interactHeld = [];
 
 /** 41 G13: the stashed set (debug hook / tests) */
 export function interactStashed() {
@@ -354,6 +392,7 @@ export function setEditorMode(mode) {
 	const controls = get(TControls);
 	if (next === 'interact') {
 		interactStash = [...get(selectedObjects)];
+		interactHeld = heldOf(interactStash);
 		if (interactStash.length) deselectObject();
 		releaseMultiPivot();
 		if (controls && !get(isVRMode)) controls.detach();
@@ -367,9 +406,10 @@ export function setEditorMode(mode) {
 		}
 	} else {
 		const now = get(selectedObjects);
+		const held = now.length ? heldOf(now) : interactHeld;
 		const back = now.length ? [...now] : interactStash;
 		interactStash = [];
-		if (back.length) applySelectionSet(back);
+		if (back.length) applySelectionSet(back, false, held);
 	}
 	return next;
 }
@@ -388,6 +428,15 @@ export function selectObject(uuid, openProperties = false, additive = false) {
 	/** @type {any} */
 	const controls = get(TControls);
 	const isLockedByPeer = heldByOther(uuid);
+
+	// plan 90 A2: an agent is building it (a soft hold): the person is asked first, and Edit anyway lets them in
+	const busy = isLockedByPeer ? null : busyHooks.ask?.(uuid) ?? null;
+	if (busy) {
+		showConfirm({ title: busy.who + ' (agent)', message: busy.text, confirmLabel: busy.yes, cancelLabel: busy.no }).then((ok) => {
+			if (ok) (busyHooks.allow?.(uuid), selectObject(uuid, openProperties, additive));
+		});
+		return;
+	}
 
 	if (additive) {
 		if (isLockedByPeer) return; // locked objects can't join a set
@@ -427,10 +476,11 @@ export function selectObject(uuid, openProperties = false, additive = false) {
 export function broadcastSelectionRelease(uuids) {
 	/** @type {any} */
 	const peer = get(peers);
-	if (!uuids?.length) return;
+	uuids = (uuids ?? []).filter((u) => !isAgentPinned(u)); // 113-consent row 6: an agent's lock stays when the person lets go
+	if (!uuids.length) return;
 	dropMyLocks(uuids);
 	if (!peer?.peer?.id) return;
-	for (const uuid of uuids) peer.send({ type: 'unlock', peerId: peer.peer.id, uuid });
+	for (const uuid of uuids) peer.send({ type: 'unlock', uuid });
 }
 
 export function deselectObject() {
@@ -548,7 +598,7 @@ function recallLastSelection() {
 	);
 	const gone = memory.uuids.length - alive.length;
 	if (!alive.length) {
-		showToast(gone === 1 ? 'Nothing to reselect — the object is gone or locked by a peer' : 'Nothing to reselect — the objects are gone or locked by a peer');
+		showToast(gone === 1 ? 'Nothing to reselect: the object is gone or locked by a peer' : 'Nothing to reselect: the objects are gone or locked by a peer');
 		return;
 	}
 	applySelectionSet(alive, false);
@@ -567,24 +617,43 @@ export function selectionUuids() {
 
 // 141.18: a history restore of an object that went while selected puts it back INTO the selection (beside whatever
 // is selected now: one undo can restore several), and a history removal takes it out of the set
-registerPresenceSelection((uuid, on) => {
+registerPresenceSelection((uuid, on, held) => {
 	const set = get(selectedObjects);
-	if (on && !set.includes(uuid)) applySelectionSet([...set, uuid], false);
+	if (on && !set.includes(uuid)) applySelectionSet([...set, uuid], false, [...heldOf(set), ...(held ? [uuid] : [])]);
 	else if (!on && set.includes(uuid)) {
-		applySelectionSet(set.filter((u) => u !== uuid), false);
-		return true; // 191-int: it was selected (history keeps that for the step back)
+		const was = heldOf([uuid]).length ? 'held' : 'selected';
+		const rest = set.filter((u) => u !== uuid);
+		applySelectionSet(rest, false, heldOf(rest));
+		return was; // 191-int: it was selected (history keeps that for the step back), with its lock or without
 	}
 	return false;
 });
 
+/** the ids a delete may take: a part of a rigged model stays, or goes with its model @param {string[]} uuids */
+function deletable(uuids) {
+	const group = get(objectsGroup);
+	/** @type {Map<any, string>} */
+	const held = new Map();
+	for (const uuid of uuids) {
+		const object = group?.getObjectByProperty('uuid', uuid);
+		if (object) held.set(object, uuid);
+	}
+	const kept = new Set(withoutParts([...held.keys()]));
+	const out = new Set([...held].filter(([object]) => !kept.has(object)).map(([, uuid]) => uuid));
+	return out.size ? uuids.filter((uuid) => !out.has(uuid)) : uuids;
+}
+
 /** Delete the whole selection (context menu / Delete key) */
 /** Delete a specific set of objects by uuid (replicated + undoable). @param {string[]} uuids */
 export function deleteObjectsByUuid(uuids) {
+	uuids = deletable(uuids);
 	if (!uuids.length) return 0;
 	// 107 (scout): deleting SOME objects keeps the rest of the selection (it used to clear all of it). The gizmo
 	// lets go first (it may hold a doomed object); what is still in the scene afterwards is selected again.
 	const gone = new Set(uuids);
 	const keep = get(selectedObjects).filter((/** @type {string} */ u) => !gone.has(u));
+	const held = heldOf(keep); // the locks as they were: an agent's delete must not lock what it only just made
+	const wasHeld = new Set(heldOf(get(selectedObjects)));
 	const wasSelected = new Set(get(selectedObjects)); // 141.18: undo gives these back selected
 	deselectObject();
 	/** @type {any} */
@@ -597,13 +666,14 @@ export function deleteObjectsByUuid(uuids) {
 		for (const uuid of uuids) {
 			const object = group?.getObjectByProperty('uuid', uuid);
 			if (!object) continue;
-			recordObjectPresence('delete', object, { selected: wasSelected.has(uuid) });
+			recordObjectPresence('delete', object, { selected: wasSelected.has(uuid), held: wasHeld.has(uuid) });
+			noteDeleted(object);
 			object.parent?.remove(object);
 			if (peer) peer.send({ type: 'delete', uuid, peerId: peer.peer.id });
 		}
 	});
 	// a kept member that was INSIDE a deleted object left with it: applySelectionSet drops what is not in the scene
-	if (keep.length) applySelectionSet(keep, false);
+	if (keep.length) applySelectionSet(keep, false, held);
 	pokeScene();
 	return uuids.length;
 }
@@ -621,6 +691,7 @@ export function deleteSelection() {
 
 /** the person's delete of these objects, with the Undo offer (see deleteSelection) @param {string[]} uuids */
 function deleteWithUndo(uuids) {
+	uuids = deletable(uuids);
 	if (!uuids.length) return 0;
 	const group = get(objectsGroup);
 	const first = group?.getObjectByProperty('uuid', uuids[0]);
@@ -649,7 +720,7 @@ function deleteWithUndo(uuids) {
  * Used by the viewport menu Delete + the Delete/Backspace shortcut.
  */
 export function requestDeleteSelection() {
-	const uuids = selectionUuids();
+	const uuids = deletable(selectionUuids()); // a part is refused before the question, not after it
 	if (!uuids.length) return;
 	const group = get(objectsGroup);
 	if (uuids.length === 1) {
@@ -666,7 +737,7 @@ export function requestDeleteSelection() {
 			return;
 		}
 	}
-	deleteSelection();
+	deleteWithUndo(uuids);
 }
 
 /**
@@ -696,6 +767,29 @@ function collectTree(object, list = []) {
 	list.push(object);
 	object.children.forEach((/** @type {any} */ child) => collectTree(child, list));
 	return list;
+}
+
+/**
+ * A copy of a tree, and which node is the copy of which. `clone(true)` leaves a skinned mesh on the ORIGINAL's bones, so
+ * a copied character was drawn where the first one stood: here each skeleton whose bones are in the tree is made again
+ * from the copied bones (pieces that shared one still do).
+ * @param {any} source @returns {{clone: any, twins: Map<any, any>}}
+ */
+function cloneTree(source) {
+	const clone = source.clone(true);
+	const from = collectTree(source);
+	const to = collectTree(clone);
+	/** @type {Map<any, any>} */
+	const twins = new Map(from.length === to.length ? from.map((node, i) => [node, to[i]]) : [[source, clone]]);
+	/** @type {Map<any, any>} */
+	const skeletons = new Map();
+	for (const [node, twin] of twins) {
+		const own = node.isSkinnedMesh ? node.skeleton : null;
+		if (!own?.bones?.some((/** @type {any} */ b) => twins.has(b))) continue; // a part copied without its bones keeps them
+		if (!skeletons.has(own)) skeletons.set(own, new THREE.Skeleton(own.bones.map((/** @type {any} */ b) => twins.get(b) ?? b), own.boneInverses.map((/** @type {any} */ m) => m.clone())));
+		twin.skeleton = skeletons.get(own);
+	}
+	return { clone, twins };
 }
 
 /**
@@ -786,7 +880,7 @@ export function duplicateObject(uuid, options = {}) {
 		showToast('Nothing selected to duplicate');
 		return null;
 	}
-	const clone = source.clone(true);
+	const { clone, twins } = cloneTree(source);
 	// `clone(true)` copies CHILDREN, and the mesh-edit wireframe is one of them —
 	// duplicating the object you are editing handed the copy a frozen wireframe
 	// that no session owns (they stack up: the reported file had two on one mesh).
@@ -814,6 +908,8 @@ export function duplicateObject(uuid, options = {}) {
 	}
 	if (options.transient) markTransient(clone, source.uuid);
 	source.parent.add(clone);
+	if (draftUuids().has(source.uuid)) draftsChanged(); // the copy is a draft too, before anything is said about it
+	importsModule?.copyAnimatedImports(twins);
 	pokeScene();
 
 	/** @type {any} */
@@ -919,7 +1015,7 @@ export function applyRemoteDuplicate(sourceUuid, uuids, name, pos, transient = f
 	if (!source) return;
 	// a draft is only on this device: a peer has no copy of it to duplicate
 	if (draftUuids().has(sourceUuid)) return;
-	const clone = source.clone(true);
+	const { clone, twins } = cloneTree(source);
 	stripEditOverlays(clone); // see duplicateObject: the index walk below counts nodes
 	// a draft inside the source stays ours: the copy is shared, so it is made without it (the sender's
 	// copy has no draft of ours either, so the uuids still line up node for node)
@@ -940,6 +1036,7 @@ export function applyRemoteDuplicate(sourceUuid, uuids, name, pos, transient = f
 	clone.position.fromArray(pos);
 	if (transient) markTransient(clone, sourceUuid);
 	source.parent.add(clone);
+	importsModule?.copyAnimatedImports(twins);
 	pokeScene();
 }
 
@@ -962,106 +1059,70 @@ registerHistoryKind('props', (entry, state) => {
 		setBaseVisible(entry.uuid, state.visible); // a flow-driven object keeps the undone value too
 		noteVisibility(); // mac-ui-leads-1: the object list's hidden marker
 		if (peer)
-			peer.send({ type: 'objectParameters', parameter: 'visible', uuid: entry.uuid, visible: state.visible });
+			peer.send({ type: 'objectparams', parameter: 'visible', uuid: entry.uuid, visible: state.visible });
 	}
 	if ('physics' in state) {
 		// P-A: Inspector physics edits are undoable through the same kind
 		if (state.physics) object.userData.physics = state.physics;
 		else delete object.userData.physics;
 		if (peer)
-			peer.send({ type: 'objectParameters', parameter: 'physics', uuid: entry.uuid, physics: state.physics });
+			peer.send({ type: 'objectparams', parameter: 'physics', uuid: entry.uuid, physics: state.physics });
 	}
-	if ('particles' in state) {
-		// PFX-A: particle emitter add/remove/edits replay the same way
-		if (state.particles) object.userData.particles = state.particles;
-		else delete object.userData.particles;
-		if (peer)
-			peer.send({ type: 'objectParameters', parameter: 'particles', uuid: entry.uuid, particles: state.particles });
-	}
-	if ('water' in state) {
-		// 36-water: the water volume blob (W1) and a standalone bubble emitter ride the
-		// same kind; the water renderer re-reads both on the poke below
-		if (state.water) object.userData.water = state.water;
-		else delete object.userData.water;
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'water', uuid: entry.uuid, water: state.water ?? null });
-	}
-	if ('bubbles' in state) {
-		if (state.bubbles) object.userData.bubbles = state.bubbles;
-		else delete object.userData.bubbles;
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'bubbles', uuid: entry.uuid, bubbles: state.bubbles ?? null });
-	}
-	if ('pour' in state) {
-		// 36-fb-water F17: a pour emitter (userData.pour) on any object
-		if (state.pour) object.userData.pour = state.pour;
-		else delete object.userData.pour;
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'pour', uuid: entry.uuid, pour: state.pour ?? null });
-	}
-	if ('camera' in state) {
-		// 16-P5: camera-object settings ride the same kind (viz + any live preview
-		// rebuild from the poke below)
-		if (state.camera) object.userData.camera = state.camera;
-		else delete object.userData.camera;
-		if (peer)
-			peer.send({ type: 'objectParameters', parameter: 'camera', uuid: entry.uuid, camera: state.camera });
-	}
-	if ('device' in state) {
-		// 23-A3: a device's document rides the same kind; the audioDevices reconcile
-		// rebuilds/re-params the subgraph from the poke below
-		if (state.device) object.userData.device = state.device;
-		else delete object.userData.device;
-		if (peer)
-			peer.send({ type: 'objectParameters', parameter: 'device', uuid: entry.uuid, device: state.device });
-	}
-	if ('pick' in state) {
-		// 30 P2: click-through in the viewport ("the next opaque thing behind me")
-		if (state.pick) object.userData.pick = state.pick;
-		else delete object.userData.pick;
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'pick', uuid: entry.uuid, pick: state.pick ?? null });
-	}
-	if ('lod' in state) {
-		// 33: the object's LOD GROUP block (lodGroupActions.setLodGroup is the write path)
-		if (state.lod) object.userData.lod = state.lod;
-		else delete object.userData.lod;
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'lod', uuid: entry.uuid, lod: state.lod ?? null });
-	}
+	// blocks that are one userData key and ride a kind of the same name; whatever draws them re-reads on the poke below:
+	// a particle emitter (PFX-A), water, bubbles and a pour (36-water), an object's own wetness, a hair look, camera settings
+	// (16-P5), a section cut, a device's document (23-A3), click-through (30 P2), an LOD group (33)
+	for (const k of ['particles', 'water', 'bubbles', 'wet', 'pour', 'hair', 'fur', 'camera', 'sectionCut', 'device', 'pick', 'lod', 'surface'])
+		if (k in state) {
+			if (state[k]) object.userData[k] = state[k];
+			else delete object.userData[k];
+			if (peer) peer.send({ type: 'objectparams', parameter: k, uuid: entry.uuid, [k]: state[k] ?? null });
+		}
 	if ('constraints' in state) {
 		// 102 M7: an object's constraint stack (rig/constraintEdit.js is the write path)
 		if (Array.isArray(state.constraints) && state.constraints.length) object.userData.constraints = state.constraints;
 		else delete object.userData.constraints;
 		markConstraintsDirty();
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'constraints', uuid: entry.uuid, constraints: state.constraints ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'constraints', uuid: entry.uuid, constraints: state.constraints ?? null });
+	}
+	if ('lattice' in state) {
+		// 111 deform: the lattice block (lattice/latticeActions.setLattice is the write path)
+		if (state.lattice) object.userData.lattice = JSON.parse(JSON.stringify(state.lattice));
+		else delete object.userData.lattice;
+		markLatticesDirty();
+		if (peer) peer.send({ type: 'objectparams', parameter: 'lattice', uuid: entry.uuid, lattice: state.lattice ?? null });
 	}
 	if ('fluid' in state) {
 		// 36-sim U2b: a fluid tank's settings (fluidActions.setFluidFor is the write path)
 		if (state.fluid) object.userData.fluid = state.fluid;
 		else delete object.userData.fluid;
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'fluid', uuid: entry.uuid, fluid: state.fluid ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'fluid', uuid: entry.uuid, fluid: state.fluid ?? null });
 	}
-	for (const key of ['sprite', 'layer2d']) {
-		// 64-2d: a sprite's settings / a group's 2D layer block (sprite2d/spriteActions is the write path)
+	for (const key of ['sprite', 'layer2d', 'cloth', 'rope', 'breakable', 'visitorClick']) {
+		// 64-2d: a sprite's settings / a group's 2D layer block (sprite2d/spriteActions is the write path); cloth and
+		// ropes (softbody/softProps.js is)
 		if (!(key in state)) continue;
 		if (state[key]) object.userData[key] = state[key];
 		else delete object.userData[key];
-		if (peer) peer.send({ type: 'objectParameters', parameter: key, uuid: entry.uuid, [key]: state[key] ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: key, uuid: entry.uuid, [key]: state[key] ?? null });
 	}
 	if ('fluidEmitter' in state) {
 		// 36-fb F23: a Fluid emitter's settings (fluidEmitterActions.setFluidEmitterFor is the write path)
 		if (state.fluidEmitter) object.userData.fluidEmitter = state.fluidEmitter;
 		else delete object.userData.fluidEmitter;
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'fluidEmitter', uuid: entry.uuid, fluidEmitter: state.fluidEmitter ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'fluidEmitter', uuid: entry.uuid, fluidEmitter: state.fluidEmitter ?? null });
 	}
 	for (const key of ['portal', 'checkpoint']) {
 		if (!(key in state)) continue;
 		// 93 LP1 / LP3: a portal's / checkpoint's record (gameLevels/objectEdit.js is the write path)
 		if (state[key]) object.userData[key] = state[key];
 		else delete object.userData[key];
-		if (peer) peer.send({ type: 'objectParameters', parameter: key, uuid: entry.uuid, [key]: state[key] ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: key, uuid: entry.uuid, [key]: state[key] ?? null });
 	}
 	if ('flowPath' in state) {
 		// 36-fb F24: a flow path's record — the geometry is rebuilt from it (applyFlowPathTo)
 		if (state.flowPath) applyFlowPathTo(object, state.flowPath);
 		else delete object.userData.flowPath;
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'flowPath', uuid: entry.uuid, flowPath: state.flowPath ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'flowPath', uuid: entry.uuid, flowPath: state.flowPath ?? null });
 	}
 	if ('textPath' in state) {
 		// 64 D2: text on a path — the record only; every peer lays the letters out from it
@@ -1072,14 +1133,14 @@ registerHistoryKind('props', (entry, state) => {
 		else if (state.bake && object.userData.textPath) void import('./textPathEdit.js').then((m) => m.applyRemoteBake(object, turn));
 		else delete object.userData.textPath;
 		if (peer)
-			peer.send({ type: 'objectParameters', parameter: 'textPath', uuid: entry.uuid, textPath: state.textPath ?? null, ...(state.bake ? { bake: true } : {}) });
+			peer.send({ type: 'objectparams', parameter: 'textPath', uuid: entry.uuid, textPath: state.textPath ?? null, ...(state.bake ? { bake: true } : {}) });
 	}
 	if ('decal' in state) {
 		// 102 M3: a decal's record — every peer rebuilds the surface from it
 		// the record was normalized when it was written, so undo can apply it as it is (no decal module in the boot)
 		if (state.decal && object.userData?.decal) {
 			object.userData.decal = state.decal;
-			if (peer) peer.send({ type: 'objectParameters', parameter: 'decal', uuid: entry.uuid, decal: state.decal });
+			if (peer) peer.send({ type: 'objectparams', parameter: 'decal', uuid: entry.uuid, decal: state.decal });
 		}
 	}
 	if ('splat' in state) {
@@ -1087,25 +1148,31 @@ registerHistoryKind('props', (entry, state) => {
 		// the record only: the splat runtime normalizes it and rebuilds the proxy box next frame (off the boot path)
 		if (state.splat) object.userData.splat = { ...state.splat };
 		else delete object.userData.splat;
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'splat', uuid: entry.uuid, splat: state.splat ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'splat', uuid: entry.uuid, splat: state.splat ?? null });
 	}
 	if ('layer' in state) {
 		// 102b-arrange: the object's layer id (tidyActions.setObjectsLayer is the write path)
 		if (state.layer) object.userData.layer = state.layer;
 		else delete object.userData.layer;
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'layer', uuid: entry.uuid, layer: state.layer ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'layer', uuid: entry.uuid, layer: state.layer ?? null });
 	}
 	if ('array' in state) {
 		// 102b-arrange: the array record (arrayActions.setArray is the write path)
 		if (state.array) object.userData.array = state.array;
 		else delete object.userData.array;
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'array', uuid: entry.uuid, array: state.array ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'array', uuid: entry.uuid, array: state.array ?? null });
 	}
 	if ('fluidInteraction' in state) {
 		// 36-fb F23: how a mesh meets particle fluid (none / collide / float; absent = auto)
 		if (state.fluidInteraction) object.userData.fluidInteraction = state.fluidInteraction;
 		else delete object.userData.fluidInteraction;
-		if (peer) peer.send({ type: 'objectParameters', parameter: 'fluidInteraction', uuid: entry.uuid, fluidInteraction: state.fluidInteraction ?? null });
+		if (peer) peer.send({ type: 'objectparams', parameter: 'fluidInteraction', uuid: entry.uuid, fluidInteraction: state.fluidInteraction ?? null });
+	}
+	if ('spawnPoint' in state) {
+		// roadmap 112: the start mark (setStartMark is the write path)
+		if (state.spawnPoint) object.userData.spawnPoint = state.spawnPoint;
+		else delete object.userData.spawnPoint;
+		if (peer) peer.send({ type: 'objectparams', parameter: 'spawnPoint', uuid: entry.uuid, spawnPoint: state.spawnPoint ?? null });
 	}
 	if ('origin' in state) {
 		// 17-D: the per-object transform origin (pivot offset) is scene data, so
@@ -1113,19 +1180,19 @@ registerHistoryKind('props', (entry, state) => {
 		if (state.origin) object.userData.origin = state.origin;
 		else delete object.userData.origin;
 		if (peer)
-			peer.send({ type: 'objectParameters', parameter: 'origin', uuid: entry.uuid, origin: state.origin });
+			peer.send({ type: 'objectparams', parameter: 'origin', uuid: entry.uuid, origin: state.origin });
 	}
 	if ('renderOrder' in state) {
 		// 37 R26: the Inspector's Render order field (it recorded nothing before)
 		object.renderOrder = state.renderOrder;
 		if (peer)
-			peer.send({ type: 'objectParameters', parameter: 'renderOrder', uuid: entry.uuid, renderOrder: state.renderOrder });
+			peer.send({ type: 'objectparams', parameter: 'renderOrder', uuid: entry.uuid, renderOrder: state.renderOrder });
 	}
 	if ('light' in state && state.light) {
 		// 37 R26: a light's own numbers (intensity, distance, angle…) — replicated the way the
 		// Inspector sends them, the whole light resent with override
 		Object.assign(object, state.light);
-		if (peer) peer.send({ type: 'object', element: object.toJSON(), override: true });
+		if (peer) peer.send({ type: 'object', element: lightElement(object), override: true });
 	}
 	pokeScene();
 	return true;
@@ -1159,7 +1226,7 @@ registerHistoryKind('group', (entry, state) => {
 /**
  * 30 P2: mark an object CLICK-THROUGH in the viewport — an editor click passes it to the
  * next opaque thing behind (a game's walls, a glass case, a ceiling). Scene data like
- * `userData.physics`: one `props` undo entry, the existing `objectParameters` message,
+ * `userData.physics`: one `props` undo entry, the existing `objectparams` message,
  * and it rides toJSON / GLTF extras into every save. Absent is the default, so an object
  * never flagged serialises byte-identically.
  * @param {string} uuid @param {boolean} on @returns {boolean} whether anything changed
@@ -1175,7 +1242,7 @@ export function setPickThrough(uuid, on) {
 	recordEntry({ kind: 'props', uuid, before: { pick: before }, after: { pick: next } });
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'objectParameters', parameter: 'pick', uuid, pick: next });
+	peer?.send({ type: 'objectparams', parameter: 'pick', uuid, pick: next });
 	pokeScene();
 	return true;
 }
@@ -1184,7 +1251,7 @@ export function setPickThrough(uuid, on) {
 export function toggleObjectVisibility(uuid) {
 	const group = get(objectsGroup);
 	const object = group?.getObjectByProperty('uuid', uuid);
-	if (!object) return;
+	if (!object || refusePart(object)) return;
 	recordEntry({
 		kind: 'props',
 		uuid: uuid,
@@ -1197,14 +1264,14 @@ export function toggleObjectVisibility(uuid) {
 	/** @type {any} */
 	const peer = get(peers);
 	if (peer)
-		peer.send({ type: 'objectParameters', parameter: 'visible', uuid: uuid, visible: object.visible });
+		peer.send({ type: 'objectparams', parameter: 'visible', uuid: uuid, visible: object.visible });
 }
 
 /** Rename an object and replicate @param {string} uuid @param {string} name */
 export function renameObject(uuid, name) {
 	const group = get(objectsGroup);
 	const object = group?.getObjectByProperty('uuid', uuid);
-	if (!object || !name) return;
+	if (!object || !name || refusePart(object)) return;
 	if (object.name !== name)
 		recordEntry({ kind: 'props', uuid: uuid, before: { name: object.name }, after: { name: name } });
 	object.name = name;
@@ -1212,6 +1279,16 @@ export function renameObject(uuid, name) {
 	/** @type {any} */
 	const peer = get(peers);
 	if (peer) peer.send({ type: 'name', uuid: uuid, name: name });
+}
+
+/**
+ * The rigged model `object` is, or is a part of: null for anything else. Such a model is saved and sent as its FILE, so an
+ * object put under it would be in no save and reach nobody who joins later.
+ * @param {any} object @returns {any}
+ */
+export function riggedModelOf(object) {
+	for (let o = object; o; o = o.parent) if (importsModule?.hasAnimatedImport(o.uuid)) return o;
+	return null;
 }
 
 /**
@@ -1224,12 +1301,14 @@ export function renameObject(uuid, name) {
 export function moveObjectToGroup(uuid, target, opts = /** @type {{anyParent?: boolean}} */ ({})) {
 	const group = get(objectsGroup);
 	const object = group?.getObjectByProperty('uuid', uuid);
-	if (!object) return;
+	if (!object || refusePart(object)) return;
 	/** @type {any} */
 	const peer = get(peers);
 	const fromParent = object.parent === group ? 'root' : object.parent?.uuid;
 
 	if (target === 'root') {
+		// out of everything: it lets go of the model it follows too
+		if (object.userData?.attachTo) importsModule?.attachToSocket(uuid, null, null);
 		while (object.parent && object.parent !== group) {
 			const destination = object.parent.parent;
 			if (peer) peer.send({ type: 'group', uuid: uuid, group: 'up' });
@@ -1251,6 +1330,16 @@ export function moveObjectToGroup(uuid, target, opts = /** @type {{anyParent?: b
 		while (ancestor) {
 			if (ancestor === object) return;
 			ancestor = ancestor.parent;
+		}
+		// onto a rigged model or one of its bones: it follows that part (Attach to Socket) and stays an object of its own,
+		// which is saved, sent and undone like any other
+		const model = riggedModelOf(destination);
+		if (model && riggedModelOf(object) !== model) {
+			let part = destination;
+			while (part !== model && !part.name) part = part.parent;
+			if (importsModule.attachToSocket(uuid, model.uuid, part === model ? '' : part.name))
+				showToast('"' + (object.name || 'The object') + '" follows "' + (part.name || 'the model') + '" now. Drag it to the top level of the list to let go.');
+			return;
 		}
 		toggleExpand.set(destination.uuid);
 		if (peer) peer.send({ type: 'group', uuid: uuid, group: destination.uuid });
@@ -1293,12 +1382,14 @@ export function moveObjectsToParent(uuids, target) {
 	const group = get(objectsGroup);
 	const destination = target === 'root' ? group : group?.getObjectByProperty('uuid', target);
 	if (!group || !destination) return 0;
-	const movable = uuids.filter((uuid) => {
+	let movable = uuids.filter((uuid) => {
 		const object = group.getObjectByProperty('uuid', uuid);
-		if (!object || object === destination || object.parent === destination) return false;
+		if (!object || object === destination || (object.parent === destination && !(target === 'root' && object.userData?.attachTo))) return false;
 		for (let up = destination; up; up = up.parent) if (up === object) return false; // into itself
 		return canEditObject(object);
 	});
+	const kept = new Set(withoutParts(movable.map((uuid) => group.getObjectByProperty('uuid', uuid))).map((o) => o.uuid));
+	movable = movable.filter((uuid) => kept.has(uuid));
 	if (!movable.length) return 0;
 	const many = movable.length > 1;
 	if (many) beginHistoryBatch();
@@ -1317,12 +1408,17 @@ export function moveObjectsToParent(uuids, target) {
  * Ungroup (216): move every child up to the group's parent (world transform kept
  * via moveObjectToGroup 'up', which replicates + records undo per child), then
  * delete the now-empty group. Peers apply the child moves BEFORE the delete, so
- * children survive. @param {string} groupUuid @returns {boolean}
+ * children survive. A rigged model is refused: its parts have other ids on every page, so the moves would name
+ * nothing there and the delete would take the whole figure. @param {string} groupUuid @returns {boolean}
  */
 export function ungroupObject(groupUuid) {
 	const root = get(objectsGroup);
 	const grp = root?.getObjectByProperty('uuid', groupUuid);
-	if (!grp || grp.type !== 'Group') return false;
+	if (!grp || grp.type !== 'Group' || refusePart(grp)) return false;
+	if (importsModule?.hasAnimatedImport(groupUuid)) {
+		showInfoToast('model-ungroup', UNGROUP_WORDS);
+		return false;
+	}
 	const children = [...grp.children]; // snapshot: attach() mutates .children
 	// 15-G: one undo step, not N+1 (a move per child plus the group delete)
 	beginHistoryBatch();
@@ -1342,13 +1438,12 @@ export function ungroupObject(groupUuid) {
  * in a single step. Returns the new group's uuid (or null if <2 selected).
  */
 export function groupSelection() {
-	const uuids = selectionUuids();
+	let uuids = selectionUuids();
 	if (uuids.length < 2) return null;
 	const group = get(objectsGroup);
-	const members = uuids
-		.map((uuid) => group?.getObjectByProperty('uuid', uuid))
-		.filter(Boolean);
+	const members = withoutParts(uuids.map((uuid) => group?.getObjectByProperty('uuid', uuid)).filter(Boolean));
 	if (members.length < 2) return null;
+	uuids = members.map((o) => o.uuid);
 
 	// centroid of members in world space → the group's pivot
 	const centroid = new THREE.Vector3();
@@ -1367,7 +1462,7 @@ export function groupSelection() {
 		// empty group (replicated via the same message the /group command uses)
 		const made = createGroup('/group Selection');
 		const newGroup = group?.getObjectByProperty('uuid', made);
-		if (peer) peer.send({ type: 'group', command: '/group Selection', uuid: made });
+		sendCreated(made);
 		recordObjectPresence('create', newGroup);
 		// move the empty group to the centroid BEFORE attaching (both peers attach
 		// with the group already at the pivot, so member local coords match)
@@ -1393,225 +1488,12 @@ export function groupSelection() {
 
 // --- 15-G: convert a Group / multi-selection into ONE mesh ---------------------
 
-// mergeGeometries wants every input to carry the SAME attribute set, so each
-// source geometry is normalized down to this triple (extras like color/uv1/
-// tangent/skinning are dropped, a missing normal/uv is generated).
-const MERGE_ATTRIBUTES = ['position', 'normal', 'uv'];
-
-/** @param {any} ancestor @param {any} object */
-function isAncestorOf(ancestor, object) {
-	let current = object.parent;
-	while (current) {
-		if (current === ancestor) return true;
-		current = current.parent;
-	}
-	return false;
-}
-
-/** Copy a vertex RANGE of a NON-INDEXED geometry into its own geometry.
- * @param {any} geometry @param {number} start @param {number} count */
-function sliceGeometry(geometry, start, count) {
-	const out = new THREE.BufferGeometry();
-	for (const name of Object.keys(geometry.attributes)) {
-		const attribute = geometry.attributes[name];
-		const size = attribute.itemSize;
-		out.setAttribute(
-			name,
-			new THREE.BufferAttribute(attribute.array.slice(start * size, (start + count) * size), size)
-		);
-	}
-	return out;
-}
-
-/**
- * One normalized geometry per MATERIAL SLOT of a source mesh. A multi-material
- * source has to be split along its own geometry groups first: mergeGeometries
- * writes exactly ONE group per input geometry and ignores the groups already on
- * it, so a merged mesh would otherwise collapse every slot onto one material.
- * @param {any} mesh @returns {{ geometry: any, material: any }[]}
- */
-function mergePieces(mesh) {
-	const source = mesh.geometry;
-	// toNonIndexed() returns a NEW geometry (and copies the groups, whose
-	// start/count map 1:1 onto the expanded vertices)
-	const base = source.index ? source.toNonIndexed() : source.clone();
-	for (const name of Object.keys(base.attributes))
-		if (!MERGE_ATTRIBUTES.includes(name)) base.deleteAttribute(name);
-	base.morphAttributes = {};
-	if (!base.attributes.normal) base.computeVertexNormals();
-	if (!base.attributes.uv)
-		base.setAttribute(
-			'uv',
-			new THREE.BufferAttribute(new Float32Array(base.attributes.position.count * 2), 2)
-		);
-	const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-	if (materials.length < 2 || !base.groups.length)
-		return [{ geometry: base, material: materials[0] }];
-	const pieces = base.groups.map((/** @type {any} */ slot) => ({
-		geometry: sliceGeometry(base, slot.start, slot.count),
-		material: materials[slot.materialIndex ?? 0] ?? materials[0]
-	}));
-	base.dispose();
-	return pieces;
-}
-
-/**
- * Merge a Group (or a 2+ multi-selection) into ONE new mesh: geometries baked
- * into a shared frame, every distinct source material kept as a slot of a
- * material ARRAY, the originals deleted — all as ONE undo entry.
- *
- * Replication goes through the `object` message (ObjectLoader on the receiver),
- * NOT `sendObjects`: that helper announces a GROUP for the root it is handed and
- * then walks its CHILDREN, so a bare mesh would arrive as an empty group. The
- * `object` path is also exactly what the create/delete history entries replay,
- * so undo/redo and the live convert stay byte-identical for peers.
- *
- * @param {string[]=} uuids - defaults to the current selection
- * @param {{select?: boolean, report?: (r: {uuid: string, name: string, merged: number, slots: number}) => void, refuse?: (why: string) => void}} [options]
- *   107b-small: select false = leave the selection alone; report / refuse = the answer in words instead of a toast
- * @returns {Promise<string|null>} the merged mesh's uuid, or null when refused
- */
-export async function convertToMesh(uuids, options = {}) {
-	// 107b-small: the agent's convert hears a refusal in words (options.refuse) instead of a toast
-	const say = (/** @type {string} */ text) => (options.refuse ? options.refuse(text) : showToast(text));
-	const group = get(objectsGroup);
-	const requested = uuids?.length ? uuids : selectionUuids();
-	/** @type {any[]} */
-	let targets = requested.map((uuid) => group?.getObjectByProperty('uuid', uuid)).filter(Boolean);
-	// a selection can hold a group AND one of its descendants — merging the child
-	// twice (it is deleted with its parent anyway) would duplicate its geometry
-	targets = targets.filter(
-		(object) => !targets.some((other) => other !== object && isAncestorOf(other, object))
-	);
-	if (!targets.length) {
-		say('Nothing selected to convert');
-		return null;
-	}
-
-	const locks = get(lockedObjects);
-	const lockedTarget = targets.find((object) => locks.find((lock) => lock[1] === object.uuid));
-	if (lockedTarget) {
-		say('Cannot convert: an object is locked by another peer');
-		return null;
-	}
-	// viewer perms: converting DELETES the sources, so it needs edit rights on all
-	if (!targets.every((object) => canEditObject(object))) {
-		if (options.refuse) options.refuse('You can look but not edit here (a viewer)');
-		else warnViewerReadOnly();
-		return null;
-	}
-
-	/** @type {{ mesh: any, rootUuid: string }[]} */
-	const sources = [];
-	let skinned = false;
-	for (const target of targets)
-		target.traverse((/** @type {any} */ node) => {
-			if (node.isSkinnedMesh) skinned = true;
-			else if (node.isMesh && node.geometry?.attributes?.position)
-				sources.push({ mesh: node, rootUuid: target.uuid });
-		});
-	if (skinned) {
-		say('Cannot convert: rigged models keep their skeleton and cannot be merged');
-		return null;
-	}
-	if (sources.length < 2) {
-		say('Convert to mesh needs at least 2 meshes');
-		return null;
-	}
-
-	const { mergeGeometries } = await import('three/addons/utils/BufferGeometryUtils.js');
-
-	// serializer rule 10: bake the animation BASE pose, never a mid-swing one
-	const restorePose = parkAnimatedAtBase();
-	/** @type {any[]} */
-	const geometries = [];
-	/** @type {any[]} */
-	const materials = [];
-	/** @type {number[]} */
-	const slotOfGroup = []; // merged group i -> index into `materials`
-	/** @type {Map<string, number>} */
-	const slotOfMaterial = new Map();
-	const origin = new THREE.Vector3();
-	try {
-		targets[0].updateWorldMatrix(true, false);
-		origin.setFromMatrixPosition(targets[0].matrixWorld);
-		const toLocal = new THREE.Matrix4().makeTranslation(-origin.x, -origin.y, -origin.z);
-		for (const { mesh, rootUuid } of sources) {
-			mesh.updateWorldMatrix(true, false);
-			const relative = new THREE.Matrix4().multiplyMatrices(toLocal, mesh.matrixWorld);
-			for (const piece of mergePieces(mesh)) {
-				piece.geometry.applyMatrix4(relative);
-				geometries.push(piece.geometry);
-				const material = piece.material ?? new THREE.MeshStandardMaterial();
-				if (!slotOfMaterial.has(material.uuid)) {
-					const clone = material.clone();
-					// a multi-select member wears the emissive HIGHLIGHT, and the clone
-					// bakes it in forever (the 15-B2 duplicate bug) — put the recorded
-					// pre-selection emissive back on the copy
-					const tint = memberTints.get(rootUuid)?.[mesh.uuid];
-					if (tint !== undefined && clone.emissive) clone.emissive.setHex(tint);
-					slotOfMaterial.set(material.uuid, materials.length);
-					materials.push(clone);
-				}
-				slotOfGroup.push(/** @type {number} */ (slotOfMaterial.get(material.uuid)));
-			}
-		}
-	} finally {
-		restorePose();
-	}
-
-	const merged = mergeGeometries(geometries, true);
-	geometries.forEach((geometry) => geometry.dispose());
-	if (!merged) {
-		say('Cannot convert: these geometries could not be merged');
-		return null;
-	}
-	// mergeGeometries numbers its groups by INPUT order; re-point them at the
-	// de-duplicated material slots (two boxes sharing one material = one slot)
-	merged.groups.forEach((/** @type {any} */ slot, /** @type {number} */ index) => {
-		slot.materialIndex = slotOfGroup[index] ?? 0;
-	});
-	if (materials.length === 1) merged.clearGroups();
-	merged.computeBoundingSphere();
-
-	const mesh = new THREE.Mesh(merged, materials.length === 1 ? materials[0] : materials);
-	mesh.name =
-		targets.length === 1 && targets[0].name ? targets[0].name + ' (mesh)' : 'Merged mesh';
-	mesh.castShadow = sources[0].mesh.castShadow;
-	mesh.receiveShadow = sources[0].mesh.receiveShadow;
-
-	// keep the merge where the sources were, and inside the same parent group
-	const parent = targets[0].parent && targets[0].parent !== group ? targets[0].parent : null;
-	const parentUuid = parent?.uuid ?? null;
-
-	/** @type {any} */
-	const peer = get(peers);
-	// 107b-small: inside an open batch (an agent call) that batch is the one step; beginHistoryBatch would flush it
-	const own = !historyBatchOpen();
-	if (own) beginHistoryBatch();
-	// delete FIRST so the batch replays as "restore the originals, then drop the
-	// merge" on undo, and so deselectObject's gizmo detach cannot fight the
-	// selection we set at the end
-	deleteObjectsByUuid(targets.map((object) => object.uuid));
-	group.add(mesh);
-	mesh.position.copy(origin);
-	if (parent) parent.attach(mesh); // keeps the world pose, rewrites the local one
-	mesh.updateMatrix();
-	recordObjectPresence('create', mesh);
-	if (peer)
-		peer.send({
-			type: 'object',
-			element: mesh.toJSON(),
-			groupuuid: parentUuid ?? undefined
-		});
-	if (own) endHistoryBatch('Convert to mesh');
-
-	pokeScene();
-	// 107b-small: the agent's convert leaves the person's selection alone (selecting is show's, under its own question)
-	if (options.select !== false) applySelectionSet([mesh.uuid]);
-	if (options.report) options.report({ uuid: mesh.uuid, name: mesh.name, merged: sources.length, slots: materials.length });
-	else showToast(`Merged ${sources.length} meshes into "${mesh.name}"`);
-	return mesh.uuid;
+/** Merge a group or a selection into one mesh: see convertToMesh.js, loaded on first use (Play never needs it).
+ * @param {string[]=} uuids defaults to the current selection
+ * @param {Parameters<typeof import('./convertToMesh.js').convertToMesh>[1]} [options] @returns {Promise<string|null>} */
+export async function convertToMesh(uuids, options) {
+	const targets = uuids?.length ? uuids : selectionUuids();
+	return (await import('./meshBoolean')).convertToMesh(targets, options);
 }
 
 /**
@@ -1712,7 +1594,9 @@ export function focusObject(uuid) {
 			const fov = THREE.MathUtils.degToRad(camera.fov);
 			const distance = THREE.MathUtils.clamp((editFocus.radius / Math.tan(fov / 2)) * 1.2, 0.5, 200);
 			const direction = camera.position.clone().sub(controls.target).normalize();
-			flyTo(editFocus.center.clone().add(direction.multiplyScalar(distance)), editFocus.center.clone());
+			const editEnd = editFocus.center.clone().add(direction.multiplyScalar(distance));
+			flyTo(editEnd, editFocus.center.clone());
+			noteFrame(editEnd.toArray(), editFocus.center.toArray());
 			return;
 		}
 	}
@@ -1743,6 +1627,7 @@ export function focusObject(uuid) {
 	const direction = camera.position.clone().sub(controls.target).normalize();
 	const endPosition = center.clone().add(direction.multiplyScalar(distance));
 	flyTo(endPosition, center);
+	noteFrame(endPosition.toArray(), center.toArray());
 }
 
 // ---- Phase 85: selection extras --------------------------------------------
@@ -1834,7 +1719,7 @@ export function isolateObjects(uuids) {
 	}
 	isolationSnapshot = snapshot;
 	pokeScene();
-	if (hidden) showToast('Isolated — press Esc to bring the scene back');
+	if (hidden) showToast('Isolated. Press Esc to bring the scene back');
 	return hidden;
 }
 
@@ -1852,4 +1737,28 @@ export function clearIsolation() {
 	isolationHidden.clear();
 	pokeScene();
 	return true;
+}
+
+/**
+ * roadmap 112 — THE ONE WRITE PATH OF A START MARK (`userData.spawnPoint`): props history + replication + a poke,
+ * the setOriginFor shape. `mark`: true | {team?: 1..8, order?: number} makes the object a start point (saved as
+ * `true` while it says nothing more, which every older build reads); null / false removes the mark.
+ * @param {string} uuid @param {any} mark @returns {true | {team?: number, order?: number} | null | undefined} what
+ *   the object carries now (undefined = no such object)
+ */
+export function setStartMark(uuid, mark) {
+	/** @type {any} */
+	const object = get(objectsGroup)?.getObjectByProperty('uuid', uuid);
+	if (!object) return undefined;
+	const before = object.userData.spawnPoint ?? null;
+	const next = startMarkValue(mark) ?? null;
+	if (sameJson(before, next)) return next;
+	if (next) object.userData.spawnPoint = next;
+	else delete object.userData.spawnPoint;
+	recordEntry({ kind: 'props', uuid, before: { spawnPoint: before }, after: { spawnPoint: next } });
+	/** @type {any} */
+	const peer = get(peers);
+	peer?.send({ type: 'objectparams', parameter: 'spawnPoint', uuid, spawnPoint: next });
+	pokeScene();
+	return next;
 }

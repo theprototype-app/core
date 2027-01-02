@@ -44,12 +44,58 @@ const clampNum = (v, lo, hi, d) => {
 	return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d;
 };
 
+// what the nodes in `provides` call: filled by register(), which runs right after core reads the list
+/** @type {Record<string, any>} */
+const live = {};
+
 export default {
 	id: 'race',
 	name: 'Race',
 	version: '1.0.0',
-	description: 'The Race game: drive a car round the circuit — laps, a race clock, a leaderboard. The road is a spline you can edit; the laps follow it.',
+	description: 'The Race game: drive a car round the circuit: laps, a race clock, a leaderboard. The road is a spline you can edit; the laps follow it.',
 
+	sdk: 2,
+	// the nodes this module adds; their run-time parts are set on `live` in register()
+	provides: {
+		nodes: [
+			// the rules node: every tunable number, readable and editable on the Main graph. Its value
+			// is the lap count (wire it into a HUD Text to show "3 laps").
+			{
+				type: 'racerules',
+				group: 'Race',
+				label: 'Race rules',
+				def: {
+					outputs: { out: { id: 'out', type: 'number' } },
+					params: { ...DEFAULT_RULES },
+					controls: [
+						{ key: 'laps', kind: 'range', min: 1, max: 20, step: 1 },
+						{ key: 'countdown', kind: 'range', min: 0, max: 10, step: 1 },
+						{ key: 'maxSpeed', kind: 'range', min: 2, max: 60, step: 1 },
+						{ key: 'accel', kind: 'range', min: 1, max: 60, step: 1 },
+						{ key: 'brake', kind: 'range', min: 1, max: 80, step: 1 },
+						{ key: 'turnRate', kind: 'range', min: 0.2, max: 6, step: 0.1 },
+						{ key: 'grip', kind: 'range', min: 0, max: 1, step: 0.05 }
+					],
+					eval: (/** @type {any} */ _inputs, /** @type {any} */ params) => ({ out: Math.round(clampNum(params?.laps, 1, 20, DEFAULT_RULES.laps)) })
+				}
+			},
+			{
+				type: 'raceinfo',
+				group: 'Race',
+				label: 'Race info',
+				def: {
+					outputs: { out: { id: 'out', type: 'any' } },
+					params: { read: 'lap' },
+					controls: [{ key: 'read', kind: 'select', options: ['lap', 'clock', 'lapClock', 'best', 'position', 'countdown', 'status', 'standings', 'result', 'menuBest'] }],
+					// an EMPTY string would reach HUD Text as an empty format, which prints the value ("0"); a space draws nothing
+					eval: (/** @type {any} */ _inputs, /** @type {any} */ params) => {
+						const out = live.info?.(params);
+						return { out: out === '' ? ' ' : out };
+					}
+				}
+			}
+		]
+	},
 	/** @param {any} api */
 	register(api) {
 		const THREE = api.THREE;
@@ -204,7 +250,7 @@ export default {
 				const next = holder === me() ? '' : me();
 				claim(car.uuid, next);
 				api.playSound('click');
-				api.toast(next ? car.name + ' is yours — W/S drive, A/D steer, R puts you back on the road' : 'You left the car');
+				api.toast(next ? car.name + ' is yours. W/S drive, A/D steer, R puts you back on the road' : 'You left the car');
 				return true;
 			},
 			{ modes: ['interact', 'play'] }
@@ -513,7 +559,7 @@ export default {
 				}
 				case 'status':
 					if (!myCar()) return cars().length ? 'Click a car to take the wheel' : '';
-					if (ph === 'menu' || ph === 'results') return 'In the car — press Start';
+					if (ph === 'menu' || ph === 'results') return 'In the car. Press Start';
 					return '';
 				case 'standings': {
 					// one line per place: the HUD text wraps on its own
@@ -536,42 +582,7 @@ export default {
 					return '';
 			}
 		};
-		api.registerValueNode(
-			'raceinfo',
-			(/** @type {any} */ data) => {
-				const out = info(data);
-				return out === '' ? ' ' : out;
-			},
-			{ vtype: 'any' }
-		);
-		// the rules node: every tunable number, readable and editable on the Main graph. Its value
-		// is the lap count (wire it into a HUD Text to show "3 laps").
-		api.registerValueNode('racerules', (/** @type {any} */ data) => Math.round(clampNum(data?.laps, 1, 20, DEFAULT_RULES.laps)), { vtype: 'number' });
-		api.registerNodeGroup({
-			group: 'Race',
-			items: [
-				{
-					type: 'racerules',
-					label: 'Race rules',
-					defaults: { ...DEFAULT_RULES },
-					params: [
-						{ key: 'laps', kind: 'range', min: 1, max: 20, step: 1 },
-						{ key: 'countdown', kind: 'range', min: 0, max: 10, step: 1 },
-						{ key: 'maxSpeed', kind: 'range', min: 2, max: 60, step: 1 },
-						{ key: 'accel', kind: 'range', min: 1, max: 60, step: 1 },
-						{ key: 'brake', kind: 'range', min: 1, max: 80, step: 1 },
-						{ key: 'turnRate', kind: 'range', min: 0.2, max: 6, step: 0.1 },
-						{ key: 'grip', kind: 'range', min: 0, max: 1, step: 0.05 }
-					]
-				},
-				{
-					type: 'raceinfo',
-					label: 'Race info',
-					defaults: { read: 'lap' },
-					params: [{ key: 'read', kind: 'select', options: ['lap', 'clock', 'lapClock', 'best', 'position', 'countdown', 'status', 'standings', 'result', 'menuBest'] }]
-				}
-			]
-		});
+		live.info = info;
 		api.registerBindings([
 			{ label: 'Race: drive / brake', keys: 'W / S' },
 			{ label: 'Race: steer', keys: 'A / D' },
@@ -596,7 +607,7 @@ export default {
 			'Race round the circuit: the first driver to finish every lap wins.',
 			'Click a car to take the wheel (Start seats everyone still on foot). W / S drive and brake, A / D steer, R puts you back on the road.',
 			'On a phone the stick steers and Gas / Brake sit under your right thumb. In VR you sit in the car: the left stick drives and steers.',
-			'A lap only counts when you have driven all of it — cutting across or reversing over the line does nothing.',
+			'A lap only counts when you have driven all of it. Cutting across or reversing over the line does nothing.',
 			'Change the laps, top speed or grip on the Race rules node in the Main graph; move the road\'s points and the race follows.'
 		];
 		/** @type {null | (() => void)} */ let helpOff = null;

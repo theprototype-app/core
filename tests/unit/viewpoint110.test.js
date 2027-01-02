@@ -157,6 +157,6 @@ describe('screenshot {suggest} on a courtyard (rays, no renderer)', () => {
 
 	it('refuses a bad count and an unknown uuid, in words', async () => {
 		await expect(takeScreenshot(/** @type {any} */ ({ suggest: 12 }))).rejects.toThrow(/1 to 8/);
-		await expect(takeScreenshot(/** @type {any} */ ({ suggest: 2, uuid: 'nope' }))).rejects.toThrow(/no object with that uuid/);
+		await expect(takeScreenshot(/** @type {any} */ ({ suggest: 2, uuid: 'nope' }))).rejects.toThrow(/subject: no object "nope" has that uuid or name/);
 	});
 });

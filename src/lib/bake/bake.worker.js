@@ -3,6 +3,8 @@
 //            bake stopped by its time cap leaves scattered single texels the dilation fills,
 //            never a missing object
 //   trace  — AO + one bounce over a slice of samples, with progress, stopping at its deadline
+//   probes — the light-probe grid for moving objects (probeBakeCore), over a range of probes, on the
+//            BVH the trace step already built in this worker
 //   finish — splat, denoise, dilate, encode, and the PNGs (full + the phone / Quest copy)
 // Cancel is the runner terminating the worker: nothing here has to poll for it.
 // No three.js in here (the cores are plain JS), which keeps this chunk small.
@@ -11,6 +13,10 @@ import { planBake } from './bakePlanCore.js';
 import { buildBvh } from './bakeTraceCore.js';
 import { hemisphereDirs, traceSamples, resolveTexels, encodeAtlas, downscaleAtlas, lightScaleOf } from './bakeKernelCore.js';
 import { GUTTER, imageWidth } from './bakeAtlasCore.js';
+import { sphereDirs, bakeProbes } from './probeBakeCore.js';
+
+/** the last BVH this worker built, kept for the probe step @type {{ tris: Float32Array, bvh: any } | null} */
+let lastBvh = null;
 
 /** @param {any} msg @param {Transferable[]} [transfer] */
 function post(msg, transfer = []) {
@@ -55,6 +61,7 @@ async function handle(msg) {
 		const started = performance.now();
 		const deadline = started + Math.max(0, msg.timeLeftMs);
 		const bvh = buildBvh(msg.tris);
+		lastBvh = { tris: msg.tris, bvh };
 		const scene = {
 			bvh,
 			albedo: msg.albedo,
@@ -85,6 +92,33 @@ async function handle(msg) {
 			}
 		}
 		return post({ op, id, ao, light, done, count, ms: performance.now() - started }, [ao.buffer, light.buffer]);
+	}
+	if (op === 'probes') {
+		const started = performance.now();
+		const deadline = started + Math.max(0, msg.timeLeftMs);
+		if (msg.tris) lastBvh = { tris: msg.tris, bvh: buildBvh(msg.tris) };
+		if (!lastBvh) throw new Error('no scene for the probes');
+		const { grid, from, to } = msg;
+		const n = to - from;
+		const sh = new Float32Array(grid.count * 27);
+		const flags = new Uint8Array(grid.count);
+		const scene = { bvh: lastBvh.bvh, albedo: msg.albedo, lights: msg.lights, dirs: sphereDirs(msg.rays), bias: msg.bias, far: msg.far };
+		const now = () => performance.now();
+		let done = 0;
+		let lastPost = 0;
+		while (done < n) {
+			const a = from + done;
+			const got = bakeProbes(scene, grid, sh, flags, a, Math.min(to, a + 64), deadline, now);
+			done += got;
+			if (got < Math.min(64, n - (done - got)) || now() > deadline) break; // the time cap
+			if (now() - lastPost > 150) {
+				lastPost = now();
+				post({ op: 'progress', id, done, count: n });
+			}
+		}
+		const outSh = sh.slice(from * 27, (from + done) * 27);
+		const outFlags = flags.slice(from, from + done);
+		return post({ op, id, sh: outSh, flags: outFlags, done, count: n, ms: performance.now() - started }, [outSh.buffer, outFlags.buffer]);
 	}
 	if (op === 'finish') {
 		const { side, count } = msg;

@@ -1,6 +1,7 @@
 // @ts-nocheck — plain fixtures; the module under test is typed
 // 72 LK3 — what a stack becomes in a headset: the GLSL in stack order, the plain curve when no grade
 // is asked for, nothing at all for a scene with no look, and an honest list of what stays behind.
+import { FLOOR_LINE } from '../../src/lib/post/colourFloor.js';
 import { describe, it, expect } from 'vitest';
 import { planXrLook, xrSupportOf, lutAffine } from '../../src/lib/xrLookCore.js';
 
@@ -23,7 +24,7 @@ describe('planXrLook', () => {
 	});
 	it('runs in stack order, with the environment curve last when the stack has none', () => {
 		const p = planXrLook([fx('brightnesscontrast', { contrast: 0.5 }), fx('huesaturation', { saturation: -1 })], { baseCurve: 'ACESFilmicToneMapping' });
-		const lines = p.glsl.split('\n').map((l) => l.trim());
+		const lines = p.glsl.split('\n').map((l) => l.trim()).filter((l) => l !== FLOOR_LINE); // the floor after a grade: colourFloor.test.js
 		expect(lines[0]).toContain('* 2.0'); // contrast 0.5 => 1 / (1 - 0.5)
 		expect(lines[1]).toContain('* 1.0'); // saturation -1: all the way to the mean
 		expect(lines[2]).toBe('color = ACESFilmicToneMapping(color);');
@@ -34,7 +35,7 @@ describe('planXrLook', () => {
 			[fx('huesaturation', { saturation: -0.5 }), fx('tonemapping', { mode: 'NEUTRAL' }), fx('brightnesscontrast', { brightness: 0.1 }), fx('tonemapping', { mode: 'AGX' })],
 			{ baseCurve: 'ACESFilmicToneMapping' }
 		);
-		const lines = p.glsl.split('\n').map((l) => l.trim());
+		const lines = p.glsl.split('\n').map((l) => l.trim()).filter((l) => l !== FLOOR_LINE); // the floor after a grade: colourFloor.test.js
 		expect(lines[1]).toBe('color = NeutralToneMapping(color);');
 		expect(lines.filter((l) => /ToneMapping\(color\)/.test(l))).toHaveLength(1);
 		expect(lines[2]).toContain('color + vec3(-0.4)');

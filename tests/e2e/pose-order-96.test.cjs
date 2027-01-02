@@ -148,6 +148,7 @@ h.run(async () => {
 	// ---------- 2. script -> gait -> constraints ------------------------------------------------------------------
 	console.log('\n=== 2. a 65-walk walker: a staged script moves the body -> the gait -> the IK solve ===');
 	await page.evaluate(`window.__buildBug = ${buildBug.toString()}; (${gaitLab.toString()})()`);
+	const saves = () => page.evaluate(() => { let s; window.__tp.test.v1.autosave.autosaveStatus.subscribe((v) => (s = v))(); return s.writes; });
 	const bug = await page.evaluate(() => {
 		const t = window.__tp.test.v1;
 		window.__gaitLab.box(16, 0.2, 16, [6, -0.1, 0], 0x8a8f7a);
@@ -210,6 +211,7 @@ h.run(async () => {
 	h.check(restOff < 0.002, `2. premise: standing, every planted foot is on its point (worst ${(restOff * 1000).toFixed(2)} mm)`);
 
 	const stepsBefore = (await gait()).steps;
+	const saves0 = await saves();
 	await page.evaluate((uuid) => {
 		const s = window.__tp?.test.v1;
 		const nodes = [
@@ -222,15 +224,25 @@ h.run(async () => {
 	}, bug);
 	await h.eventually(staged, (x) => x.includes(bug), '2. the walker\'s script is in the pose stage', 20000);
 	await h.eventually(async () => worst((await feet(300)).map((r) => Math.abs(r.x - 6))), (d) => d > 0.05, '2. premise: the script carries the body', 20000);
+	// 2.3.0 (#1164): the bug is a NEW root, so the first change after it (the script above) asks for an autosave ~2 s later,
+	// and an autosave parks animated objects at their base for the whole async export (frames go by): let that save
+	// finish before the per-render samples (a wait, not a check)
+	for (let i = 0; i < 40 && (await saves()) <= saves0; i++) await page.waitForTimeout(200);
+	await page.waitForTimeout(500);
+	console.log(`  autosaves before the samples: ${saves0} -> ${await saves()}`);
 	const moving = await feet(4000);
 	const stepX = worst(moving.slice(1).map((r, i) => Math.abs(r.x - moving[i].x)));
-	const reach = worst(moving.map((r) => Math.abs(r.x - 6)));
+	// half the swing: a write that adds up frame on frame grows it; the centre is logged apart (2.3.1 card: an autosave
+	// park re-bases a script-moved body where it stands, which shifts the centre once without adding up)
+	const xs = moving.map((r) => r.x);
+	const reach = (Math.max(...xs) - Math.min(...xs)) / 2;
+	console.log(`  swing centre ${((Math.max(...xs) + Math.min(...xs)) / 2).toFixed(3)} (placed at 6)`);
 	const offs = moving.flatMap((r) => r.off);
 	const moveOff = worst(offs);
 	console.log(`  renders ${moving.length}: the body moves up to ${(stepX * 1000).toFixed(1)} mm between renders, ${offs.length} planted-foot readings, worst ${(moveOff * 1000).toFixed(2)} mm off its point`);
 	h.check(moving.length >= 30 && offs.length >= moving.length, `2. premise: renders and planted feet were sampled (${moving.length} renders, ${offs.length} readings)`);
 	h.check(stepX > 0.004, `2. premise: a foot solved one frame late would show: the body moves up to ${(stepX * 1000).toFixed(1)} mm between renders`);
-	h.check(reach < 0.32, `2. the script's own write to the body does not add up frame on frame (at most ${reach.toFixed(3)} m from its place, 0.30 asked)`);
+	h.check(reach < 0.32, `2. the script's own write to the body does not add up frame on frame (swings ${reach.toFixed(3)} m either way, 0.30 asked)`);
 	h.check(moveOff < Math.min(0.002, stepX / 2), `2. SCRIPT -> GAIT -> CONSTRAINTS: at every render every planted foot is on the point the gait laid this frame (worst ${(moveOff * 1000).toFixed(2)} mm of ${offs.length} readings)`);
 	h.check((await gait()).steps > stepsBefore + 4, `2. and it steps as the script carries it (${(await gait()).steps - stepsBefore} steps)`);
 

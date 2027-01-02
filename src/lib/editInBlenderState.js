@@ -9,7 +9,7 @@ export const EDIT_IN_BLENDER_DOCS = 'https://docs.theprototype.app/edit-in-blend
 /** Blender's glTF export settings for a clean round trip — the card and the docs list these */
 export const BLENDER_EXPORT_SETTINGS = [
 	{ where: 'Format', what: 'glTF Binary (.glb)' },
-	{ where: 'Include', what: 'Custom Properties — keeps the link to this object' },
+	{ where: 'Include', what: 'Custom Properties: keeps the link to this object' },
 	{ where: 'Transform', what: '+Y Up' },
 	{ where: 'Data ▸ Mesh', what: 'Apply Modifiers' },
 	{ where: 'Animation', what: 'on, for a rigged model (its clips go along)' }

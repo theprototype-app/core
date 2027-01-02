@@ -22,7 +22,7 @@ export const DEFAULT_LOD = Object.freeze({
 	ratios: [0.5, 0.25, 0.1],
 	/** distance / world radius at which level i+1 takes over from level i */
 	distances: [8, 20, 50],
-	/** auto LOD only considers a mesh at least this dense (explicit `api.lod` passes its own) */
+	/** auto LOD only considers a mesh at least this dense (an explicit request passes its own) */
 	minTriangles: 3000,
 	/** a level must come back inside its edge by this share of it before detail returns */
 	hysteresis: 0.12,
@@ -30,7 +30,7 @@ export const DEFAULT_LOD = Object.freeze({
 	floorTriangles: 120
 });
 
-/** The minimum an EXPLICIT `api.lod(object)` asks of a mesh: the module said so, but a
+/** The minimum an EXPLICIT LOD request asks of a mesh: the caller said so, but a
  * 12-triangle box has nothing to take away. */
 export const EXPLICIT_MIN_TRIANGLES = 300;
 
@@ -109,6 +109,35 @@ export function pickLevel(distance, radius, edges, bias, current, hysteresis) {
 		const threshold = current > i ? edge * (1 - hysteresis) : edge;
 		if (x > threshold) level = i + 1;
 		else break;
+	}
+	return level;
+}
+
+// A RIGGED MESH (an animal) is judged by what one sees: its levels say how far their surface is from the full one, and one is
+// drawn from where that is a fraction of a pixel. So nothing pops, whatever the lens, the screen or the size of the animal.
+
+/** the share of its triangles each coarser skin keeps. Not fewer: at half of the last one the light on a small animal changes by a step */
+export const SKIN_RATIOS = Object.freeze([0.5, 0.25, 0.12]);
+/** a rigged mesh gets levels from this many triangles on: eyes, lids, claws and whiskers are a mesh each */
+export const SKIN_MIN_TRIANGLES = 600;
+/** how many pixels a coarser skin may be off. Less than half: a bent joint is up to twice as far off as the pose it was made in */
+export const SKIN_PIXELS = 0.4;
+
+/**
+ * The level of a rigged mesh, 0 = its own triangles.
+ * @param {number[]} errors ascending, in the mesh's units @param {number} scale one of its units in the world
+ * @param {number} pixels how many pixels one metre is, a metre away (without perspective: anywhere)
+ * @param {number} near metres to the nearest of it; 1 without perspective @param {number} bias @param {number} current @param {number} hysteresis
+ */
+export function pickSkinLevel(errors, scale, pixels, near, bias, current, hysteresis) {
+	const b = bias > 0 && Number.isFinite(bias) ? bias : 1;
+	const off = (scale * pixels * b) / SKIN_PIXELS;
+	if (!(off > 0) || !Number.isFinite(off) || !(near > 0)) return 0;
+	let level = 0;
+	for (let i = 0; i < errors.length; i++) {
+		const edge = errors[i] * off;
+		if (!(near > (current > i ? edge * (1 - hysteresis) : edge))) break;
+		level = i + 1;
 	}
 	return level;
 }

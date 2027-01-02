@@ -61,19 +61,32 @@ export function toMeshGeo(mesh, options = {}) {
 	/** @type {any} */
 	const msg = {
 		positions: out.positions,
-		groups: out.groups && out.groups.some((g) => (g.materialIndex ?? 0) > 0) ? out.groups : null,
+		// K6: groups also travel when a triangle no group covers exists (slot -1, not drawn)
+		groups:
+			out.groups && (out.groups.some((g) => (g.materialIndex ?? 0) > 0) || out.material.some((m) => m < 0))
+				? out.groups
+				: null,
 		uvs: out.attributes.uv?.array ?? null,
 		colors: out.attributes.color?.itemSize === 3 ? out.attributes.color.array : null,
 		...(packed ?? {})
 	};
-	if (options.ids) msg.ids = { cornerVertex: out.cornerVertex.buffer, triFace: out.triFace.buffer };
+	// K9: the optional edge channel (raw bytes; an older peer ignores the field)
+	if (out.edges) msg.edges = { at: out.edges.at.buffer, val: out.edges.val.buffer };
+	// K2: `cornerLocal` (each corner's index in its face) rides the ID channels: with it a face that
+	// visits a vertex twice, or a degenerate one, comes back whole and keeps its ID
+	if (options.ids) msg.ids = { cornerVertex: out.cornerVertex.buffer, triFace: out.triFace.buffer, cornerLocal: out.cornerLocal.buffer };
+	// K11: isolated vertices and wire edges (raw bytes; absent when there are none, an older peer ignores it)
+	if (out.loose) {
+		msg.loose = { positions: out.loose.positions.buffer, edges: out.loose.edges.buffer };
+		if (options.ids) msg.loose.vertex = out.loose.vertex.buffer;
+	}
 	return msg;
 }
 
 /**
  * A `meshgeo` payload as a kernel. With `ids` the vertex / face IDs are the sender's; without,
  * corners weld by exact position (`weld` to change that) and faces come from the CSR partition.
- * @param {{ positions: any, groups?: any, uvs?: any, colors?: any, faceCounts?: any, faceTris?: any, ids?: { cornerVertex?: any, triFace?: any } }} msg
+ * @param {{ positions: any, groups?: any, uvs?: any, colors?: any, faceCounts?: any, faceTris?: any, ids?: { cornerVertex?: any, triFace?: any, cornerLocal?: any }, edges?: any, loose?: { positions?: any, vertex?: any, edges?: any } }} msg
  * @param {import('./arrays.js').ImportOptions} [options]
  */
 export function fromMeshGeo(msg, options = {}) {
@@ -92,8 +105,28 @@ export function fromMeshGeo(msg, options = {}) {
 			groups: Array.isArray(msg.groups) ? msg.groups : null,
 			faces: faceWireToPartition(msg.faceCounts, msg.faceTris, triCount),
 			cornerVertex: ints(msg.ids?.cornerVertex),
-			triFace: ints(msg.ids?.triFace)
+			triFace: ints(msg.ids?.triFace),
+			cornerLocal: ints(msg.ids?.cornerLocal),
+			edges: edgeChannelIn(msg.edges),
+			loose: looseIn(msg.loose)
 		},
 		options
 	);
+}
+
+/** K11: a wire `loose` field as typed arrays, or null when absent / malformed @param {any} l */
+function looseIn(l) {
+	if (!l || typeof l !== 'object') return null;
+	const positions = floats(l.positions);
+	if (!positions || positions.length % 3) return null;
+	return { positions, vertex: ints(l.vertex), edges: ints(l.edges) };
+}
+
+/** K9: a wire `edges` field as typed arrays, or null when absent / malformed @param {any} e */
+export function edgeChannelIn(e) {
+	if (!e || typeof e !== 'object') return null;
+	const at = e.at instanceof ArrayBuffer ? new Uint32Array(e.at.slice(0, e.at.byteLength - (e.at.byteLength % 4))) : ArrayBuffer.isView(e.at) ? Uint32Array.from(/** @type {any} */ (e.at)) : null;
+	const val = e.val instanceof ArrayBuffer ? new Uint16Array(e.val.slice(0, e.val.byteLength - (e.val.byteLength % 2))) : ArrayBuffer.isView(e.val) ? Uint16Array.from(/** @type {any} */ (e.val)) : null;
+	if (!at || !val || at.length !== val.length) return null;
+	return { at, val };
 }

@@ -23,7 +23,7 @@ import { skipTargets, applyProps, releaseProps } from '../propPlayback';
 import { objectsGroup, worldRig } from '../../stores/sceneStore';
 import { holdCamera } from '../sequencePlayer';
 import { safeStorage } from '../safeStorage';
-import { registerDebugHook } from '../debugHooks';
+import { registerDebugHook } from '../debugHookRegistry.js';
 import { showToast, peers } from '../../stores/appStore';
 import { postStackFor, addPostEffect, POST_SCENE_KEY } from '../scenePost';
 import {
@@ -247,7 +247,7 @@ export async function enableMotion() {
 		const answer = await DOE.requestPermission();
 		if (answer !== 'granted') {
 			patchUi({ sensor: 'denied' });
-			showToast('Motion is off — drag to look instead (Settings ▸ Safari ▸ Motion & Orientation Access)');
+			showToast('Motion is off. Drag to look instead (Settings ▸ Safari ▸ Motion & Orientation Access)');
 			return false;
 		}
 	} catch {
@@ -423,7 +423,7 @@ function sendPresence(pose) {
 		parentM.decompose(new THREE.Vector3(), tmpPQ, new THREE.Vector3());
 		tmpQ.premultiply(tmpPQ.invert());
 	}
-	peer.send({ type: 'filmpose', peerId: peer.peer.id, uuid: live.uuid, pos: tmpV.toArray(), q: tmpQ.toArray(), fov: pose.fov, roll: pose.roll, rec: presence.rec });
+	peer.send({ type: 'filmpose', uuid: live.uuid, pos: tmpV.toArray(), q: tmpQ.toArray(), fov: pose.fov, roll: pose.roll, rec: presence.rec });
 	presence.sent = true;
 }
 
@@ -432,7 +432,7 @@ function presenceOff() {
 	presence.sent = false;
 	presence.rec = false;
 	const peer = /** @type {any} */ (get(peers));
-	if (peer?.peer?.id) peer.send({ type: 'filmpose', peerId: peer.peer.id, off: true });
+	if (peer?.peer?.id) peer.send({ type: 'filmpose', off: true });
 }
 
 /**

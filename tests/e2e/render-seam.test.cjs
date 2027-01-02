@@ -34,7 +34,7 @@ h.run(async () => {
 		}
 		return {
 			versions: w.__tp.test.versions,
-			same: t.isLocked === w.__tp.test.v1.isLocked && t.history === w.__tp.test.v1.history && t.renderSeam === w.__tp.test.v1.renderSeam,
+			same: t.isLocked === w.__tp.test.v1.isLocked && t.history === w.__tp.test.v1.history && t.renderSeam === w.__tp.test.v1.renderSeam && !('__stores' in w),
 			keys: Object.keys(t).length,
 			storeKeys: Object.keys(w.__tp?.test.v1).length,
 			frozenRoot: Object.isFrozen(w.__tp) && Object.isFrozen(w.__tp.test),
@@ -42,7 +42,7 @@ h.run(async () => {
 		};
 	});
 	h.check(facade.versions?.includes('v1'), `__tp.test lists v1 (${JSON.stringify(facade.versions)})`);
-	h.check(facade.same, 'the facade hands out the very objects __stores does (an alias, not a copy)');
+	h.check(facade.same, 'the facade hands out one stable object per hook, and the old __stores alias is gone');
 	h.check(facade.keys >= facade.storeKeys && facade.storeKeys > 400, `the facade lists every hook (${facade.keys} >= ${facade.storeKeys})`);
 	h.check(facade.frozenRoot && /read-only/.test(facade.threw), `read-only: a write throws (${facade.threw})`);
 	h.check((await T.get('isLocked')) === (await p.evaluate(() => { let v; /** @type {any} */ (window).__tp.test.v1.isLocked.subscribe((/** @type {any} */ x) => (v = x))(); return v; })), 'h.t(page).get reads a store through the facade');
@@ -88,8 +88,10 @@ h.run(async () => {
 		const orig = r.compileAsync;
 		const hook = scene.onBeforeRender;
 		// three r186 WebGPURenderer.compileAsync: targetScene.onBeforeRender, no onAfterRender
+		let opened = -1;
 		r.compileAsync = function (/** @type {any} */ o, /** @type {any} */ c, /** @type {any} */ ts) {
 			(ts ?? o).onBeforeRender(this, o, c, null);
+			if (opened < 0) opened = depth(); // read at once: lod.js closes a stale bracket itself on the next tick (2.3.0)
 			return orig.call(this, o, c, ts);
 		};
 		try {
@@ -100,13 +102,14 @@ h.run(async () => {
 			const repaired = await between();
 			const res = await t.renderSeam.compileAsync(r, scene, camera, scene);
 			const seam = await between();
-			return { idle, raw, repaired, closed: res.closed, seam, hookBack: scene.onBeforeRender === hook };
+			return { idle, opened, raw, repaired, closed: res.closed, seam, hookBack: scene.onBeforeRender === hook };
 		} finally {
 			r.compileAsync = orig;
 		}
 	});
 	h.check(l1a.idle === 0, `lod.js bracket depth is 0 between frames (${l1a.idle})`);
-	h.check(l1a.raw >= 1, `COUNTERFACTUAL: a raw WebGPU-shaped compileAsync leaves the bracket open between frames (depth ${l1a.raw})`);
+	h.check(l1a.opened >= 1, `COUNTERFACTUAL: a raw WebGPU-shaped compileAsync opens the bracket and never closes it (depth ${l1a.opened} right after it)`);
+	h.check(l1a.raw === 0, `and lod.js closes that stale bracket itself by the next frame (since 2.3.0: depth ${l1a.raw})`);
 	h.check(l1a.repaired === 0, `closing it by hand brings the depth back to 0 (${l1a.repaired})`);
 	h.check(l1a.closed === 1 && l1a.seam === 0, `through renderSeam.compileAsync the bracket is closed: closed ${l1a.closed}, depth ${l1a.seam} between frames`);
 	h.check(l1a.hookBack === true, 'the scene keeps the very render hook it had (the guard unwraps itself)');

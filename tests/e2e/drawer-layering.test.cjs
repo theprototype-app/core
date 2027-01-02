@@ -22,7 +22,7 @@
 const h = require('./helpers.cjs');
 
 const store = (name) => `(() => { let v; window.__tp.test.v1.${name}.subscribe((x) => (v = x))(); return v; })()`;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep } = require('./helpers.cjs');
 const SHOTS = process.env.SHOT_DIR || '';
 
 /** @param {import('playwright').Page} page */

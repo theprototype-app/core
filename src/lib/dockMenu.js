@@ -164,6 +164,18 @@ export function canUndockTab(key) {
 }
 
 /**
+ * AA2 "Animate this": show a window that was asked for from a panel row, without covering that panel. Open
+ * anywhere -> shown there; else a bottom-dock tab (never a floating window over the Inspector, never a sidebar
+ * tab that would take the Inspector's place). The phone shell keeps its own rules (`fallback`).
+ * @param {string} key @param {() => void} fallback
+ */
+export function openInDock(key, fallback) {
+	if (focusWindow(key)) return;
+	if (get(phoneShell)) return fallback();
+	dockView(key);
+}
+
+/**
  * 41b H1 — how a dock key OPENS when its close store cannot say (the phone content tabs). The
  * opener puts the panel in the dock and shows it; `dockView` calls it instead of arming a mode.
  * @type {Record<string, () => void>}
@@ -343,7 +355,7 @@ function sceneRow(side) {
 	const title = 'Configure Scene';
 	const icon = 'sun';
 	if (at === side)
-		return { key: 'scene', label: title, icon, hint: whereHint(at), checked: true, multiPick: true, tooltip: `${title} is open in this sidebar — click to show it`, action: () => activateSidebarTab('scene') };
+		return { key: 'scene', label: title, icon, hint: whereHint(at), checked: true, multiPick: true, tooltip: `${title} is open in this sidebar. Click to show it`, action: () => activateSidebarTab('scene') };
 	if (at)
 		return {
 			key: 'scene',
@@ -353,7 +365,7 @@ function sceneRow(side) {
 			hoverHint: 'Move here', // uir-polish F3
 			checked: true,
 			multiPick: true,
-			tooltip: `${title} is open in the ${at} sidebar — click to move it here`,
+			tooltip: `${title} is open in the ${at} sidebar. Click to move it here`,
 			action: () => moveSidebarTab('scene', side)
 		};
 	return {
@@ -447,7 +459,7 @@ export function addWindowItems({ target = 'dock', exclude = [] } = {}) {
 		const open = side && canDockFloating(view.key) ? () => openInSide(view.key, side) : () => dockView(view.key);
 		// 70 W4: one panel, one place — a "+" here brings a panel out of its pop-out window, here
 		if (where === 'window') {
-			rows.push({ key: view.key, label: title, icon, hint: whereHint(where), checked: true, multiPick: true, tooltip: `${title} is in a pop-out window — click to bring it here`, action: open });
+			rows.push({ key: view.key, label: title, icon, hint: whereHint(where), checked: true, multiPick: true, tooltip: `${title} is in a pop-out window. Click to bring it here`, action: open });
 			continue;
 		}
 		if (where) {
@@ -464,7 +476,7 @@ export function addWindowItems({ target = 'dock', exclude = [] } = {}) {
 				hoverHint: !here && canMove ? 'Move here' : undefined,
 				checked: true,
 				multiPick: true,
-				tooltip: here || !canMove ? `${title} is open in ${place} — click to show it there` : `${title} is open in ${place} — click to move it here`,
+				tooltip: here || !canMove ? `${title} is open in ${place}. Click to show it there` : `${title} is open in ${place}. Click to move it here`,
 				action: () => {
 					if (!here && canMove && moveHere(view.key, /** @type {any} */ (where), target)) return;
 					focusWindow(view.key);
@@ -494,7 +506,7 @@ export function burgerWindowItems(shortcutOf = () => null) {
 			icon: DOCK_ICONS[view.key] ?? 'app-window',
 			hint: shortcutOf(view.key) ?? undefined,
 			checked: !!where,
-			tooltip: where ? `${title} is open (${whereHint(where).toLowerCase()}) — click to show it` : view.tooltip,
+			tooltip: where ? `${title} is open (${whereHint(where).toLowerCase()}). Click to show it` : view.tooltip,
 			action: () => {
 				if (!focusWindow(view.key)) openWindowHere(view.key, () => dockView(view.key));
 			}
@@ -671,7 +683,7 @@ export function dockTabItems(key) {
 	items.push({
 		label: 'Maximize (focus mode)',
 		icon: 'maximize-2',
-		tooltip: `Show ${title} alone, filling the window — Esc, Ctrl+Space or "Exit focus" restores`,
+		tooltip: `Show ${title} alone, filling the window. Esc, Ctrl+Space or "Exit focus" restores`,
 		action: () => maximizeDockTab(key)
 	});
 	items.push({

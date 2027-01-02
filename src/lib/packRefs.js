@@ -6,7 +6,8 @@ import { writable, get } from 'svelte/store';
 import { objectsGroup, pokeScene, globalRenderer, globalCamera, globalScene } from '../stores/sceneStore';
 import { PACKS_BASE } from './packs';
 import { hashBytes } from './explorer';
-import { schedule } from './sceneLoader';
+import { schedule, within, WARM_WAIT_MS } from './sceneLoader';
+import { registerMetricSource } from './sceneBudget';
 import {
 	noteAttempt,
 	noteBytes,
@@ -25,7 +26,10 @@ import {
 import { drawPlaceholders as drawPlaceholderBoxes, placeholderBoxOf, setRetryAllHook } from './placeholders';
 import { cachedPackBuffer, putPackBuffer, fetchPackBuffer } from './packCache';
 import { measureDims, rememberDims } from './placementDims';
+import { viewOwnsFrame } from './render/view.js';
+import { hairPart } from './arrayTick.js';
 import { createRenderTarget } from './render/renderTargets.js'; // 101 F3: the one factory
+import { NUMBER_PARAMS, BOOL_PARAMS, COLOR_PARAMS } from './materialParamRules.js';
 
 // 30c — KIT REFERENCES: a pack piece in a scene is a REFERENCE, not a copy.
 //
@@ -74,7 +78,7 @@ export const packRefsPending = writable(0);
  * @type {Map<string, Promise<{hash: string, scene: any}>>} */
 const templates = new Map();
 /** content hash -> the fingerprint of a pristine copy
- * @type {Map<string, {key: string, samples: (number[] | null)[]}>} */
+ * @type {Map<string, {key: string, samples: (number[] | null)[], origins?: (string | null)[]}>} */
 const fingerprints = new Map();
 /** image-bytes key -> the ONE texture every piece painted with those bytes uses
  * @type {Map<string, any>} */
@@ -277,6 +281,7 @@ async function fetchWithProgress(url, control) {
 		return held;
 	}
 	arm();
+	onNetwork.add(url);
 	try {
 		const res = await fetch(url, { signal: controller.signal });
 		if (!res.ok) throw new HttpError(res.status);
@@ -312,22 +317,47 @@ async function fetchWithProgress(url, control) {
 		if (abandoned) throw new StallError(stallMs());
 		throw error;
 	} finally {
+		onNetwork.delete(url);
 		clearTimeout(watchdog);
 		control.abort = null;
 	}
 }
 
+// late-joiner-big-scene-meshes-slow: THE REFILL IS A DRAIN TOO. A joiner of the Tavern gets its 354 kit pieces as
+// stubs in one burst and then refills them from 60 pack files: a cache read, a hash, a parse, texture uploads,
+// program warms and a copy per piece, all short tasks on the main thread. On a device whose frame is slow (measured:
+// software GL, ~350 ms a frame) a frame ran between every two of those tasks, so the refill had a few percent of
+// the thread and took 45-65 s; with drawing held back it takes ~10 s. The governor's ingest draw gap already
+// answers this for objects that arrive from a peer; this is its reading for kit pieces: the pieces whose file is in
+// THIS PAGE's hands. A file on the network (or waiting to retry) is not counted: drawing costs a download nothing,
+// and an offline device must not drop to one frame a second while it waits.
+/** the pack files being downloaded or waiting for another attempt @type {Set<string>} */
+const onNetwork = new Set();
+/** pack file url -> the stubs waiting on it @type {Map<string, number>} */
+const fillsByUrl = new Map();
+
+/** kit pieces being refilled whose pack file is not waiting on the network */
+export function refillBacklog() {
+	let n = 0;
+	for (const [url, count] of fillsByUrl) if (!onNetwork.has(url)) n += count;
+	return n;
+}
+registerMetricSource('refillLeft', refillBacklog);
+
 /** url -> the live attempt's handles: abort the fetch / cut a backoff wait short
  * @type {Map<string, {abort: ((reason?: any) => void) | null, wake: (() => void) | null, manual: boolean}>} */
 const controls = new Map();
 
-/** the wait between two attempts, cut short by a manual Retry @param {number} ms @param {{wake: (() => void) | null}} control */
-function backoff(ms, control) {
+/** the wait between two attempts, cut short by a manual Retry @param {number} ms @param {{wake: (() => void) | null}} control
+ * @param {string} [url] the pack file that waits (not counted as refill work meanwhile) */
+function backoff(ms, control, url) {
 	return new Promise((resolve) => {
 		const timer = setTimeout(done, ms);
+		if (url) onNetwork.add(url);
 		function done() {
 			clearTimeout(timer);
 			control.wake = null;
+			if (url) onNetwork.delete(url);
 			resolve(true);
 		}
 		control.wake = done;
@@ -386,7 +416,7 @@ export function loadPackTemplate(url) {
 					}
 					if (info.retryable && attempt < RETRY_DELAYS.length) {
 						noteRetryWait(url, info, RETRY_DELAYS[attempt]);
-						await backoff(RETRY_DELAYS[attempt], control);
+						await backoff(RETRY_DELAYS[attempt], control, url);
 						if (control.manual) {
 							control.manual = false;
 							attempt = -1;
@@ -501,9 +531,9 @@ async function warmTemplate(scene) {
  * links inside the first frame that drew a loaded scene, with the programs already created. It
  * is a cached no-op for a program already used. Best effort: a failure means the first frame
  * compiles, as it always did.
- * @param {any} root
+ * @param {any} root @param {Set<any>} [but] meshes and programs that are made elsewhere
  */
-export async function warmPrograms(root) {
+export async function warmPrograms(root, but) {
 	/** @type {any} */
 	const renderer = get(globalRenderer);
 	const camera = get(globalCamera);
@@ -512,7 +542,7 @@ export async function warmPrograms(root) {
 	/** @type {any[]} */
 	const drawables = [];
 	root.traverse((/** @type {any} */ node) => {
-		if ((node.isMesh || node.isLine || node.isPoints || node.isSprite) && node.material) drawables.push(node);
+		if ((node.isMesh || node.isLine || node.isPoints || node.isSprite) && node.material && !but?.has(node)) drawables.push(node);
 	});
 	// BATCHED through TWINS. `compile(object, camera, scene)` walks the whole target scene for its
 	// lights on every call, so one call per mesh was quadratic (1200 meshes = 1200 walks of 1200
@@ -558,10 +588,32 @@ export async function warmPrograms(root) {
 					renderer.setRenderTarget(previous);
 				}
 			});
-		for (const program of [...(renderer.info?.programs ?? [])]) await schedule(() => program.getUniforms?.());
+		for (const program of [...(renderer.info?.programs ?? [])]) {
+			if (but?.has(program) || program.cacheKey?.includes('hairstrands')) continue; // the scene does not wait for its hair
+			while (program.isReady?.() === false) await new Promise((r) => setTimeout(r, 8)); // read before that, it is waited for right here
+			await schedule(() => program.getUniforms?.());
+		}
 	} catch {
 		/* the first frame compiles instead */
 	}
+}
+
+/** a scene that is ready waits this much longer for the painted scalps of its heads, then it is shown without them */
+const SCALPS_MS = 1000;
+/** The programs of the objects a load built, long hair's with them (hair/hairRuntime.js readyHair), before the viewport draws them.
+ * @param {any} group objectsGroup */
+export async function warmObjects(group) {
+	let hairy = false;
+	group?.traverse((/** @type {any} */ o) => void (hairy ||= !!o.userData?.hair));
+	/** @type {any} */
+	let hair = null;
+	if (hairy && !viewOwnsFrame() && !(/** @type {any} */ (get(globalRenderer))?.xr?.isPresenting)) {
+		if (!warmTarget) warmTarget = createRenderTarget(1, 1);
+		hair = await within(import('./hair/hairRuntime.js').then((m) => m.readyHair(group, get(globalRenderer), get(globalCamera), warmTarget)).catch(() => null), WARM_WAIT_MS);
+	}
+	if (hairy && viewOwnsFrame()) await within(Promise.resolve(hairPart()), WARM_WAIT_MS); // the Cinematic view prepares none of it here, but its heads are never bald
+	await within(warmPrograms(group, hair?.but), WARM_WAIT_MS);
+	if (hair && !(await within(hair.made.then(() => true), SCALPS_MS))) hair.bare();
 }
 
 // ---- the fingerprint ---------------------------------------------------------
@@ -650,6 +702,28 @@ function textureKey(texture) {
 /** @param {any} color */
 const colorKey = (color) => (color?.getHexString ? color.getHexString() : '-');
 
+/** every other value the material editor can set, so an edit to any of them is an edit to the piece */
+const MORE_PARAMS = [...Object.keys(NUMBER_PARAMS), ...BOOL_PARAMS, ...COLOR_PARAMS].filter(
+	(key) => !['color', 'roughness', 'metalness', 'emissive', 'emissiveIntensity', 'opacity', 'transparent', 'alphaTest', 'vertexColors', 'flatShading', 'wireframe', 'envMapIntensity'].includes(key)
+);
+
+/** what somebody set on a PART of the piece (physics, a note of its own): the root's data rides the stub, a part's does
+ * not. Runtime marks (`__`) are no content, and a shadow switched off on the whole piece comes back with the root.
+ * A `name` that only repeats the part's own name says nothing (a trip through a file adds it; the name is in the line
+ * already), and `gltfPrimitive` is where the file had the part, which not every reader notes: sameFingerprint compares it.
+ * @param {any} node @param {any} root */
+function partDataKey(node, root) {
+	const data = Object.entries(node.userData ?? {}).filter(
+		([key, value]) => !key.startsWith('__') && value !== undefined && key !== 'gltfPrimitive' && !(key === 'name' && value === node.name) && !(key === 'shadow' && (value !== false || root.userData?.shadow === false))
+	);
+	if (!data.length) return '';
+	try {
+		return '|' + JSON.stringify(data.sort((a, b) => (a[0] < b[0] ? -1 : 1)));
+	} catch {
+		return '|?';
+	}
+}
+
 /** @param {any} material @param {(number[] | null)[]} sink */
 function materialKey(material, sink) {
 	if (!material) return '-';
@@ -668,7 +742,8 @@ function materialKey(material, sink) {
 		material.flatShading ? 1 : 0,
 		material.wireframe ? 1 : 0,
 		num(material.normalScale?.x) + ',' + num(material.normalScale?.y),
-		num(material.envMapIntensity)
+		num(material.envMapIntensity),
+		...MORE_PARAMS.filter((key) => key in material).map((key) => key + '=' + (material[key]?.isColor ? colorKey(material[key]) : num(material[key])))
 	].join(',');
 	const maps = MAP_SLOTS.map((slot) => {
 		const texture = material[slot];
@@ -684,16 +759,19 @@ function materialKey(material, sink) {
  * (compared with a tolerance, because an autosave round trip re-encodes the JPEGs). The
  * root itself is excluded — its transform, name and userData are the placement and ride
  * the stub.
- * @param {any} root @returns {{key: string, samples: (number[] | null)[]}}
+ * @param {any} root @returns {{key: string, samples: (number[] | null)[], origins?: (string | null)[]}}
  */
 export function fingerprintOf(root) {
 	/** @type {(number[] | null)[]} */
 	const sink = [];
 	/** @type {string[]} */
 	const lines = [];
+	/** @type {(string | null)[]} */
+	const origins = [];
 	root.traverse((/** @type {any} */ node) => {
 		if (node === root) return;
-		let line = node.type + ':' + node.name + ':' + (node.visible ? 1 : 0) + ':' + node.matrix.elements.map(num).join(',');
+		origins.push(node.userData?.gltfPrimitive === undefined ? null : JSON.stringify(node.userData.gltfPrimitive));
+		let line = node.type + ':' + node.name + ':' + (node.visible ? 1 : 0) + ':' + node.matrix.elements.map(num).join(',') + partDataKey(node, root);
 		if (node.isMesh || node.isLine || node.isPoints) {
 			line += '|' + geometryKey(node.geometry);
 			const materials = Array.isArray(node.material) ? node.material : [node.material];
@@ -701,15 +779,17 @@ export function fingerprintOf(root) {
 		}
 		lines.push(line);
 	});
-	return { key: lines.join('\n'), samples: sink };
+	return { key: lines.join('\n'), samples: sink, origins };
 }
 
 /** Mean absolute difference per channel under which two samples are one image. */
 const SAMPLE_TOLERANCE = 10;
 
-/** @param {{key: string, samples: (number[] | null)[]}} a @param {{key: string, samples: (number[] | null)[]}} b */
+/** @param {{key: string, samples: (number[] | null)[], origins?: (string | null)[]}} a @param {{key: string, samples: (number[] | null)[], origins?: (string | null)[]}} b */
 export function sameFingerprint(a, b) {
 	if (!a || !b || a.key !== b.key || a.samples.length !== b.samples.length) return false;
+	// noted on one side only = another reader; noted on both and different = another part of the file
+	if (a.origins?.some((from, i) => from !== null && (b.origins?.[i] ?? null) !== null && from !== b.origins?.[i])) return false;
 	for (let i = 0; i < a.samples.length; i++) {
 		const x = a.samples[i];
 		const y = b.samples[i];
@@ -973,6 +1053,7 @@ export function fillPackRef(root) {
 	if (inflight) return inflight;
 	const url = packRefUrl(ref);
 	packRefsPending.update((n) => n + 1);
+	fillsByUrl.set(url, (fillsByUrl.get(url) ?? 0) + 1);
 	const job = (async () => {
 		try {
 			const { hash, scene } = await loadPackTemplate(url);
@@ -990,6 +1071,9 @@ export function fillPackRef(root) {
 			return false;
 		} finally {
 			filling.delete(root.uuid);
+			const left = (fillsByUrl.get(url) ?? 1) - 1;
+			if (left > 0) fillsByUrl.set(url, left);
+			else fillsByUrl.delete(url);
 			packRefsPending.update((n) => n - 1);
 		}
 	})();

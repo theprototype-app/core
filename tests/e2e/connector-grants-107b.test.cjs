@@ -4,7 +4,7 @@
 //      card on the screen); status lists it in openQuestions; no tool call answers it (a made-up id, the app's own
 //      answer args, another app with the real id) — the card is still there and nothing changed
 //   3. This session (pressed by the person): the call applies (allowedFor), the next sky change applies with no card,
-//      the light still asks (Deny), ui_state and Settings ▸ Privacy list exactly the sky; Revoke -> the next sky asks again
+//      the light still asks (Deny), show panels and Settings ▸ Privacy list exactly the sky; Revoke -> the next sky asks again
 //   4. Always on the post effects: stored on this device for Claude, the next one applies, ChatGPT is still asked;
 //      the Settings switch shows it on; switching it off asks again
 //   5. two peers (A hosts, B is a guest): B's assistant asks A about the sky; A's card has This session; after it a
@@ -58,7 +58,7 @@ h.run(async () => {
 			const dom = await page_.evaluate(() => [...document.querySelectorAll('.tp-toast')].map((e) => e.textContent.replace(/\s+/g, ' ').trim().slice(0, 160)));
 			console.log('   (no card for ' + re + ' with ' + label + '; cards in the DOM: ' + JSON.stringify(dom) + ')');
 		}
-		await card.last().locator('button', { hasText: exact }).click({ timeout: 10000 });
+		if (!(await h.pressArmed(card.last().locator('button', { hasText: exact }), { timeout: 10000 }))) throw new Error('the "' + label + '" button took no press'); // a question's buttons wait, then take a real press
 	};
 
 	// ---- 1 ----------------------------------------------------------------------------------------------------
@@ -76,7 +76,7 @@ h.run(async () => {
 	h.check(ask1?.result?.needsConfirm === true && !!id1, '2. the sky asks first: ' + short(ask1));
 	await h.eventually(() => skyCards(), (c) => c.length === 1, '2. one card on the screen', 10000);
 	const buttons = (await skyCards())[0]?.buttons ?? [];
-	h.check(JSON.stringify(buttons) === JSON.stringify(['Allow', 'This session', 'Always', 'Deny']), '2. its buttons: ' + buttons.join(' / '));
+	h.check(JSON.stringify(buttons) === JSON.stringify(['Allow', 'This session', 'Always', 'Allow everything', 'Deny']), '2. its buttons: ' + buttons.join(' / '));
 	const again = await call('set_sky', { exposure: 1.25 });
 	h.check(again?.result?.confirmId === id1 && again.result.reused === true, '2. the same call again gets the same question: ' + short(again));
 	await page.waitForTimeout(500);
@@ -94,7 +94,7 @@ h.run(async () => {
 	// the card itself may have left the screen by now (15 s; the bell keeps it): the question is what must still be open
 	const still = ((await call('status', {}, 'read'))?.result?.openQuestions ?? []).some((q) => q.confirmId === id1);
 	h.check((await exposure()) === exp0 && still, '2. nothing changed and the question is still open');
-	const perms0 = ((await call('ui_state', {}, 'read'))?.result?.permissions ?? []).filter((g) => g.kind === 'sky');
+	const perms0 = ((await call('show', { action: 'panels' }, 'read'))?.result?.screen?.permissions ?? []).filter((g) => g.kind === 'sky');
 	h.check(perms0.length === 0, '2. nothing was granted: ' + short(perms0));
 
 	// ---- 3 ----------------------------------------------------------------------------------------------------
@@ -125,8 +125,8 @@ h.run(async () => {
 	await press('Deny', /the light|lights|ambient/);
 	const lightNo = await call('set_light', { confirmId: light?.result?.confirmId, wait: 10 });
 	h.check(lightNo?.result?.denied === true || /said no/.test(JSON.stringify(lightNo)), '3. Deny: ' + short(lightNo));
-	const perms = ((await call('ui_state', {}, 'read'))?.result?.permissions ?? []).map((g) => g.kind + ':' + g.answer + ':' + g.app);
-	h.check(perms.includes('sky:this time:Claude') && !perms.some((p) => /^light:/.test(p)), '3. ui_state lists exactly the sky: ' + perms.join(', '));
+	const perms = ((await call('show', { action: 'panels' }, 'read'))?.result?.screen?.permissions ?? []).map((g) => g.kind + ':' + g.answer + ':' + g.app);
+	h.check(perms.includes('sky:this time:Claude') && !perms.some((p) => /^light:/.test(p)), '3. show panels lists exactly the sky: ' + perms.join(', '));
 	await page.evaluate(() => {
 		const s = window.__tp.test.v1;
 		s.settingsSection.set('privacy');

@@ -18,7 +18,7 @@ h.run(async () => {
 	await page.evaluate(async () => {
 		const s = window.__tp?.test.v1;
 		await s.moduleSDK.initModules([
-			{ id: 'audio30b', name: 'Audio test', version: '1.0.0', description: 'the 30b sound seams', register(api) { window.__api = api; } }
+			{ id: 'audio30b', name: 'Audio test', version: '1.0.0', description: 'the 30b sound seams', sdk: 2, register(api) { window.__api = api; } }
 		]);
 	});
 

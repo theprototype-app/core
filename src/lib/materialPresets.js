@@ -8,7 +8,7 @@
 // row in peerScenes' list), never saved into a scene and never undone.
 //
 // APPLYING ONE IS NOT A NEW MESSAGE. A preset becomes an ordinary material replace through
-// UV4's `objectParameters / materials` payload — the slot list as three's own material JSON,
+// UV4's `objectparams / materials` payload — the slot list as three's own material JSON,
 // textures riding as data-URLs — so the receiver, undo (the `material` history kind's
 // 'materials' param), a late joiner (the object sync carries the material) and an older peer
 // all already understand it. ONE undo entry per object, ONE message per object (plus the D2
@@ -20,6 +20,7 @@ import { objectsGroup, pokeScene } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
 import { idbGet, idbPut, idbDelete, idbKeys } from './idb';
 import { recordEntry } from './history';
+import { refusePart } from './objectPermissions';
 import { applyMaterials, materialsPayload, materialAt, isMultiMaterial } from './materialsHandler';
 import { slotIdOf } from './slotDraw.js'; // 105-slots
 import { linkedEdit } from './slotDraw.js'; // 105-slots LINK: a preset on a linked slot reaches every holder (boot gate)
@@ -43,6 +44,7 @@ import {
 } from './materialPresetsCore';
 import { proceduralMaps } from './materialPresetMaps';
 import { mapSlotKnownUrl } from './materialMapTextures.js';
+import { sendToPeer } from './wire/send.js';
 
 // PRIMED dynamic import (the materialsHandler/animationPreview pattern): objectActions holds the
 // selection-tint memory, and a static edge from here would put this module (reached from
@@ -132,12 +134,11 @@ export function presetWirePayload(preset, current) {
 		const value = preset[key] ?? LOOK_DEFAULTS[key];
 		if (key in material && typeof value === 'number') material[key] = value;
 	}
-	// 40 F16: the film thickness is one [min, max] pair on the material
-	if ('iridescenceThicknessRange' in material)
-		material.iridescenceThicknessRange = [
-			preset.iridescenceThicknessMin ?? LOOK_DEFAULTS.iridescenceThicknessMin,
-			preset.iridescenceThicknessMax ?? LOOK_DEFAULTS.iridescenceThicknessMax
-		];
+	// 40 F16: the film thickness is two numbers on the material, named ...Minimum / ...Maximum
+	if ('iridescenceThicknessMinimum' in material) {
+		material.iridescenceThicknessMinimum = preset.iridescenceThicknessMin ?? LOOK_DEFAULTS.iridescenceThicknessMin;
+		material.iridescenceThicknessMaximum = preset.iridescenceThicknessMax ?? LOOK_DEFAULTS.iridescenceThicknessMax;
+	}
 	if (material.color) material.color.set(preset.color ?? LOOK_DEFAULTS.color);
 	if (material.emissive) material.emissive.set(preset.emissive ?? LOOK_DEFAULTS.emissive);
 	material.transparent = !!preset.transparent;
@@ -147,6 +148,7 @@ export function presetWirePayload(preset, current) {
 	material.name = preset.label;
 	material.userData.materialPreset = preset.label;
 	if (preset.normalMap) material.userData.normalMapDataUrl = preset.normalMap;
+	if (preset.relief && 'bumpMap' in material) material.userData.relief = { ...preset.relief };
 	// 47-cc0: the CC0 credit rides the material JSON, so a peer's Inspector can name it too
 	if (preset.source) material.userData.cc0Source = preset.source;
 	const json = material.toJSON();
@@ -180,6 +182,7 @@ export function presetWirePayload(preset, current) {
 		images.push({ uuid: img, url: preset[key] });
 		textures.push(textureJson(tex, img, key === 'emissiveMap', preset.repeat));
 		json[key] = tex;
+		if (key === 'bumpMap') json.bumpScale = preset.bumpScale ?? 1;
 	}
 	return {
 		materials: [json],
@@ -198,6 +201,7 @@ export function presetWirePayload(preset, current) {
  * @returns {boolean}
  */
 export function applyMaterialPreset(uuid, preset, slot = 0) {
+	if (refusePart(objectOf(uuid))) return false;
 	return linkedEdit(
 		objectOf(uuid),
 		slot,
@@ -248,7 +252,7 @@ function applyMaterialPresetOne(uuid, preset, slot) {
  */
 export function replaceMaterials(uuid, build) {
 	const object = objectOf(uuid);
-	if (!object?.material) return false;
+	if (!object?.material || refusePart(object)) return false;
 	const before = materialsPayload(object);
 	// a tinted member's material carries the selection highlight in `emissive`: the undo
 	// snapshot must hold the author's emissive, or undo restores the highlight as the look
@@ -270,7 +274,7 @@ export function replaceMaterials(uuid, build) {
 	/** @type {any} */
 	const peer = get(peers);
 	if (peer) {
-		const message = { type: 'objectParameters', parameter: 'materials', uuid, payload: after };
+		const message = { type: 'objectparams', parameter: 'materials', uuid, payload: after };
 		peer.send(message);
 		for (const other of fanTargets(uuid)) peer.send({ ...message, uuid: other });
 	}
@@ -472,7 +476,7 @@ export function materialPresetsState() {
 	const peer = get(peers);
 	const plan = planBroadcast(get(materialPresets).map((p) => wirePayload(p.payload)), { stringify: stringifyPreset, keyOf: keyOfPreset });
 	outgoing = plan.json;
-	return { type: 'matpresets', from: peer?.peer?.id, presets: plan.presets };
+	return { type: 'matpresets', presets: plan.presets };
 }
 
 export function broadcastMaterialPresets() {
@@ -498,7 +502,7 @@ function sendTo(peerId, payload) {
 	const peer = get(peers);
 	const conn = peer?.connections?.[peerId];
 	if (!conn?.open) return null;
-	conn.send(payload);
+	sendToPeer(conn, payload);
 	return conn;
 }
 
@@ -543,15 +547,13 @@ export async function answerMaterialPresetRequest(data, peerId) {
 	if (!outgoing.has(ref)) materialPresetsState(); // a save since the last plan: re-plan before refusing
 	const json = outgoing.get(ref);
 	if (!json) return;
-	/** @type {any} */
-	const me = get(peers)?.peer?.id;
 	const parts = splitParts(json);
 	for (let i = 0; i < parts.length; i++) {
 		/** @type {any} */
 		const conn = get(peers)?.connections?.[peerId];
 		if (!conn?.open) return;
 		await pace(conn);
-		conn.send({ type: 'matpresetpart', from: me, ref, i, n: parts.length, data: parts[i] });
+		sendToPeer(conn, { type: 'matpresetpart', ref, i, n: parts.length, data: parts[i] });
 	}
 }
 

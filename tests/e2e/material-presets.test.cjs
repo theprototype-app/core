@@ -2,7 +2,7 @@
 // environment presets, applied from a swatch row in the Inspector.
 //
 // What is measured, and why each one is the load-bearing reading:
-//  - an apply is ONE undo step per object and ONE `objectParameters / materials` message
+//  - an apply is ONE undo step per object and ONE `objectparams / materials` message
 //    (no new wire type for applying: a receiver and an older peer already understand it);
 //  - UNDO over a TEXTURED object gives the texture back — the reason serializeMaterials had
 //    to be fixed (it handed ObjectLoader keyed caches where it walks arrays, so the map came
@@ -167,10 +167,10 @@ h.run(async () => {
 	h.check(m.hasMap && m.hasNormal, `2.2 Wood wears its procedural grain + normal map (map ${m.hasMap}, normal ${m.hasNormal})`);
 	h.check(Math.abs(m.roughness - 0.72) < 1e-3, '2.3 roughness from the preset: ' + m.roughness);
 	h.check(JSON.stringify(await pressed(A.page)) === '["Wood"]', '2.4 the Wood swatch lights up: ' + JSON.stringify(await pressed(A.page)));
-	const wire = (await sent(A.page)).filter((x) => x.type === 'objectParameters');
+	const wire = (await sent(A.page)).filter((x) => x.type === 'objectparams');
 	h.check(
 		wire.length === 1 && wire[0].parameter === 'materials' && wire[0].uuid === b1,
-		'2.5 ONE objectParameters/materials message for the one object: ' + JSON.stringify(wire)
+		'2.5 ONE objectparams/materials message for the one object: ' + JSON.stringify(wire)
 	);
 	h.check(!(await sent(A.page)).some((x) => x.type === 'matpresets'), '2.6 applying sends no library message');
 	await shot(A.page, '01-swatches-dark-wood.png');
@@ -234,7 +234,7 @@ h.run(async () => {
 		glass.every((g) => g.type === 'MeshPhysicalMaterial' && g.transparent && g.opacity < 0.5),
 		'4.1 all three are Glass: ' + glass.map((g) => g.type + '/' + g.opacity).join(', ')
 	);
-	h.check((await sent(A.page)).filter((x) => x.type === 'objectParameters' && x.parameter === 'materials').length === 3, '4.2 one message per object (3)');
+	h.check((await sent(A.page)).filter((x) => x.type === 'objectparams' && x.parameter === 'materials').length === 3, '4.2 one message per object (3)');
 	await A.page.evaluate(() => window.__tp.test.v1.history.undo());
 	await A.page.waitForTimeout(800);
 	const back = await Promise.all([b1, b2, b3].map((u) => matOf(A.page, u)));

@@ -357,7 +357,7 @@ h.run(async () => {
 	);
 	h.check(
 		fitted.artClips === fitted.liveClips,
-		`and the artboard agrees — TEXT-CLIP PARITY (artboard clips=${fitted.artClips}, runtime clips=${fitted.liveClips})`
+		`and the artboard agrees — TEXT-CLIP PARITY (artboard clips=${fitted.artClips}, runtime clips=${fitted.liveClips}; text ${fitted.artScroll} in ${fitted.artClientW} vs ${fitted.liveScroll} in ${fitted.liveClientW})`
 	);
 	await page.evaluate(async (d) => {
 		window.__tp.test.v1.hudDocs.updateHudElement('scene', d.sid, d.id, { w: Math.max(16, d.need - 24) });

@@ -28,7 +28,7 @@ export let flowGraphsRef = null;
 /** R3a: primed for api.flow.addNodes' spec defaults — nodeCatalog statically imports
  * THIS module, so a static edge back is a direct cycle. @type {any} */
 export let nodeCatalogRef = null;
-/** 24-A A2: primed for api.onHit / api.hitLog — knock.js imports physics, which imports
+/** 24-A A2: primed for api.onHit — knock.js imports physics, which imports
  * flowRuntime, which imports THIS module (the same cycle as the refs above). The promise
  * is kept as well as the ref, because a listener registered at module boot must not be
  * dropped for arriving before the import settles (the DEVX #8 family). @type {any} */
@@ -44,7 +44,7 @@ if (typeof window !== 'undefined') {
 	import('../inputRuntime').then((m) => (inputRuntimeRef = m));
 	import('../physics').then((m) => (physicsRef = m));
 	import('../possess').then((m) => (possessRef = m));
-	import('../vrControls').then((m) => (vrControlsRef = m));
+	import('../vr/vrControlsLazy.js').then((l) => l.whenVRControls((m) => (vrControlsRef = m))).catch(() => {});
 	import('../addObjects').then((m) => (addObjectsRef = m));
 	import('../joints').then((m) => (jointsRef = m));
 	import('../objectActions').then((m) => (objectActionsRef = m));

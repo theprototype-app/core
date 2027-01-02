@@ -16,15 +16,17 @@
 //   isExport()                      an exported game (debug views must never draw there).
 //   registerViewToggle(spec)        a row in the viewport menu's View submenu (LOCAL state).
 //   registerObjectAction(spec)      a row in the object menu + a UI-less `apply` for the agent tools.
+//   registerAddItem(spec)           a row in the Add menu (module group): place(point) makes the object.
+//   registerRecipeMaker(spec)       objects from a text recipe: the agent's create_part / set_geometry {recipe}.
+//   registerObjectControls(spec)    sliders / toggles / buttons for one object in Inspector > Model + viewport drag handles.
 
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup, globalScene, globalCamera } from '../../stores/sceneStore';
 import { peers, peerPlayModes } from '../../stores/appStore';
 import { pathOf, pathObjectsIn } from '../path/pathRuntime.js';
-import { kitIsAuthority } from '../kit/runtime.js';
 import { exportMode } from '../export/exportBoot.js';
-import { addViewToggle, addObjectAction } from '../moduleWorldItems.js';
+import { addViewToggle, addObjectAction, addAddItem, addRecipeMaker, addObjectControls } from '../moduleWorldItems.js';
 
 /** `api.colliderGeometry` — the reader lives in a lazy chunk (gameWorldColliders.js)
  * @param {{exclude?: string[], maxTriangles?: number, signatureOnly?: boolean}} [opts] */
@@ -65,7 +67,7 @@ function players() {
 
 /** @param {import('./context.js').SdkContext} ctx */
 export function sdkGameWorld(ctx) {
-	const { moduleId, onDispose } = ctx;
+	const { moduleId, moduleName, onDispose } = ctx;
 	return {
 		/** 61-nav: 78's Path objects, read through pathOf (F9) — `{uuid, name, points: [{pos (WORLD), …extras}], closed, mode,
 		 * speed, length, period, poseAt(t, {start, offset}), eventsBetween(a, b, o)}` or null. */
@@ -99,10 +101,6 @@ export function sdkGameWorld(ctx) {
 		}),
 		colliderGeometry,
 		players,
-		/** is THIS peer the kit authority (physics initiator, else the lowest peer id; alone = yes)? */
-		isAuthority() {
-			return kitIsAuthority();
-		},
 		/** an exported game (the play-only runtime)? Debug views never draw there. */
 		isExport() {
 			return !!exportMode;
@@ -137,9 +135,10 @@ export function sdkGameWorld(ctx) {
 		/**
 		 * A row in the object menu ("Make this an enemy…"): `open(uuid)` is the person's door (your
 		 * sheet), `apply(uuid, spec)` the same recipe without UI (the agent tools call it), `when(uuid)`
-		 * hides the row for objects it does not fit. The key is `<moduleId>:<id>`.
+		 * hides the row for objects it does not fit. The key is `<moduleId>:<id>`. `where`: 'menu'
+		 * (default), 'inspector' (a button in the Inspector's Model section of a fitting object) or 'both'.
 		 * @param {{id: string, label: string, icon?: string, tooltip?: string, when?: (uuid: string) => boolean,
-		 *   open: (uuid: string) => void, apply?: (uuid: string, spec: any) => any}} spec
+		 *   open: (uuid: string) => void, apply?: (uuid: string, spec: any) => any, where?: 'menu' | 'inspector' | 'both'}} spec
 		 * @returns {string}
 		 */
 		registerObjectAction(spec) {
@@ -154,9 +153,83 @@ export function sdkGameWorld(ctx) {
 				tooltip: spec?.tooltip ? String(spec.tooltip).slice(0, 200) : '',
 				when: typeof spec?.when === 'function' ? spec.when : undefined,
 				open: spec.open,
-				apply: typeof spec?.apply === 'function' ? spec.apply : undefined
+				apply: typeof spec?.apply === 'function' ? spec.apply : undefined,
+				where: spec?.where === 'inspector' || spec?.where === 'both' ? spec.where : 'menu'
 			});
 			onDispose(off, 'objectAction', { key: 'objectAction:' + key });
+			return key;
+		},
+		/**
+		 * A row in the Add menu (the viewport's Add ▸ and the Add search box), under `group` (default
+		 * the module's name): `place(point)` makes the object; `point` is where the menu was opened
+		 * ([x, y, z]) or null. The key is `<moduleId>:<id>`.
+		 * @param {{id: string, label: string, group?: string, tooltip?: string, place: (point: number[] | null) => any}} spec
+		 * @returns {string}
+		 */
+		registerAddItem(spec) {
+			if (typeof spec?.place !== 'function') throw new Error('registerAddItem: place(point) is required');
+			const id = String(spec?.id ?? 'item');
+			const key = moduleId + ':' + id;
+			const off = addAddItem({
+				key,
+				moduleId,
+				id,
+				group: String(spec?.group ?? moduleName ?? moduleId).slice(0, 60),
+				label: String(spec?.label ?? id).slice(0, 60),
+				tooltip: spec?.tooltip ? String(spec.tooltip).slice(0, 200) : '',
+				place: (point) => spec.place(Array.isArray(point) ? point.slice(0, 3).map(Number) : null)
+			});
+			onDispose(off, 'addItem', { key: 'addItem:' + key });
+			return key;
+		},
+		/**
+		 * Objects made from a text recipe. The agent's create_part calls `create({recipe, name?,
+		 * position?, template?})`; set_geometry {uuid, recipe} or {uuid, parametric: 'convert' |
+		 * 'restore'} on an object THIS module stamped (api.placeModel {data}) calls `edit(uuid, spec)`.
+		 * Both answer {uuid?, status?} or {error}. One per module.
+		 * @param {{create: (spec: any) => Promise<any>, edit: (uuid: string, spec: any) => Promise<any>}} spec
+		 */
+		registerRecipeMaker(spec) {
+			if (typeof spec?.create !== 'function' || typeof spec?.edit !== 'function')
+				throw new Error('registerRecipeMaker: create(spec) and edit(uuid, spec) are required');
+			const off = addRecipeMaker({
+				moduleId,
+				label: String(moduleName ?? moduleId).slice(0, 60),
+				create: (s) => spec.create(s),
+				edit: (uuid, s) => spec.edit(uuid, s)
+			});
+			onDispose(off, 'recipeMaker', { key: 'recipeMaker:' + moduleId });
+		},
+		/**
+		 * Controls for objects `when` accepts, shown in the Inspector's Model section: `rows(uuid)` gives
+		 * [{key, kind: 'range' | 'toggle' | 'button', label, group?, min?, max?, step?, value?, icon?, tooltip?}]
+		 * (read on every render, at most 64). `preview(uuid, key, value)` runs while a slider or handle
+		 * moves (show it LOCALLY), `commit(uuid, key, value)` once on release (your replicated, undoable
+		 * write; a button commits true). `handles(uuid)` gives viewport drag points for range rows:
+		 * [{key, origin: [x, y, z], dir: [x, y, z], perUnit?}] in the object's local space (at most 16),
+		 * shown while the person turns Handles on. The key is `<moduleId>:<id>`.
+		 * @param {{id?: string, label?: string, when?: (uuid: string) => boolean, rows: (uuid: string) => any[],
+		 *   preview?: (uuid: string, key: string, value: any) => any, commit: (uuid: string, key: string, value: any) => any,
+		 *   handles?: (uuid: string) => any[]}} spec
+		 * @returns {string}
+		 */
+		registerObjectControls(spec) {
+			if (typeof spec?.rows !== 'function' || typeof spec?.commit !== 'function')
+				throw new Error('registerObjectControls: rows(uuid) and commit(uuid, key, value) are required');
+			const id = String(spec?.id ?? 'controls');
+			const key = moduleId + ':' + id;
+			const off = addObjectControls({
+				key,
+				moduleId,
+				id,
+				label: String(spec?.label ?? moduleName ?? moduleId).slice(0, 60),
+				when: typeof spec?.when === 'function' ? spec.when : undefined,
+				rows: spec.rows,
+				preview: typeof spec?.preview === 'function' ? spec.preview : undefined,
+				commit: spec.commit,
+				handles: typeof spec?.handles === 'function' ? spec.handles : undefined
+			});
+			onDispose(off, 'objectControls', { key: 'objectControls:' + key });
 			return key;
 		}
 	};
@@ -169,8 +242,10 @@ sdkGameWorld.surface = {
 	'paths.create': 'content',
 	colliderGeometry: 'read',
 	players: 'read',
-	isAuthority: 'read',
 	isExport: 'read',
 	registerViewToggle: 'registers',
-	registerObjectAction: 'registers'
+	registerObjectAction: 'registers',
+	registerAddItem: 'registers',
+	registerRecipeMaker: 'registers',
+	registerObjectControls: 'registers'
 };

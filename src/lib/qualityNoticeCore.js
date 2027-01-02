@@ -16,6 +16,7 @@
 export const QUALITY_TOGGLES = [
 	{ key: 'water', name: 'water quality' },
 	{ key: 'fluid', name: 'fluid quality' },
+	{ key: 'subdiv', name: 'subdivision preview' },
 	{ key: 'shadows', name: 'shadows' },
 	{ key: 'contact', name: 'contact shadows' },
 	{ key: 'resolution', name: 'resolution' },
@@ -24,7 +25,7 @@ export const QUALITY_TOGGLES = [
 	{ key: 'particles', name: 'particles' }
 ];
 
-/** @typedef {{contactOff?: boolean, dprScale?: number, shadowsOff?: boolean, aoOff?: boolean, postOff?: boolean, particlesCapped?: boolean, water?: boolean, fluid?: boolean}} QualitySnapshot */
+/** @typedef {{contactOff?: boolean, dprScale?: number, shadowsOff?: boolean, aoOff?: boolean, postOff?: boolean, particlesCapped?: boolean, water?: boolean, fluid?: boolean, subdiv?: boolean}} QualitySnapshot */
 
 /** Is this toggle lowered in `s`? @param {string} key @param {QualitySnapshot | null | undefined} s */
 export function isLowered(key, s) {
@@ -34,6 +35,8 @@ export function isLowered(key, s) {
 			return !!s.water;
 		case 'fluid':
 			return !!s.fluid;
+		case 'subdiv':
+			return !!s.subdiv;
 		case 'shadows':
 			return !!s.shadowsOff;
 		case 'contact':
@@ -61,11 +64,14 @@ export function newlyLowered(prev, next) {
 
 /**
  * What to announce: `keys` minus everything announced before, in QUALITY_TOGGLES order.
- * @param {string[]} keys @param {Iterable<string>} announced @returns {string[]}
+ * 1.93 B6 (owner): a lowered toggle the scene does not use is not news — `present.particles === false` (no live
+ * emitter) drops "particles" ("Lowered particles…" on an empty scene).
+ * @param {string[]} keys @param {Iterable<string>} announced @param {{particles?: boolean}} [present] @returns {string[]}
  */
-export function toAnnounce(keys, announced) {
+export function toAnnounce(keys, announced, present = {}) {
 	const seen = new Set(announced);
 	const want = new Set(keys);
+	if (present.particles === false) want.delete('particles');
 	return QUALITY_TOGGLES.filter((t) => want.has(t.key) && !seen.has(t.key)).map((t) => t.key);
 }
 

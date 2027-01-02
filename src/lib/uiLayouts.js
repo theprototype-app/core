@@ -1,11 +1,12 @@
 import { writable, get } from 'svelte/store';
 import { tick } from 'svelte';
 import { safeStorage } from './safeStorage';
+import { localList } from './localList.js';
 import { migrateChatKeys } from './chat/chatKeys.js'; // uir-chat
 import {
 	pickLayoutStorage,
 	layoutWrites,
-	parseLayouts,
+	cleanLayouts,
 	upsertLayout,
 	removeLayout,
 	renameLayout,
@@ -43,16 +44,11 @@ import { layoutPerScene, readSceneLayouts, writeSceneLayouts, upsertSceneLayout,
 const STORE_KEY = 'uiLayouts';
 const ACTIVE_KEY = 'uiLayouts:active';
 
-/** the saved layouts, oldest first @type {import('svelte/store').Writable<any[]>} */
-export const uiLayouts = writable(parseLayouts(safeStorage.getItem(STORE_KEY)));
+/** the saved layouts, oldest first. One list for every tab (localList.js) */
+export const uiLayouts = /** @type {ReturnType<typeof localList<any>>} */ (localList({ key: STORE_KEY, clean: cleanLayouts }));
 /** the id of the layout applied (or saved) last — the list marks it @type {import('svelte/store').Writable<string|null>} */
 export const activeLayoutId = writable(safeStorage.getItem(ACTIVE_KEY));
 
-/** @param {any[]} list */
-function persist(list) {
-	uiLayouts.set(list);
-	safeStorage.setItem(STORE_KEY, JSON.stringify(list));
-}
 /** @param {string|null} id */
 function setActive(id) {
 	activeLayoutId.set(id);
@@ -106,11 +102,12 @@ export function captureLayout(name) {
 export function saveLayout(name) {
 	const clean = cleanName(name);
 	if (!clean) return { ok: false, reason: 'Give the layout a name' };
+	uiLayouts.sync(); // another tab may have saved this very name
 	const list = get(uiLayouts);
 	const updated = list.some((l) => l.name.toLowerCase() === clean.toLowerCase());
 	const next = upsertLayout(list, captureLayout(clean));
-	if (!next) return { ok: false, reason: `You can keep up to ${MAX_LAYOUTS} layouts — delete one first` };
-	persist(next);
+	if (!next) return { ok: false, reason: `You can keep up to ${MAX_LAYOUTS} layouts. Delete one first` };
+	uiLayouts.set(next);
 	const layout = next.find((l) => l.name.toLowerCase() === clean.toLowerCase());
 	setActive(layout.id);
 	return { ok: true, layout, updated };
@@ -118,26 +115,25 @@ export function saveLayout(name) {
 
 /** @param {string} id */
 export function deleteLayout(id) {
-	persist(removeLayout(get(uiLayouts), id));
+	uiLayouts.update((list) => removeLayout(list, id));
 	if (get(activeLayoutId) === id) setActive(null);
 }
 
-/** 107b L1: put a deleted layout back (show's Back): the same record at its old place in the list
- * @param {any} record @param {number} index @returns {boolean} */
-export function restoreLayout(record, index) {
+/** 107b L1: put a deleted layout back (show's Back): the same record, last in the list
+ * @param {any} record @returns {boolean} */
+export function restoreLayout(record) {
 	const list = get(uiLayouts);
 	if (!record?.id || list.some((l) => l.id === record.id) || list.length >= MAX_LAYOUTS) return false;
-	const next = [...list];
-	next.splice(Math.max(0, Math.min(next.length, index)), 0, record);
-	persist(next);
+	uiLayouts.set([...list, record]);
 	return true;
 }
 
 /** @param {string} id @param {string} name @returns {boolean} */
 export function renameLayoutTo(id, name) {
+	uiLayouts.sync();
 	const next = renameLayout(get(uiLayouts), id, name);
 	if (!next) return false;
-	persist(next);
+	uiLayouts.set(next);
 	return true;
 }
 
@@ -167,6 +163,7 @@ export async function applyLayout(id, opts = {}) {
 export async function applyLayoutRecord(layout, activeId = null, opts = {}) {
 	if (!layout || applying) return false;
 	applying = true;
+	let unasked = 0;
 	try {
 		// Settings snapshots the panels when it opens and RESTORES them when it closes, which
 		// would undo the layout the moment the dialog went away — close it first.
@@ -178,9 +175,13 @@ export async function applyLayoutRecord(layout, activeId = null, opts = {}) {
 			const { askCloseCode, dirtyTabs } = await import('./codeWorkspace');
 			// the question is IN the Code window: the Layouts popover is modal and would cover it (as Settings would)
 			if (dirtyTabs().length) layoutsMenuOpen.set(false);
-			if (!(await askCloseCode())) return false;
+			const answer = await askCloseCode();
+			if (!answer) return false;
+			// fable-read-931: the Code window never mounted, so nobody was asked: the layout applies, Code stays open
+			// with its unsaved tabs, and the person is told (as a scene's remembered layout does)
+			if (answer === 'unasked') unasked = dirtyTabs().length;
 		}
-		const keep = opts.keepDirtyCode && (await closesDirtyCode(layout)) > 0;
+		const keep = unasked > 0 || (opts.keepDirtyCode && (await closesDirtyCode(layout)) > 0);
 		closeWorkspace(keep ? { keep: ['code'] } : {});
 		await tick();
 
@@ -209,6 +210,7 @@ export async function applyLayoutRecord(layout, activeId = null, opts = {}) {
 		applyWorkspace({ open: keep ? { ...layout.open, code: true } : layout.open, dockTab: layout.dockTab, inspector: layout.inspector });
 		await tick();
 		if (activeId) setActive(activeId);
+		if (unasked) showToastById('layout-kept-code', 'Applied the layout, but Code stayed open: it has ' + unasked + ' unsaved tab' + (unasked === 1 ? '' : 's') + '.');
 		return true;
 	} finally {
 		applying = false;

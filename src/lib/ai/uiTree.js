@@ -1,7 +1,7 @@
 // Roadmap 108 U1 (lane 108-tree) — THE INTERFACE AS A READ-ONLY TREE, the live half. It rides the uiStateTool chunk
 // (uiStateTool.js re-exports it: no lazy file of its own, the export manifest stays where it is). The rules are in
 // uiTreeCore.js (pure); this module only finds the allowed panels' roots in the page, collects each element's facts
-// and draws point_at's ring.
+// and draws the show {point} ring.
 //
 //   readTree({panel?, since?})  panel = one panel in full (capped, `more: n`); none = every open panel in outline.
 //                               since = a token from an earlier read of the same scope: only what changed.
@@ -22,7 +22,6 @@ import {
 	panelOf,
 	blockedOf,
 	BLOCK_REASONS,
-	validNames
 } from './panelsCore.js';
 import {
 	shapeNode,
@@ -207,7 +206,7 @@ function factsOf(el, inList) {
 }
 
 /**
- * Walk one panel's root: every node in document order, the elements behind them (for point_at), capped.
+ * Walk one panel's root: every node in document order, the elements behind them (for show {point}), capped.
  * @param {string} panel @param {Element} root
  * @returns {{nodes: TreeNode[], els: Map<string, Element>, cut: boolean}}
  */
@@ -298,7 +297,7 @@ async function modelOf(panel) {
 }
 
 /**
- * One panel's nodes, read now, and the ids issued for point_at.
+ * One panel's nodes, read now, and the ids issued for show {point}.
  * @param {string} panel @returns {Promise<{nodes: TreeNode[], cut: boolean} | null>} null = not on this page
  */
 async function readPanelNodes(panel) {
@@ -357,10 +356,16 @@ const fail = (error, extra = {}) => {
 	return { error, ...extra };
 };
 
+/** a dialog over the app (window table, `via: 'dialog'`): never read @param {string} id */
+const isDialog = (id) => PANEL_BY_ID[id]?.via === 'dialog';
+
 /** the panels' states (panels.js, 107-panels' registry read) */
 async function panelStates() {
 	const { readPanels } = await import('./panels.js');
-	return readPanels();
+	const r = await readPanels();
+	// 2.0 EDIT-07: the dialog windows `show` can open (Sessions, Publish / Export, ...) have no root here: the tree
+	// neither lists nor reads them, open or not
+	return r.panels ? { ...r, panels: r.panels.filter((/** @type {any} */ p) => !isDialog(p.id)) } : r;
 }
 
 /**
@@ -400,10 +405,12 @@ async function readNow(args) {
 				'no panel "' +
 					asked.slice(0, 60) +
 					'". The panels are ' +
-					validNames().slice(0, PANELS.length).join(', ') +
+					PANELS.filter((p) => !isDialog(p.id)).map((p) => p.title).join(', ') +
 					'.'
 			);
 		}
+		if (isDialog(id))
+			return fail('"' + asked.slice(0, 60) + '" is not read: it is a dialog over the app, and what is inside it is the person\'s.', { refused: true });
 		const state = r.panels.find((/** @type {any} */ p) => p.id === id);
 		const title = PANEL_BY_ID[id].title;
 		if (!state?.open)
@@ -515,7 +522,7 @@ async function readNow(args) {
 	};
 }
 
-// ---------------------------------------------------------------- point_at
+// ---------------------------------------------------------------- show {point}
 
 /** @type {{el: HTMLElement, timer: any, raf: number} | null} */
 let ring = null;
@@ -621,7 +628,7 @@ export async function pointAt(args, ctx = {}) {
 	if (!state?.open)
 		return fail(title + ' is not open any more: nothing to point at', { open: false });
 	if (state.where === 'window')
-		return fail(title + ' is in its own pop-out window: point_at rings only in the main window', {
+		return fail(title + ' is in its own pop-out window: show {point} rings only in the main window', {
 			where: 'window'
 		});
 	// a modal (Settings, a dialog) covers the page: no ring under it
@@ -647,8 +654,15 @@ export async function pointAt(args, ctx = {}) {
 	// checked again now: the element must still be one the tree may name
 	if (refusedHere(el, root))
 		return fail('no control "' + id + '": read the panel again', { refused: true });
-	const rect = el.getBoundingClientRect();
-	if (!shownIn(rect, clipBoxOf(el, root)))
+	const shown = () => shownIn(el.getBoundingClientRect(), clipBoxOf(el, root));
+	let scrolled = false;
+	let asked = false;
+	if (!shown() && !typingIn(root)) {
+		if (pointGate) await pointGate(String(ctx.by || 'The assistant'), 'draw');
+		asked = true;
+		scrolled = scrollTo(el, root);
+	}
+	if (!shown())
 		return {
 			id,
 			panel,
@@ -660,7 +674,7 @@ export async function pointAt(args, ctx = {}) {
 				title +
 				': nothing was scrolled. Tell the person where to scroll.'
 		};
-	if (pointGate) await pointGate(String(ctx.by || 'The assistant'), 'draw');
+	if (pointGate && !asked) await pointGate(String(ctx.by || 'The assistant'), 'draw');
 	const ok = drawRing(el, root);
 	debug.points++;
 	debug.last = { id, at: Date.now() };
@@ -671,17 +685,38 @@ export async function pointAt(args, ctx = {}) {
 				ringed: true,
 				seconds: RING_MS / 1000,
 				...(brought ? { broughtForward: true } : {}),
-				note: "A ring shows on the person's screen for 2 s. Nothing was pressed."
+				...(scrolled ? { scrolled: true } : {}),
+				note: "A ring shows on the person's screen for 2 s. " + (scrolled ? title + ' was scrolled to it. ' : '') + 'Nothing was pressed.'
 			}
 		: { id, panel, ringed: false, note: 'It is not on screen now.' };
+}
+
+/** the person is typing in this panel: it stays where it is @param {Element} root */
+function typingIn(root) {
+	const at = document.activeElement;
+	return !!at && root.contains(at) && at.matches('input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=color]), textarea, [contenteditable=true]');
+}
+
+/** The panel's own lists scroll until `el` is in the middle of them; nothing outside the panel moves. @param {Element} el @param {Element} root */
+function scrollTo(el, root) {
+	let moved = false;
+	for (let list = el.parentElement; list && root.contains(list); list = list.parentElement) {
+		if (list.scrollHeight <= list.clientHeight + 1 || !/auto|scroll/.test(getComputedStyle(list).overflowY)) continue;
+		const [a, b] = [el.getBoundingClientRect(), list.getBoundingClientRect()];
+		if (a.top >= b.top && a.bottom <= b.top + list.clientHeight) continue;
+		const was = list.scrollTop;
+		list.scrollTop += (a.top + a.bottom) / 2 - (b.top + list.clientHeight / 2);
+		moved ||= list.scrollTop !== was;
+	}
+	return moved;
 }
 
 /**
  * 108-grants-read: how a guide mark anchors on a control (108-marks' setControlResolver). The ONLY way a mark resolves a
  * control: an id a read on THIS page issued, whose element is still in its panel's root and still one the tree may name
  * (not under a dialog, toast or hidden subtree, not part of the refused set). A made-up id is refused. check runs every
- * frame a mark is up, so it is a lookup plus the same two element tests point_at makes.
- * @type {{element: (id: string) => Element | null, check: (id: string) => true | string}}
+ * frame a mark is up, so it is a lookup plus the same two element tests show {point} makes.
+ * @type {{element: (id: string) => Element | null, check: (id: string) => true | string, refusedIn: (box: {x0: number, y0: number, x1: number, y1: number}) => boolean}}
  */
 export const controlResolver = {
 	element(id) {
@@ -701,6 +736,17 @@ export const controlResolver = {
 		if (!el || !el.isConnected || !root || !root.contains(el)) return 'that control is gone from ' + PANEL_BY_ID[panel].title + ': read it again';
 		if (refusedHere(el, root)) return 'no control "' + key + '": read the panel again';
 		return true;
+	},
+	/** card-ai-screen-marks: does a control this tree refuses (by id, an ancestor's id or its words) sit in this page box?
+	 * A guide-marks path is not drawn over one. @param {{x0: number, y0: number, x1: number, y1: number}} box */
+	refusedIn(box) {
+		if (typeof document === 'undefined') return false;
+		for (const el of document.querySelectorAll(CONTROLS)) {
+			const r = el.getBoundingClientRect();
+			if (r.width < 1 || r.height < 1 || r.right <= box.x0 || r.left >= box.x1 || r.bottom <= box.y0 || r.top >= box.y1) continue;
+			if (refusedHere(el)) return true;
+		}
+		return false;
 	}
 };
 

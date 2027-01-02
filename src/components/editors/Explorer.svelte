@@ -6,12 +6,13 @@
 	import { explorerTouchDrop, explorerTouchHover, explorerTouchEnd } from '$lib/explorerDropTarget.js';
 	import { parseCheckedObject } from '$lib/loadGuard.js';
 	import { uiHaptic } from '$lib/uiHaptics';
-	import { onLayoutRestore, storedPanelLayout } from '$lib/uiLayoutsCore';
+	import { createDockWindow } from '$lib/windows/dockWindow.svelte.js';
 	import { showChoice, showConfirm } from '$lib/confirmDialog.js';
 	import { safeHtml } from '$lib/sandbox/sanitize.js';
 	import Icon from '../ui/Icon.svelte';
 	import HeadDockPop from '../ui/HeadDockPop.svelte'; // uir-polish G2/G3
 	import EmptyState from '../ui/EmptyState.svelte';
+	import ModalDialog from '../ui/ModalDialog.svelte';
 	import { FILE_TEMPLATES, nameTakenBy } from '$lib/codeFilesCore.js';
 	import { isViewer } from '$lib/objectPermissions';
 	// Explorer (95, tree v2 in 106): dockable asset browser — real file-manager
@@ -22,7 +23,7 @@
 	// undocks into a floating window.
 	import { get } from 'svelte/store';
 	import { tick, untrack } from 'svelte';
-	import { explorerClose, mobileUndockAllowed, explorerSceneSaveArm, explorerRevealArm, peers, userdata } from '../../stores/appStore.js';
+	import { explorerClose, explorerSceneSaveArm, explorerRevealArm, peers, userdata } from '../../stores/appStore.js';
 	import { settingsOpen, settingsSection } from '../../stores/appStore.js';
 	import { explainMissing, openToolRow } from '$lib/tools/toolLinks.js'; // 73 AI4
 	import { featureStatus } from '$lib/tools/toolStatus.js';
@@ -50,6 +51,7 @@
 		moveItem,
 		importFiles,
 		revealItemId,
+		openItemRequest,
 		explorerExpandTo,
 		deleteItem,
 		renameItem,
@@ -63,7 +65,7 @@
 		parseObjectFile,
 		hashBytes,
 		kindOf,
-		MAX_ITEM_BYTES,
+		maxItemBytes,
 		duplicateItem,
 		duplicateFolder
 	} from '$lib/explorer';
@@ -234,6 +236,9 @@
 	// 56 C13: the host's files while joined — a READ-ONLY volume in the same `vol:` namespace
 	// (the store is a boot-light leaf; the runtime behind Open / Copy / Save on host loads on first use)
 	import { sessionVolumes, isSessionVolumeId } from '$lib/sessionVolumeState';
+	// session projects P1: the project a session works in is drawn at the top, with the session icon
+	import { activeSessionProject } from '$lib/sessionProjectState';
+	import { projectRoot } from '$lib/sessionProjectCore.js';
 	const sessionRuntime = () => import('$lib/sessionVolumes');
 	import { formatBytes, SHARE_SCOPE_LABELS } from '$lib/sessionVolumeCore';
 	import { fromPeer, sharerName, keptAsText, downloadName, downloadAsks, downloadQuestion, downloadQuestionMany, cleanFileName, cleanLabel } from '$lib/shareDownload';
@@ -295,7 +300,7 @@
 		return roster.peerIds.slice(0, 6).map((id: string) => ({
 			label: 'Join ' + nameOf(id),
 			icon: 'arrow-right',
-			tooltip: 'Travel to this scene, where ' + nameOf(id) + ' is — you leave the one you are in',
+			tooltip: 'Travel to this scene, where ' + nameOf(id) + ' is. You leave the one you are in',
 			action: () => void travelToPeerScene(id)
 		}));
 	}
@@ -321,7 +326,7 @@
 		rememberThumb,
 		openPackLoading
 	} from '$lib/packs';
-	import { importFile, exportObjectsAsGltf, openScenePayload } from '$lib/fileHandler.svelte';
+	import { importFile, exportObjectsAsGltf, openSceneOrSay } from '$lib/fileHandler.svelte';
 	import { packRefFromUrl } from '$lib/packRefs';
 	// 21-H2: the Explorer is the prefab HOME (the Library modal is gone), so it owns
 	// their whole CRUD — add, export both ways, update, rename, properties, delete.
@@ -339,7 +344,7 @@
 		restorePrefabBytes,
 		savePrefabSelection,
 		addPrefabRecord,
-		exportPrefab, duplicatePrefab } from '$lib/prefabs';
+		exportPrefabFile, duplicatePrefab } from '$lib/prefabs';
 	// 37 R4: an edited prefab offers to update its instances (replicated, one undo)
 	import { offerInstanceUpdate, updateInstances, selectInstances, prefabInstanceCounts } from '$lib/prefabLinks';
 	// 37 R4: the prefab tab's folders + tags (local organisation of a local library)
@@ -367,7 +372,7 @@
 	import { selectedObjects } from '../../stores/sceneStore.js';
 	import { sceneAssets } from '$lib/sceneAssets';
 	import { findNodeAnyGraph } from '../../stores/flowStore';
-	import { bottomDockActive, visibleDockKey, dockShownKeys, dockPaneOf, dockMinimized, setDockOccupant, dockHeight, dockModeArm, forgetDockTab } from '$lib/bottomDock';
+	import { visibleDockKey, dockPaneOf, dockMinimized, dockHeight } from '$lib/bottomDock';
 	import { bottomDockable } from '$lib/bottomDockDrop';
 	import { dragWindow } from '$lib/dragWindow';
 	// 24-C1: the in-app clipboard for files and folders
@@ -376,14 +381,13 @@
 	import ScrollStrip from '../ui/ScrollStrip.svelte';
 	import { phoneShellActive } from '$lib/ui/phoneShell.js';
 	import { holdEvent, HOLD_MS } from '$lib/ui/touchHold.js';
-	import { tabbable, resizeGroup, tabGroups } from '$lib/windowTabs';
+	import { tabbable } from '$lib/windowTabs';
 	import { dockable } from '$lib/docking';
 	import ContextMenu from '../ContextMenu.svelte';
 	import DockTabs from '../DockTabs.svelte';
 	import WindowChrome from '../ui/WindowChrome.svelte';
 	import { createAttachmentKey, fromAction } from 'svelte/attachments';
 	import WindowShell from '../shared/WindowShell.svelte';
-	import { clampWinSize, clampResize, anchorOf } from '$lib/windowSize';
 	import { fly } from 'svelte/transition';
 	import { motionMs } from '$lib/motion'; // 53 A5: instant under reduced motion
 	import { safeStorage } from '$lib/safeStorage';
@@ -395,16 +399,27 @@
 	const clampH = (h: number) =>
 		Math.min(Math.max(h || 300, 200), Math.round(window.innerHeight * 0.8));
 
-	// 18-B: floating-window size limits, shared with the clamp helpers
-	const WIN_MIN = { minW: 420, minH: 280 };
-	const WIN_DEFAULT = { w: 720, h: 440 };
-
 	let inlineStats: any = $state(null); // N4: poly stats for the Properties inline preview
 	// 70 W2: `popped` = this instance lives in a pop-out window ($lib/windows/panelHost mounts it there)
 	let { popped = false } = $props();
-	let docked = $state(true);
-	let winW = $state(720);
-	let winH = $state(440);
+	// 2.0 EDIT-05: the dock / float / resize scaffold every dock view shares ($lib/windows/dockWindow.svelte.js)
+	// svelte-ignore state_referenced_locally (popped is fixed for the life of an instance)
+	const win = createDockWindow({
+		key: 'explorer',
+		popped,
+		size: { w: 720, h: 440 },
+		min: { minW: 420, minH: 280 },
+		coarseDocks: true,
+		open: () => !$explorerClose,
+		show: () => explorerClose.set(false)
+	});
+	const docked = $derived(win.docked);
+	const winW = $derived(win.winW);
+	const winH = $derived(win.winH);
+	const effW = $derived(win.effW);
+	const effH = $derived(win.effH);
+	const dockVisible = $derived(win.dockVisible);
+	const { setDocked, startResize, doResize, endResize, startWinResize, doWinResize, endWinResize, resetWinSize, fitToViewport } = win;
 	// 197: LOCAL explorer prefs (persisted). Folder-tree width/collapse/side now
 	// live in WindowShell (keyed 'explorer'); these are Explorer-specific toggles.
 	let singleClickOpen = $state(false);
@@ -424,155 +439,13 @@
 				safeStorage.removeItem('explorerHeight');
 			}
 		} catch {}
-		docked = safeStorage.getItem('explorerDocked') !== 'false';
-		// 18-B: a size saved on a bigger screen must not come back oversized —
-		// that is the state whose resize grip sits off-screen. Fitted BEFORE the
-		// assignment so nothing reads $state during init (state_referenced_locally).
-		const savedWin = clampWinSize(
-			parseInt(safeStorage.getItem('explorerWinW') ?? '720') || 720,
-			parseInt(safeStorage.getItem('explorerWinH') ?? '440') || 440,
-			WIN_MIN
-		);
-		winW = savedWin.w;
-		winH = savedWin.h;
 		singleClickOpen = safeStorage.getItem('explorerSingleClickOpen') === 'true';
 		showBreadcrumb = safeStorage.getItem('explorerBreadcrumb') !== 'false';
 	}
-	// touch / limited-width: keep the Explorer docked (no room to float; undock hidden),
-	// unless the user opted into undocking on touch (Settings > Allow undocking)
-	if (
-		typeof window !== 'undefined' &&
-		window.matchMedia?.('(pointer: coarse)').matches &&
-		!get(mobileUndockAllowed)
-	)
-		docked = true;
 	loadExplorer();
 	loadPrefabs();
 	loadPrefabFolders();
 	loadMountedVolumes();
-
-	// 37 R14: a named workspace layout was applied — re-read the mode + floating size
-	// this panel read ONCE above (it stays mounted while closed, so nothing else would)
-	// 70 W2: a popped-out instance renders its floating layout inside its window, never docked
-	// svelte-ignore state_referenced_locally
-	if (popped) docked = false;
-	$effect(() =>
-		popped ? undefined : onLayoutRestore(() => {
-			const stored = storedPanelLayout(safeStorage.getItem, 'explorer', 720, 440);
-			docked = !!(stored.docked || (window.matchMedia?.('(pointer: coarse)').matches && !get(mobileUndockAllowed)));
-			const fit = clampWinSize(stored.w, stored.h, WIN_MIN);
-			winW = fit.w;
-			winH = fit.h;
-		})
-	);
-
-	function setDocked(v: boolean) {
-		docked = v;
-		safeStorage.setItem('explorerDocked', String(v));
-		if (v) bottomDockActive.set('explorer'); // re-docking makes it the visible panel
-		else forgetDockTab('explorer'); // an undock gives up its slot, so re-docking is a fresh add at the end of the strip
-	}
-
-	// 4b: CONSUME the dock arm. The Controls toolbar's Explorer menu offers "Open as
-	// dock tab" / "Open as floating window", and `docked` above is read from
-	// localStorage exactly ONCE, at mount — so the toolbar writing that flag would be
-	// inert at a live panel and the row would read as a dead button. It asks through
-	// the store instead and `setDocked` (which owns the flag, this branch and the dock
-	// occupancy together) is what acts. Same write-once shape as `explorerSceneSaveArm`.
-	// W5: the seam is GENERAL now (`dockModeArm`, keyed by dock key) so the tab strip's
-	// own context menu can undock any tab; the Explorer-only `explorerDockArm` it used
-	// to own is gone, and the Controls menu asks through this one.
-	$effect(() => {
-		if (popped) return; // 70 W2: the main window's instance answers the arm
-		const arm = $dockModeArm;
-		if (!arm || arm.key !== 'explorer') return;
-		dockModeArm.set(null);
-		untrack(() => {
-			if (arm.docked !== docked) setDocked(arm.docked);
-			explorerClose.set(false); // the rows say "Open as …", so open it
-		});
-	});
-
-	// A dock tab like any other: report docked+open (+ the SHARED dock height, which
-	// feeds --bottom-inset) so the strip lists it, and render only while it is the
-	// visible tab. Being covered by another tab closes nothing — this stays open.
-	$effect(() => {
-		if (popped) return; // 70 W2: a popped panel is no dock tab
-		setDockOccupant('explorer', !$explorerClose && docked, $dockHeight);
-		return () => setDockOccupant('explorer', false);
-	});
-	// W2: a MINIMIZED dock renders nothing while every tab stays open (the occupant
-	// report above is untouched, so the strip comes back with its tabs intact)
-	const dockVisible = $derived($dockShownKeys.includes('explorer'));
-
-	// tab-grouped windows share one size: show the group's rect so a resize on any
-	// member updates every tab, not just the active one.
-	const myGroup = $derived($tabGroups.find((g: any) => g.members.includes('explorer')) ?? null);
-	const effW = $derived(myGroup ? myGroup.rect.width : winW);
-	const effH = $derived(myGroup ? myGroup.rect.height : winH);
-
-	// --- docked: top-edge resize (shared dock height, persisted by the store) ---
-	let resizing = $state(false);
-	function startResize(e: any) {
-		resizing = true;
-		e.currentTarget.setPointerCapture(e.pointerId);
-		e.preventDefault();
-	}
-	function doResize(e: any) {
-		if (!resizing) return;
-		dockHeight.update((h) => clampH(h - e.movementY));
-	}
-	function endResize(e: any) {
-		if (!resizing) return;
-		resizing = false;
-		e.currentTarget.releasePointerCapture?.(e.pointerId);
-	}
-
-	// --- undocked: corner resize ---
-	let winResizing = $state(false);
-	function startWinResize(e: any) {
-		winResizing = true;
-		e.currentTarget.setPointerCapture(e.pointerId);
-		e.preventDefault();
-		e.stopPropagation();
-	}
-	function doWinResize(e: any) {
-		if (!winResizing) return;
-		const baseW = myGroup ? myGroup.rect.width : winW;
-		const baseH = myGroup ? myGroup.rect.height : winH;
-		// 18-B: the corner stops at the viewport edge, so this grip stays reachable
-		const at = anchorOf(e.currentTarget.parentElement);
-		const fit = clampResize(baseW + e.movementX, baseH + e.movementY, at.left, at.top, WIN_MIN);
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup('explorer', winW, winH); // if grouped, resize the whole group
-	}
-	function endWinResize(e: any) {
-		if (!winResizing) return;
-		winResizing = false;
-		e.currentTarget.releaseCapture?.(e.pointerId);
-		saveWinSize();
-	}
-	function saveWinSize() {
-		safeStorage.setItem('explorerWinW', String(winW));
-		safeStorage.setItem('explorerWinH', String(winH));
-	}
-	/** 18-B: double-click the grip — back to the default size, position kept */
-	function resetWinSize() {
-		const fit = clampWinSize(WIN_DEFAULT.w, WIN_DEFAULT.h, WIN_MIN);
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup('explorer', winW, winH);
-		saveWinSize();
-	}
-	/** a shrinking viewport must not strand the window at a size that no longer fits */
-	function fitToViewport() {
-		const fit = clampWinSize(winW, winH, WIN_MIN);
-		if (fit.w === winW && fit.h === winH) return;
-		winW = fit.w;
-		winH = fit.h;
-		resizeGroup('explorer', winW, winH);
-	}
 
 	// --- content state ---
 	let search = $state('');
@@ -818,11 +691,11 @@
 				'. It will be fetched if they come back.'
 			);
 		if (item?.remoteItem)
-			return 'Shared' + (who ? ' by ' + who : '') + ' — not on this device yet. Open it to download it.';
-		if (shareOf(item) === 'mine') return 'Shared by you — peers can see and download this';
-		if (shareOf(item) === 'peer') return 'Shared' + (who ? ' by ' + who : '') + ' — you have a copy';
-		if (item?.wasShared) return 'No longer shared — your copy is still here';
-		return 'Local — only on this device';
+			return 'Shared' + (who ? ' by ' + who : '') + '. Not on this device yet. Open it to download it.';
+		if (shareOf(item) === 'mine') return 'Shared by you. Peers can see and download this';
+		if (shareOf(item) === 'peer') return 'Shared' + (who ? ' by ' + who : '') + '. You have a copy';
+		if (item?.wasShared) return 'No longer shared. Your copy is still here';
+		return 'Local: only on this device';
 	}
 	let dropActive = $state(false);
 	/**
@@ -1020,7 +893,7 @@
 			// renamed; this row had no rename at all, which is what got reported.
 			{
 				label: 'Rename',
-				tooltip: 'Your name for this pack — local to you, and it survives a reload',
+				tooltip: 'Your name for this pack: local to you, and it survives a reload',
 				action: () => {
 					packsExpanded = true;
 					startRenamePack(pack);
@@ -1091,7 +964,7 @@
 		if (!spec) return '';
 		const what = BEHAVIOR_WORDS[spec.type] ?? 'Animated';
 		const when = spec.type === 'loop' && spec.autoplay ? 'by itself' : (TRIGGER_WORDS[spec.trigger] ?? 'on a click');
-		return 'Animated — ' + what.toLowerCase() + ' ' + when + ' in Interact or Play (never in Edit)';
+		return 'Animated: ' + what.toLowerCase() + ' ' + when + ' in Interact or Play (never in Edit)';
 	}
 
 	function packThumb(item: any): string | null {
@@ -1196,7 +1069,7 @@
 		const v: any = $sessionVolumes.find((x: any) => x.id === volumeId);
 		showToast(
 			(v?.name ?? 'This session') +
-				' is read-only — Copy to my library' +
+				' is read-only. Copy to my library' +
 				(v?.role === 'editor' ? ', or Save on host' : '')
 		);
 		return true;
@@ -1226,11 +1099,15 @@
 	}
 
 	// folders as a flat indented tree, respecting expansion (106.6)
+	const sessionRoot = $derived($activeSessionProject ? projectRoot($explorerFolders, $activeSessionProject.id) : null);
+	const sessionRootId = $derived(sessionRoot?.id ?? null);
 	const folderTree = $derived.by(() => {
 		const list = $explorerFolders;
 		const out: { folder: any; depth: number; hasChildren: boolean }[] = [];
 		const walk = (parentId: string | null, depth: number) => {
 			for (const folder of list.filter((f) => (f.parentId ?? null) === parentId)) {
+				// the working session project sits at the top (its own row), not in the Library tree
+				if (folder.id === sessionRootId) continue;
 				const hasChildren = list.some((f) => f.parentId === folder.id);
 				out.push({ folder, depth, hasChildren });
 				if (expanded.has(folder.id)) walk(folder.id, depth + 1);
@@ -1590,7 +1467,7 @@
 				{
 					label: 'Rename scene…',
 					icon: 'pencil',
-					tooltip: 'Rename "' + ($currentLevel?.name ?? '') + '" — its files follow, on every peer',
+					tooltip: 'Rename "' + ($currentLevel?.name ?? '') + '". Its files follow, on every peer',
 					action: startSceneEdit
 				},
 				{ label: 'Find its file', icon: 'search', action: () => void revealOpenScene() }
@@ -1662,6 +1539,39 @@
 			?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 	}
 
+	/** chat-menu-s1: land on a Scene card: open its Scene folder, select the card, scroll it into view */
+	async function revealSceneCard(card: any) {
+		if (search) search = '';
+		sceneExpanded = true;
+		activeFolder.set('scene:' + card.group);
+		await tick();
+		await tick();
+		setSel([card.id]);
+		document.querySelector(`[data-card-id="${card.id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+	}
+
+	/** 199-int: the Scene list is computed 400 ms after a change (sceneAssets.js), so a chat just saved,
+	 *  or an Explorer just opened by the toast's Show, has no card yet: wait up to 3 s before giving up */
+	async function revealSceneCardWhenListed(id: string) {
+		for (let i = 0; i < 30; i++) {
+			const card = get(sceneAssets).find((a: any) => a.id === id);
+			if (card) return revealSceneCard(card);
+			await new Promise((r) => setTimeout(r, 100));
+		}
+		showToast('That file is no longer in your library');
+	}
+
+	// keyboard-nav: the palette's Ctrl+Enter, run through the card's own opener (its guards with it)
+	$effect(() => {
+		const id = $openItemRequest;
+		if (!id) return;
+		untrack(() => {
+			openItemRequest.set(null);
+			const item = $explorerItems.find((i) => i.id === id);
+			if (item) void openItem(item);
+		});
+	});
+
 	// loose-scenes fix (bug 2a): Reveal, asked for from the import-duplicates modal.
 	// A request store rather than a callback because the asker lives at the App root
 	// and this component may not even be mounted; the id is CLEARED on the way through
@@ -1673,8 +1583,12 @@
 			revealItemId.set(null);
 			const item = [...$explorerItems].find((i) => i.id === id);
 			const folder = item ? null : $explorerFolders.find((f: any) => f.id === id);
+			// chat-menu-s1: a Scene card (a chat in Scene > chats) is revealed in its own Scene folder
+			const sceneCard = item || folder ? null : $sceneAssets.find((a: any) => a.id === id);
 			if (item) void revealItem(item);
 			else if (folder) void revealFolder(folder);
+			else if (sceneCard) void revealSceneCard(sceneCard);
+			else if (String(id).startsWith('chat:')) void revealSceneCardWhenListed(id);
 			else showToast('That file is no longer in your library');
 		});
 	});
@@ -2095,7 +2009,7 @@
 						? {
 								label: c.label,
 								checked: true,
-								tooltip: 'A row has to be identifiable — this column cannot be hidden',
+								tooltip: 'A row has to be identifiable. This column cannot be hidden',
 								action: () => {}
 							}
 						: {
@@ -2601,7 +2515,7 @@
 			{
 				label: 'Rename scene…',
 				icon: 'pencil',
-				tooltip: 'Rename "' + sceneName + '" — every version file follows, on every peer',
+				tooltip: 'Rename "' + sceneName + '". Every version file follows, on every peer',
 				action: () => startRenameScene(item)
 			}
 		];
@@ -2684,13 +2598,13 @@
 		// committed either (it would become a VERSION of that scene) — same rule, same
 		// exit, said out loud because the input vanishes with it
 		if (duplicateNameTaken(editing)) {
-			showToast('Duplicate cancelled — a scene called "' + editing.value.trim() + '" already exists');
+			showToast('Duplicate cancelled: a scene called "' + editing.value.trim() + '" already exists');
 			editing = null;
 			return;
 		}
 		const holder = textNameHolder(editing);
 		if (holder) {
-			showToast('Rename cancelled — a file called "' + holder.name + '" already exists');
+			showToast('Rename cancelled: a file called "' + holder.name + '" already exists');
 			editing = null;
 			return;
 		}
@@ -2701,12 +2615,12 @@
 		// 24-C3: Enter on a taken scene name keeps the input open with the reason (focus is
 		// still inside, so nothing is stranded — blur has its own exit above)
 		if (duplicateNameTaken(editing)) {
-			showToast('A scene called "' + editing.value.trim() + '" already exists — choose another name');
+			showToast('A scene called "' + editing.value.trim() + '" already exists. Choose another name');
 			return;
 		}
 		const holder = textNameHolder(editing);
 		if (holder) {
-			showToast('A file called "' + holder.name + '" already exists — two text files with one name would share one editor');
+			showToast('A file called "' + holder.name + '" already exists: two text files with one name would share one editor');
 			return;
 		}
 		// snapshot and CLOSE first: the scene modes await, and an input still mounted over
@@ -2753,7 +2667,7 @@
 		else if (edit.mode === 'new-pack') {
 			const pack = createPack(edit.value);
 			openFolder('pack:' + pack.name);
-			showToast('Pack created: ' + pack.title + ' — drag files here to fill it');
+			showToast('Pack created: ' + pack.title + '. Drag files here to fill it');
 		}
 		else renameFolder(edit.folderId, edit.value);
 	}
@@ -2810,7 +2724,7 @@
 				const tip = line[0] ?? arm.hash;
 				const remote = tip ? { id: 'remote:' + tip, name: arm.name + '.tpscene', kind: 'scene', hash: tip, folderId: null, remoteScene: true } : null;
 				showToast(
-					`No copy of "${arm.name}" here yet — its versions are on a peer.`,
+					`No copy of "${arm.name}" here yet. Its versions are on a peer.`,
 					remote ? [{ label: 'Fetch it', action: () => void openSceneItem(remote) }] : undefined
 				);
 				return;
@@ -3028,7 +2942,7 @@
 							checked: mountedIds.has(m.id),
 							tooltip: mountedIds.has(m.id)
 								? 'Already mounted'
-								: 'Browse this project’s files here — your open project is not touched',
+								: 'Browse this project’s files here. Your open project is not touched',
 							action: () => void doMount(m.id)
 						})),
 						...importRow()
@@ -3037,7 +2951,7 @@
 						{
 							label: 'No saved projects yet',
 							tooltip:
-								'Sessions ▸ "Save current project" stores the scene AND every Explorer file — that is what a mount reads',
+								'Sessions ▸ "Save current project" stores the scene AND every Explorer file: that is what a mount reads',
 							action: () => {}
 						},
 						...importRow()
@@ -3296,7 +3210,7 @@
 			copied++;
 		}
 		if (copied)
-			showToast(plural(copied, 'file') + ' copied into the mount — press Save to write it back');
+			showToast(plural(copied, 'file') + ' copied into the mount. Press Save to write it back');
 		return copied;
 	}
 	/**
@@ -3308,7 +3222,7 @@
 	function deleteVolumeItem(item: any) {
 		volumeDeleteItem(item.volumeId, item.id);
 		setSel([]);
-		showToast(item.name + ' removed from the mount — Refresh undoes it, Save writes it back');
+		showToast(item.name + ' removed from the mount. Refresh undoes it, Save writes it back');
 	}
 	function deleteVolumeFolder(folder: any) {
 		const counts = volumeFolderCounts(folder.volumeId, folder.folderId);
@@ -3318,7 +3232,7 @@
 				plural(counts.folders, 'folder') +
 				' and ' +
 				plural(counts.items, 'file') +
-				' — buffered, so Refresh undoes it and nothing reaches the saved project until you press Save.',
+				' (buffered, so Refresh undoes it and nothing reaches the saved project until you press Save).',
 			confirmLabel: 'Remove',
 			run: () => {
 				volumeDeleteFolder(folder.volumeId, folder.folderId);
@@ -3339,7 +3253,7 @@
 					label: 'Refresh',
 					icon: 'refresh-cw',
 					tooltip: vol.dirty
-						? 'Re-read this project from disk — YOUR UNSAVED EDITS HERE ARE DISCARDED'
+						? 'Re-read this project from disk. YOUR UNSAVED EDITS HERE ARE DISCARDED'
 						: 'Re-read this project from disk',
 					action: () => void refreshVolume(vol.id)
 				},
@@ -3372,7 +3286,7 @@
 	 */
 	$effect(() => {
 		const list = $sessions;
-		if (!$mountedVolumes.length) return;
+		void $mountedVolumes.length; // none here may also mean "not read yet": revalidateVolumes tries that again
 		untrack(() => void revalidateVolumes());
 		void list;
 	});
@@ -3644,7 +3558,7 @@
 		// P3's boundary: a mount is another project's saved payload, and a restore writes a
 		// record into THIS library. Refusing with the reason beats moving it somewhere else.
 		if (volumeOf(target)) {
-			showToast('Restore puts files back in your Library — a mounted project is a different one');
+			showToast('Restore puts files back in your Library. A mounted project is a different one');
 			return true;
 		}
 		const into = target ?? null;
@@ -3679,7 +3593,7 @@
 		if (ghosts && !files && !folders)
 			return (
 				showToast(
-					'That folder is still in your Library — what is deleted are the files under it, so drag those'
+					'That folder is still in your Library. What is deleted are the files under it, so drag those'
 				),
 				true
 			);
@@ -3766,7 +3680,7 @@
 			// and there is no import path for that. Its files can, one drag at a time.
 			if (crossed)
 				showToast(
-					plural(crossed, 'folder') + ' stayed put — drag the FILES across, not the folder'
+					plural(crossed, 'folder') + ' stayed put. Drag the FILES across, not the folder'
 				);
 			if (fromVol.some((r: any) => r.volumeId !== vol))
 				showToast('Copy between two mounted projects through your Library');
@@ -3781,7 +3695,7 @@
 		let refused = 0;
 		const libFolders = folders.filter((id: string) => !volumeOf(id));
 		if (folders.length !== libFolders.length)
-			showToast('A folder in a mounted project stays there — drag its FILES across');
+			showToast('A folder in a mounted project stays there. Drag its FILES across');
 		for (const id of libFolders) if (!moveFolder(id, target)) refused++;
 		for (const id of items) moveItem(id, target);
 		if (refused)
@@ -3855,14 +3769,14 @@
 						label: 'Remove',
 						icon: 'trash-2',
 						danger: true,
-						tooltip: 'Buffered — Refresh undoes it, Save writes it back to the saved project',
+						tooltip: 'Buffered: Refresh undoes it, Save writes it back to the saved project',
 						action: () => deleteVolumeFolder(folder)
 					},
 					{ section: 'Mount' },
 					{
 						label: 'Refresh mount',
 						icon: 'refresh-cw',
-						tooltip: 'Re-read this project from disk — any unsaved edits here are discarded',
+						tooltip: 'Re-read this project from disk. Any unsaved edits here are discarded',
 						action: () => void refreshVolume(folder.volumeId)
 					}
 				]
@@ -3928,7 +3842,7 @@
 					hint: 'Ctrl+C',
 					action: () => {
 						setClipboard([{ id: folder.id, kind: 'folder' }], 'copy', activeLibraryFolder());
-						showToast('Copied ' + folder.name + ' — paste into a folder');
+						showToast('Copied ' + folder.name + '. Paste into a folder');
 					}
 				},
 				{
@@ -3937,7 +3851,7 @@
 					hint: 'Ctrl+X',
 					action: () => {
 						setClipboard([{ id: folder.id, kind: 'folder' }], 'cut', activeLibraryFolder());
-						showToast('Cut ' + folder.name + ' — paste into a folder to move it');
+						showToast('Cut ' + folder.name + '. Paste into a folder to move it');
 					}
 				},
 				{
@@ -3958,7 +3872,7 @@
 					label: 'Export folder as .tp',
 					icon: 'arrow-down-to-line',
 					tooltip:
-						'This folder and everything under it as a project file — its scenes, their version history and the assets they use',
+						'This folder and everything under it as a project file: its scenes, their version history and the assets they use',
 					action: () => downloadProject({ folderId: folder.id })
 				},
 				{ label: 'Delete folder', icon: 'trash-2', danger: true, action: () => confirmDeleteFolder(folder) }
@@ -4115,14 +4029,14 @@
 		if (mode === 'cut') {
 			// a cut MOVES; mount files and shared-by-peer rows are copied instead
 			const movable = entries.filter((e) => !e.volumeId);
-			if (!movable.length) return showToast('Nothing here can be cut — use Copy');
+			if (!movable.length) return showToast('Nothing here can be cut. Use Copy');
 			setClipboard(movable, 'cut', activeLibraryFolder());
-			showToast('Cut ' + plural(movable.length, 'item') + ' — paste into a folder to move');
+			showToast('Cut ' + plural(movable.length, 'item') + '. Paste into a folder to move');
 			return;
 		}
 		if (!entries.length) return showToast('Nothing to copy');
 		setClipboard(entries, 'copy', activeLibraryFolder());
-		showToast('Copied ' + plural(entries.length, 'item') + ' — paste into a folder');
+		showToast('Copied ' + plural(entries.length, 'item') + '. Paste into a folder');
 	}
 	/** Paste the clipboard into a library folder (null = the root) */
 	async function pasteClipboard(folderId?: string | null) {
@@ -4203,7 +4117,7 @@
 		if (!folders.length && !items.length)
 			return showToast(
 				skipped
-					? `Nothing to delete — ${plural(skipped, 'card')} here ${skipped === 1 ? 'is a view' : 'are views'} of something else (pack or scene contents)`
+					? `Nothing to delete: ${plural(skipped, 'card')} here ${skipped === 1 ? 'is a view' : 'are views'} of something else (pack or scene contents)`
 					: 'Nothing selected'
 			);
 		let subFolders = 0;
@@ -4220,12 +4134,12 @@
 		// `folderCounts` still supplies the numbers, so the sentence and the act cannot drift.
 		const cascade =
 			subFolders || subItems
-				? ` — with ${plural(subFolders, 'subfolder')} and ${plural(subItems, 'file')} inside, all moving to Deleted where they can be restored`
+				? `With ${plural(subFolders, 'subfolder')} and ${plural(subItems, 'file')} inside, all moving to Deleted where they can be restored.`
 				: '';
 		const note = skipped ? `${plural(skipped, 'pack/scene card')} will be skipped.` : '';
 		askInExplorer({
 			title: `Delete ${parts.join(' and ')}?`,
-			detail: [cascade.replace(/^ — /, ''), note].filter(Boolean).join(' ') || 'This cannot be undone.',
+			detail: [cascade, note].filter(Boolean).join(' ') || 'This cannot be undone.',
 			confirmLabel: 'Delete',
 			run: () => void runDeleteSelection(folders, items)
 		});
@@ -4355,7 +4269,7 @@
 		const scene = sceneOfHash(item.hash);
 		const hashes = sceneVersionHashes(item);
 		if (!scene || hashes.length < 2)
-			return showToast('That scene has only one version — use Download for it');
+			return showToast('That scene has only one version. Use Download for it');
 		const { zipSync } = await import('fflate');
 		const entries: Record<string, Uint8Array> = {};
 		let missing = 0;
@@ -4384,7 +4298,7 @@
 		showToast(
 			`Downloaded ${plural(count, 'version')} of ${scene} as a .zip` +
 				(missing
-					? ` — ${missing} whose bytes are not on this machine ${missing === 1 ? 'was' : 'were'} left out`
+					? ` (${missing} whose bytes are not on this machine ${missing === 1 ? 'was' : 'were'} left out)`
 					: '')
 		);
 	}
@@ -4442,7 +4356,7 @@
 			items.push({
 				label: counts.files === 1 ? 'Download' : `Download ${plural(counts.files, 'file')} as .zip`,
 				icon: 'arrow-down-to-line',
-				tooltip: 'Save them to your computer — several files come down as one .zip',
+				tooltip: 'Save them to your computer: several files come down as one .zip',
 				action: () => void downloadSelection()
 			});
 		if (counts.models)
@@ -4526,8 +4440,8 @@
 	const fileStem = (name: string) => String(name || 'prefab').replace(/[^\w-]+/g, '_');
 
 	/** Export ▸ prefab (.json): the same bytes `importPrefab` reads back */
-	function downloadPrefabJson(prefab: any) {
-		const blob = new Blob([exportPrefab(prefab)], { type: 'application/json' });
+	async function downloadPrefabJson(prefab: any) {
+		const blob = new Blob([await exportPrefabFile(prefab)], { type: 'application/json' });
 		const a = document.createElement('a');
 		document.body.appendChild(a);
 		a.style.display = 'none';
@@ -4676,6 +4590,7 @@
 					tooltip: 'Make a folder where you are standing and move this into it',
 					action: async () => {
 						const path = await createPrefabFolder($prefabFolder);
+						if (!path) return;
 						await movePrefabsTo(ids, path);
 						startRenamePrefabFolder(path);
 					}
@@ -4696,7 +4611,7 @@
 					label: 'Delete folder',
 					icon: 'trash-2',
 					danger: true,
-					tooltip: 'Its prefabs and folders move up one level — nothing is deleted with it',
+					tooltip: 'Its prefabs and folders move up one level. Nothing is deleted with it',
 					action: () => void deletePrefabFolder(item.prefabFolder)
 				}
 			]
@@ -4740,12 +4655,12 @@
 				children: [
 					{
 						label: `Update ${n} instance${s}`,
-						tooltip: 'Bring every placed copy up to this prefab — each keeps its own changes (one undo)',
+						tooltip: 'Bring every placed copy up to this prefab. Each keeps its own changes (one undo)',
 						action: () => void updateInstances(prefab.id)
 					},
 					{
 						label: 'Update, reset overrides',
-						tooltip: 'Make every placed copy match this prefab exactly — only where each one stands is kept',
+						tooltip: 'Make every placed copy match this prefab exactly. Only where each one stands is kept',
 						action: () => void updateInstances(prefab.id, { reset: true })
 					},
 					{
@@ -4792,7 +4707,7 @@
 									{
 										label: 'The original file (.' + prefabFormatOf(prefab) + ')',
 										tooltip:
-											'The exact bytes this prefab was saved from — nothing is converted or re-exported',
+											'The exact bytes this prefab was saved from. Nothing is converted or re-exported',
 										action: () => saveBytes(prefab.bytes, prefabFileName(prefab))
 									}
 								]
@@ -4804,14 +4719,14 @@
 						},
 						{
 							label: 'prefab (.json)',
-							tooltip: 'This prefab as a file — import it back on any machine',
-							action: () => downloadPrefabJson(prefab)
+							tooltip: 'This prefab as a file. Import it back on any machine',
+							action: () => void downloadPrefabJson(prefab)
 						},
 						{
 							// 21-I3: the third format, and the only one this app itself can OPEN —
 							// a scene whose entire content is this prefab
 							label: 'scene (.tpscene)',
-							tooltip: 'A scene containing just this prefab — opens like any other scene file',
+							tooltip: 'A scene containing just this prefab. Opens like any other scene file',
 							action: () => void downloadPrefabScene(prefab)
 						}
 					]
@@ -4898,7 +4813,7 @@
 						label: 'Copy to Library',
 						icon: 'download',
 						tooltip:
-							'Import these bytes into your own library — deduped by content hash, like any other import',
+							'Import these bytes into your own library: deduped by content hash, like any other import',
 						action: () => void copyOutOfVolume([item], activeLibraryFolder())
 					},
 					{
@@ -4909,7 +4824,7 @@
 						tooltip: 'Paste into a Library folder to import it there',
 						action: () => {
 							setClipboard([{ id: item.id, kind: 'item', volumeId: item.volumeId }], 'copy', activeLibraryFolder());
-							showToast('Copied ' + item.name + ' — paste into a Library folder');
+							showToast('Copied ' + item.name + '. Paste into a Library folder');
 						}
 					},
 					{ section: item.volumeName ?? 'Mounted project' },
@@ -4918,7 +4833,7 @@
 						label: 'Remove',
 						icon: 'trash-2',
 						danger: true,
-						tooltip: 'Buffered — Refresh undoes it, Save writes it back to the saved project',
+						tooltip: 'Buffered: Refresh undoes it, Save writes it back to the saved project',
 						action: () => deleteVolumeItem(item)
 					},
 					{ label: 'Properties', icon: 'info', action: () => showProperties({ kind: 'item', item }) }
@@ -5008,12 +4923,19 @@
 					{
 						label: 'Include when publishing',
 						icon: chat?.include ? 'check' : 'eye-off',
-						tooltip: 'Off (the default): this chat stays out of downloads, Publish, game exports and .tp files — its pictures and notes are private. On: it travels with the scene.',
+						tooltip: 'Off (the default): this chat stays out of downloads, Publish, game exports and .tp files. Its pictures and notes are private. On: it travels with the scene.',
 						action: () => setChatInclude(item.chatId, !chat?.include)
 					},
-					{ label: 'Download as Markdown', icon: 'file-text', action: () => downloadChatMarkdown(item.chatId) },
-					{ label: 'Download (.tpchat)', icon: 'download', action: () => downloadTpchat(item.chatId) },
-					{ label: 'Delete chat', icon: 'trash-2', danger: true, action: () => confirmDeleteChat(item) }
+					// card-menus: the same "Download as" submenu as the chat's row menu in History (chat-menu-s1)
+					{
+						label: 'Download as',
+						icon: 'download',
+						children: [
+							{ label: 'Chat file (.tpchat)', icon: 'message-square', action: () => downloadTpchat(item.chatId) },
+							{ label: 'Markdown (.md)', icon: 'file-text', action: () => downloadChatMarkdown(item.chatId) }
+						]
+					},
+					{ label: 'Delete', icon: 'trash-2', danger: true, action: () => confirmDeleteChat(item) }
 				]
 			};
 			return;
@@ -5065,7 +4987,7 @@
 						tooltip:
 							'Shared' +
 							(who ? ' by ' + who : '') +
-							' — the bytes are not here yet. This asks the mesh for them.',
+							'. The bytes are not here yet. This asks the mesh for them.',
 						action: () => {
 							if (pullSharedItem(item.hash)) showToast('Fetching ' + item.name + ' from peers…');
 						}
@@ -5097,7 +5019,7 @@
 					{
 						label: 'Open here (downloads it)',
 						icon: 'download',
-						tooltip: 'This project scene is not on this device yet — opening it fetches it from a peer',
+						tooltip: 'This project scene is not on this device yet. Opening it fetches it from a peer',
 						action: () => void openSceneItem(item)
 					},
 					// R4: the peers standing there are the reason to fetch it
@@ -5117,7 +5039,7 @@
 							{
 								label: 'Open here (this screen)',
 								icon: 'external-link',
-								tooltip: 'Load this scene locally — use a Travel node to move every player together',
+								tooltip: 'Load this scene locally. Use a Travel node to move every player together',
 								// 21-I4: the same fix as `openSceneItem` — the FILE name is not
 								// the scene name, and `currentLevel.name` is the manifest key.
 								// REPORTED: this called travelToLevel DIRECTLY, so the menu route skipped
@@ -5131,7 +5053,7 @@
 								// place the history could drift into.
 								label: 'Version history',
 								icon: 'history',
-								tooltip: 'Earlier versions of this scene — restore, pin or free their bytes',
+								tooltip: 'Earlier versions of this scene: restore, pin or free their bytes',
 								action: () => showProperties({ kind: 'item', item }, 'history')
 							},
 							// R4: one Join per peer standing in this scene
@@ -5153,8 +5075,8 @@
 					tooltip: item.packEntry
 						? 'Packs are read-only bundles'
 						: item.kind === 'scene'
-							? 'A copy of this scene under a new name — its own file, its own version history'
-							: 'A second copy beside this one — same bytes, its own record',
+							? 'A copy of this scene under a new name: its own file, its own version history'
+							: 'A second copy beside this one: same bytes, its own record',
 					action: () =>
 						item.kind === 'scene'
 							? startDuplicateScene(item)
@@ -5169,7 +5091,7 @@
 								tooltip: 'Then paste into another folder',
 								action: () => {
 									setClipboard([{ id: item.id, kind: 'item' }], 'copy', activeLibraryFolder());
-									showToast('Copied ' + item.name + ' — paste into a folder');
+									showToast('Copied ' + item.name + '. Paste into a folder');
 								}
 							},
 							{
@@ -5179,7 +5101,7 @@
 								tooltip: 'Then paste into another folder to move it',
 								action: () => {
 									setClipboard([{ id: item.id, kind: 'item' }], 'cut', activeLibraryFolder());
-									showToast('Cut ' + item.name + ' — paste into a folder to move it');
+									showToast('Cut ' + item.name + '. Paste into a folder to move it');
 								}
 							}
 						]
@@ -5200,7 +5122,7 @@
 							{
 								label: 'Edit in the Code tab',
 								icon: 'square-pen',
-								tooltip: 'Edit this text in a Code tab — people who open it type with you; Ctrl+S saves the file',
+								tooltip: 'Edit this text in a Code tab. People who open it type with you; Ctrl+S saves the file',
 								action: () => import('$lib/codeWorkspace').then((m) => m.openCode({ source: 'text', ref: { itemId: item.id, hash: item.hash } }))
 							}
 						]
@@ -5357,7 +5279,7 @@
 								'Removes it from the project. Every copy moves to Deleted files, where it can be restored.',
 							action: () => {
 								deleteSharedItem(item.id);
-								showToast(item.name + ' deleted for everyone — restore it from Deleted files');
+								showToast(item.name + ' deleted for everyone. Restore it from Deleted files');
 							}
 						}
 					: {
@@ -5383,7 +5305,7 @@
 			disabled: !held,
 			tooltip: held
 				? 'Frees this download on this device. The item stays in the pack and downloads again when it is placed.'
-				: 'Not downloaded on this device — nothing to free',
+				: 'Not downloaded on this device. Nothing to free',
 			action: async () => {
 				const freed = await deletePackCache(urls);
 				showToast('Freed ' + bytesLabel(freed) + ' — ' + (item.label || item.name) + ' stays in the pack');
@@ -5454,7 +5376,7 @@
 			detail:
 				'Reclaims the disk for ' +
 				plural(n, 'deleted file') +
-				' and clears the record. This machine only — every peer keeps its own bin, and nothing already restored is affected.',
+				' and clears the record. This machine only: every peer keeps its own bin, and nothing already restored is affected.',
 			confirmLabel: 'Empty',
 			run: () =>
 				void emptyDeletedLog().then((gone) =>
@@ -5472,7 +5394,7 @@
 			detail:
 				'Forgets ' +
 				plural(n, 'cleaned-up record') +
-				' — deletions whose bytes are already gone from this device. Files still in Deleted stay restorable, and peers keep their own record.',
+				': deletions whose bytes are already gone from this device. Files still in Deleted stay restorable, and peers keep their own record.',
 			confirmLabel: 'Clear',
 			run: () => {
 				const gone = clearDeletedRecords();
@@ -5637,7 +5559,7 @@
 					: []),
 				{
 					label: node.ghost
-						? 'Still in Library — holds deleted files'
+						? 'Still in Library: holds deleted files'
 						: 'Deleted by ' +
 							(who || 'someone') +
 							' · ' +
@@ -5688,7 +5610,7 @@
 			label: 'Local only',
 			checked: localOnly,
 			icon: 'eye-off',
-			tooltip: 'Show only the files nobody else can see yet — folders included',
+			tooltip: 'Show only the files nobody else can see yet, folders included',
 			action: () => (localOnly = !localOnly)
 		});
 		// 39 P5: inside the Packs, which items are already on this device
@@ -5734,7 +5656,7 @@
 						disabled: vol?.role === 'viewer',
 						tooltip:
 							vol?.role === 'viewer'
-								? "You're view-only in this session — Copy to my library instead"
+								? "You're view-only in this session. Copy to my library instead"
 								: 'Save the session scene into ' + (vol?.host ?? 'the host') + "'s library",
 						action: () => void sessionRuntime().then((m) => m.saveOnHost(vol.id))
 					}
@@ -5752,7 +5674,7 @@
 					{
 						label: 'New folder',
 						icon: 'folder-plus',
-						tooltip: 'Inside this mounted project — buffered until you press Save',
+						tooltip: 'Inside this mounted project: buffered until you press Save',
 						action: () => startCreate($activeFolder ?? null, true)
 					},
 					// 81 X1: buffered like a drop into the mount
@@ -5762,7 +5684,7 @@
 						label: 'Refresh',
 						icon: 'refresh-cw',
 						tooltip: vol?.dirty
-							? 'Re-read this project from disk — YOUR UNSAVED EDITS HERE ARE DISCARDED'
+							? 'Re-read this project from disk. YOUR UNSAVED EDITS HERE ARE DISCARDED'
 							: 'Re-read this project from disk',
 						action: () => void refreshVolume(volScope.volumeId)
 					},
@@ -5842,7 +5764,7 @@
 						{
 							label: '＋ Create pack…',
 							icon: 'package-open',
-							tooltip: 'An empty pack of your own — drag files from the Library into it',
+							tooltip: 'An empty pack of your own: drag files from the Library into it',
 							action: startPackName
 						},
 						{ label: '＋ Import pack (.zip)', icon: 'package', action: () => packZipInput?.click() },
@@ -5878,7 +5800,7 @@
 						{
 							label: 'New scene…',
 							icon: 'file-plus',
-							tooltip: 'An EMPTY scene asset — it captures nothing from what is open',
+							tooltip: 'An EMPTY scene asset: it captures nothing from what is open',
 							action: () => startSceneName('new-scene')
 						},
 						// 21-G3: the whole project as ONE file. Offered only once there IS
@@ -5899,7 +5821,7 @@
 										label: 'Export folder as .tp',
 										icon: 'arrow-down-to-line',
 										tooltip:
-											'This folder and everything under it as a project file — its scenes, their version history and the assets they use',
+											'This folder and everything under it as a project file: its scenes, their version history and the assets they use',
 										action: () => downloadProject({ folderId: $activeFolder })
 									}
 								]
@@ -5909,7 +5831,7 @@
 											label: 'Export project (.tp)',
 											icon: 'arrow-down-to-line',
 											tooltip:
-												'The project manifest, every scene version still stored here, and the assets it uses — as one file',
+												'The project manifest, every scene version still stored here, and the assets it uses, as one file',
 											action: () => downloadProject()
 										}
 									]
@@ -5918,7 +5840,7 @@
 							label: 'Import project as folder (.tp)…',
 							icon: 'folder-input',
 							tooltip:
-								'Adds a .tp file’s contents to your library as one folder — nothing opens, your project stays',
+								'Adds a .tp file’s contents to your library as one folder. Nothing opens, your project stays',
 							action: () => tpImportInput?.click()
 						},
 						// R22 round 13 P2: the SECOND way into the storage breakdown. The header
@@ -5938,7 +5860,7 @@
 	// P6: load a pack from a .zip URL (or a GitHub repo link -> codeload .zip). Remote
 	// manifest.json / jsDelivr repos are the PACKS_BASE path (later). CORS-gated.
 	async function loadPackFromUrl() {
-		const url = prompt('Pack URL — a .zip, or a GitHub repo link:');
+		const url = prompt('Pack URL (a .zip, or a GitHub repo link):');
 		if (!url) return;
 		let fetchUrl = url.trim();
 		const gh = fetchUrl.match(/^https?:\/\/github\.com\/([^/]+)\/([^/?#]+)\/?$/);
@@ -5953,7 +5875,7 @@
 			openFolder('pack:' + pack.name);
 			showToast(`Loaded pack "${pack.title}"`);
 		} catch {
-			showToast('Could not load the pack (network / CORS — try a direct .zip URL)');
+			showToast('Could not load the pack (network / CORS, try a direct .zip URL)');
 		}
 	}
 
@@ -5994,7 +5916,7 @@
 		}
 		// the derived Scene view is read-only — don't orphan a drop here
 		if (typeof folder === 'string' && folder.startsWith('scene')) {
-			showToast('This view is read-only — drop files into a Library folder');
+			showToast('This view is read-only. Drop files into a Library folder');
 			return;
 		}
 		// 21-G8 fork 12: a dropped .tp is an IMPORT — it merges in as a folder named
@@ -6024,7 +5946,7 @@
 		let skipped = 0;
 		for (const file of [...files]) {
 			const kind = kindOf(file.name);
-			if (!kind || file.size > MAX_ITEM_BYTES) {
+			if (!kind || file.size > maxItemBytes(kind)) {
 				skipped++;
 				continue;
 			}
@@ -6048,7 +5970,7 @@
 			added++;
 		}
 		if (added)
-			showToast(plural(added, 'file') + ' added to the mount — press Save to write it back');
+			showToast(plural(added, 'file') + ' added to the mount. Press Save to write it back');
 		if (skipped)
 			showToast(plural(skipped, 'file') + ' skipped (unsupported, or over the 25 MB limit)');
 	}
@@ -6092,7 +6014,7 @@
 	const addFilesItem = (target: string | null) => ({
 		label: 'Add files…',
 		icon: 'upload',
-		tooltip: 'Pick files from this device into here — the same as dropping them',
+		tooltip: 'Pick files from this device into here: the same as dropping them',
 		action: () => pickFiles(target)
 	});
 	/** 81 X1: New file ▸ Script / Note / JSON / Text — the Code tab's own templates, into a library folder */
@@ -6102,7 +6024,7 @@
 			label: 'New file',
 			icon: 'file-plus',
 			disabled: viewer,
-			tooltip: viewer ? 'View only — files can be changed by editors' : 'A text file from a template, opened in the code editor',
+			tooltip: viewer ? 'View only: files can be changed by editors' : 'A text file from a template, opened in the code editor',
 			children: FILE_TEMPLATES.map((t) => ({
 				label: t.label,
 				icon: t.icon,
@@ -6266,7 +6188,7 @@
 		const format = prefabFormatOf(prefab);
 		if (format === 'snapshot' || !prefab.bytes)
 			return showToast(
-				'"' + prefab.name + '" is a snapshot prefab, not a file — re-save it with Save as… ▸ Prefab (.glb) or (.tpscene) to move it into the Library'
+				'"' + prefab.name + '" is a snapshot prefab, not a file. Re-save it with Save as… ▸ Prefab (.glb) or (.tpscene) to move it into the Library'
 			);
 		const item = await addItemFromBytes(prefab.bytes, prefabFileName(prefab), folderId);
 		if (!item) return showToast('Could not store "' + prefab.name + '"');
@@ -6345,7 +6267,7 @@
 		e.preventDefault();
 		e.stopPropagation();
 		if (pack.source === 'default')
-			return showToast('"' + pack.title + '" is a built-in pack — create one of your own to fill it');
+			return showToast('"' + pack.title + '" is a built-in pack. Create one of your own to fill it');
 		const dragged = payload.items?.length ? payload.items : payload.type === 'item' ? [payload] : [];
 		const folderIds: string[] = payload.folders?.length
 			? payload.folders
@@ -6405,7 +6327,7 @@
 			const { hashes, nodes } = binPayloadIds(payload);
 			if (hashes.length || nodes.length)
 				return showToast(
-					'Already in Deleted — drop it on a Library folder to put it back there'
+					'Already in Deleted. Drop it on a Library folder to put it back there'
 				);
 		}
 		const dragged = payload.items?.length ? payload.items : payload.type === 'item' ? [payload] : [];
@@ -6443,7 +6365,7 @@
 		if (!files && !folders)
 			return showToast(
 				skipped
-					? `Nothing moved — ${plural(skipped, 'card')} here ${skipped === 1 ? 'is a view' : 'are views'} of something else`
+					? `Nothing moved: ${plural(skipped, 'card')} here ${skipped === 1 ? 'is a view' : 'are views'} of something else`
 					: 'Nothing to delete'
 			);
 		const parts = [];
@@ -6894,9 +6816,11 @@
 			]);
 			return;
 		}
-		const blob = await (await sessionRuntime()).sessionVolumeBlob(item.volumeId, item.id);
+		const sessionMod = await sessionRuntime();
+		const blob = await sessionMod.sessionVolumeBlob(item.volumeId, item.id);
 		if (!blob) {
-			showToast(item.name + ' did not arrive from ' + (item.volumeName ?? 'the host'));
+			if (sessionMod.pullWasStopped(item.volumeId, item.id)) showToast('Stopped by the host: ' + item.name + ' is no longer shared');
+			else showToast(item.name + ' did not arrive from ' + (item.volumeName ?? 'the host'));
 			return;
 		}
 		if (item.kind === 'text') {
@@ -7007,21 +6931,31 @@
 			// travel performs, and the same reason it is `readSessionZip` and not
 			// `importSessionZip`: opening a file must not mint a saved entry beside it
 			payload = await readSessionZip(await blob.arrayBuffer());
-		} catch {
+		} catch (error: any) {
 			payload = null;
+			if (error?.expandsPastMb) {
+				const { cannotOpenText } = await import('$lib/sessionSize.js');
+				showToast(cannotOpenText(item.name, error));
+				return;
+			}
 		}
 		if (!payload) {
 			showToast('"' + item.name + '" could not be read as a scene');
 			return;
 		}
-		await openScenePayload(payload);
+		await openSceneOrSay(payload, item.name);
 	}
 	/** P3b: editing a mounted text file writes the volume's BUFFER — its hash moves with
 	 *  its bytes, because a volume is hash-addressed inside itself exactly as the library
 	 *  is, and the mount goes dirty until Save writes it back. */
 	async function saveVolumeText(item: any, code: string) {
 		const buffer = new TextEncoder().encode(code).buffer;
-		volumeUpdateBytes(item.volumeId, item.id, { buffer, hash: await hashBytes(buffer) });
+		const hash = await hashBytes(buffer);
+		if (volumeUpdateBytes(item.volumeId, item.id, { buffer, hash })) return;
+		// the file went away while its window was open (a Refresh, a delete): the text comes back as a file
+		const row = volumeAddBytes(item.volumeId, { name: item.name, kind: item.kind, hash, buffer });
+		if (row) item = Object.assign(item, { id: row.id });
+		showToast(row ? '"' + item.name + '" was gone from the project. Your text was added to it again' : 'Not saved: this project is not mounted any more. Copy your text before you close it');
 	}
 
 	async function openItem(item: any) {
@@ -7030,6 +6964,11 @@
 			const id = await chatIdOfItem(item);
 			if (id) openChat(id);
 			else showToast(item.name + ' is not a chat this version can read');
+			return;
+		}
+		// 67 P4: a saved agent panel opens (read-only until its agent, or one with the same tool, takes it)
+		if (!item.sceneEntry && !item.volumeItem && !item.remoteItem && /\.tppanel$/i.test(item.name ?? '')) {
+			void import('$lib/agentPanels.js').then((m) => m.openSavedPanelItem(item));
 			return;
 		}
 		// P3: a file in a mounted project — its own opener, because its bytes are not in
@@ -7080,7 +7019,10 @@
 				const backing = $explorerItems.find((i) => i.id === item.itemId);
 				if (backing) void openItem(backing);
 			}
-			else if (item.kind === 'text' && item.nodeId) {
+			else if (item.kind === 'text' && item.looksFile) {
+				// tpenv-v1: the scene's own scene.tpenv opens as the Code tab's Looks tab
+				import('$lib/codeWorkspace').then((m) => m.openCode({ source: 'looks', ref: {} }));
+			} else if (item.kind === 'text' && item.nodeId) {
 				// H1: the script node can live in any graph document; 36-code: its tab in the
 				// code workspace (a node bound to a file opens the FILE's tab)
 				const found = findNodeAnyGraph((n: any) => n.id === item.nodeId);
@@ -7251,7 +7193,7 @@
 		id="explorer-filter"
 		class="ui-button-quiet shrink-0 {filtering ? 'text-accent-text' : ''}"
 		title={filtering
-			? 'Filtering — click to change or clear'
+			? 'Filtering: click to change or clear'
 			: 'Filter by type, and by who can see it'}
 		aria-label="Filter files"
 		onclick={(e) => filterMenu(e)}>☷{filtering ? ' •' : ''}</button
@@ -7296,7 +7238,7 @@
 			id="explorer-view-list"
 			class="tp-seg-btn"
 			aria-pressed={$explorerViewMode === 'list'}
-			title="List — sortable columns; right-click the header to choose them"
+			title="List: sortable columns; right-click the header to choose them"
 			aria-label="List"
 			onclick={() => explorerViewMode.set('list')}><Icon name="list" size={16} aria-hidden="true" /></button
 		>
@@ -7372,7 +7314,7 @@
 		draggable={!(isFolder && folder.deletedNode && (folder.ghost || !folder.row))}
 		title={isFolder
 			? folder.ghost
-				? 'Still in Library — holds deleted files'
+				? 'Still in Library: holds deleted files'
 				: folder.name
 			: item.name}
 		style:touch-action={tDragging ? 'none' : 'pan-y'}
@@ -7440,14 +7382,14 @@
 							{#if item.volumeItem}
 								<span
 									class="ex-dot explorer-mount-dot bg-icon-image"
-									title={'In the mounted project “' + (item.volumeName ?? '') + '” — not in your library'}
+									title={'In the mounted project “' + (item.volumeName ?? '') + '”: not in your library'}
 								></span>
 							{:else if openSceneHash && item.hash === openSceneHash}
 								<span class="ex-dot bg-ink-good" title="The scene you have open"></span>
 							{:else if item.remoteScene}
 								<span
 									class="ex-dot bg-icon-accent"
-									title="In this project, not on this device yet — open it to download it"
+									title="In this project, not on this device yet. Open it to download it"
 								></span>
 							{:else if item.remoteItem}
 								<span
@@ -7471,7 +7413,7 @@
 									class="ex-dot bg-ink-warn"
 									title={'An update of "' +
 										staleScene($projectManifest, item.hash) +
-										'" exists — this file is an older version'}
+										'" exists. This file is an older version'}
 								></span>
 							{/if}
 							{#if item.kind === 'scene'}
@@ -7502,8 +7444,8 @@
 							<span
 								class="ex-dot {folder.share === 'mine' ? 'bg-icon-audio' : 'bg-icon-accent'}"
 								title={folder.share === 'mine'
-									? 'Shared by you — peers see this folder, and anything you add to it'
-									: 'Shared — a peer offered this folder'}
+									? 'Shared by you: peers see this folder, and anything you add to it'
+									: 'Shared: a peer offered this folder'}
 							></span>
 						{/if}
 					</span>
@@ -7534,7 +7476,7 @@
 						class="ex-th-btn"
 						data-col={col.key}
 						title={col.always
-							? 'Sort by ' + col.label.toLowerCase() + ' — this column stays first'
+							? 'Sort by ' + col.label.toLowerCase() + '. This column stays first'
 							: 'Sort by ' + col.label.toLowerCase() + ' · drag sideways to reorder'}
 						onpointerdown={(e) => colDragStart(e, col)}
 						onclick={() => colHeaderClick(col.key)}
@@ -7597,7 +7539,7 @@
 				class="min-w-0 truncate rounded-sm px-1 py-0.5 font-medium hover:bg-surface-hover {$projectManifest.name
 					? 'text-text-2'
 					: 'italic text-text-faint'}"
-				title={projectLabel + ' — click to rename this project'}
+				title={projectLabel + '. Click to rename this project'}
 				onclick={startProjectEdit}>{projectLabel}</button
 			>
 		{/if}
@@ -7620,7 +7562,7 @@
 					class="min-w-0 truncate rounded-sm px-1 py-0.5 text-text hover:bg-surface-hover"
 					title={'The scene you have open: ' +
 						$currentLevel.name +
-						' — click to find its file, double-click to rename it'}
+						'. Click to find its file, double-click to rename it'}
 					onclick={revealOpenScene}
 					ondblclick={startSceneEdit}
 					use:ownMenu={sceneChipMenu}>{$currentLevel.name}</button
@@ -7631,7 +7573,7 @@
 					<span
 						id="explorer-scene-file"
 						class="min-w-0 shrink truncate text-[10px] text-text-faint"
-						title={'Loaded from ' + openSceneFile + ' — renaming the scene renames its files'}
+						title={'Loaded from ' + openSceneFile + '. Renaming the scene renames its files'}
 						>[{openSceneFile}]</span
 					>
 				{/if}
@@ -7721,7 +7663,7 @@
 							aria-label="Show cleaned-up files"
 							disabled={!$deletedLogEnabled}
 							title={$deletedLogEnabled
-								? 'Show cleaned-up files — the record of deletions whose bytes are gone from this device (' +
+								? 'Show cleaned-up files: the record of deletions whose bytes are gone from this device (' +
 									binCount +
 									' of ' +
 									logCount +
@@ -7748,9 +7690,9 @@
 				<div id="explorer-sessions" class="flex shrink-0 flex-col gap-0.5 border-b border-border p-1">
 					{#each $sessionVolumes as vol (vol.id)}
 						<div class="session-banner rounded px-1.5 py-1 text-text-muted" data-session-banner={vol.id} role="status">
-							You're in {vol.host}'s session · saves go to {vol.host} ({vol.role === 'viewer' ? 'view-only: Copy to my library' : 'Save on host'})
+							{#if vol.away}{vol.awayText}{:else}You're in {vol.host}'s session · saves go to {vol.host} ({vol.role === 'viewer' ? 'view-only: Copy to my library' : 'Save on host'}){/if}
 						</div>
-						<div class="flex items-center whitespace-nowrap">
+						<div class="flex items-center whitespace-nowrap {vol.away ? 'opacity-50' : ''}" data-session-away={vol.away ? 'true' : null} data-session-project={vol.project ? vol.project.name : null}>
 							<button
 								class="w-4 shrink-0 text-text-faint"
 								aria-label={expanded.has(volumeKey(vol.id)) ? 'Collapse' : 'Expand'}
@@ -7762,7 +7704,7 @@
 								class="min-w-0 flex-1 truncate rounded px-1.5 py-1 text-left {volScope?.volumeId === vol.id
 									? 'ex-tree-on'
 									: 'text-text-2 hover:bg-surface-hover'}"
-								title={vol.name + ' — read-only. Showing: ' + ((SHARE_SCOPE_LABELS as any)[vol.scope] ?? vol.scope) + ' (' + plural(vol.items.length, 'file') + ', ' + formatBytes(vol.items.reduce((n: number, i: any) => n + (i.size || 0), 0)) + '). Nothing is downloaded until you open or copy a file.'}
+								title={vol.name + (vol.project ? ' (' + vol.host + "'s session)" : '') + ': read-only. Showing: ' + ((SHARE_SCOPE_LABELS as any)[vol.scope] ?? vol.scope) + ' (' + plural(vol.items.length, 'file') + ', ' + formatBytes(vol.items.reduce((n: number, i: any) => n + (i.size || 0), 0)) + '). Nothing is downloaded until you open or copy a file.'}
 								ondragover={(e) => dragOverInto(e, volumeKey(vol.id))}
 								ondragleave={() => (dropFolder = null)}
 								ondrop={(e) => dropInto(e, volumeKey(vol.id))}
@@ -7775,10 +7717,10 @@
 								class="session-save shrink-0 rounded px-1 py-1 {vol.role === 'viewer'
 									? 'cursor-default text-text-faint'
 									: 'text-text-muted hover:bg-surface-hover hover:text-text-2'}"
-								disabled={vol.role === 'viewer'}
-								aria-label={'Save on host — ' + vol.host}
+								disabled={vol.role === 'viewer' || !!vol.away}
+								aria-label={'Save on host: ' + vol.host}
 								title={vol.role === 'viewer'
-									? "You're view-only in " + vol.host + "'s session — use Copy to my library instead"
+									? "You're view-only in " + vol.host + "'s session. Use Copy to my library instead"
 									: 'Save on host: save the session scene into ' + vol.host + "'s library"}
 								onclick={() => void sessionRuntime().then((m) => m.saveOnHost(vol.id))}><Icon name="save" size={16} aria-hidden="true" /></button
 							>
@@ -7869,9 +7811,9 @@
 								? 'outline-solid outline-2 outline-accent'
 								: ''}"
 							title={(vol.missing
-								? 'The saved project behind this mount is gone — these rows are what was read before it went'
+								? 'The saved project behind this mount is gone. These rows are what was read before it went'
 								: 'A saved project, browsed from here. Your open project is not affected.') +
-								(vol.dirty ? ' — unsaved changes' : '')}
+								(vol.dirty ? ', unsaved changes' : '')}
 							use:ownMenu={(e) => mountMenu(e, vol)}
 							ondragover={(e) => dragOverInto(e, volumeKey(vol.id))}
 							ondragleave={() => (dropFolder = null)}
@@ -7904,7 +7846,7 @@
 							id={'mount-unmount-' + vol.id}
 							class="shrink-0 rounded px-1 py-1 text-text-muted hover:bg-surface-hover hover:text-text-2"
 							aria-label={'Unmount ' + vol.name}
-							title="Stop showing this project here — the saved project is not deleted"
+							title="Stop showing this project here. The saved project is not deleted"
 							onclick={() => doUnmount(vol)}><Icon name="x" size={16} aria-hidden="true" /></button
 						>
 					</div>
@@ -7966,6 +7908,20 @@
 				class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-auto overflow-y-auto p-1"
 				use:minimalScroll
 			>
+			{#if sessionRootId && $activeSessionProject}
+				<button
+					id="explorer-session-project"
+					data-session-project-root={sessionRootId}
+					class="whitespace-nowrap rounded px-2 py-1 text-left {$activeFolder === sessionRootId && !search
+						? 'ex-tree-on'
+						: 'text-text-2 hover:bg-surface-hover'} {dropFolder === sessionRootId ? 'outline-solid outline-2 outline-accent' : ''}"
+					title={sessionRoot?.name + ': the project this session works in. Guests see only its files, and files added during the session land here.'}
+					ondragover={(e) => dragOverInto(e, sessionRootId)}
+					ondragleave={() => (dropFolder = null)}
+					ondrop={(e) => dropInto(e, sessionRootId)}
+					onclick={() => openFolder(sessionRootId)}><Icon name="users" size={16} class="mr-1.5 text-icon-image" aria-hidden="true" />{sessionRoot?.name}</button
+				>
+			{/if}
 			<button
 				id="explorer-root-row"
 				class="whitespace-nowrap rounded px-2 py-1 text-left {$activeFolder === null && !search
@@ -8053,7 +8009,7 @@
 							: $activeFolder === 'prefabs'
 								? 'ex-tree-on'
 								: 'text-text-2 hover:bg-surface-hover'}"
-						title="Your prefab library. Drop a 3D object or a scene file here to make one — it keeps its own format."
+						title="Your prefab library. Drop a 3D object or a scene file here to make one. It keeps its own format."
 						ondragover={(e) => {
 							if (!canAccept(e)) return;
 							e.preventDefault();
@@ -8069,7 +8025,7 @@
 						class="whitespace-nowrap rounded px-2 py-1 text-left {$activeFolder === 'packs'
 							? 'ex-tree-on'
 							: 'text-text-2 hover:bg-surface-hover'}"
-						title="Asset packs — click to list them, double-click to expand the tree"
+						title="Asset packs. Click to list them, double-click to expand the tree"
 						onclick={() => openFolder('packs')} ondblclick={togglePacks}><Icon name="package-open" size={16} class="mr-1.5 text-text-muted" aria-hidden="true" />Packs {packsExpanded ? '▾' : '▸'}</button
 					>
 					{#if packsExpanded}
@@ -8086,9 +8042,9 @@
 										: 'text-text-muted hover:bg-surface-hover'}"
 								style="padding-left: 22px"
 								title={pack.source === 'default'
-									? (pack.license ? pack.title + ' · ' + pack.license : pack.title) + ' — built in'
+									? (pack.license ? pack.title + ' · ' + pack.license : pack.title) + ', built in'
 									: (pack.license ? pack.title + ' · ' + pack.license : pack.title) +
-										' — drop library files or folders here to add them'}
+										'. Drop library files or folders here to add them'}
 								use:ownMenu={(e) => packRowMenu(e, pack)}
 								ondragover={(e) => {
 									if (!canAccept(e) || pack.source === 'default') return;
@@ -8113,7 +8069,7 @@
 						class="whitespace-nowrap rounded px-2 py-1 text-left {$activeFolder === 'scene'
 							? 'ex-tree-on'
 							: 'text-text-2 hover:bg-surface-hover'}"
-						title="Assets the shared scene uses right now — identical on every peer"
+						title="Assets the shared scene uses right now: identical on every peer"
 						onclick={() => openFolder('scene')} ondblclick={toggleScene}><Icon name="globe" size={16} class="mr-1.5 text-text-muted" aria-hidden="true" />Scene {sceneExpanded ? '▾' : '▸'}</button
 					>
 					{#if sceneExpanded}
@@ -8155,7 +8111,7 @@
 									binCount +
 									' can still be restored. '
 								: '') +
-								'Files removed from the project — restore them, or free the disk. Drop files or folders here to delete them.'}
+								'Files removed from the project. Restore them, or free the disk. Drop files or folders here to delete them.'}
 							onclick={() => openFolder('deleted')}
 							use:ownMenu={deletedRowMenu}
 							ondragover={(e) => {
@@ -8248,7 +8204,7 @@
 						<button
 							id="explorer-confirm-settings"
 							class="ex-confirm-settings"
-							title="Open the file settings — the recycle bin, and whether deleting asks at all"
+							title="Open the file settings: the recycle bin, and whether deleting asks at all"
 							onclick={openFileSettings}>File settings</button
 						>
 					{/if}
@@ -8283,8 +8239,8 @@
 						</span>
 						<span class="ex-confirm-detail">
 							{shareAsk.kind === 'connect'
-								? 'They are only on this device — only shared files are visible to peers.'
-								: 'Only shared files are visible to peers — everything else stays on this device.'}
+								? 'They are only on this device. Only shared files are visible to peers.'
+								: 'Only shared files are visible to peers. Everything else stays on this device.'}
 						</span>
 					</span>
 					<!--
@@ -8339,7 +8295,7 @@
 					<button
 						id="explorer-share-settings"
 						class="ex-confirm-settings"
-						title="Open the file settings — what happens to files you add during a session"
+						title="Open the file settings: what happens to files you add during a session"
 						onclick={openFileSettings}>File settings</button
 					>
 				</div>
@@ -8380,10 +8336,10 @@
 					title={volScope ? 'Nothing here' : 'Nothing here yet'}
 					description={volScope
 						? volume?.missing
-							? 'The saved project behind this mount is gone — unmount it, or save it back to store it again.'
+							? 'The saved project behind this mount is gone. Unmount it, or save it back to store it again.'
 							: 'This folder of the mounted project is empty.'
 						: $activeFolder === 'prefabs'
-						? 'No prefabs yet — right-click an object and Save as prefab.'
+						? 'No prefabs yet. Right-click an object and Save as prefab.'
 						: $activeFolder === 'packs' ? 'No packs. Right-click here to import a pack (.zip) or load one from a URL.'
 						: typeof $activeFolder === 'string' && $activeFolder.startsWith('pack:') ? 'This pack has no items.'
 						: typeof $activeFolder === 'string' && $activeFolder.startsWith('scene') ? 'No shared assets in this scene group yet.' : 'Drop images, audio, text or 3D files here, or add them from this device.'}
@@ -8500,7 +8456,7 @@
 									: cardClass(selectedIds, null, selected, folder.id)} {folder.deletedNode
 									? 'ex-deleted-node'
 									: ''} {folder.ghost ? 'ex-deleted-ghost' : ''}"
-								title={folder.ghost ? 'Still in Library — holds deleted files' : folder.name}
+								title={folder.ghost ? 'Still in Library: holds deleted files' : folder.name}
 								role="button"
 								tabindex="0"
 								draggable={!(folder.deletedNode && (folder.ghost || !folder.row))}
@@ -8519,10 +8475,12 @@
 									     more here than on a file, because a shared folder also shares whatever
 									     you drop into it later. -->
 									<span
-										class="explorer-share-dot absolute bottom-1 left-1 h-2 w-2 rounded-full {folder.share === 'mine' ? 'bg-icon-audio' : 'bg-icon-accent'}"
+										class="explorer-share-dot absolute bottom-1 left-1 h-2 w-2 {folder.share === 'mine' ? 'bg-icon-audio rotate-45 rounded-[1px]' : 'bg-icon-accent rounded-full'}"
+										role="img"
+										aria-label={folder.share === 'mine' ? 'Shared by you' : 'Shared by another person'}
 										title={folder.share === 'mine'
-											? 'Shared by you — peers see this folder, and anything you add to it'
-											: 'Shared' + (ownerLabel(folder) ? ' by ' + ownerLabel(folder) : '') + ' — a peer offered this folder'}
+											? 'Shared by you: peers see this folder, and anything you add to it'
+											: 'Shared' + (ownerLabel(folder) ? ' by ' + ownerLabel(folder) : '') + ': a peer offered this folder'}
 									></span>
 								{/if}
 								<!-- R22 round 2 (user): an unshared folder is quiet too — the ICON, not
@@ -8591,7 +8549,7 @@
 								     looks like one but answers no library operation is the confusing case. -->
 								<span
 									class="explorer-mount-dot absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-icon-image"
-									title={'In the mounted project “' + (item.volumeName ?? '') + '” — not in your library'}
+									title={'In the mounted project “' + (item.volumeName ?? '') + '”: not in your library'}
 								></span>
 							{/if}
 							{#if item.remoteScene}
@@ -8599,7 +8557,7 @@
 							     than hidden: the project agrees it exists, and opening it fetches it. -->
 							<span
 								class="explorer-remote-dot absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-icon-accent"
-								title="In this project, not on this device yet — open it to download it"
+								title="In this project, not on this device yet. Open it to download it"
 							></span>
 						{/if}
 						{#if item.remoteItem}
@@ -8618,7 +8576,9 @@
 						     pair), and drawn only once something in the project is actually shared —
 						     in a solo project the distinction is pure noise. -->
 							<span
-								class="explorer-share-dot absolute bottom-1 left-1 h-2 w-2 rounded-full {shareOf(item) === 'mine' ? 'bg-icon-audio' : 'bg-icon-accent'}"
+								class="explorer-share-dot absolute bottom-1 left-1 h-2 w-2 {shareOf(item) === 'mine' ? 'bg-icon-audio rotate-45 rounded-[1px]' : 'bg-icon-accent rounded-full'}"
+								role="img"
+								aria-label={shareOf(item) === 'mine' ? 'Shared by you' : 'Shared by another person'}
 								title={shareTitle(item)}
 							></span>
 						{:else if sharingOn && item.wasShared}
@@ -8636,7 +8596,7 @@
 								     opens; the dot just says "not the latest". -->
 								<span
 									class="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-ink-warn"
-									title={'An update of "' + staleScene($projectManifest, item.hash) + '" exists — this file is an older version'}
+									title={'An update of "' + staleScene($projectManifest, item.hash) + '" exists. This file is an older version'}
 								></span>
 							{/if}
 							{#if item.kind === 'scene'}
@@ -9157,6 +9117,7 @@
 					id="explorer-search"
 					class="tp-field tp-field-sm w-48 shrink-0"
 					placeholder="Search assets…"
+					aria-label="Search assets"
 					bind:value={search}
 				/>
 				{@render filterChip()}
@@ -9233,6 +9194,7 @@
 							id="explorer-search"
 							class="tp-field tp-field-sm w-44 shrink-0"
 							placeholder="Search assets…"
+							aria-label="Search assets"
 							bind:value={search}
 						/>
 					{/if}
@@ -9289,30 +9251,18 @@
 
 <!-- N6: pack attribution / license (raw HTML fragment, like the Library popup).
      Backdrop is a <button> so no div needs a click handler (a11y-clean). -->
-{#if packAttribModal}
-	<button
-		class="fixed inset-0 z-(--z-window) cursor-default bg-scrim"
-		aria-label="Close attribution"
-		onclick={() => (packAttribModal = false)}
-	></button>
-	<div
-		id="pack-attrib-modal"
-		class="ui-panel fixed left-1/2 top-1/2 z-(--z-window) max-h-[70vh] w-96 -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg p-4 text-sm"
-		style="z-index: calc(var(--z-window) + 1)"
-		use:minimalScroll
-	>
-		{#if packAttribLoading}
-			<div class="flex items-center gap-2 p-4 text-sm text-text-muted">
-				<Icon name="loader-circle" size={16} class="animate-spin" aria-hidden="true" /> Loading attribution…
-			</div>
-		{:else}
-			<div class="prose prose-invert prose-sm max-w-none" use:safeHtml={packAttribHtml}></div>
-		{/if}
-		<div class="mt-3 flex justify-end">
-			<button class="ui-button-quiet" onclick={() => (packAttribModal = false)}>Close</button>
+<ModalDialog bind:open={packAttribModal} modal width="sm" title="Attribution" id="pack-attrib-modal" bodyClass="text-sm">
+	{#if packAttribLoading}
+		<div class="flex items-center gap-2 p-4 text-sm text-text-muted">
+			<Icon name="loader-circle" size={16} class="animate-spin" aria-hidden="true" /> Loading attribution…
 		</div>
+	{:else}
+		<div class="prose prose-invert prose-sm max-w-none" use:safeHtml={packAttribHtml}></div>
+	{/if}
+	<div class="mt-3 flex justify-end">
+		<button class="ui-button-quiet" onclick={() => (packAttribModal = false)}>Close</button>
 	</div>
-{/if}
+</ModalDialog>
 
 <style>
 	/* 38 NOTES-38 #24 (design page): the Explorer's sidebar + header in the redesign tokens */

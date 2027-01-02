@@ -109,7 +109,9 @@ h.run(async () => {
 	await create(page, '/create torus');
 	const blockout = list.find((r) => r.name === 'Blockout v1');
 	await page.locator(`[data-checkpoint="${blockout.id}"] .cp-restore`).click();
-	await page.getByRole('button', { name: 'Restore', exact: true }).last().click();
+	// the confirm dialog's own button, by id: the rows' Restore buttons have the same name, and `.last()` of that name
+	// resolved to a row button whenever the dialog had not mounted yet (the click then hit the dialog's backdrop)
+	await page.locator('#confirm-dialog-ok').click();
 	await h.eventually(
 		() => objectNames(page),
 		(n) => n.length === 2 && n.includes('Box') && n.includes('Sphere'),

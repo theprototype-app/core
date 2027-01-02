@@ -5,7 +5,7 @@
 // command and the SHARED session clock: {value (the goal), from (where the move began), at (the
 // session ms it began), speed, ease}. Two peers holding the same command draw the same pose, so a
 // move is never streamed: an edit sends the new command once (the record, through the existing
-// `objectParameters` 'constraints' message) and every peer plays the move itself.
+// `objectparams` 'constraints' message) and every peer plays the move itself.
 //
 // TWO SOURCES OF A COMMAND, the newer wins:
 //   - the RECORD (Inspector, the rig tool, undo, a peer's edit): stored and saved. A changed record is

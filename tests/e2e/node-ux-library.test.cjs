@@ -17,7 +17,7 @@ const graph = (page) =>
 const select = (page, ids) =>
 	page.evaluate((ids) => window.__tp.test.v1.flowNodes.update((ns) => ns.map((n) => ({ ...n, selected: ids.includes(n.id) }))), ids);
 const paletteHas = (page, label) =>
-	page.evaluate((label) => [...document.querySelectorAll('aside [role="listitem"]')].some((el) => el.textContent.trim() === label), label);
+	page.evaluate((label) => [...document.querySelectorAll('aside [data-palette]')].some((el) => el.textContent.trim() === label), label);
 
 h.run(async () => {
 	const browser = await h.launch();

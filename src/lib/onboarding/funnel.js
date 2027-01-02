@@ -30,6 +30,7 @@
 
 import { get, writable } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
+import { allowedUnderTest } from '../debugFlags';
 import { coarsePointer } from '../inputDevice';
 import { notifyFunnelEvent, funnelListening } from '../cloudHooks';
 import { APP_VERSION } from '../version';
@@ -224,8 +225,7 @@ export function funnelAllowed() {
 	}
 	if (typeof window !== 'undefined' && /** @type {any} */ (window).doNotTrack === '1') return false;
 	if (!get(funnelOn)) return false;
-	if (!safeStorage.getItem('debugStores')) return true;
-	return safeStorage.getItem('funnelUnderTest') === 'true';
+	return allowedUnderTest('funnelUnderTest');
 }
 
 /** desktop | touch | vr — a device CLASS, nothing finer */

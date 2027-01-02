@@ -2,7 +2,7 @@
 // with a second tab in the session. For each area (one table row each): read, write, undo, and the second tab sees it.
 //   1. scene world (Configure Scene ▸ Physics): describe "scene"; an all-wrong set asks nobody and says the range;
 //      a good set asks the person first (Allow / Deny, set_sky's question) and applies only on the re-call after
-//      Allow; B gets the same scenephysics message; undo_last puts it back on both; Deny changes nothing.
+//      Allow; B gets the same scenephysics message; history puts it back on both; Deny changes nothing.
 //   2. scene play (Configure Scene ▸ Play): reach, flying (the Inspector's locomotion), the banner, moments refused
 //      (read-only), one undo step for the whole set.
 //   3. camera objects: create_objects kind camera (the Add menu's command, B builds it), describe lists camera.*,
@@ -19,9 +19,9 @@ const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.
 const OLD_URL = process.env.OLD_APP_URL;
 
 /** scene physics on a page */
-const phys = (peer) => peer.page.evaluate(() => window.__stores.scenePhysics.scenePhysicsDebug());
+const phys = (peer) => peer.page.evaluate(() => window.__tp.test.v1.scenePhysics.scenePhysicsDebug());
 /** the joints on a page */
-const joints = (peer) => peer.page.evaluate(() => { let j; window.__stores.joints.sceneJoints.subscribe((v) => (j = v))(); return JSON.parse(JSON.stringify(j)); });
+const joints = (peer) => peer.page.evaluate(() => { let j; window.__tp.test.v1.joints.sceneJoints.subscribe((v) => (j = v))(); return JSON.parse(JSON.stringify(j)); });
 /** an object's userData.camera on a page */
 const camOf = (peer, id) =>
 	peer.page.evaluate((id) => {
@@ -35,7 +35,7 @@ const camOf = (peer, id) =>
 async function answer(page, text, word) {
 	const toast = page.locator('.tp-toast').filter({ hasText: text }).last();
 	await toast.waitFor({ timeout: 30000 });
-	await toast.getByRole('button', { name: word, exact: true }).click({ timeout: 30000 });
+	if (!(await h.pressArmed(toast.getByRole('button', { name: word, exact: true }), { timeout: 30000 }))) throw new Error('the "' + word + '" button took no press'); // a question's buttons wait, then take a real press
 }
 
 h.run(async () => {
@@ -56,9 +56,11 @@ h.run(async () => {
 		return a?.type === 'result' ? a.result : { error: a?.error?.message ?? JSON.stringify(a) };
 	};
 	const short = (x) => JSON.stringify(x).slice(0, 700);
-	const row = (res) => res?.updated?.[0] ?? res;
+	// 2.3.2 (#1192): an update that changed nothing answers as an error ({type: 'error', error: {message}}); read its words
+	const errWords = (r) => (typeof r?.error === 'string' ? r.error : r?.error?.message ?? (r?.code && r?.message) ?? null);
+	const row = (res) => res?.updated?.[0] ?? (!res?.confirmId && errWords(res) !== null ? { error: errWords(res), refused: true } : res);
 	const field = (desc, path) => desc?.areas?.flatMap((a) => a.fields).find((f) => f.path === path);
-	const undo = () => call('undo_last', {});
+	const undo = () => call('history', { action: 'undo' });
 
 	// ---- 1: the scene's physics world ----------------------------------------------------------------------------
 	console.log('\n=== 1. scene world ===');
@@ -84,7 +86,7 @@ h.run(async () => {
 	h.check(a1.gravity === -3 && a1.ground.height === 0.5 && a1.knock.enabled === true, '1. A holds it');
 	await h.eventually(() => phys(B), (s) => s.gravity === -3 && s.ground.height === 0.5 && s.knock.enabled === true, '1. B gets it (the Inspector\'s scenephysics message)', 10000);
 	const u1 = await undo();
-	h.check(!u1?.error, '1. undo_last: ' + short(u1));
+	h.check(!u1?.error, '1. history: ' + short(u1));
 	a1 = await phys(A);
 	h.check(a1.gravity === -9.81 && a1.ground.height === 0 && a1.knock.enabled === false, '1. undo puts every touched key back in ONE step: ' + short({ g: a1.gravity, h: a1.ground.height, k: a1.knock.enabled }));
 	await h.eventually(() => phys(B), (s) => s.gravity === -9.81 && s.ground.height === 0, '1. ... on B too', 10000);
@@ -92,7 +94,7 @@ h.run(async () => {
 	const asked2 = row(await call('update_objects', { updates: [{ uuid: 'scene', set: { 'world.timeScale': 0.5 } }] }));
 	await answer(A.page, /world\.timeScale 0\.5/, 'Deny');
 	const denied = row(await call('update_objects', { updates: [{ uuid: 'scene', confirmId: asked2.confirmId, wait: 10 }] }));
-	h.check(denied?.denied === true && /nothing changed/.test(denied.error ?? ''), '1. Deny: nothing changes, and the answer says so: ' + short(denied));
+	h.check((denied?.denied === true || denied?.refused === true) && /nothing changed/.test(denied.error ?? ''), '1. Deny: nothing changes, and the answer says so: ' + short(denied));
 	h.check((await phys(A)).timeScale === 1, '1. ... time scale still 1');
 
 	// a material preset writes both numbers (Allow on the way)
@@ -135,7 +137,7 @@ h.run(async () => {
 	h.check(set3?.errors?.some((e) => /near \(3\) must be less than far \(2\)/.test(e)), '3. near >= far refused: ' + short(set3?.errors));
 	const c3 = await camOf(A, cam);
 	h.check(c3.fov === 35 && c3.aspect === '2.39:1' && c3.near === 0.1 && c3.far === 1000, '3. A holds fov 35, 2.39:1, near/far untouched: ' + short(c3));
-	await h.eventually(() => camOf(B, cam), (c) => c?.fov === 35 && c.aspect === '2.39:1', '3. B gets it (objectParameters camera)', 10000);
+	await h.eventually(() => camOf(B, cam), (c) => c?.fov === 35 && c.aspect === '2.39:1', '3. B gets it (objectparams camera)', 10000);
 	const out3 = row(await call('update_objects', { updates: [{ uuid: cam, set: { 'camera.fov': 200 } }] }));
 	h.check(out3?.errors?.some((e) => /camera\.fov: 10 to 140 deg/.test(e)), '3. fov 200 refused with the range: ' + short(out3));
 	await undo(); // the fov 200 call changed nothing, so this undoes the fov 35 + framing call

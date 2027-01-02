@@ -26,7 +26,7 @@ async function basePage(browser, errors) {
 	const page = await ctx.newPage();
 	page.on('pageerror', (e) => errors.push(String(e?.message ?? e)));
 	await page.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 90000 });
-	await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, null, { timeout: 120000 });
+	await h.waitForBoot(page, 'compat page', { atLeast: 120000 });
 	await page.waitForTimeout(1500);
 	return { ctx, page };
 }

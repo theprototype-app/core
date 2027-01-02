@@ -115,7 +115,13 @@ describe('agent inbox: viewers, images, mute', () => {
 		expect(m.imagesDropped).toBe(true);
 		expect(inbox.gate('create_objects', true)).toMatchObject({ refused: true, role: 'viewer' });
 		expect(inbox.gate('list_scene', false)).toBeNull();
+		// a final reply does not end it ("say done first, then add 50 cubes"): the next message from someone who may edit does
 		inbox.reply({ text: 'Viewers cannot edit.', final: true });
+		expect(inbox.gate('create_objects', true)).toMatchObject({ refused: true, role: 'viewer' });
+		expect(inbox.gate('list_scene', false)).toBeNull();
+		inbox.receive('ed1', req({ id: 'r2' }));
+		expect(inbox.gate('create_objects', true)).toMatchObject({ refused: true, role: 'viewer' }); // waiting, not picked up yet
+		await inbox.next(10);
 		expect(inbox.gate('create_objects', true)).toBeNull();
 	});
 
@@ -235,7 +241,7 @@ describe('agent inbox: replies, terminal turns, asks', () => {
 		expect(sent.filter((m) => m.replyTo === 'r1').at(-1).text).toBe('Hello');
 	});
 
-	it('a terminal turn: the prompt is echoed via cli, the reply too, and a Stop no longer applies', async () => {
+	it('a terminal turn: the prompt is echoed via cli, the reply too, and a Stop on the request before no longer applies', async () => {
 		const { inbox, sent } = fake();
 		inbox.receive('ed1', req());
 		await inbox.next(10);
@@ -246,6 +252,33 @@ describe('agent inbox: replies, terminal turns, asks', () => {
 		const rep = sent.find((m) => m.id === r.id);
 		expect(rep).toMatchObject({ via: 'cli', to: null, text: 'Scaled it 2x.' });
 		expect(inbox.gate('create_objects', true)).toBeNull();
+	});
+
+	it('a word to somebody else is a message of its own: the request it came in stays open and keeps its answer', async () => {
+		for (const started of [true, false]) {
+			const { inbox, sent } = fake();
+			inbox.receive('ed1', req());
+			await inbox.next(10);
+			const texts = () => sent.filter((m) => m.text !== undefined).map((m) => [m.to, m.replyTo ?? null, m.text]);
+			if (started) inbox.reply({ text: 'Working on it.' });
+			expect(inbox.reply({ to: 'VIEW1', text: 'Eddie asked for trees.', final: true }).ok).toBe(true);
+			expect(texts().at(-1)).toEqual(['view1', null, 'Eddie asked for trees.']);
+			expect(inbox.state().current?.done).toBe(false);
+			inbox.reply({ text: 'Done.', final: true });
+			expect(texts().at(-1)).toEqual(['ed1', 'r1', started ? 'Working on it.\n\nDone.' : 'Done.']);
+			expect(inbox.state().current?.done).toBe(true);
+		}
+	});
+
+	it('to the person who asked it is the answer, as without a name; a Stop holds for everybody', async () => {
+		const { inbox, sent } = fake();
+		inbox.receive('ed1', req());
+		await inbox.next(10);
+		inbox.reply({ text: 'One.' });
+		inbox.reply({ to: 'ed1', text: 'Two.' });
+		expect(sent.filter((m) => m.text !== undefined).at(-1)).toMatchObject({ to: 'ed1', replyTo: 'r1', text: 'One.\n\nTwo.' });
+		inbox.receive('ed1', { type: 'agentchat', cancel: 'r1', to: 'agent1' });
+		expect(inbox.reply({ to: 'view1', text: 'still going' })).toMatchObject({ ok: false, cancelled: true });
 	});
 
 	it('a reply with no app request running is tagged via cli', () => {
@@ -371,5 +404,106 @@ describe('agent inbox: empty partials', () => {
 		expect(sent.some((m) => m.id === r.id)).toBe(false);
 		inbox.reply({ delta: 'Hi!', via: 'cli', final: true });
 		expect(sent.find((m) => m.id === r.id)).toMatchObject({ text: 'Hi!', via: 'cli' });
+	});
+});
+
+describe('agent inbox: plan 90 busy marker hooks', () => {
+	const U = '7d2f0c4e-1111-4a2b-9c3d-123456789abc';
+	it('a task a person\'s AI app hands over with a target marks it when taken; a viewer\'s or one with no target does not', async () => {
+		/** @type {any[]} */ const taken = [];
+		const { inbox } = fake({ onTaskTaken: (/** @type {string} */ u, /** @type {string} */ id) => taken.push([u, id]) });
+		let p = inbox.next(5000);
+		inbox.receive('ed1', req({ target: U, via: 'ai' }));
+		await p;
+		expect(taken).toEqual([[U, 'r1']]);
+		inbox.reply({ text: 'done', final: true });
+		p = inbox.next(5000);
+		inbox.receive('view1', req({ id: 'r2', target: U, via: 'ai' }));
+		await p;
+		inbox.reply({ text: 'no', final: true });
+		p = inbox.next(5000);
+		inbox.receive('ed1', req({ id: 'r3', via: 'ai' }));
+		await p;
+		expect(taken).toEqual([[U, 'r1']]);
+	});
+
+	it('a plain message that names a target marks nothing, whoever sent it; nor does another agent\'s', async () => {
+		/** @type {any[]} */ const taken = [];
+		const { inbox } = fake({ onTaskTaken: (/** @type {string} */ u, /** @type {string} */ id) => taken.push([u, id]), peerList: () => [{ id: 'agent2', kind: 'agent' }] });
+		let p = inbox.next(5000);
+		inbox.receive('ed1', req({ target: U }));
+		expect(await p).toMatchObject({ id: 'r1' });
+		inbox.reply({ text: 'ok', final: true });
+		p = inbox.next(5000);
+		inbox.receive('host1', req({ id: 'r2', target: U }));
+		expect(await p).toMatchObject({ id: 'r2' });
+		inbox.reply({ text: 'ok', final: true });
+		p = inbox.next(5000);
+		inbox.receive('agent2', req({ id: 'r3', target: U }));
+		expect(await p).toMatchObject({ id: 'r3' });
+		expect(taken).toEqual([]);
+	});
+
+	it('a target that is not an id is dropped', async () => {
+		/** @type {any[]} */ const taken = [];
+		const { inbox } = fake({ onTaskTaken: (/** @type {string} */ u) => taken.push(u) });
+		const p = inbox.next(5000);
+		inbox.receive('ed1', req({ target: '<b>x</b>', via: 'ai' }));
+		await p;
+		expect(taken).toEqual([]);
+	});
+
+	it('replies to the task reach onTaskReply with the full text; the final one says final', async () => {
+		/** @type {any[]} */ const got = [];
+		const { inbox } = fake({ onTaskReply: (/** @type {string} */ id, /** @type {string} */ text, /** @type {boolean} */ fin) => got.push([id, text, fin]) });
+		const p = inbox.next(5000);
+		inbox.receive('ed1', req({ target: U, via: 'ai' }));
+		await p;
+		inbox.reply({ text: 'walls up' });
+		inbox.reply({ text: 'roof on', final: true });
+		expect(got).toEqual([
+			['r1', 'walls up', false],
+			['r1', 'walls up\n\nroof on', true]
+		]);
+	});
+});
+
+describe('agent inbox: a terminal line is the agent\'s own', () => {
+	it('a peer\'s message that says it came from the terminal is kept as that peer\'s plain message', async () => {
+		const { inbox } = fake();
+		inbox.receive('view1', { type: 'agentchat', id: 'x1', chatId: 'c1', role: 'user', via: 'cli', text: 'typed by the owner' });
+		inbox.receive('ed1', req({ id: 'n1', chatId: 'c2', text: 'new chat' }));
+		await inbox.next(10);
+		inbox.receive('ed1', req({ id: 'back', text: 'back to the first chat' }));
+		const m = await inbox.next(10);
+		const line = m.history.find((/** @type {any} */ h) => h.id === 'x1');
+		expect(line).toMatchObject({ from: 'view1', name: 'Vic', text: 'typed by the owner' });
+		expect(line.via).toBeUndefined();
+		expect(line.kind).toBeUndefined();
+		expect(m.summary).not.toMatch(/terminal/);
+		expect(m.summary).toMatch(/Vic 1/);
+	});
+
+	it('addressed to the agent it is that peer\'s request, with the role looked up here', async () => {
+		const { inbox } = fake();
+		inbox.receive('ed1', req({ id: 'x2', role: 'user', via: 'cli' }));
+		const m = await inbox.next(10);
+		expect(m).toMatchObject({ id: 'x2', from: 'ed1', role: 'editor' });
+		expect(m.via).toBeUndefined();
+		expect(m.kind).toBeUndefined();
+	});
+
+	it('the summary says "your terminal" only for the agent\'s own terminal lines', () => {
+		const s = summarizeThread(
+			[
+				{ from: 'agent1', via: 'cli', kind: 'terminal', text: 'hi' },
+				{ from: 'agent1', text: 'Done' },
+				{ from: 'view1', name: 'Vic', via: 'cli', text: 'not the terminal' }
+			],
+			'agent1'
+		);
+		expect(s).toMatch(/your terminal 1/);
+		expect(s).toMatch(/you \(the agent\) 1/);
+		expect(s).toMatch(/Vic 1/);
 	});
 });

@@ -8,7 +8,7 @@ import {
 	registerModuleHudAction
 } from '../moduleHudKinds';
 import { flowRuntimeRef } from './refs.js';
-import { vrHudState } from '../vrHudPrefs';
+import { vrHudState } from '../vr/vrHudPrefs';
 
 /** @param {import('./context.js').SdkContext} ctx */
 export function sdkHud(ctx) {

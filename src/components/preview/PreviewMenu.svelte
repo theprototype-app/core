@@ -17,7 +17,7 @@
 	import Segmented from '../ui/Segmented.svelte';
 	import { viewMode, objectsGroup } from '../../stores/sceneStore';
 	import { openSceneSection } from '../../stores/appStore';
-	import { cinematicState, cinematicPrefs, cinematicCosts, setCinematic, setCinematicQuality, setCinematicLight } from '$lib/cinematic/cinematicState.js';
+	import { cinematicState, cinematicPrefs, cinematicCosts, probeCinematic, setCinematic, setCinematicQuality, setCinematicLight } from '$lib/cinematic/cinematicState.js';
 	import { QUALITY, QUALITY_HINT, QUALITY_STEPS, HIGH_MAX_PIXELS, LIGHT_SWITCHES, LIGHT_LABEL, LIGHT_HINT, costText } from '$lib/cinematic/cinematicCore.js';
 	import { drawAs, DRAW_ROWS, DRAW_AS_LABEL, DRAW_AS_HINT, drawRowOf, pickDrawRow } from '$lib/drawAs.js';
 	import { qualityPreset, gameQualityState } from '$lib/qualityGovernor';
@@ -35,6 +35,12 @@
 
 	/** judge = the Judge for group (desktop); cine = the Cinematic view group (where it is offered) */
 	let { judge = true, cine = false, onclose = () => {} } = $props();
+
+	// where the view is not offered the section stays as one disabled row that says why (the reason cinematicOffer
+	// gives); the probe is the one this module already imports, so a phone or a headset downloads nothing more
+	onMount(() => {
+		if (!cine) void probeCinematic();
+	});
 
 	const QUALITY_PRESETS = [
 		{ value: 'auto', label: 'Auto', title: 'Full quality, lowered on its own when the scene is heavy' },
@@ -77,7 +83,7 @@
 		return cost ? `${state} · costs ${cost}` : state;
 	}
 
-	// ---- 106 S2b: Contact shadows (this device; On on the pc tier only) ----
+	// ---- 106 S2b: Contact shadows (this device; half resolution on phones and headsets) ----
 	const CONTACT_MODES = [
 		{ value: 'auto', label: 'Auto', title: 'What this kind of device draws (off on every device for now)' },
 		{ value: 'on', label: 'On', title: 'On whenever this device draws the scene’s shadows' },
@@ -151,8 +157,8 @@
 					id={'preview-cine-' + q}
 					class="pm-row"
 					aria-checked={checked}
-					disabled={cineBusy || cineOff || highNo}
-					title={cineOff ? 'Cinematic view is off for this session: ' + $cinematicState.disabled : highNo ? 'Not at this window size (more than 2560 x 1440 pixels)' : q === 'off' ? 'The standard view' : QUALITY_HINT[/** @type {'basic'} */ (q)]}
+					disabled={(q === 'off' ? $cinematicState.mode === 'leaving' : cineBusy) || cineOff || highNo}
+					title={cineOff ? 'Cinematic view is off for this session: ' + $cinematicState.disabled : highNo ? 'Not at this window size (more than 2560 x 1440 pixels)' : q === 'off' ? ($cinematicState.mode === 'entering' ? 'Stop the start: back to the standard view' : 'The standard view') : QUALITY_HINT[/** @type {'basic'} */ (q)]}
 					onclick={() => pickCine(q)}
 				>
 					<span class="pm-mark" aria-hidden="true"></span>{q === 'off' ? 'Off' : QUALITY[/** @type {'basic'} */ (q)].label}
@@ -171,6 +177,14 @@
 				<Segmented id={'preview-light-' + k + '-mode'} labelledby={'pm-light-' + k} full disabled={!lightOk} options={LIGHT_MODES} value={$cinematicPrefs[k]} onchange={(/** @type {any} */ v) => setCinematicLight(k, v)} />
 			</div>
 		{/each}
+	{:else if $cinematicState.why}
+		<p class="pm-g" id="pm-g-cine">Cinematic view</p>
+		<div class="pm-rows" id="preview-cinematic-off">
+			<button type="button" id="preview-cine-unavailable" class="pm-row" aria-disabled="true" aria-describedby="preview-cine-why" onclick={(e) => e.preventDefault()}>
+				<span class="pm-mark" aria-hidden="true"></span>Cinematic view
+			</button>
+		</div>
+		<p class="pm-note" id="preview-cine-why">{$cinematicState.why}</p>
 	{/if}
 
 	<p class="pm-g" id="pm-g-look">Look</p>

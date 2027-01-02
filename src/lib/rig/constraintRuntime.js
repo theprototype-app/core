@@ -24,7 +24,8 @@
 import { get } from 'svelte/store';
 import * as THREE from 'three';
 import { objectsGroup } from '../../stores/sceneStore';
-import { registerParkHook } from '../parkHooks';
+import { registerPosePark } from '../parkHooks';
+import { filmMs } from '../filmClock.js';
 import { sessionNow } from '../sessionClock';
 import { servoState, commandServo, forgetServos, noteServoHeld } from './servoCore.js';
 import {
@@ -40,6 +41,7 @@ export { gaitDebug, gaitStats, resetGaitStats, walkStatusFor, GOVERNOR, resetGov
 export { groundIndexState, groundStats } from './walkGround.js';
 // 96 R6: the spring chain runs the jiggle node's own bone spring (one spring, two ways to ask for it)
 import { springBoneStep, springBoneState } from '../sim/jiggleRuntime.js';
+import { soaked } from '../weather/wetGate.js';
 
 /** @typedef {import('./constraintCore.js').Constraint} Constraint */
 /** @typedef {{p: THREE.Vector3, q: THREE.Quaternion, s: THREE.Vector3}} Pose */
@@ -239,10 +241,11 @@ function liveOverride(uuid, id, now) {
 function solvePass(group, now, opts) {
 	let ran = 0;
 	// a long gap (a hidden tab, a parked save) is not a fling: the springs step as if one frame passed
-	const dt = lastTick && now - lastTick < 1000 ? Math.max(0, now - lastTick) / 1000 : 1 / 60;
+	const clock = filmMs(now);
+	const dt = lastTick && clock - lastTick < 1000 ? Math.max(0, clock - lastTick) / 1000 : 1 / 60;
 	// ... but a damped follow that missed that second is simply where its target is (it snaps, never crawls back)
-	const stale = !!lastTick && now - lastTick >= 1000;
-	lastTick = now;
+	const stale = !!lastTick && clock - lastTick >= 1000;
+	lastTick = clock;
 	const resolve = (/** @type {any} */ ref) => resolveIn(group, ref);
 	const session = opts.session ?? sessionNow();
 	const baseOf = (/** @type {THREE.Object3D} */ n) => bases.get(n)?.base ?? null;
@@ -329,7 +332,7 @@ function solvePass(group, now, opts) {
 				memo,
 				dt,
 				stale,
-				springStep: springBoneStep,
+				springStep: (/** @type {any} */ b, /** @type {any} */ s, /** @type {any} */ p, /** @type {number} */ h) => springBoneStep(b, s, soaked(object, p), h),
 				springState: springBoneState
 			});
 			lastResults.set(key, res);
@@ -469,7 +472,7 @@ function park() {
 	parkedAt = performance.now();
 	parkedCount++;
 	let restored = false;
-	return () => {
+	return Object.assign(() => {
 		if (restored) return;
 		restored = true;
 		parkedCount = Math.max(0, parkedCount - 1);
@@ -478,7 +481,7 @@ function park() {
 			e.written = poseOf(n); // the posed pose is ours again: the next frame rebases from it
 		}
 		group?.updateMatrixWorld?.(true);
-	};
+	}, { nodes: lifted.map(([n]) => n) });
 }
 
 /** Is any constraint in the scene? (the export dialog shows "Bake constraints" only then) */
@@ -490,7 +493,7 @@ export function hasConstraints() {
 	return owners.size > 0;
 }
 
-let unregister = registerParkHook(park);
+let unregister = registerPosePark(park, { top: true, still: true });
 
 /** Test seam: forget everything (between unit runs). */
 export function resetConstraintRuntimeForTest() {
@@ -507,7 +510,7 @@ export function resetConstraintRuntimeForTest() {
 	memos.clear();
 	lastTick = 0;
 	unregister();
-	unregister = registerParkHook(park);
+	unregister = registerPosePark(park, { top: true, still: true });
 }
 
 /** Debug: what the runtime holds. */

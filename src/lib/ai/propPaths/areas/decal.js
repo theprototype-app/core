@@ -1,6 +1,6 @@
 // 107b-props (I1): area `decal` — the Inspector's Decal section on a placed decal (create_objects kind decal
 // sets these once; nothing edited a placed one before). Record fields through setDecalFor (one `props` entry,
-// objectParameters 'decal'); width / height / depth are the projector's scale through setDecalSize (one
+// objectparams 'decal'); width / height / depth are the projector's scale through setDecalSize (one
 // transform entry, the `move` message), the Inspector's two paths. A new image is a library image by name or
 // hash and its bytes are pushed the way the Inspector's picker pushes them.
 import { get } from 'svelte/store';

@@ -10,6 +10,7 @@
 // this file is reached from behaviours/app.js, which loads on demand (behaviours/load.js, 102-boot-diet).
 
 import { get } from 'svelte/store';
+import { markMadeHere } from '../sandbox/madeHere.js';
 import { allNodes } from '../../stores/flowStore';
 import { analyze } from './analyze.js';
 import { behaviourSockets } from './sockets.js';
@@ -27,11 +28,11 @@ export function behaviourReference() {
 		'inputs: a trigger wired into input "x" runs on.x({by}) (by = the peer id of whoever fired it). outputs: a state field = a value output, any other name = an event fired by this.emit("name").',
 		'State is SHARED; per person = keyed by `by` (state.coins[by]). A shared toggle two people press at once must not cancel: ignore a press within 0.3 s of the last (this.now()).',
 		'A behaviour does NOT move, rotate, recolour or hide objects (no such this.*): it drives effect nodes (spin, visibility, setcolor…) via its outputs. NO per-frame hook (no onTick/update): repeat with this.after(seconds, "method").',
-		'this: params, state, kit (also bare `kit`), after(seconds, "method", ...args) (survives the host leaving; counts PLAY time — it holds while the game is paused), cancel(key), rand(), randInt(a,b), pick(list), now(), find(glob) / findAll(glob) -> {uuid, name, pos, tags}, object, log() — always as this.find(…) etc. (only `kit` and the helpers are bare). Helpers: dist(a,b), clamp, lerp.',
-		'events: load (runs on EVERY peer when the behaviour loads — local, state read-only: register things there), start (once, on the authority); grabRequest({piece, distance, hand, refuse}) (runs on the grabbing peer, read-only: call refuse(reason)); any kit event as "piece.event" or ' +
+		'this: params, state, kit (also bare `kit`), after(seconds, "method", ...args) (survives the host leaving; counts PLAY time: it holds while the game is paused), cancel(key), rand(), randInt(a,b), pick(list), now(), find(glob) / findAll(glob) -> {uuid, name, pos, tags}, object, log(): always as this.find(…) etc. (only `kit` and the helpers are bare). Helpers: dist(a,b), clamp, lerp.',
+		'events: load (runs on EVERY peer when the behaviour loads: local, state read-only: register things there), start (once, on the authority); grabRequest({piece, distance, hand, refuse}) (runs on the grabbing peer, read-only: call refuse(reason)); any kit event as "piece.event" or ' +
 			Object.keys(ALIASES).join(', ') +
 			'. Entity payloads have entity.is(glob), entity.hasTag(t).',
-		'kit calls: kit.round.start/win(reason)/lose(reason), kit.score.add(n), kit.spawner.spawn({kind, template: uuid, at, count, hp, mover: {speed}}), kit.health.damage(id, n), kit.mover.chase(kind, "nearestPlayer"), kit.rules.set({reach, jump}), kit.pickups.register({id, score, respawn, radius}) — register pickups in on.load (every peer must know them, or touching one does nothing), never in start.',
+		'kit calls: kit.round.start/win(reason)/lose(reason), kit.score.add(n), kit.spawner.spawn({kind, template: uuid, at, count, hp, mover: {speed}}), kit.health.damage(id, n), kit.mover.chase(kind, "nearestPlayer"), kit.rules.set({reach, jump}), kit.starts.setRule("team", 2) / setTeam(n, by) / setStart(objectName, by) / respawn() (starts and teams), kit.pickups.register({id, score, respawn, radius}): register pickups in on.load (every peer must know them, or touching one does nothing), never in start.',
 		'A handler that throws is rolled back (state, after() timers, emits; kit calls already sent stay) and its error names the handler. A refused kit call answers {refused: true, reason}.',
 		'Forbidden (the load is refused): Math.random, Date / Date.now, performance.now, localStorage, document/window/globalThis, fetch, eval, setTimeout/setInterval, import. Unknown this.* members, unknown events and hook-named methods nothing calls are refused too.'
 	].join('\n');
@@ -59,7 +60,7 @@ export const BEHAVIOUR_EXAMPLE = `export default behaviour({
 /** the create_behaviour tool's description: what it is, the reference, the example */
 export function behaviourToolDescription() {
 	return [
-		'Create a code behaviour: game logic (rules, waves, scoring, timers, win/lose) as ONE JavaScript module, run on the session authority and replicated. Prefer it over large node graphs for game rules. Linted before it is applied; problems come back with line numbers. The result names the node id and its sockets — wire them with create_flow_nodes (an On Click / On Enter into an input; an output into HUD Text, Visibility, Announce…). Its state reaches a late joiner; a press says who made it (on.x({by})). Worked builds: describe_node_types {recipe: ""}.',
+		'Write game LOGIC as code, a behaviour: rules, waves, scoring, timers, win/lose as ONE JavaScript module, run on the session authority and replicated. Prefer it over large node graphs for game rules; a motion (spin, bounce, patrol) is one flow node, not a behaviour. Linted before it is applied; problems come back with line numbers. The result names the node id and its sockets: wire them with create_flow_nodes (an On Click / On Enter into an input; an output into HUD Text, Visibility, Announce…). Its state reaches a late joiner; a press says who made it (on.x({by})). Worked builds: describe_node_types {recipe: ""}.',
 		behaviourReference(),
 		'EXAMPLE (passes the lint; wire a trigger into input gemTouched, output left into a HUD Text, timeUp into a Visibility or Announce):',
 		BEHAVIOUR_EXAMPLE
@@ -135,7 +136,7 @@ export function makeBehaviourHost(statusOf, liveOf = () => null) {
 		},
 		/** @param {string} name @param {string} source @param {{target?: string}} [opts] */
 		async create(name, source, opts = {}) {
-			if (byName(name)) return { error: 'a behaviour named "' + name + '" exists — use edit_behaviour' };
+			if (byName(name)) return { error: 'a behaviour named "' + name + '" exists: use edit_behaviour' };
 			const m = analyze(source, specs());
 			if (!m.ok) return { error: m.errors.map((/** @type {any} */ e) => 'line ' + e.line + ': ' + e.message).join('; ') };
 			const graphId = opts.target && opts.target !== 'scene' ? opts.target : 'scene';
@@ -152,6 +153,7 @@ export function makeBehaviourHost(statusOf, liveOf = () => null) {
 				data: { label: 'Behaviour', type: 'behaviour', enabled: true, name, code: source },
 				class: 'w-[150px]'
 			};
+			markMadeHere(source, { ai: true }); // 116: the person's own AI wrote it on this device
 			createFlowNode(node, graphId);
 			/** @type {any} */
 			const peer = get(peers);
@@ -170,6 +172,7 @@ export function makeBehaviourHost(statusOf, liveOf = () => null) {
 			if (before === source) return { ok: true, id: n.id, ...behaviourSockets(source) };
 			const [{ setNodeData }, { recordFlowNodesEntry }] = await Promise.all([import('../nodesHandler'), import('../flowGraphs')]);
 			const graphId = n.__graph ?? 'scene';
+			markMadeHere(source, { prev: before, ai: true });
 			setNodeData(n.id, { code: source }, graphId);
 			recordFlowNodesEntry({ op: 'data', graphId, items: [{ id: n.id, before: { code: before }, after: { code: source } }] });
 			return { ok: true, id: n.id, ...behaviourSockets(source) };

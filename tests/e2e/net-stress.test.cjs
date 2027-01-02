@@ -67,7 +67,7 @@ const installProbe = (peer) =>
 				ns.hooked.add(c);
 				c.on('data', (d) => {
 					if (!d) return;
-					if (d.type === 'camera' && d.peerId) ns.cam[d.peerId] = (ns.cam[d.peerId] || 0) + 1;
+					if (d.type === 'camera' && c.peer) ns.cam[c.peer] = (ns.cam[c.peer] || 0) + 1; // protocol 2: the link names the sender
 					if (d.__ns !== 'probe') return;
 					const s = ns.rx[d.__from] || (ns.rx[d.__from] = { count: 0, maxSeq: -1 });
 					s.count++;
@@ -80,7 +80,7 @@ const installProbe = (peer) =>
 		// 60 Q2: camera poses ride the FAST channel when both ends have it — the conn 'data' above
 		// only sees the reliable fallback, so count the fast arrivals through the pose tap too
 		w.__tp.test.v1.fastChannel?.setPoseTap?.((peer, d, via) => {
-			if (via === 'fast' && d.type === 'camera' && d.peerId) ns.cam[d.peerId] = (ns.cam[d.peerId] || 0) + 1;
+			if (via === 'fast' && d.type === 'camera' && peer) ns.cam[peer] = (ns.cam[peer] || 0) + 1;
 		});
 		if (!ns.auto) ns.auto = setInterval(() => ns.hook(), 250);
 		ns.send = (uuid, seq) => {

@@ -358,7 +358,7 @@ export function assetFileName(name, ext) {
  */
 export function classifyError(err, online) {
 	if (err?.code === 'size' || err?.code === 'format') return { code: err.code, message: String(err.message ?? '') };
-	if (!online) return { code: 'offline', message: 'You are offline — the browser shows what it has cached. Connect to download.' };
+	if (!online) return { code: 'offline', message: 'You are offline. The browser shows what it has cached. Connect to download.' };
 	if (err?.code === 'proxy') return { code: 'proxy', message: 'The ambientCG relay did not answer (' + (err.status ?? 'no response') + '). Try again in a minute.' };
 	if (Number.isFinite(err?.status)) return { code: 'http', message: 'The asset site answered ' + err.status + '. Try again in a minute.' };
 	return { code: 'network', message: 'Could not reach the asset site. Check the connection and try again.' };

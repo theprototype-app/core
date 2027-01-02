@@ -1,7 +1,7 @@
 // Roadmap 107 part 2 N1 (lane 107b-nodes) — THE NODE EDITORS' HAND ACTIONS BY TOOL through a real connector tab (fake
 // relay), with a second tab connected as a peer. The row's proof: a wire deleted by tool is gone in the second tab,
 // and one undo step puts it back. Then the rest of the row the same way (A writes, B reads its replicated copy, one
-// undo_last restores both):
+// history restores both):
 //   1. flow: disconnect · move · tidy · mute / collapse · group / ungroup · a note · refusals (a wire that is not
 //      there, a move with no place)
 //   2. shader: disconnect · move · tidy · get_material {positions}
@@ -44,8 +44,8 @@ h.run(async () => {
 			};
 		}, gid);
 	const undo = async (what) => {
-		const u = await call('undo_last', {});
-		h.check(u?.undone?.length === 1, `${what}: undo_last takes back that one call (${short(u)})`);
+		const u = await call('history', { action: 'undo' });
+		h.check(u?.undone?.length === 1, `${what}: history takes back that one call (${short(u)})`);
 		return u;
 	};
 	const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -127,7 +127,7 @@ h.run(async () => {
 	await h.eventually(() => graphOn(B, lamp), (g) => !g.nodes.some((n) => n.type === 'group'), 'B: and undo of the group takes it away', 15000);
 
 	// a note framing the spin
-	const nt = await call('create_flow_nodes', { graph: lamp, nodes: [{ type: 'note', data: { title: 'TODO', text: 'a hum when it spins', frame: [id.s] } }] });
+	const nt = await call('create_flow_nodes', { graph: lamp, text: `n1 = note {title: "TODO", text: "a hum when it spins", frame: ${JSON.stringify([id.s])}}` });
 	const noteId = nt?.created?.[0]?.id;
 	h.check(nt?.created?.[0]?.type === 'note' && !nt.partial, `a note is made (${short(nt)})`);
 	await h.eventually(() => graphOn(B, lamp), (g) => g.nodes.some((n) => n.id === noteId && n.type === 'note' && n.text === 'a hum when it spins' && same(n.frame, [id.s])), 'B: the note frames the spin', 15000);

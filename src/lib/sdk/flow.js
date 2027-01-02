@@ -19,7 +19,8 @@ import {
 	deleteFlowEdges,
 	serializeNode,
 	serializeEdge,
-	setNodeData as sendNodeData
+	setNodeData as sendNodeData,
+	isNodePreviewing
 } from '../nodesHandler';
 import { get } from 'svelte/store';
 import { moduleNodeGroups } from './registries.js'; // 36 (DEVX #10): which node types are this module's
@@ -93,6 +94,14 @@ export function sdkFlow(ctx) {
 		if (!items.length) return;
 		flowGraphsRef?.recordFlowNodesEntry({ op: 'data', graphId: items[0].graphId, items, moduleId });
 	};
+	/** The node types THIS module registered (its rows in the node menu). @returns {Set<string>} */
+	const ownNodeTypes = () => {
+		/** @type {Set<string>} */
+		const mine = new Set();
+		for (const group of get(moduleNodeGroups))
+			for (const item of group.items ?? []) if (item.moduleId === moduleId) mine.add(item.type);
+		return mine;
+	};
 	return {
 		/**
 		 * R3a: THE GRAPH, for modules whose node needs neighbours — a manager toolbox
@@ -149,6 +158,15 @@ export function sdkFlow(ctx) {
 			onChange(fn) {
 				return owned('flow.onChange', coalescedSubscribe([flowGraphs, flowTriggers], fn));
 			},
+			/**
+			 * Is a live-slider drag on this node previewing in THIS tab? Its data then holds a value
+			 * only this tab has (no peer, no undo entry yet; the drag end commits it or puts it back).
+			 * A module that writes shared results from node data waits for the commit.
+			 * @param {string} id @returns {boolean}
+			 */
+			previewing(id) {
+				return isNodePreviewing(String(id ?? ''));
+			},
 			/** Every edge, graph-tagged: `{id, source, target, sourceHandle, targetHandle,
 			 * graphId}`. @returns {any[]} */
 			edges() {
@@ -170,7 +188,11 @@ export function sdkFlow(ctx) {
 			 * how a module reads a core Latch's round-aware state without reimplementing it.
 			 * Undefined for nodes that carry no value. @param {string} id */
 			nodeValue(id) {
-				return get(flowValues)[id];
+				const v = get(flowValues)[id];
+				// CONV-01: a built-in that became a library instance on load publishes a handle
+				// map for its card; a module that read the built-in's number still reads a number
+				if (v && typeof v === 'object' && v.__handles && findNodeAnyGraph((n) => n.id === id)?.node?.data?.convertedFrom) return v.__default;
+				return v;
 			},
 			/** A node's OWN round-aware trigger-log entry: `{stamp, age}` or null (never
 			 * fired, or retired by `perRound` against the replicated round). The latch read
@@ -182,12 +204,18 @@ export function sdkFlow(ctx) {
 			 * same merge) that is ALSO one undo step: a `flownodes` data entry holding the
 			 * patched keys' previous values, attributed to this module (R29 S3 — before it,
 			 * a module's write left the stack untouched and the next Ctrl+Z undid whatever
-			 * came before). The manager toolbox's inline param edit. @param {string} id
-			 * @param {Record<string, any>} patch @returns {boolean} found */
-			setNodeData(id, patch) {
+			 * came before). The manager toolbox's inline param edit.
+			 * `{history: false}`: the module's OWN bookkeeping on its OWN node (a build status, the
+			 * uuid of a part it placed), derived from what the person did, so Ctrl+Z skips it and
+			 * undoes the person's change instead; the write still replicates. It applies only to
+			 * a node of one of this module's types: on any other node the write is an ordinary
+			 * undo step. @param {string} id
+			 * @param {Record<string, any>} patch @param {{history?: boolean}} [options] @returns {boolean} found */
+			setNodeData(id, patch, options) {
+				const skip = options?.history === false && ownNodeTypes().has(findNodeAnyGraph((n) => n.id === id)?.node?.type);
 				const item = writeNodeData(id, patch);
 				if (!item) return false;
-				recordNodeData([item]);
+				if (!skip) recordNodeData([item]);
 				return true;
 			},
 			/**
@@ -222,10 +250,7 @@ export function sdkFlow(ctx) {
 			 */
 			seedGraph(spec) {
 				const mark = moduleId + ':' + String(spec?.key ?? 'example');
-				/** @type {Set<string>} */
-				const mine = new Set();
-				for (const group of get(moduleNodeGroups))
-					for (const item of group.items ?? []) if (item.moduleId === moduleId) mine.add(item.type);
+				const mine = ownNodeTypes();
 				for (const n of allNodes()) if (n.data?.seed === mark || mine.has(n.type)) return [];
 				return this.addNodes({
 					graphId: spec?.graphId,
@@ -360,6 +385,7 @@ sdkFlowTriggers.surface = {
 sdkFlow.surface = {
 	'flow.nodes': 'read',
 	'flow.freeRegion': 'read',
+	'flow.previewing': 'read',
 	'flow.onChange': 'registers',
 	'flow.edges': 'read',
 	'flow.nodeValue': 'read',

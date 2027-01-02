@@ -38,6 +38,7 @@
 import { derived, get, writable } from 'svelte/store';
 import { isLocked, editorCam, globalCamera, objectsGroup, editorMode } from '../stores/sceneStore';
 import { safeStorage } from './safeStorage';
+import { embedMode } from './playerPage.js';
 import { registerParkHook } from './parkHooks.js'; // fix-autosave-stamp-2
 
 export const HELPER_LAYER = 30;
@@ -81,16 +82,17 @@ export function helpersHiddenFor(locked, mode, debug) {
  * @type {import('svelte/store').Writable<boolean>} */
 export const recordingClean = writable(false);
 
-/** Should helpers be hidden right now (Play or Interact, without the debug toggle, or a clean recording)? */
+/** Should helpers be hidden right now (Play or Interact, without the debug toggle, a clean recording, or a
+ * player's page, whose start card stands over the scene: a camera's box and the grid are not the game)? */
 export function helpersHidden() {
-	return helpersHiddenFor(get(isLocked), get(editorMode), get(helpersInPlay)) || get(recordingClean);
+	return helpersHiddenFor(get(isLocked), get(editorMode), get(helpersInPlay)) || get(recordingClean) || (get(embedMode) && !get(helpersInPlay));
 }
 
 /** 30b P1: the same answer as a store, for components (the grid, the VR selection shell)
  * and for anything that toggles `visible` per frame. */
 export const editorHelpersShown = derived(
-	[isLocked, editorMode, helpersInPlay, recordingClean],
-	([$locked, $mode, $debug, $clean]) => !helpersHiddenFor($locked, $mode, $debug) && !$clean
+	[isLocked, editorMode, helpersInPlay, recordingClean, embedMode],
+	([$locked, $mode, $debug, $clean, $player]) => !helpersHiddenFor($locked, $mode, $debug) && !$clean && !($player && !$debug)
 );
 
 /** the marker-hop state the last `setMarkersHidden` applied (reads for the test seam) */
@@ -115,7 +117,8 @@ function hopMarkers(hidden) {
 	const group = get(objectsGroup);
 	if (!group?.traverse) return;
 	group.traverse((/** @type {any} */ node) => {
-		if (!node?.userData?.camera || !node.layers) return;
+		// section-cut: a cut's marker hides with the camera markers (Play, previews, a clean recording)
+		if (!(node?.userData?.camera || node?.userData?.sectionCut) || !node.layers) return;
 		if (hidden) {
 			node.layers.enable(HELPER_LAYER);
 			node.layers.disable(0);
@@ -138,15 +141,21 @@ registerParkHook(() => {
 	};
 });
 
+/** The markers hidden until the returned function puts them back the way they were @returns {() => void} */
+export function markersAway() {
+	const before = markersHidden;
+	setMarkersHidden(true);
+	return () => setMarkersHidden(before);
+}
+
 /** Run one render with the markers hidden (captureThroughCamera), then put them back
  * the way they were. @template T @param {() => T} fn @returns {T} */
 export function withMarkersHidden(fn) {
-	const before = markersHidden;
-	setMarkersHidden(true);
+	const back = markersAway();
 	try {
 		return fn();
 	} finally {
-		setMarkersHidden(before);
+		back();
 	}
 }
 

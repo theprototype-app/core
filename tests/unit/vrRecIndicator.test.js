@@ -1,6 +1,6 @@
 // 34 PF (profiler-xr): what the headset's recording pill says.
 import { describe, it, expect } from 'vitest';
-import { recSegments } from '../../src/lib/vrRecIndicator.js';
+import { recSegments } from '../../src/lib/vr/vrRecIndicator.js';
 
 describe('recSegments', () => {
 	it('is empty (hidden) with nothing recording and nobody watching', () => {

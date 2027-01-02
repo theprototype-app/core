@@ -7,7 +7,7 @@
 // vectorEdit.js answer a press to these rows' default keys.
 import { get } from 'svelte/store';
 import { selectedObject } from '../../stores/sceneStore';
-import { registerVRMenuEntry } from '../vrRadialMenu';
+import { registerVRMenuEntry } from '../vr/vrRadialMenu';
 import { isVectorObject, vectorLaserPen } from './vectorGate.js';
 
 const vr = () => import('./vectorVR.js');

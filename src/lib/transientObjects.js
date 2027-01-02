@@ -30,7 +30,7 @@
 // reach it, and any of those edges through objectActions/history would be a cycle.
 
 import { get } from 'svelte/store';
-import { objectsGroup, pokeScene } from '../stores/sceneStore';
+import { objectsGroup, globalScene, pokeScene } from '../stores/sceneStore';
 import { peers } from '../stores/appStore';
 
 /** @param {any} object */
@@ -63,11 +63,23 @@ export function spawnedFromOf(uuid) {
 	return (typeof uuid === 'string' && copiesOf.get(uuid)) || null;
 }
 
-/** Every transient object currently in the scene, oldest-first in child order.
+/** Is this node a transient object, or a part of one? @param {any} node */
+export function inTransient(node) {
+	for (let o = node; o; o = o.parent) if (isTransient(o)) return true;
+	return false;
+}
+
+/** Every transient object currently in the scene, oldest-first in child order. The WHOLE tree: a template that stands
+ * inside a group has its copies beside it, in that group.
  * @param {any=} group defaults to the live objectsGroup @returns {any[]} */
 export function transientObjects(group) {
-	const root = group ?? get(objectsGroup);
-	return (root?.children ?? []).filter((/** @type {any} */ child) => isTransient(child));
+	/** @type {any[]} */
+	const out = [];
+	const visit = (/** @type {any} */ node) => {
+		for (const child of node?.children ?? []) isTransient(child) ? out.push(child) : visit(child);
+	};
+	visit(group ?? get(objectsGroup));
+	return out;
 }
 
 /** @param {any=} group */
@@ -109,12 +121,126 @@ export function removeTransientObject(uuid, poke = true) {
 	/** @type {any} */
 	const peer = get(peers);
 	object.parent?.remove(object);
+	freeGeometry(object);
 	if (peer) peer.send({ type: 'delete', uuid, peerId: peer.peer.id });
 	if (poke) pokeScene();
 	return true;
 }
 
+/**
+ * Give a removed copy's geometry back to the GPU: every copy has its own (duplicateObject clones it), and a scene
+ * that deals its pieces again on each Reset otherwise keeps every old set. Geometry ONLY: the copy's textures are
+ * the template's, and freeing the last material of a kind drops its shader program, so the next copy would stutter.
+ * A geometry the scene still draws with elsewhere stays.
+ * @param {any} object already out of the scene
+ */
+function freeGeometry(object) {
+	const own = new Set();
+	object.traverse((/** @type {any} */ o) => o.geometry && own.add(o.geometry));
+	if (!own.size) return;
+	/** @type {any} */ (get(globalScene) ?? get(objectsGroup))?.traverse((/** @type {any} */ o) => own.delete(o.geometry));
+	for (const geometry of own) geometry.dispose?.();
+}
+
 /** test/debug view */
 export function transientDebug() {
 	return { alive: transientUuids() };
+}
+
+// SAVE AND LIST GUARDS: the scene as DRAWN against the scene as the stores hold it.
+//
+// Every reader (list_scene, the serializer, the object tools) walks `objectsGroup`. If that store
+// ever holds a root the renderer does not draw (a root left behind by a remount) while the drawn
+// root holds the objects, a list answers nothing and a save writes an empty file that reports
+// success. These helpers are the one place that asks the drawn scene, so a save can refuse and a
+// list can say so. Here because this leaf is already shared by the serializer and the tools.
+
+/** the name Scene.svelte gives the replicated root, and its local parent */
+const ROOT_NAME = 'sceneObjects';
+const RIG_NAME = 'world-grab-rig';
+
+/** @param {any} o @param {any} scene */
+function drawnIn(o, scene) {
+	for (let p = o; p; p = p.parent) if (p === scene) return true;
+	return false;
+}
+
+/**
+ * The replicated root that holds the scene. The store's own root unless a drawn root holds more
+ * objects (or as many, when the store's root is not drawn at all). With no scene (a unit, a page
+ * before its canvas) the store's root.
+ * @returns {any}
+ */
+export function liveSceneRoot() {
+	const held = /** @type {any} */ (get(objectsGroup));
+	const scene = /** @type {any} */ (get(globalScene));
+	if (!scene) return held;
+	/** @type {any[]} */
+	const roots = [];
+	for (const child of scene.children ?? []) {
+		if (child?.name === ROOT_NAME) roots.push(child);
+		else if (child?.name === RIG_NAME) for (const inner of child.children ?? []) if (inner?.name === ROOT_NAME) roots.push(inner);
+	}
+	// the store's own root stays unless a drawn root holds MORE: a root that is not drawn but holds the objects is
+	// never traded for an emptier one (that would turn a good save into an empty one)
+	let best = held ?? null;
+	const heldDrawn = !!held && drawnIn(held, scene);
+	for (const root of roots) {
+		if (root === best) continue;
+		const more = !best || root.children.length > best.children.length;
+		const sameButDrawn = best === held && !heldDrawn && root.children.length === best.children.length;
+		if (more || sameButDrawn) best = root;
+	}
+	return best;
+}
+
+/**
+ * Point the store at the drawn root when it holds another one. True when it moved.
+ * @returns {boolean}
+ */
+export function rebindSceneRoot() {
+	const live = liveSceneRoot();
+	if (!live || live === get(objectsGroup)) return false;
+	objectsGroup.set(live);
+	return true;
+}
+
+/**
+ * What a scene file of `group` leaves out, counted on its top level (a group travels with its root).
+ * @param {any} group @returns {{live: number, drafts: number, transient: number}}
+ */
+export function sceneCounts(group) {
+	let drafts = 0;
+	let transient = 0;
+	const children = group?.children ?? [];
+	for (const child of children) {
+		if (child?.userData?.__localOnly) drafts++;
+		else if (isTransient(child)) transient++;
+	}
+	return { live: children.length, drafts, transient };
+}
+
+/**
+ * Why a save of `inFile` objects must not report plain success, or null. Pure.
+ * `empty` = the file would hold nothing while the scene shows objects the scene data does not hold;
+ * `unexplained` = how many of the missing are neither drafts nor spawned copies.
+ * @param {number} inFile @param {{live: number, drafts: number, transient: number}} counts
+ * @returns {{empty: boolean, unexplained: number, text: string} | null}
+ */
+export function saveMismatch(inFile, counts) {
+	const missing = counts.live - inFile;
+	if (!(missing > 0)) return null;
+	/** @type {string[]} */
+	const why = [];
+	if (counts.drafts) why.push(counts.drafts + (counts.drafts === 1 ? ' draft' : ' drafts') + ' (local objects, never in a file until shared)');
+	if (counts.transient) why.push(counts.transient + ' spawned while the world runs');
+	const unexplained = missing - counts.drafts - counts.transient;
+	if (unexplained > 0) why.push(unexplained + ' the scene data does not hold');
+	return {
+		// drafts and spawned copies are left out by design (the rest of the scene still saves); only objects the
+		// scene data does not hold at all make an empty file a refusal
+		empty: inFile === 0 && unexplained > 0,
+		unexplained: Math.max(0, unexplained),
+		text: 'the file holds ' + inFile + ' of the ' + counts.live + ' objects on screen. Left out: ' + why.join(', ')
+	};
 }

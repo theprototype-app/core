@@ -4,7 +4,7 @@
 // WHY IT WAITED, and what changed. Sharing is one line locally — skip `detachMaterials`
 // and the clone keeps the source's material instance. The reason that was refused is
 // REPLICATION: every material change is broadcast PER OBJECT (`materialParam`,
-// `objectParameters`, `map`), so two objects sharing an instance locally would diverge
+// `objectparams`, `map`), so two objects sharing an instance locally would diverge
 // the instant a peer applied one — the sender sees both change, the receiver sees one.
 // A late joiner would receive two independent materials and never share them again, and
 // toJSON/GLTF each lose it differently.
@@ -42,6 +42,7 @@
 
 import { writable, get } from 'svelte/store';
 import { objectsGroup, pokeScene } from '../stores/sceneStore';
+import { isDeformClone } from './vertexDeform.js';
 import { safeStorage } from './safeStorage'; // 27-H: a pref write must not kill this subscriber
 
 /** The userData key. Short and namespaced, since it rides every serializer. */
@@ -191,7 +192,9 @@ export function reconcileSharedMaterials() {
 	const first = new Map();
 	let changed = 0;
 	for (const node of meshes((n) => !!materialIdOf(n))) {
-		if (Array.isArray(node.material)) continue;
+		// a deformed or wet mesh draws through a clone of its own: edits reach it by the id, and lending the clone would
+		// make the next mesh clone again from the ORIGINAL, back at the colour from before the edits
+		if (Array.isArray(node.material) || isDeformClone(node.material)) continue;
 		const id = materialIdOf(node);
 		const held = first.get(id);
 		if (!held) {

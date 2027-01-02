@@ -4,14 +4,16 @@
 // set_geometry, which hands a text object's params to `setTextOne` here.
 //
 // A font is a bundled one (id, name or style: "serif", "Noto Serif", "mono" …), a Library font
-// `{asset: <hash>}` (an upload through import_file, or one listed by list_fonts), or ANY other
+// `{asset: <hash>}` (an upload through assets import, or one listed by list_fonts), or ANY other
 // name, which is taken as a Google Fonts family: fetched ONCE now and kept in the Library (never
 // a run-time call). Every write goes through textPathEdit (replicated, one undo step, the device's
 // character cap and the "solid text cannot follow a path" refusal both apply).
 
+import { NEON_HEX } from '../arch/propGeometry.js'; // gaps-kits: neon text shares the tube's colours
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore';
 import { TEXT_FONTS, TEXT_ANCHORS, TEXT_QUALITIES, normalizeTextPath, textCharCap } from '../textPathCore.js';
+import { aiTool } from '../agent/catalog/index.js';
 
 export const TEXT_TOOL_NAMES = ['create_text', 'list_fonts'];
 
@@ -40,7 +42,7 @@ async function fontPatch(font, face) {
 	if (typeof font === 'object' && typeof font.asset === 'string') {
 		const tf = await import('../textFonts.js');
 		const info = await tf.fontAssetInfo(font.asset);
-		if (!info) return { error: 'font.asset: no font with that hash in the Library (list them with assets {action: "fonts"}, or upload one with import_file)' };
+		if (!info) return { error: 'font.asset: no font with that hash in the Library (list them with assets {action: "fonts"}, or upload one with assets {action: "import"})' };
 		tf.shareFontAsset(font.asset);
 		return { patch: { fontAsset: font.asset, fontName: info.family, fontMeta: { licence: info.licence, url: info.url, noEmbed: info.noEmbed } } };
 	}
@@ -56,6 +58,19 @@ async function fontPatch(font, face) {
 		note: 'Google font "' + added.font.family + '" was added to the Library once; nobody calls Google again'
 	};
 }
+
+/** a neon colour by name, a hex, or true (pink) @param {any} v @returns {string | null} */
+export function neonColour(v) {
+	if (v === true) return NEON_HEX.pink;
+	if (typeof v !== 'string') return null;
+	const t = v.trim().toLowerCase();
+	if (NEON_HEX[t]) return NEON_HEX[t];
+	return /^#[0-9a-f]{6}$/.test(t) ? t : null;
+}
+
+const NEON_ASK = 'neon: true, a colour (' + Object.keys(NEON_HEX).join(', ') + ') or a hex #rrggbb';
+/** the record fields of a neon sign in that colour (none for null) @param {string | null} hex */
+const neonLook = (hex) => (hex ? { mode: 'extruded', depth: 0.03, bevel: { size: 0.012, thickness: 0.012 }, color: hex, sideColor: hex, emissive: 3, roughness: 0.4 } : {});
 
 /** agent words -> record fields (only what was given) @param {any} a */
 function recordPatch(a) {
@@ -122,7 +137,10 @@ export async function setTextOne(uuid, params) {
 	const rec = normalizeTextPath(object.userData.textPath);
 	const f = await fontPatch(a.font, { bold: a.bold ?? rec.bold, italic: a.italic ?? rec.italic });
 	if ('error' in f) return { uuid, ok: false, errors: [f.error] };
-	const patch = { ...recordPatch(a), ...f.patch };
+	// gaps-kits: a NEON sign: solid letters in one glowing colour, thin and rounded, with a light of that colour
+	const neon = neonColour(a.neon);
+	if (a.neon !== undefined && a.neon !== false && !neon) return { uuid, ok: false, errors: [NEON_ASK] };
+	const patch = { ...neonLook(neon), ...recordPatch(a), ...f.patch };
 	if (!Object.keys(patch).length) return { uuid, ok: false, errors: ['nothing to change: give text, font, size, depth, bevel, align, maxWidth, anchor, color …'] };
 	const edit = await import('../textPathEdit.js');
 	const next = edit.setTextPathFor(uuid, patch);
@@ -136,19 +154,53 @@ async function createTextTool(args) {
 	if (typeof a.text !== 'string' || !a.text.trim()) return { error: 'text: the words to show (line breaks with \\n)' };
 	const f = await fontPatch(a.font, { bold: !!a.bold, italic: !!a.italic });
 	if ('error' in f) return { error: f.error };
-	const patch = { ...recordPatch(a), ...f.patch };
+	// gaps-kits: a NEON sign: solid letters in one glowing colour, thin and rounded, with a light of that colour
+	const neon = neonColour(a.neon);
+	if (a.neon !== undefined && a.neon !== false && !neon) return { error: NEON_ASK };
+	const patch = { ...neonLook(neon), ...recordPatch(a), ...f.patch };
 	const at = Array.isArray(a.position) && a.position.length === 3 && a.position.every((/** @type {any} */ n) => Number.isFinite(n)) ? a.position : null;
+	const rot = Array.isArray(a.rotation) && a.rotation.length === 3 && a.rotation.every((/** @type {any} */ n) => Number.isFinite(n)) ? a.rotation : null;
+	// tools.js imports this module: reached lazily, and only when a field needs it
+	const tools = a.on !== undefined || a.parentUuid || rot ? await import('./tools.js') : null;
+	// gaps-ai-build-tools: on + face = on that face of another object (its middle, a few mm out, facing out of it)
+	/** @type {{position: number[], rotation: number[]} | null} */
+	let placed = null;
+	if (a.on !== undefined) {
+		if (at || rot) return { error: 'on places it: give on (and face) or position / rotation, not both' };
+		const got = /** @type {any} */ (tools).placeOnFace(String(a.on), a.face ?? 'front');
+		if ('error' in got) return { error: got.error };
+		placed = got;
+	} else if (a.face !== undefined) return { error: 'face: give it with on (the object whose face it goes on)' };
+	// gaps-ai-build-tools: parentUuid = nested in a group or object, a position given then LOCAL to it (create_objects' rule)
+	const parent = typeof a.parentUuid === 'string' && a.parentUuid.trim() ? a.parentUuid.trim() : null;
+	if (parent) {
+		const target = (await import('./parentTarget.js')).parentTarget(parent);
+		if (target && 'error' in target) return { error: target.error };
+	}
 	const edit = await import('../textPathEdit.js');
-	const made = edit.createTextObject(patch, at);
+	const made = edit.createTextObject(patch, placed ? placed.position : parent ? null : at);
 	if ('error' in made) return { error: made.error };
 	const object = made.object;
-	if (typeof a.name === 'string' && a.name.trim()) object.name = a.name.trim().slice(0, 80);
-	if (Array.isArray(a.rotation) && a.rotation.length === 3 && a.rotation.every((/** @type {any} */ n) => Number.isFinite(n))) {
-		// replicated + recorded like any AI move (tools.js imports this module: reached lazily)
-		(await import('./tools.js')).applyAiTransform(object, { rotation: a.rotation });
+	// the create message has already gone out: a rename, so every peer gets the name too (it stayed "Text" there)
+	if (typeof a.name === 'string' && a.name.trim()) (await import('$lib/objectActions')).renameObject(object.uuid, a.name.trim().slice(0, 80));
+	// replicated + recorded like any AI move
+	if (placed) /** @type {any} */ (tools).applyAiTransform(object, { rotation: placed.rotation });
+	else if (rot && !parent) /** @type {any} */ (tools).applyAiTransform(object, { rotation: rot });
+	if (parent) {
+		const why = /** @type {any} */ (tools).nestCreated(object, parent, placed ? {} : { position: at ?? [0, 0, 0], ...(rot ? { rotation: rot } : {}) });
+		if (why) return { created: textSummary(object), warnings: [why] };
+	}
+	/** @type {any} */
+	let glow = null;
+	if (neon) {
+		const size = typeof patch.size === 'number' ? patch.size : 0.4;
+		const tools = await import('./tools.js');
+		const made = tools.createObjectForTool({ kind: 'light', light: 'point', color: neon, intensity: 2, distance: Math.max(2, size * 10), decay: 2, castShadow: false, parentUuid: object.uuid, position: [0, 0, Math.max(0.15, size * 0.5)], name: 'Neon glow' });
+		glow = made?.uuid ?? null;
 	}
 	return {
 		created: textSummary(object),
+		...(glow ? { light: glow } : {}),
 		...(f.note ? { note: f.note } : {}),
 		hint: 'Solid text is built on every screen from these settings (never sent as a mesh). Change it with edit_shape {action: "params"}; turn it into an editable mesh with Bake to mesh in the Inspector.'
 	};
@@ -165,7 +217,7 @@ async function listFontsTool() {
 			bundled: scene.bundled.map((b) => ({ font: b.id, texts: b.texts })),
 			library: scene.assets.map((a) => ({ font: { asset: a.hash }, name: a.family, texts: a.texts }))
 		},
-		hint: 'Any other name is fetched once from Google Fonts by family name (e.g. "Lobster"). Upload a TTF / OTF / WOFF / WOFF2 with import_file; it becomes a Library font.',
+		hint: 'Any other name is fetched once from Google Fonts by family name (e.g. "Lobster"). Upload a TTF / OTF / WOFF / WOFF2 with assets {action: "import"}; it becomes a Library font.',
 		caps: { flat: textCharCap('flat', 'desktop'), solid: textCharCap('extruded', 'desktop'), phoneOrHeadset: { flat: textCharCap('flat', 'low'), solid: textCharCap('extruded', 'low') } }
 	};
 }
@@ -177,14 +229,12 @@ export async function textTool(name, args) {
 	return { error: 'unknown text tool ' + name };
 }
 
-const V3 = { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 };
-
 /** the text fields create_text takes and set_geometry's params take for a text */
 export const TEXT_PARAM_PROPS = {
 	text: { type: 'string', description: 'the words; \\n breaks a line' },
 	font: {
 		description:
-			'a bundled font (sans, serif, mono, rounded, display — or its name: Noto Sans, Noto Serif, IBM Plex Mono, Nunito, Press Start 2P, IBM Plex Sans), ANY Google Fonts family name (fetched once, kept in the Library), or {asset: "<hash>"} for a Library font'
+			'a bundled font (sans = Noto Sans, serif = Noto Serif, mono = IBM Plex Mono, rounded = Nunito, display or pixel = Press Start 2P, a pixel font; plex-sans = IBM Plex Sans), ANY Google Fonts family name (fetched once, kept in the Library), or {asset: "<hash>"} for a Library font'
 	},
 	size: { type: 'number', description: 'letter height (the em) in metres, default 0.4' },
 	solid: { type: 'boolean', description: 'true = solid 3D letters (extruded); false = flat. depth or bevel imply solid' },
@@ -207,32 +257,8 @@ export const TEXT_PARAM_PROPS = {
 };
 
 export const TEXT_AI_TOOLS = [
-	{
-		type: 'function',
-		function: {
-			name: 'create_text',
-			description:
-				'Add a 3D text object: a sign, a title, a label. Flat letters by default; solid (extruded) letters with depth and a bevel when solid: true or depth / bevel are given. Fonts: bundled, any Google Fonts family by name, or a Library font {asset}. Solid text holds up to 300 characters (80 on a phone or headset), flat 2000. Returns its uuid; change it later with set_geometry params.',
-			parameters: {
-				type: 'object',
-				properties: {
-					...TEXT_PARAM_PROPS,
-					name: { type: 'string' },
-					position: { ...V3, description: 'world point, metres (default: in front of the camera)' },
-					rotation: { ...V3, description: 'Euler radians' }
-				},
-				required: ['text']
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'list_fonts',
-			description: 'The fonts 3D text can use: the bundled ones, the Library\'s (uploads and Google fonts, with their licences), and which the scene\'s texts use. Read only.',
-			parameters: { type: 'object', properties: {} }
-		}
-	}
+	aiTool('create_text'),
+	aiTool('list_fonts')
 ];
 
 export const TEXT_PROMPT =

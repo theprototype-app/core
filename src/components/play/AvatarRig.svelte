@@ -5,6 +5,7 @@
 	import * as THREE from 'three'
 	import { onDestroy } from 'svelte'
 	import { speakingPeers } from '$lib/voiceChat'
+	import { liveLines, liveCaptionsShown, consentingSpeakers } from '$lib/liveCaptions'
 	import { resolveAvatar, hatAnchorY, usesPhotoCard } from '$lib/avatarModel'
 	import { peerHands } from '../../stores/sceneStore'
 	import { RiggedAvatar, lookOf } from '$lib/avatars/riggedAvatar'
@@ -23,11 +24,11 @@
 	// stream); the rigged body is its SIBLING because a body must stand upright.
 	export let user: any[]
 	/** the customise panel's self-preview: a fixed pose instead of a camera stream */
-	export let preview: { position: number[]; yaw: number; feet?: number | null; alpha?: number; snap?: boolean } | null = null
+	export let preview: { position: number[]; yaw: number; feet?: number | null; alpha?: number; snap?: boolean; seenFrom?: number[] | null } | null = null
 	/** the id `auto` hashes (the preview shows what PEERS will see for your real id) */
 	export let lookId: string = ''
 
-	const { camera } = useThrelte()
+	const { camera, renderer, scene } = useThrelte()
 	$: config = resolveAvatar(user[5])
 	// the local "show everyone as classic heads" switch never applies to your own preview
 	$: look = $peersAsClassic && !preview ? null : lookOf(config, lookId || user[0], user[2] || '')
@@ -41,7 +42,12 @@
 			return
 		}
 		if (!avatar) {
-			avatar = new RiggedAvatar(user[0], l, { onIk: (sides) => setIk(sides) })
+			// joiner-avatar-precompile: link its programs (plain + faded) before its first frame; warm.js is lazy.
+			// joiner-avatar-delay: loaded now, and it notes the main pass's target while the avatar loads, so the
+			// warm need not wait for a frame; the warm is capped at AVATAR_WARM_MS of wall time from `since`
+			const W = import('$lib/render/warm.js')
+			W.then((w) => w.primeTarget(scene), () => {})
+			avatar = new RiggedAvatar(user[0], l, { onIk: (sides) => setIk(sides), warm: (o, since) => W.then((w) => w.warmAvatar(renderer, o, camera.current, scene, fadeAvatar, since)) })
 			avatarInstances.set(user[0], avatar)
 		} else avatar.setLook(l)
 	}
@@ -144,6 +150,12 @@
 	let root: any = null
 	let card: any = null
 	let labelGroup: any = null
+	// 77 C3: this speaker's live caption line (only while they allow captions) + the CC marker
+	let captionGroup: any = null
+	$: caption = $liveCaptionsShown ? ($liveLines.find((l) => l.speaker === user[0])?.text ?? '') : ''
+	// your own body in a third person / side / top view carries no name: the name is for the others
+	$: named = config.showLabel && user[0] !== 'self-view'
+	$: labelText = (user[1] || user[0]) + ($consentingSpeakers.includes(user[0]) ? '  CC' : '')
 	const viewer = new THREE.Vector3()
 	const headAt = new THREE.Vector3()
 	let nearAlpha = 1
@@ -151,6 +163,8 @@
 		const cam: any = camera.current
 		if (!cam) return
 		cam.getWorldPosition(viewer)
+		// the third person / side / top camera is only in place during the draw: face where it draws from, not the eye
+		if (preview?.seenFrom) viewer.fromArray(preview.seenFrom)
 		if (preview && root) {
 			root.position.set(preview.position[0], preview.position[1], preview.position[2])
 			root.rotation.set(0, preview.yaw, 0, 'YXZ')
@@ -160,6 +174,7 @@
 		}
 		if (card) card.lookAt(viewer)
 		if (labelGroup) labelGroup.lookAt(viewer)
+		if (captionGroup) captionGroup.lookAt(viewer)
 		if (avatar && root) avatar.update(Math.min(delta, 0.1), performance.now() / 1000, root, preview ? null : $peerHands[user[0]], viewer)
 		tickClassicDizzy(Math.min(delta, 0.1))
 		// 78 PL32: an avatar standing in (or right in front of) THIS screen's camera fades out
@@ -183,7 +198,7 @@
 <T.Group bind:ref={root} position={[0, 1000, 0]} name={user[0]}>
 	{#if !look}
 		<!-- name label ABOVE the head (129): hi-res, camera-facing, toggleable -->
-		{#if config.showLabel}
+		{#if named}
 			<T.Group bind:ref={labelGroup} position={[0, 1.05, 0]} name={`${user[0]}-label`}>
 				<!-- fix-late-joiners: the glyph SDFs in troika's worker, not on a main-thread WebGL context the first
 				     name tag of a join creates (measured 1.9 s at CPU x4 inside the join) -->
@@ -195,8 +210,15 @@
 					fontSize={0.26}
 					anchorX="center"
 					anchorY="middle"
-					text={user[1] || user[0]}
+					text={labelText}
 				/>
+			</T.Group>
+		{/if}
+
+		{#if caption}
+			<!-- 77 C3: a classic floating head has no body — the line hangs UNDER the head -->
+			<T.Group bind:ref={captionGroup} position={[0, -0.85, 0]} name={`${user[0]}-caption`}>
+				<Text color="#ffffff" outlineColor="#0b0e14" outlineWidth={0.018} fontSize={0.16} maxWidth={2.6} textAlign="center" anchorX="center" anchorY="top" text={caption} />
 			</T.Group>
 		{/if}
 
@@ -276,7 +298,7 @@
 {#if avatar}
 	<!-- 36: the rigged body (a sibling of the head group: upright, yaw-only, feet at its origin) -->
 	<T is={avatar.object}>
-		{#if config.showLabel}
+		{#if named}
 			<T.Group bind:ref={labelGroup} position={[0, feetBelowHead() + 0.95, 0]} name={`${user[0]}-label`}>
 				<Text
 					gpuAccelerateSDF={false}
@@ -286,8 +308,14 @@
 					fontSize={0.22}
 					anchorX="center"
 					anchorY="middle"
-					text={user[1] || user[0]}
+					text={labelText}
 				/>
+			</T.Group>
+		{/if}
+		{#if caption}
+			<!-- 77 C3: a rigged body's line sits ABOVE the name label -->
+			<T.Group bind:ref={captionGroup} position={[0, feetBelowHead() + (named ? 1.15 : 0.95), 0]} name={`${user[0]}-caption`}>
+				<Text color="#ffffff" outlineColor="#0b0e14" outlineWidth={0.016} fontSize={0.14} maxWidth={2.4} textAlign="center" anchorX="center" anchorY="bottom" text={caption} />
 			</T.Group>
 		{/if}
 		{#if $speakingPeers.includes(user[0])}

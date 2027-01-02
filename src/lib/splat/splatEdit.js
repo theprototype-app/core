@@ -6,7 +6,7 @@ import { normalizeSplat } from './splatCore.js';
 import { applySplatTo } from './splatObject.js';
 
 // 102-splats: the ONE write path for `userData.splat` (the setTextPathFor shape): merge, normalize,
-// one `props` undo entry, the existing `objectParameters` message, a poke. A slider scrub is ONE
+// one `props` undo entry, the existing `objectparams` message, a poke. A slider scrub is ONE
 // undo step through the history's gesture merge (DragRow). The bytes never travel here: the record
 // names them by hash and each peer's runtime pulls them.
 
@@ -27,7 +27,7 @@ export function setSplatFor(uuid, patch) {
 	recordEntry({ kind: 'props', uuid, before: { splat: before }, after: { splat: next } });
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'objectParameters', parameter: 'splat', uuid, splat: next });
+	peer?.send({ type: 'objectparams', parameter: 'splat', uuid, splat: next });
 	pokeScene();
 	return next;
 }

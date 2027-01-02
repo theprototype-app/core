@@ -3,7 +3,7 @@
 // a window's ✕ and the Controls bar grow by the scale, and nothing collides: the sidebar tab fits its strip, the
 // dock strip's controls stay clear of the Controls bar, menus stay on screen.
 const h = require('./helpers.cjs');
-const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep: nap } = require('./helpers.cjs');
 
 const measure = (page) =>
 	page.evaluate(() => {

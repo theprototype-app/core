@@ -1,6 +1,7 @@
 // @ts-nocheck — fixtures built ad hoc (the checkJs rule for test fixtures)
 // Roadmap 85 (85-scene) H1-H7: the PURE cores of the HUD and scene-setup tools — element / panel planning, row
 // placement, sky / light / spawn / opening view / play camera — plus the two store changes they rest on.
+import { START_RULES } from '../../src/lib/startSettings.js';
 import { describe, it, expect } from 'vitest';
 import * as hud from '../../src/lib/ai/hudToolsCore.js';
 import * as scene from '../../src/lib/ai/sceneSetupCore.js';
@@ -130,6 +131,9 @@ describe('scene: light', () => {
 		expect(scene.planLight({ remove: [r.added[0]] }, later).state.lights).toEqual([]);
 		expect(scene.planLight({ remove: ['nope'] }, later).error).toMatch(/no environment light nope/);
 		expect(scene.planLight({ add: [{ kind: 'spot' }] }, L).error).toMatch(/create_objects kind light/);
+		// 2.0 AGEN-12: a call that came to set_light for a lamp is told the one path that makes a light and the one that changes it
+		expect(scene.planLight({ name: 'lamp', light: 'point', position: [0, 3, 0] }, L).error).toMatch(/nothing to set.*create_objects kind light makes it, update_objects changes it/);
+		expect(scene.planLight({ update: [{ id: 'a-light-object-uuid', intensity: 2 }] }, later).error).toMatch(/no environment light.*update_objects changes it/);
 	});
 });
 
@@ -141,6 +145,25 @@ describe('scene: spawn, opening view, play camera', () => {
 		expect(scene.planSpawn({ clear: true }).spawn).toBe(null);
 		expect(scene.planSpawn({ position: 'here' }).error).toBeTruthy();
 	});
+	// roadmap 112: the start rule half of place_spawn
+	it('planStarts: start points, the rule, teams and the fall depth; absent keys plan nothing', () => {
+		const now = { rule: 'ring', teams: 2, fall: -50 };
+		expect(scene.START_RULE_WORDS).toEqual(START_RULES);
+		expect(scene.planStarts({}, now)).toEqual({ points: [], starts: undefined });
+		expect(scene.planStarts({ points: [{ object: 'a' }, { object: 'b', team: 2, order: 1 }, { object: 'c', team: 0 }, { object: 'd', remove: true }, 'e'] }, now).points).toEqual([
+			{ object: 'a', mark: true },
+			{ object: 'b', mark: { team: 2, order: 1 } },
+			{ object: 'c', mark: true },
+			{ object: 'd', mark: null },
+			{ object: 'e', mark: true }
+		]);
+		expect(scene.planStarts({ rule: 'team', teams: 3 }, now).starts).toEqual({ rule: 'team', teams: 3, fall: -50 });
+		expect(scene.planStarts({ fall: null }, now).starts).toEqual({ rule: 'ring', teams: 2, fall: null });
+		for (const bad of [{ rule: 'pile' }, { teams: 1 }, { teams: 9 }, { fall: 5 }, { points: 'a' }, { points: [{}] }, { points: [{ object: 'a', team: 9 }] }, { points: [{ object: 'a', order: 'x' }] }])
+			expect(scene.planStarts(bad, now)).toHaveProperty('error');
+		expect(scene.planStarts({ points: Array.from({ length: scene.MAX_START_POINT_ROWS + 1 }, (_, n) => ({ object: 'o' + n })) }, now)).toHaveProperty('error');
+	});
+
 	it('opening view from a pose, the spawn or a frame of the scene', () => {
 		expect(scene.planOpeningView({ position: [0, 5, 10], target: [0, 0, 0] }, {}).view).toEqual({ position: [0, 5, 10], target: [0, 0, 0] });
 		expect(scene.planOpeningView({ position: [1, 1, 1], target: [1, 1, 1] }, {}).error).toMatch(/cannot stand/);
@@ -161,6 +184,12 @@ describe('scene: spawn, opening view, play camera', () => {
 		expect(scene.planPlayCamera({ mode: 'side-scroller', fly: true }).controller).toMatchObject({ camera: 'side', mode: 'walk' });
 		expect(scene.planPlayCamera({ mode: 'top-down', angle: 70 }).controller).toMatchObject({ camera: 'top', angle: 70 });
 		expect(scene.planPlayCamera({ mode: 'drone' }).error).toBeTruthy();
+		// the kart: a third view on a Character Controller in drive mode; a number out of range is said back
+		expect(scene.planPlayCamera({ mode: 'kart', topSpeed: 20 }).controller).toMatchObject({ camera: 'third', mode: 'drive', topSpeed: 20, jumpHeight: 0 });
+		expect(scene.planPlayCamera({ mode: 'car', topSpeed: 500 })).toMatchObject({ controller: { mode: 'drive', topSpeed: 60 }, warnings: [expect.stringMatching(/topSpeed 500.*1 to 60.*60/)] });
+		expect(scene.planPlayCamera({ mode: 'third', speed: 8 }).warnings).toEqual([expect.stringMatching(/speed 8.*0\.01 to 1/)]);
+		expect(scene.planPlayCamera({ mode: 'third', speed: 0.2 }).warnings).toBeUndefined();
+		expect(scene.planPlayCamera({ mode: 'third', topSpeed: 20 }).controller.topSpeed).toBeUndefined();
 	});
 });
 

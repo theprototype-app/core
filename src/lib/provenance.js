@@ -4,7 +4,7 @@
 // `{tool, model, version, licence, prompt?, date}` — newest last — on its root's
 // `userData.provenance` (GLTF extras for a synced object; the `objectfile` message and the save
 // entry for a rig that rides its bytes). A record is one STEP: "imported from a .vrm", "rigged by
-// UniRig", "clip retargeted from Walk". 56 C9 `import_model` and 58's AI tools write the same
+// UniRig", "clip retargeted from Walk". The model import (56 C9) and 58's AI tools write the same
 // record (same function), so Credits, the third-party notices and the warnings read ONE field.
 //
 // A licence is a small object `{id, url?, author?, title?, credit?, commercial?, redistribution?,
@@ -158,7 +158,7 @@ export function licenceWarning(name, licence, where) {
 		parts.push(
 			where === 'download'
 				? 'its licence does not allow passing the file on'
-				: 'its licence does not allow redistributing it — a published or exported game passes it on'
+				: 'its licence does not allow redistributing it: a published or exported game passes it on'
 		);
 	if (f.nonCommercial) parts.push('non-commercial use only');
 	if (f.noModification) parts.push('no modified versions');

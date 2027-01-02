@@ -41,6 +41,12 @@ export function outputHandleNames(nodeType) {
 	return Object.keys(OUTPUT_HANDLES[nodeType] ?? {});
 }
 
+/** the type of a core node's PLAIN (main) output, or null when it declares none (its value is only named handles)
+ * @param {string} nodeType @returns {string | null} */
+export function plainOutputType(nodeType) {
+	return OUTPUT[nodeType] ?? null;
+}
+
 /** 74 VH1: a behaviour node's declared sockets, or null before the behaviours load @param {any} node */
 export function behaviourSockets(node) {
 	return node?.type === 'behaviour' && behaviourSocketsOf ? behaviourSocketsOf(node) : null;

@@ -15,7 +15,7 @@ import { get } from 'svelte/store';
 import { objectsGroup, globalScene } from '../../stores/sceneStore';
 import { isAnimatedTarget } from '../flowRuntime';
 import { animations } from '../animationPreview';
-import { isTransient } from '../transientObjects';
+import { inTransient } from '../transientObjects';
 import { isEditOverlay } from '../editOverlays';
 import { isShaderDriven } from '../shaderGraph';
 import { bakeTierOf } from './bakeRecordCore.js';
@@ -50,7 +50,7 @@ export function whyNotStatic(o, group) {
 	if (isEditOverlay?.(o)) return 'overlay';
 	const top = topOf(o, group);
 	if (!top) return 'not in the scene';
-	if (isTransient(top)) return 'spawned';
+	if (inTransient(o)) return 'spawned';
 	if (!visibleInWorld(o)) return 'hidden';
 	for (let n = o; n && n !== group; n = n.parent) {
 		const mode = n.userData?.physics?.mode;

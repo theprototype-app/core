@@ -443,6 +443,56 @@ h.run(async () => {
 	h.check(textured.has && textured.covers, 'the cut kept a COMPLETE uv attribute');
 	h.check(textured.nonZero > 0, '...with real coordinates (the cut points are interpolated barycentrically)');
 
+	// --- fw-mesh-kernel B6: a cut ALONG a quad's hidden diagonal splits it ---
+	// The top face's two triangles share a triangulation diagonal the editor hides. A knife drawn exactly along it
+	// crosses no edge; it must still split the quad in two, and the split must survive the commit (stored faces,
+	// ids.triFace) — checked by leaving the edit session and entering it again, which re-reads the stored faces.
+	await editBox(A.page);
+	const diagonal = await A.page.evaluate(() => {
+		const s = window.__tp?.test.v1;
+		const fe = s.faceEdit;
+		let camera;
+		s.globalCamera.subscribe((c) => (camera = c))();
+		// the knife projects against the CANVAS rect; corners must land on the vertices to its 0.05 px tolerance
+		const r = document.querySelector('canvas[data-engine]').getBoundingClientRect();
+		const project = (v) => {
+			const p = v.clone().project(camera);
+			return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height];
+		};
+		const key = (v) => [v.x, v.y, v.z].map((n) => Math.round(n * 1e4)).join(',');
+		const top = fe.readTriangles(window.__box.geometry).filter((t) => t.every((v) => v.y > 0.999));
+		const [k0, k1] = [top[0].map(key), top[1].map(key)];
+		const shared = top[0].filter((v, i) => k1.includes(k0[i]));
+		// the STORED partition (faceCount() is the coplanar Face grouping, which never splits a flat top); the knife cuts
+		// through everything under the line (hidden back faces too), so count the TOP faces only
+		const topFaces = () => {
+			const tris = fe.readTriangles(window.__box.geometry);
+			// a mesh nobody has edited stores nothing: then the derived quads are its faces
+			const stored = s.meshTopology.readStoredFaces(window.__box.geometry) ??
+				[...new Set(tris.map((_, t) => fe.quadOfTriangle(t).sort((x, y) => x - y).join(',')))].map((k) => k.split(',').map(Number));
+			return stored.filter((f) => f.every((t) => tris[t].every((v) => v.y > 0.999))).length;
+		};
+		const faces0 = topFaces();
+		const ok = shared.length === 2 && fe.knifeCut(project(shared[0]), project(shared[1]));
+		const faces1 = topFaces();
+		fe.exitFaceEdit();
+		fe.enterFaceEdit(window.__box.uuid);
+		const faces2 = topFaces();
+		const tris = fe.readTriangles(window.__box.geometry).filter((t) => t.every((v) => v.y > 0.999)).length;
+		s.history.undo();
+		const facesUndone = topFaces();
+		const allUndone = fe.readTriangles(window.__box.geometry).length;
+		return { top: top.length, shared: shared.length, faces0, ok, faces1, faces2, tris, facesUndone, allUndone };
+	});
+	h.check(diagonal.top === 2 && diagonal.shared === 2, `the top quad is two triangles on one diagonal (premise, ${diagonal.top} / ${diagonal.shared})`);
+	h.check(diagonal.faces0 === 1, `the top is ONE face (premise, ${diagonal.faces0})`);
+	h.check(diagonal.ok, 'a knife along the hidden diagonal COMMITS (it used to say the line crossed nothing)');
+	h.check(diagonal.faces1 === 2, `...and splits the top quad in two (${diagonal.faces0} -> ${diagonal.faces1} top faces)`);
+	h.check(diagonal.faces2 === 2 && diagonal.tris === 2, `the split SURVIVES leaving and re-entering edit (${diagonal.faces2} top faces, ${diagonal.tris} top triangles: nothing new on the top)`);
+	h.check(diagonal.facesUndone === 1 && diagonal.allUndone === 12, `ONE undo joins it back (${diagonal.facesUndone} top face, ${diagonal.allUndone} triangles)`);
+	const diagonalOdd = await oddEdges(A.page);
+	h.check(diagonalOdd === 0, `watertight after the diagonal cut and undo (${diagonalOdd} odd edges)`);
+
 	// --- and a peer gets it -------------------------------------------------
 	const B = await h.setupPage(browser, 'B');
 	await h.connect(B, A);
@@ -474,6 +524,45 @@ h.run(async () => {
 		'B receives the cut geometry',
 		20000
 	);
+
+	// --- mesh-knife-picked: "only picked faces" (Knife options) --------------------
+	// The same pick (the top) and the same line on two boxes: with the option on only the top is cut (and its
+	// neighbours take the new vertices, so it stays watertight); with it off the line cuts all it crosses.
+	const pickedCut = async (/** @type {boolean} */ on) => {
+		await A.page.evaluate(() => window.__tp.test.v1.faceEdit.exitFaceEdit?.());
+		await editBox(A.page);
+		await A.page.evaluate(() => {
+			const s = window.__tp.test.v1;
+			const tris = s.faceEdit.readTriangles(window.__box.geometry);
+			const top = tris.map((t, i) => (t.every((c) => Math.abs(c.y - 1) < 1e-6) ? i : -1)).filter((i) => i >= 0);
+			s.faceEdit.faceEditSelectedTris.set(top);
+			s.faceEdit.setFaceOp('knife');
+			s.meshToolParams.focusTool('knife');
+		});
+		const box = A.page.locator('#knife-only-picked');
+		await box.waitFor({ state: 'visible', timeout: 10000 });
+		if ((await box.isChecked()) !== on) await box.click();
+		return A.page.evaluate(() => {
+			const s = window.__tp.test.v1;
+			const fe = s.faceEdit;
+			let camera;
+			s.globalCamera.subscribe((c) => (camera = c))();
+			const v = window.__box.localToWorld(new s.THREE.Vector3(0, 1, 0)).project(camera);
+			const mid = [((v.x + 1) / 2) * window.innerWidth, ((1 - v.y) / 2) * window.innerHeight];
+			const ok = fe.knifeCut([mid[0] - 600, mid[1]], [mid[0] + 600, mid[1]]);
+			const tris = fe.readTriangles(window.__box.geometry);
+			const flat = (y) => tris.filter((t) => t.every((c) => Math.abs(c.y - y) < 1e-6)).length;
+			return { ok, total: tris.length, top: flat(1), bottom: flat(-1), option: s.meshToolParams.toolParams().knifeOnlyPicked };
+		});
+	};
+	const limited = await pickedCut(true);
+	const oddLimited = await oddEdges(A.page);
+	const through = await pickedCut(false);
+	h.check(limited.option === true && through.option === false, 'the Knife options checkbox "only picked faces" sets the option (on ' + limited.option + ', off ' + through.option + ')');
+	h.check(limited.ok && limited.top > 2, `only picked faces: the picked top is cut (${limited.top} triangles on it, ${limited.total} in all)`);
+	h.check(oddLimited === 0, `...and the mesh stays watertight (${oddLimited} odd edges): the neighbours take the new vertices`);
+	h.check(through.ok && through.total > limited.total, `counterfactual: with the option off the same line cuts more (${through.total} triangles against ${limited.total})`);
+	await A.page.evaluate(() => window.__tp.test.v1.meshToolParams.resetToolParams());
 
 	await A.page.evaluate(() => window.__tp.test.v1.faceEdit.exitFaceEdit?.());
 	await h.finish(browser);

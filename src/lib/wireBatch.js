@@ -15,14 +15,19 @@
 //  * ORDER IS KEPT. A payload that is not batchable (a pose stream, chat, a request)
 //    arriving while a batch is open FLUSHES what is held first and then goes out itself,
 //    so nothing overtakes an edit made before it.
-//  * AN OLDER PEER NEVER SEES AN ENVELOPE. Peers advertise `wb: 1` in the `modules`
-//    handshake; `broadcast` unpacks the envelope into its items for any peer that did not
-//    (an unknown type is dropped by a 1.25 dispatcher, which would silently lose the edit).
+//  * EVERY PEER TAKES AN ENVELOPE (protocol 2): it is never unpacked on the way out.
 //
 // A ZERO-IMPORT LEAF (the wireValidate shape) so it is unit-testable without a peer.
 
 /** the most items one envelope carries; a bigger edit is sent as several envelopes */
 export const WIRE_BATCH_MAX = 500;
+
+/** What an envelope may carry: a message whose `type` is a string, and not another envelope. Every gate an item then
+ * passes compares that type as a string, and a table lookup would read a list of one name as the name.
+ * @param {any} item */
+export function isBatchItem(item) {
+	return !!item && typeof item === 'object' && typeof item.type === 'string' && item.type !== 'batch';
+}
 
 let depth = 0;
 /** @type {any[]} */
@@ -35,10 +40,55 @@ export function beginWireBatch() {
 	depth++;
 }
 
-/** Close a batch; the outermost close sends everything held. */
+/** Close a batch; the outermost close sends everything held, then runs what waited for it. */
 export function endWireBatch() {
 	if (depth > 0) depth--;
-	if (depth === 0) flushWireBatch();
+	if (depth !== 0) return;
+	flushWireBatch();
+	const run = after;
+	after = [];
+	for (const fn of run) {
+		try {
+			fn();
+		} catch (error) {
+			console.error('afterWireBatch', error);
+		}
+	}
+}
+
+// wire-info-batch: AFTER THE OUTERMOST CLOSE. A message that is not batchable (the mesh-wide "created a
+// box" chat note) sent once per item inside a batch flushed the envelope per item: a 200-object AI build
+// left as ~250 envelopes, not a few. Such a message can wait here and leave ONCE, right after the
+// envelope it describes (so it never overtakes the edit it reports). Order among the waiting is kept.
+/** @type {(() => void)[]} */
+let after = [];
+
+/** Run `fn` after the outermost batch closes and its envelope has left; now, when no batch is open. @param {() => void} fn */
+export function afterWireBatch(fn) {
+	if (depth === 0) fn();
+	else after.push(fn);
+}
+
+/**
+ * The ONE chat note for the objects a batch created: "created a box" for one (byte-identical to the old
+ * per-object note), "created 200 objects: 150 box, 50 sphere" for many (the four busiest kinds, then the rest
+ * as "N more"). @param {string[]} kinds one entry per created object @returns {string}
+ */
+export function createdNote(kinds) {
+	if (!kinds.length) return '';
+	if (kinds.length === 1) return 'created a ' + kinds[0];
+	/** @type {Map<string, number>} */
+	const by = new Map();
+	for (const k of kinds) by.set(k, (by.get(k) ?? 0) + 1);
+	const rows = [...by].sort((a, b) => b[1] - a[1]);
+	const shown = rows.slice(0, 4);
+	const rest = rows.slice(4).reduce((n, r) => n + r[1], 0);
+	return 'created ' + kinds.length + ' objects: ' + shown.map(([k, n]) => n + ' ' + k).join(', ') + (rest ? ', ' + rest + ' more' : '');
+}
+
+/** How many items are held right now (195-reds-fix: the build's pacer sends them before they pile up). */
+export function wireBatchHeld() {
+	return held.length;
 }
 
 /** Is a batch open right now? */
@@ -113,5 +163,6 @@ export function flushWireBatch() {
 export function resetWireBatch() {
 	depth = 0;
 	held = [];
+	after = [];
 	sink = null;
 }

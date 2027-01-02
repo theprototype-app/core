@@ -17,15 +17,15 @@
 import { get } from 'svelte/store';
 import { safeStorage } from './safeStorage';
 import { SAVE_SLOTS } from './gameMenusCore.js';
-import { saveKey, upgradeSave, encodeSave, SAVE_VERSION } from './gameLevels/save.js';
+import { saveKey, upgradeSave, encodeSave, NOT_STORED, SAVE_VERSION } from './gameLevels/save.js';
 import { activeSlot } from './gameMenus';
 import { exportConfig } from './export/exportBoot.js';
 import { currentGameId } from './gameSettings';
 import { sceneLevelsTable } from './gameLevels/runtime.js';
-import { hasKeepList } from './gameLevels/keep.js';
 import { gameState } from './gameState';
 import { APP_VERSION } from './version.js';
-import { globalRenderer, globalScene, globalCamera } from '../stores/sceneStore';
+import { globalRenderer, globalScene, globalCamera, objectsGroup } from '../stores/sceneStore';
+import { mainContextReleased } from './render/view.js'; // a leaf
 
 /** a thumbnail is at most this wide (px) and this many characters of data URL */
 export const THUMB_W = 160;
@@ -119,13 +119,13 @@ export function firstEmptySlot() {
 	return listSlots().find((s) => s.empty)?.n ?? null;
 }
 
-/** a small picture of the game right now (null in VR / with no renderer) */
+/** a small picture of the game right now ('' in VR, with no renderer, or while the Cinematic view is on: `lateThumb`) */
 export function captureSlotThumb() {
 	try {
 		const r = /** @type {any} */ (get(globalRenderer));
 		const scene = get(globalScene);
 		const cam = get(globalCamera);
-		if (!r || !scene || !cam || r.xr?.isPresenting || typeof document === 'undefined') return '';
+		if (!r || !scene || !cam || r.xr?.isPresenting || typeof document === 'undefined' || mainContextReleased()) return '';
 		r.render(scene, cam);
 		const src = r.domElement;
 		const scale = Math.min(1, THUMB_W / (src.width || THUMB_W));
@@ -139,6 +139,28 @@ export function captureSlotThumb() {
 		return url.length <= THUMB_MAX ? url : '';
 	} catch {
 		return '';
+	}
+}
+
+/**
+ * The Cinematic view's picture takes a moment and a save never waits for it: slot `key` was written as `json`, and gets its
+ * picture when it is there, unless something newer was written or another level opened
+ * meanwhile. @param {string} key @param {string} json @param {any} full @param {any[]} objects what was in the scene when it was saved
+ */
+async function lateThumb(key, json, full, objects) {
+	const newest = () => safeStorage.getItem(key) === json;
+	const still = () => {
+		const now = get(objectsGroup)?.children ?? [];
+		return newest() && (now.length ? now.some((/** @type {any} */ o) => objects.includes(o)) : !objects.length); // a module's game may have none
+	};
+	try {
+		const { viewPicture } = await import('./render/cover.js');
+		const url = (await viewPicture({ maxW: THUMB_W, still }))?.toDataURL('image/jpeg', 0.55) ?? '';
+		if (!url || url.length > THUMB_MAX || !newest()) return;
+		const enc = encodeSave({ ...full, slot: { ...full.slot, thumb: url } });
+		if (enc.ok) safeStorage.setItem(key, enc.json);
+	} catch (error) {
+		console.log('save slots: no picture:', error);
 	}
 }
 
@@ -160,14 +182,14 @@ export async function writeSlot(n, opts = {}) {
 async function writeSlotNow(n, opts) {
 	const slot = clampSlot(n);
 	const game = slotGameId();
+	const objects = [...(get(objectsGroup)?.children ?? [])];
 	const cp = await import('./gameLevels/checkpoints.js');
 	const record = opts.record ?? (await cp.buildSave());
-	// a game with no keep list keeps EVERYTHING (keep.js's own rule: no list = the whole game state carries),
-	// so a slot of such a game holds all its variables — a manual Save game means "save my game"
-	if (!opts.record && !hasKeepList(sceneLevelsTable())) record.kept = { ...(record.kept ?? {}), vars: { ...(get(gameState)?.vars ?? {}) } };
 	const before = readJson(slotKey(slot, game));
 	const prevMeta = before?.slot && typeof before.slot === 'object' ? before.slot : {};
-	const thumb = opts.thumb ?? (opts.auto && prevMeta.thumb ? prevMeta.thumb : captureSlotThumb());
+	const keeps = opts.thumb !== undefined || (opts.auto && prevMeta.thumb);
+	const late = !keeps && mainContextReleased();
+	const thumb = opts.thumb ?? (keeps || late ? prevMeta.thumb : captureSlotThumb());
 	const full = {
 		...record,
 		slot: {
@@ -178,17 +200,38 @@ async function writeSlotNow(n, opts) {
 		}
 	};
 	const enc = encodeSave(full);
+	let stored = false;
 	if (!enc.ok) {
 		// over the cap with the picture: try once without it before refusing
 		const bare = encodeSave({ ...full, slot: { ...full.slot, thumb: undefined } });
 		if (!bare.ok) return { ok: false, reason: enc.reason };
-		safeStorage.setItem(slotKey(slot, game), bare.json);
-	} else safeStorage.setItem(slotKey(slot, game), enc.json);
-	// the old single save moves into slot 1 by this write: only now is it safe to remove
-	if (slot === 1 && safeStorage.getItem(slotKey(1, game))) safeStorage.removeItem(saveKey(game));
+		stored = safeStorage.setItem(slotKey(slot, game), bare.json);
+	} else stored = safeStorage.setItem(slotKey(slot, game), enc.json);
 	activeSlot.set(slot);
+	// a full or blocked storage keeps the save in memory only: it loads until this tab closes, and the player
+	// is told. The old single save stays: it may be the only copy on disk (reading back would answer from memory)
+	if (!stored) return { ok: false, reason: NOT_STORED };
+	// the old single save moves into slot 1 by this write: only now is it safe to remove
+	if (slot === 1) safeStorage.removeItem(saveKey(game));
 	debug.writes.push(slot);
+	if (late && enc.ok) void lateThumb(slotKey(slot, game), enc.json, full, objects);
 	return { ok: true };
+}
+
+/**
+ * Rename slot `n`: only the name changes, the stored game stays as it was saved. The one save from before slots
+ * (shown as slot 1) is renamed where it is.
+ * @param {number} n @param {string} name @returns {{ok: boolean, reason?: string}}
+ */
+export function renameSlot(n, name) {
+	const slot = clampSlot(n);
+	const own = slotKey(slot);
+	const key = slot === 1 && !readJson(own) ? saveKey(slotGameId()) : own;
+	const raw = readJson(key);
+	if (!raw || typeof raw !== 'object') return { ok: false, reason: 'empty' };
+	const meta = raw.slot && typeof raw.slot === 'object' ? raw.slot : {};
+	const stored = safeStorage.setItem(key, JSON.stringify({ ...raw, slot: { ...meta, name: String(name).slice(0, 40) } }));
+	return stored ? { ok: true } : { ok: false, reason: NOT_STORED };
 }
 
 /** @param {number} n */

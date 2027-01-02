@@ -40,6 +40,7 @@
 // ending the session leaves the room.
 import * as THREE from 'three';
 import { get, writable } from 'svelte/store';
+import { beforeHeadset } from './cinematic/beforeHeadset.js';
 import { toggleXRSession } from '@threlte/xr';
 import { arTable, AR_OFF, arTableActive, isRoomPhase } from './arTableState.js';
 import { contentAnchor, tableScale, rigPose, pinchTwist, touchPair, isFlat, isTap, arEntryState, roomKeyToJoin } from './arTableCore.js';
@@ -132,9 +133,14 @@ function overlayRoot() {
  * @param {'table' | 'room'} [mode] VH2: 'room' starts on the room taps instead of the table reticle
  */
 export function enterArTable(mode = 'table') {
+	if (arTableActive() || get(arTableEntry) === 'unsupported') return;
+	beforeHeadset(() => askForTable(mode), 'Press again to start AR.');
+}
+
+/** @param {'table' | 'room'} mode */
+function askForTable(mode) {
 	if (arTableActive()) return;
 	rt.mode = mode === 'room' ? 'room' : 'table';
-	if (get(arTableEntry) === 'unsupported') return;
 	const root = overlayRoot();
 	// shown synchronously: the browser makes the overlay root fullscreen as the session starts, and a
 	// root still `display: none` from the store's async flush would stay hidden
@@ -564,7 +570,7 @@ export function roomTap() {
 	}
 	const alignment = rt.roomA ? alignmentFromTwoPoints(rt.roomA, rt.hit) : null;
 	if (!alignment) {
-		patch({ note: `Too close to the first point — tap a point at least ${Math.round(MIN_TAP_SPAN * 100)} cm away along the edge` });
+		patch({ note: `Too close to the first point. Tap a point at least ${Math.round(MIN_TAP_SPAN * 100)} cm away along the edge` });
 		return 'too-close';
 	}
 	// the key is decided at the tap that joins: a headset that colocated meanwhile wins

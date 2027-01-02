@@ -19,7 +19,7 @@ describe('B1 normalizeEndpointUrl', () => {
 		expect(chat('[::1]:8000/v1')).toBe('https://[::1]:8000/v1');
 	});
 	it('keeps a typed scheme, http included, and repairs a missing slash', () => {
-		expect(chat('http://192.168.1.20:8000/v1')).toBe('http://192.168.1.20:8000/v1');
+		expect(chat('http://192.168.1.20:8000/v1')).toBe('http://192.168.1.20:8000/v1'); // leakcheck: allow (test vector)
 		expect(chat('HTTPS://Host.example/v1')).toBe('HTTPS://Host.example/v1');
 		expect(chat('https:/host.example/v1')).toBe('https://host.example/v1');
 		expect(chat('http:host.example/v1')).toBe('http://host.example/v1');
@@ -62,7 +62,7 @@ describe('B1 the three connection kinds use it', () => {
 		expect(meshBaseUrl('api.meshy.ai', 'meshy')).toBe('https://api.meshy.ai');
 	});
 	it('voice: the STT config normalises on load', () => {
-		expect(normalizeSttConfig({ preset: 'custom', baseUrl: '10.0.0.5:9000/v1/audio/transcriptions' }).baseUrl).toBe('https://10.0.0.5:9000/v1');
+		expect(normalizeSttConfig({ preset: 'custom', baseUrl: '10.0.0.5:9000/v1/audio/transcriptions' }).baseUrl).toBe('https://10.0.0.5:9000/v1'); // leakcheck: allow (test vector)
 	});
 });
 

@@ -1,8 +1,8 @@
-// SH6 + SH7: the module SDK seam for shader BACKENDS, and the Set Shader Uniform flow node.
+// SH6 + SH7: the shader BACKEND registry, and the Set Shader Uniform flow node.
 //
-// SH6 goes through `moduleSDK.initModules` with an inline module, which is the real api
-// path (makeApi runs, the teardown journal records) — not the registry directly, so the
-// thing under test is the seam a community module would actually use.
+// 2.0 removed the module api member for backends (no module used it), so SH6 drives the
+// core registry directly: a second backend registers, compiles a graph naming it, and a
+// graph naming a backend that is gone falls back to the built-in.
 //
 // Run: $env:APP_URL='https://localhost:5197/'; npm run e2e -- shader-module-flow
 const h = require('./helpers.cjs');
@@ -38,54 +38,36 @@ h.run(async () => {
 		});
 	});
 
-	// ---- 1. a MODULE supplies a backend, through the real api ----------------
+	// ---- 1. a second backend registers in the shared registry ---------------
 	const registered = await page.evaluate(async () => {
 		const s = window.__tp?.test.v1;
 		const calls = [];
-		await s.moduleSDK.initModules([
-			{
-				id: 'testshader',
-				name: 'Test shader backend',
-				version: '1.0.0',
-				description: 'proves the SH6 seam',
-				register(api) {
-					// the seam RETURNS its promise (a dynamic import runs inside), so a module can
-					// await registration — and a test must, or it reads the registry too early
-					window.__seam = api.registerShaderBackend(
-						'flat',
-						'Flat (test)',
-						async (ir, ctx) => {
-							calls.push({
-								hasBody: typeof ir?.body === 'string',
-								taps: ['albedo', 'emissive', 'roughness', 'metalness', 'normal', 'opacity', 'ao']
-									.filter((t) => !!ir?.[t]),
-								uniforms: (ir?.uniforms ?? []).length,
-								gotObject: !!ctx?.object,
-								gotRenderer: !!ctx?.renderer
-							});
-							// ASYNC on purpose: a wasm/TSL backend cannot answer synchronously
-							await Promise.resolve();
-							const THREE = s.THREE;
-							// a legal, recognisable result: flat green, nothing injected
-							const mat = new THREE.MeshBasicMaterial({ color: 0x00ff00 });
-							mat.userData.fromTestBackend = true;
-							return mat;
-						}
-					);
-				}
-			}
-		]);
-		await window.__seam;
+		window.__offBackend = s.shaderBackends.registerShaderBackend('mod-testshader-flat', 'Flat (test)', async (ir, ctx) => {
+			calls.push({
+				hasBody: typeof ir?.body === 'string',
+				taps: ['albedo', 'emissive', 'roughness', 'metalness', 'normal', 'opacity', 'ao'].filter((t) => !!ir?.[t]),
+				uniforms: (ir?.uniforms ?? []).length,
+				gotObject: !!ctx?.object,
+				gotRenderer: !!ctx?.renderer
+			});
+			// ASYNC on purpose: a wasm/TSL backend cannot answer synchronously
+			await Promise.resolve();
+			const THREE = s.THREE;
+			// a legal, recognisable result: flat green, nothing injected
+			const mat = new THREE.MeshBasicMaterial({ color: 0x00ff00 });
+			mat.userData.fromTestBackend = true;
+			return mat;
+		});
 		window.__backendCalls = calls;
 		return {
 			keys: s.shaderBackends.shaderBackendList().map((b) => b.key),
-			seamIsPromise: typeof window.__seam?.then === 'function'
+			offIsFunction: typeof window.__offBackend === 'function'
 		};
 	});
-	h.check(registered.seamIsPromise, 'api.registerShaderBackend RETURNS a promise, so a module can await it');
+	h.check(registered.offIsFunction, 'registerShaderBackend returns its disposer');
 	h.check(
 		registered.keys.includes('mod-testshader-flat'),
-		'the module backend lands in the shared registry, namespaced: ' + JSON.stringify(registered.keys)
+		'the backend lands in the shared registry: ' + JSON.stringify(registered.keys)
 	);
 
 	// ---- 2. a graph naming it compiles THROUGH it ---------------------------
@@ -127,12 +109,13 @@ h.run(async () => {
 	h.check(used.fromBackend, 'the material it returned is the one installed: ' + used.type);
 	h.check(used.driven, 'and the object counts as shader-driven');
 
-	// ---- 3. disabling the module falls the graph BACK to the built-in -------
+	// ---- 3. removing the backend falls the graph BACK to the built-in -------
 	const afterOff = await page.evaluate(async (u) => {
 		const S = window.__tp?.test.v1;
 		const read = (s) => new Promise((r) => s.subscribe((v) => r(v))());
-		await S.moduleSDK.deactivateModule('testshader');
-		// the teardown journal drops the registration AND asks the graphs to recompile
+		// drop the registration AND ask the graphs naming it to recompile
+		window.__offBackend();
+		await S.shaderGraph.fallBackFromBackend('mod-testshader-flat', 'Flat (test)');
 		await new Promise((r) => setTimeout(r, 900));
 		const group = await read(S.objectsGroup);
 		const obj = group.getObjectByProperty('uuid', u);
@@ -148,7 +131,7 @@ h.run(async () => {
 	}, uuid);
 	h.check(
 		!afterOff.keys.includes('mod-testshader-flat'),
-		'disabling the module removes its backend: ' + JSON.stringify(afterOff.keys)
+		'the disposer removes the backend: ' + JSON.stringify(afterOff.keys)
 	);
 	h.check(!afterOff.stillFromBackend, 'the object is no longer on the module material');
 	h.check(

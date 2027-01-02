@@ -70,7 +70,7 @@ export function sanityIssues(input) {
 				ratio,
 				message:
 					'It is about ' + times.toLocaleString('en-US') + '× ' + (ratio >= 1 ? 'larger' : 'smaller') +
-					' than the model it replaces — a centimetre/metre mix-up?',
+					' than the model it replaces: a centimetre/metre mix-up?',
 				fixLabel: 'Scale by ' + factor,
 				fixable: canTransform
 			});
@@ -80,7 +80,7 @@ export function sanityIssues(input) {
 		if (straight > 0.7 && swapped < straight * 0.5) {
 			issues.push({
 				kind: 'zup',
-				message: 'It is lying on its side — exported Z-up? (Blender: tick "+Y Up")',
+				message: 'It is lying on its side. Exported Z-up? (Blender: tick "+Y Up")',
 				fixLabel: 'Stand it up',
 				fixable: canTransform
 			});
@@ -94,7 +94,7 @@ export function sanityIssues(input) {
 			kind: 'transforms',
 			message:
 				'Its transforms were not applied (' + [scaled ? 'a scale' : '', turned ? 'a quarter turn' : ''].filter(Boolean).join(' and ') +
-				' on the root) — Blender: Ctrl+A ▸ All Transforms before exporting',
+				' on the root). Blender: Ctrl+A ▸ All Transforms before exporting',
 			fixLabel: 'Apply transforms',
 			fixable: !!input.canBake
 		});

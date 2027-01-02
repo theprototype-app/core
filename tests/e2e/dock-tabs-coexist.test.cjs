@@ -47,8 +47,7 @@ h.run(async () => {
 		localStorage.setItem('explorerDocked', 'true');
 		localStorage.removeItem('explorerHeight');
 	});
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock, { timeout: 30000 });
+	await h.freshReload(A, { ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock });
 	await A.page.evaluate(() => {
 		const s = window.__tp?.test.v1;
 		s.flowGraphClose.set(false);
@@ -100,8 +99,7 @@ h.run(async () => {
 
 	// --- 4. the explorerHeight -> dockHeight migration ---
 	await A.page.evaluate(() => localStorage.setItem('explorerHeight', '365'));
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock, { timeout: 30000 });
+	await h.freshReload(A, { ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock });
 	await A.page.waitForTimeout(600);
 	const migrated = await A.page.evaluate(() => {
 		let dh;

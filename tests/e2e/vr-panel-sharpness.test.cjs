@@ -41,7 +41,7 @@ h.run(async () => {
 
 	await page.evaluate(async (doc) => {
 		const s = window.__tp?.test.v1;
-		await s.moduleSDK.initModules([{ id: 'sharpfix', name: 'Sharpness fixture', version: '1.0.0', description: '31-integrate', register() {} }]);
+		await s.moduleSDK.initModules([{ id: 'sharpfix', name: 'Sharpness fixture', version: '1.0.0', sdk: 2, description: '31-integrate', register() {} }]);
 		s.gameKit.gameSettings.forceGameId('sharp-fixture');
 		s.hudDocs.setHudDocFor('scene', doc);
 		s.gameState.setGameState('playing');

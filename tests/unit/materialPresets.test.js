@@ -206,7 +206,8 @@ describe('the library broadcast', () => {
 	it('the wire validator takes a library and refuses a malformed one', () => {
 		expect(validateWireMessage({ type: 'matpresets', from: 'peer-a', presets: [] })).toBe(true);
 		expect(validateWireMessage({ type: 'matpresets', from: 'peer-a', presets: 'x' })).toBe(false);
-		expect(validateWireMessage({ type: 'matpresets', presets: [] })).toBe(false);
+		expect(validateWireMessage({ type: 'matpresets', presets: [] })).toBe(true); // protocol 2: the link says who, no `from` on the wire
+		expect(validateWireMessage({ type: 'matpresets', from: 7, presets: [] })).toBe(false);
 		expect(validateWireMessage({ type: 'matpresets', from: 'a', presets: new Array(201).fill({}) })).toBe(false);
 		// 48 F2: the pull and its parts
 		expect(validateWireMessage({ type: 'getmatpreset', ref: '0123456789abcd' })).toBe(true);
@@ -278,5 +279,26 @@ describe('procedural maps', () => {
 			expect(nz).toBeGreaterThan(0);
 			expect(Math.abs(Math.hypot(nx, ny, nz) - 1)).toBeLessThan(0.05);
 		}
+	});
+});
+
+describe('deep relief in a preset (fx-relief)', () => {
+	const url = 'data:image/png;base64,AAAA';
+	const base = { label: 'Cobbles', type: 'MeshStandardMaterial' };
+	it('a height map brings its depth and its two switches', () => {
+		const p = normalizePreset({ ...base, bumpMap: url, bumpScale: 0.05, relief: { cut: true, junk: 'x' } });
+		expect(p).toMatchObject({ bumpMap: url, bumpScale: 0.05, relief: { shadow: true, cut: true } });
+		expect(normalizePreset(p)).toEqual(p);
+		expect(sameLook(p, normalizePreset({ ...p, relief: { cut: false } }))).toBe(false);
+		expect(sameLook(p, normalizePreset({ ...p, bumpScale: 0.08 }))).toBe(false);
+		expect(sameLook(p, structuredClone(p))).toBe(true);
+	});
+	it('without a height map there is no depth to keep', () => {
+		const p = normalizePreset({ ...base, bumpScale: 0.05, relief: {} });
+		expect('relief' in p || 'bumpScale' in p).toBe(false);
+	});
+	it('a snapshot reads them off the material', () => {
+		const m = { ...fakeMaterial({}), bumpMap: {}, bumpScale: 0.05, userData: { relief: { shadow: false } } };
+		expect(snapshotLook(m, 'Wall', { slotUrls: { bumpMap: url } })).toMatchObject({ bumpMap: url, bumpScale: 0.05, relief: { shadow: false, cut: false } });
 	});
 });

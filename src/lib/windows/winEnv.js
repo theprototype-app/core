@@ -50,23 +50,10 @@ export function isElement(x, cls = 'HTMLElement') {
 	return !!(w && w !== own && w[cls] && x instanceof w[cls]);
 }
 
-/** is this element one that takes typed text (an input, a textarea, contenteditable)? @param {any} el */
-export function isTypingTarget(el) {
-	if (!isElement(el, 'Element')) return false;
-	const tag = el.tagName;
-	if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
-	if (tag === 'INPUT') return !/^(button|checkbox|radio|range|color|submit|reset|file|image)$/i.test(el.type || '');
-	return !!el.isContentEditable;
-}
-
 /** request a frame from the window `node` lives in @param {any} node @param {FrameRequestCallback} fn */
 export function winRaf(node, fn) {
 	const w = getWin(node);
 	return { id: w.requestAnimationFrame(fn), win: w };
-}
-/** @param {{id: number, win: Window}|null|undefined} handle */
-export function cancelWinRaf(handle) {
-	if (handle) handle.win.cancelAnimationFrame(handle.id);
 }
 
 /**

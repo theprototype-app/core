@@ -1,8 +1,8 @@
-// Roadmap 66 S4b — `import_file`, the agent's door for files made on its own machine, on two real peers.
+// Roadmap 66 S4b — `import_asset`, the agent's door for files made on its own machine, on two real peers.
 // A is a person's page (the host), B an agent's page (safeStorage `agentApi`, what the bridge sets). The
 // file is the REAL Pixling 0.3.1 output (tests/e2e/fixtures/pixling, rendered on the Deck by the recipe in
 // the docs): a 1024×192 walk sheet of 64×48 frames plus the spec it was built from.
-//   1  tools() offers import_file with its schema; the agent imports the sheet + spec into the session
+//   1  tools() offers import_asset with its schema; the agent imports the sheet + spec into the session
 //   2  the host sees Explorer ▸ Generated/knight_walk.png + knight_walk.pixling.json (shared rows) and the
 //      card: nearest filtering, one frame of the sheet, facing the camera about Y
 //   3  a chunked upload (the bridge's large-file path) lands as one file in a nested folder
@@ -75,12 +75,12 @@ h.run(async () => {
 	h.check(joined?.joined === true && joined.canEdit === true, 'premise: the agent page joined A and can edit');
 
 	// ---- 1. the tool and the import -------------------------------------------------------------
-	const tool = (await B.page.evaluate(() => window.tpAgent.tools())).find((t) => t.function?.name === 'import_file');
+	const tool = (await B.page.evaluate(() => window.tpAgent.tools())).find((t) => t.function?.name === 'import_asset');
 	const props = tool?.function?.parameters?.properties ?? {};
-	h.check(!!tool && ['data', 'chunk', 'spec', 'folder', 'frame', 'filter', 'facing', 'path'].every((k) => k in props), 'tools() offers import_file with its full schema');
+	h.check(!!tool && ['data', 'chunk', 'spec', 'folder', 'frame', 'filter', 'facing', 'path'].every((k) => k in props), 'tools() offers import_asset with its full schema');
 	const depth0 = await B.page.evaluate(() => new Promise((r) => window.__tp.test.v1.history.undoStack.subscribe((v) => r(v.length))()));
 	const res = await B.page.evaluate(
-		(a) => window.tpAgent.exec('import_file', a),
+		(a) => window.tpAgent.exec('import_asset', a),
 		{ data: SHEET, name: 'knight_walk', spec: SPEC, frame: { w: 64, h: 48, col: 0, row: 0 }, facing: 'camera-y', source: 'pixling 0.3.1 build specs/knight.json --clips walk --dirs S,E,N,W', licence: 'own work' }
 	);
 	h.check(!res?.error, `the import succeeded (${JSON.stringify(res).slice(0, 160)})`);
@@ -134,20 +134,20 @@ h.run(async () => {
 	/** @type {any[]} */
 	const answers = [];
 	for (let i = 0; i < 3; i++)
-		answers.push(await B.page.evaluate((a) => window.tpAgent.exec('import_file', a), { data: parts[i], chunk: { id: 'sheetjson', index: i, total: 3 }, ...(i === 2 ? { name: 'knight_walk.frames', folder: 'Generated/meta' } : {}) }));
+		answers.push(await B.page.evaluate((a) => window.tpAgent.exec('import_asset', a), { data: parts[i], chunk: { id: 'sheetjson', index: i, total: 3 }, ...(i === 2 ? { name: 'knight_walk.frames', folder: 'Generated/meta' } : {}) }));
 	h.check(answers[0]?.partial && answers[1]?.partial && answers[1].received === 2, `the first two chunks are kept, not imported (${JSON.stringify(answers.slice(0, 2))})`);
 	h.check(answers[2]?.file?.kind === 'json' && answers[2].file.name === 'knight_walk.frames.json' && answers[2].file.folder === 'Generated/meta' && !answers[2].uuid, `the last chunk imports the JSON into Generated/meta, no card (${JSON.stringify(answers[2]?.file)})`);
 	const metaA = await poll(() => library(A), (l) => l.some((i) => i.name === 'knight_walk.frames.json'), 20000);
 	h.check(metaA.find((i) => i.name === 'knight_walk.frames.json')?.folder === 'Generated/meta', 'A files it in the nested folder too');
 	const chunkLines = await poll(() => read(A, 'agentLog.agentLog'), (log) => log?.some((e) => /knight_walk\.frames\.json/.test(e.text)), 15000);
-	h.check((chunkLines ?? []).filter((e) => e.tool === 'import_file').length === 2, `the chunks made no log lines of their own (2 import lines: ${JSON.stringify((chunkLines ?? []).map((e) => e.text))})`);
+	h.check((chunkLines ?? []).filter((e) => e.tool === 'import_asset').length === 2, `the chunks made no log lines of their own (2 import lines: ${JSON.stringify((chunkLines ?? []).map((e) => e.text))})`);
 
 	// ---- 4. a viewer's agent is refused -----------------------------------------------------------
 	const objsBefore = await inPage(A, `let g; s.objectsGroup.subscribe((v) => (g = v))(); return g.children.length;`);
 	const libBefore = (await library(B)).length;
 	await B.page.evaluate(() => window.__tp.test.v1.cloudHooks.rolesInfo.set({ myId: 'x', myRole: 'viewer', amAdmin: false, order: [], roleOf: () => 'viewer', setRole() {} }));
-	const refused = await B.page.evaluate((a) => window.tpAgent.exec('import_file', a), { data: SHEET, name: 'viewer_try', spec: SPEC });
-	h.check(refused?.refused === true && /view/i.test(refused.error ?? ''), `a viewer's import_file is REFUSED with a reason (${(refused?.error ?? '').slice(0, 80)})`);
+	const refused = await B.page.evaluate((a) => window.tpAgent.exec('import_asset', a), { data: SHEET, name: 'viewer_try', spec: SPEC });
+	h.check(refused?.refused === true && /view/i.test(refused.error ?? ''), `a viewer's import_asset is REFUSED with a reason (${(refused?.error ?? '').slice(0, 80)})`);
 	await B.page.evaluate(() => window.__tp.test.v1.cloudHooks.rolesInfo.set(null));
 	await B.page.waitForTimeout(1500);
 	h.check((await library(B)).length === libBefore && !(await library(A)).some((i) => i.name.startsWith('viewer_try')), 'nothing was filed on either page');
@@ -168,7 +168,7 @@ h.run(async () => {
 	h.check(binnedA.some((i) => i.name === 'knight_walk.frames.json'), 'the separate chunked import is untouched');
 	const deleted = await inPage(A, `let m; s.projectManifest.projectManifest.subscribe((v) => (m = v))(); return (m?.deleted ?? []).map((d) => d.name);`).catch(() => null);
 	h.check(!deleted || deleted.includes('knight_walk.png'), `the Deleted log names the sheet (${JSON.stringify(deleted)})`);
-	h.check(!!(await poll(() => read(A, 'agentLog.agentLog'), (log) => log?.some((e) => e.tool === 'import_file' && e.undone), 10000))?.some((e) => e.undone), 'the line reads undone');
+	h.check(!!(await poll(() => read(A, 'agentLog.agentLog'), (log) => log?.some((e) => e.tool === 'import_asset' && e.undone), 10000))?.some((e) => e.undone), 'the line reads undone');
 
 	h.check((await h.pageErrors(A)).length === 0 && (await h.pageErrors(B)).length === 0, `no page errors (${JSON.stringify([...h.pageErrors(A), ...h.pageErrors(B)])})`);
 	await h.finish(browser);

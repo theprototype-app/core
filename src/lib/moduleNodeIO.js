@@ -76,7 +76,7 @@ export function moduleInputHandles(type) {
 /**
  * Evaluate a module value node. Never throws into the tick: a module that throws
  * reads as `undefined`, which every consumer already treats as "fall back to the
- * node's own param" — the same containment registerEffect's call site has.
+ * node's own param" — the same containment the effect call site has.
  * @param {string} type @param {any} data @param {number} time @param {any} ctx {id, graphId}
  */
 export function evalModuleValueNode(type, data, time, ctx) {

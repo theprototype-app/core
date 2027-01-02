@@ -36,10 +36,11 @@ import { showChoice } from './confirmDialog';
 import { nameOf } from './lockControl';
 import { guardSceneReplace, travelToPeerScene } from './sceneOpenGuard';
 import { sessionHost } from './connectionState';
+import { sendToPeer } from './wire/send.js';
 
 /** How many peers are actually here — `openedPeers`, never `userdata.length` (the roster is
  * populated at DIAL time, the documented trap). @returns {number} */
-function openPeerCount() {
+export function openPeerCount() {
 	/** @type {any} */
 	const peer = get(peers);
 	return peer?.openedPeers?.size ?? 0;
@@ -78,7 +79,7 @@ export async function askScenePrivacy(sceneName) {
 		message:
 			'This scene is not part of the session yet. Sharing lets the ' +
 			(others === 1 ? 'other person' : others + ' others') +
-			' see its name and open it. Editing privately keeps it on this machine — its name never leaves, and no edits cross in either direction until you share it.',
+			' see its name and open it. Editing privately keeps it on this machine: its name never leaves, and no edits cross in either direction until you share it.',
 		choices: [
 			{ value: 'share', label: 'Share with the session' },
 			{ value: 'private', label: 'Edit privately' }
@@ -101,7 +102,7 @@ function sendTo(peerId, payload) {
 		const peer = get(peers);
 		const conn = peer?.connections?.[peerId];
 		if (!conn?.open || !peer?.peer?.id) return false;
-		conn.send({ ...payload, peerId: peer.peer.id });
+		sendToPeer(conn, { ...payload, peerId: peer.peer.id });
 		return true;
 	} catch {
 		return false;
@@ -274,7 +275,7 @@ export function sessionRoomTarget() {
  * travel to, so we become what a fresh joiner is: nothing on screen, no name, and a
  * full-state request to everybody who is here.
  *
- * THE ORDER of the unnamed ending is load-bearing:
+ * THE ORDER of the unnamed ending is load-bearing (a private scene is wiped BEFORE its record goes, see the body):
  *   · `currentLevel.set(null)` FIRST, so the `atscene` row that leaves says we are in the
  *     unnamed world before anything else we send is judged against it;
  *   · the local wipe SECOND, through the same empty-payload apply travel uses (objects,
@@ -305,22 +306,41 @@ export async function rejoinSession(opts = {}) {
 			? await travelToLevel(target.hash, target.scene)
 			: await travelToScene(target.scene);
 		if (!ok) {
-			showToast('Could not open "' + target.scene + '" yet — you are still editing privately.');
+			showToast('Could not open "' + target.scene + '" yet. You are still editing privately.');
 			return false;
 		}
 		showToast('Back in the session, in "' + target.scene + '".');
 		return true;
 	}
-	currentLevel.set(null);
+	// …except from a PRIVATE scene, whose record goes LAST: until the wipe is done its content still stands here,
+	// and the private record is what keeps it on this machine (nothing is sent meanwhile, so the order above holds)
+	if (!privateHere) currentLevel.set(null);
+	let wiped = false;
+	let failed = false;
 	try {
 		const s = await import('./sessions');
-		await s.applySession(s.emptySessionPayload('Rejoining the session'), {
+		wiped = await s.applySession(s.emptySessionPayload('Rejoining the session'), {
 			backup: false,
 			replicate: false,
 			game: false,
 			workspace: false
 		});
-	} catch {}
+	} catch {
+		failed = true;
+	}
+	if (privateHere) {
+		// the wipe failed, or another open took over: still private, as the scene on screen is
+		if (!wiped) {
+			if (failed) showToast('Could not leave the private scene. You are still editing privately.');
+			return false;
+		}
+		// the wipe leaves these two as they were: unset (never stamped), so the session's own win when they arrive
+		try {
+			(await import('./scenePost')).postStacks.set({});
+			(await import('./gameState')).clearGameState();
+		} catch {}
+		currentLevel.set(null);
+	}
 	/** @type {any} */
 	const peer = get(peers);
 	const map = get(peerScenes);
@@ -341,7 +361,7 @@ export async function rejoinSession(opts = {}) {
 	}
 	showToast(
 		asked
-			? 'Back in the session — asked ' + asked + ' peer' + (asked === 1 ? '' : 's') + ' for the shared world.'
+			? 'Back in the session. Asked ' + asked + ' peer' + (asked === 1 ? '' : 's') + ' for the shared world.'
 			: 'Back in the session.'
 	);
 	return true;

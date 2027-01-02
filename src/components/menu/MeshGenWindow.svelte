@@ -275,7 +275,7 @@
 					<div class="mg-label" id="mesh-gen-picture">
 						Picture (optional)
 						{#if $pictureTip && !image}
-							<span id="mesh-gen-tip" class="mg-small text-accent-text" role="note">New: start from a photo, an Explorer picture or the viewport — the model is made from it.</span>
+							<span id="mesh-gen-tip" class="mg-small text-accent-text" role="note">New: start from a photo, an Explorer picture or the viewport. The model is made from it.</span>
 						{/if}
 						{#if image}
 							<div class="flex items-center gap-2">

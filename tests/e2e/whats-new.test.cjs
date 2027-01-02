@@ -60,8 +60,7 @@ h.run(async () => {
 	);
 
 	// --- second visit: nothing greets the user ---------------------------------
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.whatsNew, null, { timeout: 90000 });
+	await h.freshReload(A, { atLeast: 90000, ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.whatsNew });
 	await A.page.waitForTimeout(600);
 	h.check(!(await A.page.locator('#welcome-overlay').isVisible()), 'RW: a returning user gets no overlay');
 	await A.ctx.close();
@@ -81,7 +80,8 @@ h.run(async () => {
 	await B.page.waitForTimeout(400);
 	h.check(await B.page.locator('#whats-new-window').isVisible(), 'RW: the toast action opens the changelog window');
 	const body = await B.page.locator('#whats-new-window .wn-body').innerText();
-	h.check(body.includes('1.0.0'), 'RW: changelog renders the release heading');
+	// 2.0 DOCS-24: the app ships the newest part of the changelog only, so look for this build's own release
+	h.check(body.includes(require('../../package.json').version), 'RW: changelog renders the release heading');
 	h.check(body.length > 400, 'RW: changelog renders real content (' + body.length + ' chars)');
 	// markdown was parsed into real elements, not dumped raw
 	const wn = B.page.locator('#whats-new-window .wn-body');
@@ -106,7 +106,7 @@ h.run(async () => {
 	// keeps the history behind its heading. <details> does the folding, so keyboard
 	// and screen readers get it without any open/closed state of ours.
 	const folds = await B.page.evaluate(() => {
-		const sections = [...document.querySelectorAll('#whats-new-window details.wn-release')];
+		const sections = [...document.querySelectorAll('#whats-new-window details.wn-release:not(.wn-cloud)')];
 		return {
 			count: sections.length,
 			first: sections[0]?.querySelector('h2')?.textContent?.trim() ?? '',
@@ -114,7 +114,11 @@ h.run(async () => {
 			bullets: sections[0]?.querySelectorAll('li').length ?? 0
 		};
 	});
-	h.check(folds.count >= 4, `RW: one foldable section per release (${folds.count})`);
+	// The cloud plugin's own section (production) is open by design and sits first: whats-new-cloud covers it, so the
+	// release folds skip it (:not(.wn-cloud)).
+	// From 2.0 the app ships only the 2.x releases plus an "Older releases" link section (changelogTrim.js),
+	// so the first 2.x build shows two sections; a 1.x build kept three releases and the link.
+	h.check(folds.count >= 2, `RW: one foldable section per release (${folds.count})`);
 	h.check(
 		folds.open[0] === true && folds.open.slice(1).every((o) => o === false),
 		`RW: the newest release is open, the rest folded (${JSON.stringify(folds.open)})`
@@ -125,7 +129,7 @@ h.run(async () => {
 	);
 	await B.page.evaluate(() =>
 		/** @type {any} */ (
-			document.querySelectorAll('#whats-new-window details.wn-release')[1]
+			document.querySelectorAll('#whats-new-window details.wn-release:not(.wn-cloud)')[1]
 		).querySelector('summary').click()
 	);
 	await B.page.waitForTimeout(250);
@@ -133,7 +137,7 @@ h.run(async () => {
 		await B.page.evaluate(
 			() =>
 				/** @type {any} */ (
-					document.querySelectorAll('#whats-new-window details.wn-release')[1]
+					document.querySelectorAll('#whats-new-window details.wn-release:not(.wn-cloud)')[1]
 				).open
 		),
 		'RW: clicking an older heading expands that release'
@@ -145,8 +149,7 @@ h.run(async () => {
 	h.check(!(await B.page.locator('#whats-new-window').isVisible()), 'RW: Esc closes the changelog window');
 
 	// a reload no longer nags
-	await B.page.reload({ waitUntil: 'domcontentloaded' });
-	await B.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.whatsNew, null, { timeout: 90000 });
+	await h.freshReload(B, { atLeast: 90000, ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.whatsNew });
 	await B.page.waitForTimeout(600);
 	h.check(
 		!(await B.page.locator('#logo-menu .update-dot').isVisible().catch(() => false)),

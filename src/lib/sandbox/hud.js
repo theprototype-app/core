@@ -7,7 +7,9 @@
 // add a script, a handler, a link or anything that loads a URL. Not covered (documented): event
 // listeners (accepted and ignored), timers, images by URL, reading layout.
 
-import { newGuest, loadSandbox } from './engine.js';
+import { newGuest, newForeignGuest, loadSandbox, sandboxReady, foreignSettled, foreignLoading, foreignPlay, onSandboxReset, nestedTooDeep, SandboxReset, TOO_DEEP } from './engine.js';
+import { verdictFor, refusalText } from './capabilities.js';
+import { originOf, foreignKeyOf } from './madeHere.js';
 import { buildSanitized, sanitizeCss } from './sanitize.js';
 
 /** @type {import('./engine.js').Guest | null} */
@@ -26,41 +28,76 @@ const ops = {
 	}
 };
 
-function hudGuest() {
+/** 116: HUD code that was not made here renders in a foreign runtime: its kit's own, or the shared one
+ * @type {Map<string, any>} */
+const foreignGuests = new Map();
+// a replaced engine's guests are let go with it
+onSandboxReset(() => {
+	if (guest?.disposed) guest = null;
+	for (const [key, g] of foreignGuests) if (g.disposed) foreignGuests.delete(key);
+});
+
+/** @param {string} [foreignKey] the foreign slot key ('' = made here) @param {string} [name] */
+function hudGuest(foreignKey = '', name) {
+	if (foreignKey) {
+		const have = foreignGuests.get(foreignKey);
+		if (have && !have.disposed) return have;
+		const g = newForeignGuest(foreignKey, ops, [HUD_PRELUDE], name, { shared: true }); // a kit's elements share its context: sealed too
+		if (g) foreignGuests.set(foreignKey, g);
+		return g;
+	}
 	if (guest && !guest.disposed) return guest;
-	guest = newGuest(ops, [HUD_PRELUDE]);
+	guest = newGuest(ops, [HUD_PRELUDE], { shared: true }); // every custom element of the page runs here: sealed like the scripts context
 	return guest;
 }
 
+/** false while an engine loads, the first time or again */
+export const hudSandboxLive = () => sandboxReady() && !foreignLoading();
+
 /** resolves once custom elements can render */
 export function hudSandboxReady() {
-	return loadSandbox().then(() => true);
+	return loadSandbox().then(foreignSettled).then(() => true);
 }
 
 /**
  * Run a custom element's code. `null` while the engine is loading (the caller waits on
- * hudSandboxReady and re-runs), else `{nodes, style}` (sanitise-ready) or `{error}`.
+ * hudSandboxReady and re-runs; hudSandboxLive tells it from a kit that cannot start), else `{nodes, style}` (sanitise-ready) or `{error}`.
  * @param {string} code @param {any} element @param {any} runtime
  */
 export function renderCustomInGuest(code, element, runtime) {
-	const g = hudGuest();
-	if (!g) return null;
+	// 116: drawn on the play surface in Play only, when the code was not made on this device
+	const foreign = originOf(code) !== 'here';
+	if (foreign && verdictFor('hud.render', true) === 'cap' && !foreignPlay()) return { error: 'This HUD code was not made on this device: it draws in Play only' };
+	if (foreign && verdictFor('hud.render', true) === 'refuse') return { error: refusalText('HUD code') };
+	const fk = foreign ? foreignKeyOf(code) : null;
+	if (nestedTooDeep(String(code ?? ''))) return { error: TOO_DEEP };
 	try {
+		const g = hudGuest(fk ? fk.key : '', fk?.name || undefined);
+		if (!g) return null;
+		g.running = String(code ?? '');
 		const out = g.callEntry('__render', String(code ?? ''), element ?? null, runtime ?? null);
 		if (out?.error) return { error: String(out.error) };
 		return { nodes: Array.isArray(out?.c) ? out.c : [], style: typeof out?.s === 'string' ? out.s : '' };
 	} catch (error) {
+		if (error instanceof SandboxReset) return null;
 		return { error: String(/** @type {any} */ (error)?.message ?? error) };
 	}
 }
 
 /**
- * Render into the slot: sanitised children, sanitised container style.
+ * Render into the slot: sanitised children, sanitised container style. The slot is the guest's to style;
+ * the CLIP is not: the element's own box around the slot clips (HudElement.svelte, `.hud-custom`), and the
+ * container style cannot name `contain` or carry `!important`, so nothing it sets outranks a host rule.
  * @param {HTMLElement} slot @param {{nodes: any[], style: string}} result
  */
 export function paintCustom(slot, result) {
 	slot.replaceChildren(...buildSanitized(slot.ownerDocument, result.nodes));
-	const css = sanitizeCss(result.style);
+	const css = sanitizeCss(result.style)
+		.split('; ')
+		.filter((d) => d && !/^contain\s*:/.test(d))
+		// anywhere in the declaration (a comment may follow it); the clip itself is on the parent box and does not rest on this
+		.map((d) => d.replace(/\s*!\s*important/gi, ''))
+		.join('; ');
 	if (css) slot.setAttribute('style', css);
 	else slot.removeAttribute('style');
 }

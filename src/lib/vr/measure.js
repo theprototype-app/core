@@ -49,14 +49,14 @@ import {
 	angularPick,
 	isDoubleTap,
 	coneBias
-} from '../vrMeasureCore';
+} from './vrMeasureCore';
 import { renderer } from './core.js';
 import { hapticPulse } from './haptics.js';
 import { controllerRequired, isTrackedHand } from './handInput.js';
 import { controllerIndexFor } from './input.js';
 import { controllerRay, beamTarget } from './pointer.js';
 import { vrHovered } from './panels.js';
-import { pushRing, activeRing } from '../vrRadialMenu';
+import { pushRing, activeRing } from './vrRadialMenu';
 import { registerVRFrameHook, registerVRTriggerHooks } from './hooks.js';
 import { boxSelectEnd } from './tools.js';
 

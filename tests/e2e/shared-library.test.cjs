@@ -242,25 +242,23 @@ h.run(async () => {
 	h.check(bTree.find((f) => f.id === tree.tex)?.share === 'peer',
 		"an adopted folder is marked 'peer'");
 
-	// ---- 6. the same bytes on both machines are ONE file ----------------------------
+	// ---- 6. the same bytes on both machines need no transfer ----------------------
 	//
 	// An item's identity is its content hash, so a peer that independently holds the
-	// bytes needs no transfer at all — the row is placement, and adoption is the
-	// whole cost.
+	// bytes needs no transfer at all. Sharing placement checks: the peer's OWN copy is
+	// not the row's to bind (that would rename, mark and later rewrite or delete a file
+	// nobody shared); the row gets its own record, filled from the bytes held here.
 	const f4A = await addFile(A, 'shared identical bytes', 'both.txt', tree.tex);
 	const f4B = await addFile(B, 'shared identical bytes', 'both.txt');
 	h.check(f4A.hash === f4B.hash, 'identical bytes are one content hash on both machines');
 	await A.page.evaluate(() => window.__tp.test.v1.sharedLibrary.publishMine(true));
 	await h.eventually(
 		() => itemsOf(B),
-		(items) => items.find((i) => i.hash === f4A.hash)?.share === 'peer',
-		'the peer adopts a file it already held — no bytes move'
+		(items) => items.some((i) => i.hash === f4A.hash && i.share === 'peer' && i.folderId === tree.tex),
+		'the peer holds the row from the bytes it already had, PLACED where the row says, inside the adopted folder'
 	);
-	await h.eventually(
-		() => itemsOf(B),
-		(items) => items.find((i) => i.hash === f4A.hash)?.folderId === tree.tex,
-		'and it is PLACED where the row says, inside the adopted folder'
-	);
+	const b4 = (await itemsOf(B)).find((i) => i.id === f4B.id);
+	h.check(!!b4 && !b4.share && !b4.folderId, `and its own copy stays its own: unmarked, where it was (${JSON.stringify(b4 && { share: b4.share, folderId: b4.folderId })})`);
 
 	// ---- 7. inheritance: new contents of a shared folder are shared -----------------
 	//
@@ -2061,7 +2059,7 @@ h.run(async () => {
 		`it names the file it is about (${JSON.stringify(strip1.title)})`
 	);
 	h.check(
-		strip1.detail === 'Only shared files are visible to peers — everything else stays on this device.',
+		strip1.detail === 'Only shared files are visible to peers. Everything else stays on this device.',
 		`and says what sharing means (${JSON.stringify(strip1.detail)})`
 	);
 	h.check(strip1.yes === 'Share' && strip1.no === 'Keep local', `one file, so the answer is singular (${strip1.yes} / ${strip1.no})`);
@@ -2248,7 +2246,7 @@ h.run(async () => {
 		`the connect copy is about what you brought (${JSON.stringify(dStrip.title)} / ${dStrip.yes})`
 	);
 	h.check(
-		dStrip.detail === 'They are only on this device — only shared files are visible to peers.',
+		dStrip.detail === 'They are only on this device. Only shared files are visible to peers.',
 		`...and says why it matters (${JSON.stringify(dStrip.detail)})`
 	);
 	h.check(

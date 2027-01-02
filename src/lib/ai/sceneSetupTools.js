@@ -10,15 +10,23 @@
 // (the `environment` kind) through environment.js's one write path. Spawn and opening view ride the scene-settings
 // singleton (scenePhysics) with the `sceneplay` undo kind; the play camera is the Character Controller node a person
 // would place, so it undoes as the flow edit it is. Heavy modules load on first use.
+import { rainPatched } from '$lib/weather/rainMath.js';
+import { sessionNow } from '$lib/sessionClock';
 import { get } from 'svelte/store';
 import * as THREE from 'three';
 import { objectsGroup, globalCamera, orbitControls } from '../../stores/sceneStore.js';
-import { ENVIRONMENT_PRESETS, environment, presetPayload, drawnSceneShadowLevel } from '$lib/environment';
+import { ENVIRONMENT_PRESETS, environment, presetPayload, drawnSceneShadowLevel, projectLooksNow } from '$lib/environment';
+import { lookNames } from '$lib/tpenvCore.js'; // tpenv-v1
 import { BUNDLED_HDRIS } from '$lib/hdri/catalog.js';
 import { hdriOf } from '$lib/hdri/hdriCore.js';
 import { scenePhysicsState_ } from '$lib/scenePhysics';
 import { callerOf } from '$lib/agent/confirmCore.js';
-import { planSky, planLight, planSpawn, planOpeningView, planPlayCamera, SKY_QUALITY_WORDS, ENV_LIGHT_KINDS, MAX_ENV_LIGHTS, PLAY_CAMERA_MODES, SHADOW_QUALITIES } from './sceneSetupCore.js';
+import { normalizeStartMark, normalizeStarts, startsValue } from '$lib/startSettings';
+import { windOf } from '$lib/wind/windOf.js';
+import { needWind, windRt } from '$lib/wind/windField.js';
+import { planSky, skyWords, planStorm, planWind, planNamedLook, looksWithSaved, planLight, planSpawn, planStarts, planOpeningView, planPlayCamera } from './sceneSetupCore.js';
+import { sayTool } from '../agent/toolFamilies.js'; // result-hints-profile
+import { aiTool } from '../agent/catalog/index.js';
 
 export const SCENE_SETUP_TOOL_NAMES = ['set_sky', 'set_light', 'get_environment', 'place_spawn', 'set_play_camera'];
 export const SCENE_SETUP_READ_TOOLS = ['get_environment'];
@@ -41,10 +49,11 @@ function envNow() {
 }
 
 /** a scene-wide question asked as THIS call (its own options say who it is)
- * @param {import('./tools.js').ToolOpts | undefined} opts @param {string} tool @param {any} args @param {string} summary @param {() => any} apply */
-async function gated(opts, tool, args, summary, apply) {
+ * @param {import('./tools.js').ToolOpts | undefined} opts @param {string} tool @param {any} args @param {string} summary @param {() => any} apply
+ * @param {{askAs?: string}} [only] */
+async function gated(opts, tool, args, summary, apply, only) {
 	const { gateScenewide } = await import('$lib/agent/confirmGate');
-	return gateScenewide(tool, args, { summary, apply }, callerOf(opts));
+	return gateScenewide(tool, args, { summary, apply }, callerOf(opts), only);
 }
 
 /**
@@ -83,20 +92,78 @@ async function setSkyTool(input, opts) {
 	const ref = input?.confirmId === undefined ? await resolveSkyRef(input) : { args: input };
 	if ('error' in ref) return { error: ref.error };
 	const args = ref.args;
-	const plan = planSky(args, { ...envNow(), presets: ENVIRONMENT_PRESETS, hdris: BUNDLED_HDRIS, named });
+	// tpenv-v1: preset may name a scene / project look, saveLook keeps the result as a scene look
+	const layers = () => ({ scene: get(environment).looks ?? null, project: projectLooksNow(), builtins: ENVIRONMENT_PRESETS });
+	if (args?.wind !== undefined) await needWind(); // the named winds are in its lazy file
+	const plan = skyPlan(args, layers());
 	if ('error' in plan && args?.confirmId === undefined) return { error: plan.error };
 	const words = 'error' in plan ? [] : plan.words;
 	return gated(opts, 'set_sky', args, 'the sky: ' + words.join(', '), async () => {
 		// planned again: the sky may have moved while the host thought about it
-		const now = planSky(args, { ...envNow(), presets: ENVIRONMENT_PRESETS, hdris: BUNDLED_HDRIS, named });
+		const now = skyPlan(args, layers());
 		if ('error' in now) return { error: now.error };
 		const h = await import('./sceneSetupHistory.js');
 		const { commitEnvironment } = await import('$lib/environment');
 		const before = h.environmentNow();
-		commitEnvironment({ ...before, ...now.state });
+		/** @type {any} */
+		const after = { ...before, ...now.state };
+		if (now.saveAs) after.looks = looksWithSaved(before.looks, now.saveAs, after);
+		if (args.rain !== undefined) after.rain = args.rain === null ? null : rainPatched(before.rain, rainFields(args.rain), sessionNow(), args.rain.seconds ?? 0);
+		commitEnvironment(after);
 		h.recordEnvironment(before);
-		return { updated: [{ environment: true, ok: true }], ...describeEnvironment(), ...(ref.fetched ? { fetched: ref.fetched } : {}), ...(now.warnings.length ? { warnings: now.warnings } : {}) };
-	});
+		return { updated: [{ environment: true, ok: true }], ...describeEnvironment(), ...(now.saveAs ? { savedLook: now.saveAs } : {}), ...(ref.fetched ? { fetched: ref.fetched } : {}), ...(now.warnings.length ? { warnings: now.warnings } : {}) };
+		// an answer that stands for the sky was given before it could carry a wind, a rain or a storm (it flashes on every screen): those ask each time
+	}, args?.storm !== undefined ? { askAs: 'set_storm' } : args?.wind !== undefined ? { askAs: 'set_wind' } : args?.rain !== undefined ? { askAs: 'set_rain' } : undefined);
+}
+
+/** the rain fields a call may set @param {any} r */
+function rainFields(r) {
+	return Object.fromEntries(['level', 'puddles', 'dry', 'shelter'].filter((k) => r[k] !== undefined).map((k) => [k, r[k]]));
+}
+
+/** what set_sky changes beside the wind: a call with none of these is a wind alone, whatever else it carries */
+const LOOK_FIELDS = ['preset', 'hdri', 'sky', 'background', 'gradient', 'fog', 'exposure', 'rain', 'storm', 'saveLook'];
+
+/** set_sky's plan: a named look (tpenv-v1) under planSky's own fields
+ * @param {any} args @param {any} layers @returns {{state: any, words: string[], warnings: string[], saveAs: string | null} | {error: string}} */
+function skyPlan(args, layers) {
+	if (args?.wind === undefined) return lookPlan(args, layers, []);
+	if (!windRt) return { error: 'the wind did not load: try again in a few seconds' };
+	const air = planWind(args.wind, get(environment).wind, windRt.WIND_PRESETS);
+	if ('error' in air) return air;
+	const { wind: _wind, ...rest } = args;
+	const more = LOOK_FIELDS.some((k) => rest[k] !== undefined);
+	const p = more ? lookPlan(rest, layers, [air.words]) : { state: {}, words: [air.words], warnings: [], saveAs: null };
+	return 'error' in p ? p : { ...p, state: { ...p.state, wind: air.wind } };
+}
+
+/** the look half of it @param {any} args @param {any} layers @param {string[]} wind the wind's words
+ * @returns {{state: any, words: string[], warnings: string[], saveAs: string | null} | {error: string}} */
+function lookPlan(args, layers, wind) {
+	/** @type {any} */
+	const storm = args?.storm !== undefined ? planStorm(args.storm) : null;
+	if (storm?.error) return { error: storm.error };
+	const named_ = planNamedLook(args, layers);
+	if ('error' in named_) return named_;
+	const cur = envNow();
+	const from = named_.base
+		? { preset: named_.base.preset, exposure: named_.base.exposure, payload: named_.base.customPreset ?? /** @type {any} */ (ENVIRONMENT_PRESETS)[named_.base.preset], lights: named_.base.lights }
+		: cur;
+	/** @type {any} */
+	let state = named_.base ? { ...named_.base } : {};
+	/** @type {string[]} */
+	let sky = [];
+	if (storm) state.storm = storm.storm;
+	/** @type {string[]} */
+	let warnings = [];
+	if (named_.more) {
+		const p = planSky(named_.rest, { ...from, presets: ENVIRONMENT_PRESETS, hdris: BUNDLED_HDRIS, named });
+		if ('error' in p) return p;
+		state = { ...state, ...p.state };
+		sky = p.words;
+		warnings = p.warnings;
+	}
+	return { state, words: skyWords({ storm: storm?.words, wind, named: named_.words, sky, rain: args?.rain !== undefined }), warnings, saveAs: named_.saveAs };
 }
 
 /** @param {any} args @param {import('./tools.js').ToolOpts} [opts] the call's own options */
@@ -149,8 +216,11 @@ function describeEnvironment() {
 			: null,
 		sun: p.sun ? { color: p.sun.color, intensity: p.sun.intensity, position: p.sun.position } : null,
 		ambient: p.hemi ? { sky: p.hemi.sky, ground: p.hemi.ground, intensity: p.hemi.intensity } : null,
+		rain: s.rain ? { level: s.rain.level, puddles: s.rain.puddles, dry: s.rain.dry, shelter: s.rain.shelter } : null,
 		// 106: what the scene asks (everyone) and what this tab draws (its device tier may draw less)
+		storm: s.storm ?? null,
 		shadowQuality: s.shadowLevel ?? 'basic',
+		wind: windOf(s.wind),
 		shadowQualityDrawnHere: drawnSceneShadowLevel(),
 		envLights: (s.lights ?? []).map((/** @type {any} */ l) => ({ id: l.id, kind: l.kind, color: l.color, intensity: l.intensity, position: l.position, ...(l.groundColor ? { groundColor: l.groundColor } : {}) }))
 	};
@@ -168,13 +238,18 @@ function getEnvironmentTool(args) {
 	return {
 		...describeEnvironment(),
 		sceneLights,
-		play: { spawn: phys.play?.spawn ?? null, openingView: phys.startView ?? null },
+		play: { spawn: phys.play?.spawn ?? null, openingView: phys.startView ?? null, starts: normalizeStarts(/** @type {any} */ (phys.play)?.starts), startPoints: startPointRows() },
 		...(args?.names === false
 			? {}
 			: {
 					presets: Object.entries(ENVIRONMENT_PRESETS).map(([k, v]) => k + (/** @type {any} */ (v).hdri ? ' (sky image)' : '')),
 					skies: Object.entries(BUNDLED_HDRIS).map(([k, v]) => k + ': ' + v.label)
-				})
+				}),
+		// tpenv-v1: the named looks set_sky preset takes (scene first; a project look the scene redefines shows once)
+		...(() => {
+			const looks = lookNames(get(environment).looks, projectLooksNow());
+			return looks.length ? { looks } : {};
+		})()
 	};
 }
 
@@ -198,29 +273,66 @@ function sceneBounds() {
 	return { center: sphere.center.toArray(), radius: sphere.radius };
 }
 
+/** the objects marked as start points, as the tools report them */
+function startPointRows() {
+	/** @type {any[]} */
+	const out = [];
+	get(objectsGroup)?.traverse((/** @type {any} */ o) => {
+		const mark = normalizeStartMark(o.userData?.spawnPoint);
+		if (mark && out.length < 64) out.push({ uuid: o.uuid, name: o.name, ...(mark.team ? { team: mark.team } : {}), ...(mark.order != null ? { order: mark.order } : {}) });
+	});
+	return out;
+}
+
 /** @param {any} args */
 async function placeSpawnTool(args) {
 	const a = { ...(args ?? {}) };
-	if (typeof a.object === 'string') {
-		const object = objectOf(a.object);
-		if (!object) return { error: 'object: no object ' + a.object.slice(0, 40) + ' (list_scene)' };
-		a.position = topOf(object);
+	// roadmap 112: the start rule half (points, rule, teams, fall); with only those the spawn itself is left alone
+	const phys = /** @type {any} */ (get(scenePhysicsState_));
+	const startsNow = normalizeStarts(phys.play?.starts);
+	const rulePlan = planStarts(a, startsNow);
+	if ('error' in rulePlan) return { error: rulePlan.error };
+	for (const row of rulePlan.points) if (!objectOf(row.object)) return { error: 'points: no object ' + row.object.slice(0, 40) + ' (' + sayTool('list_scene') + ')' };
+	const ruleOnly = (rulePlan.points.length > 0 || rulePlan.starts !== undefined) && a.position === undefined && a.object === undefined && a.clear !== true;
+	/** @type {any} */
+	let plan = null;
+	if (!ruleOnly) {
+		if (typeof a.object === 'string') {
+			const object = objectOf(a.object);
+			if (!object) return { error: 'object: no object ' + a.object.slice(0, 40) + ' (' + sayTool('list_scene') + ')' };
+			a.position = topOf(object);
+		}
+		if (typeof a.facing === 'string') {
+			const target = objectOf(a.facing);
+			if (!target) return { error: 'facing: no object ' + a.facing.slice(0, 40) };
+			a.facing = target.getWorldPosition(new THREE.Vector3()).toArray();
+		}
+		plan = planSpawn(a);
+		if ('error' in plan) return { error: plan.error };
 	}
-	if (typeof a.facing === 'string') {
-		const target = objectOf(a.facing);
-		if (!target) return { error: 'facing: no object ' + a.facing.slice(0, 40) };
-		a.facing = target.getWorldPosition(new THREE.Vector3()).toArray();
-	}
-	const plan = planSpawn(a);
-	if ('error' in plan) return { error: plan.error };
 	const h = await import('./sceneSetupHistory.js');
 	const { setScenePhysics } = await import('$lib/scenePhysics');
-	const before = h.scenePlayNow();
-	setScenePhysics({ play: { spawn: plan.spawn } });
-	h.recordScenePlay(before);
+	const setStartMark = rulePlan.points.length ? (await import('$lib/objectActions')).setStartMark : null;
+	const { beginHistoryBatch, endHistoryBatch, historyBatchOpen } = await import('$lib/history');
+	// one undo step: the spawn, the rule and every mark (an agent's call already runs inside its own batch)
+	const ownBatch = rulePlan.points.length > 0 && !historyBatchOpen();
+	if (ownBatch) beginHistoryBatch();
+	try {
+		const before = h.scenePlayNow();
+		if (plan) setScenePhysics({ play: { spawn: plan.spawn } });
+		// the default writes no key (an older scene stays byte-unchanged): the Configure Scene rows' rule too
+		if (rulePlan.starts) setScenePhysics({ play: { starts: startsValue(rulePlan.starts) } });
+		h.recordScenePlay(before);
+		for (const row of rulePlan.points) setStartMark?.(objectOf(row.object).uuid, row.mark);
+	} finally {
+		if (ownBatch) endHistoryBatch('Starts');
+	}
+	const startsAfter = normalizeStarts(/** @type {any} */ (get(scenePhysicsState_)).play?.starts);
+	const rule = rulePlan.points.length || rulePlan.starts ? { starts: startsAfter, startPoints: startPointRows() } : {};
+	if (ruleOnly) return { updated: [{ starts: true, ok: true }], ...rule, note: 'Start rule ' + startsAfter.rule + ': ' + (rule.startPoints ?? []).length + ' start point(s).' + (startsAfter.rule === 'ring' ? ' Under ring, players start around the spawn; slots / random / team deal them onto the start points.' : '') };
 	return plan.spawn
-		? { updated: [{ spawn: true, ok: true }], spawn: plan.spawn, note: 'Play starts here, facing yaw ' + plan.spawn.yaw + ' rad (0 faces -Z).' }
-		: { updated: [{ spawn: true, ok: true }], spawn: null, note: 'No spawn: Play starts where the editor camera is.' };
+		? { updated: [{ spawn: true, ok: true }], spawn: plan.spawn, ...rule, note: 'Play starts here, facing yaw ' + plan.spawn.yaw + ' rad (0 faces -Z).' }
+		: { updated: [{ spawn: true, ok: true }], spawn: null, ...rule, note: 'No spawn: Play starts where the editor camera is.' };
 }
 
 /** @param {any} args */
@@ -264,6 +376,7 @@ async function setPlayCameraTool(args) {
 			if ('error' in flow) return { error: flow.error, ...(out.updated.length ? { applied: out } : {}) };
 			out.playCamera = { ...(plan.controller ?? {}), mode: plan.controller ? plan.controller.camera : 'none', ...(plan.controller ? { movement: plan.controller.mode } : {}) };
 			out.updated.push({ playCamera: true, ok: true });
+			if (plan.warnings) out.warnings = plan.warnings;
 			if (flow.nodeId) out.created = [{ node: flow.nodeId }];
 			notes.push(flow.note);
 		}
@@ -316,147 +429,12 @@ export async function sceneSetupTool(name, args, opts) {
 
 // ---- schemas --------------------------------------------------------------------------------
 
-const SKY_NAMES = Object.keys(BUNDLED_HDRIS).join(', ');
-const PRESET_NAMES = Object.keys(ENVIRONMENT_PRESETS).join(', ');
-const CONFIRM = {
-	confirmId: { type: 'string', description: 'the id a needsConfirm answer gave: repeat the call with it to get the host\'s answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor)' },
-	wait: { type: 'number', description: 'with confirmId: seconds to wait for the answer (up to 60)' }
-};
-const TRIPLE = { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 };
-const LIGHT_FIELDS = { color: { type: 'string' }, intensity: { type: 'number', minimum: 0 }, position: TRIPLE };
-
 export const SCENE_SETUP_AI_TOOLS = [
-	{
-		type: 'function',
-		function: {
-			name: 'set_sky',
-			description:
-				'The sky and the air: a look preset (' +
-				PRESET_NAMES +
-				'), a sky image by name (' +
-				SKY_NAMES +
-				'; a search_assets HDRI id "cc0:polyhaven/<id>" (fetched into the library once) or "lib:<hash>"; or {hash} of an HDR in the library — upload your own .hdr / .exr with assets upload; never a URL) with rotation, intensity, blur and Sky quality (auto / standard / high / max, plus a minimum), a background colour or {top, bottom} gradient, fog ({color, near, far} in metres; {color, density} for distance fog; {color, density, base, thickness} for ground fog lying from base up over thickness metres; null = none) and exposure. "Make it night": preset night or hdri starlight + a dark fog. Changes the whole scene\'s look, so the host is asked first: it answers needsConfirm, then repeat with confirmId. One undo step.',
-			parameters: {
-				type: 'object',
-				properties: {
-					preset: { type: 'string', description: PRESET_NAMES },
-					hdri: {
-						type: ['string', 'object', 'null'],
-						description: 'a sky name (' + SKY_NAMES + '), a search_assets HDRI id ("cc0:polyhaven/<id>": fetched into the library once, CC0, credited) or "lib:<hash>", null for none, or {name | hash, rotation (degrees), intensity 0-4, blur 0-1, background (false = light only), quality, minQuality}. A sky file you hold yourself: assets upload gives its hash',
-						properties: {
-							name: { type: 'string' },
-							hash: { type: 'string' },
-							rotation: { type: 'number' },
-							intensity: { type: 'number', minimum: 0, maximum: 4 },
-							blur: { type: 'number', minimum: 0, maximum: 1 },
-							background: { type: 'boolean' },
-							quality: { type: 'string', enum: SKY_QUALITY_WORDS },
-							minQuality: { type: 'string', enum: SKY_QUALITY_WORDS.slice(1) }
-						}
-					},
-					background: { type: 'string', description: 'a colour: hex or a CSS name' },
-					gradient: { type: ['object', 'null'], properties: { top: { type: 'string' }, bottom: { type: 'string' } } },
-					fog: {
-						type: ['object', 'null'],
-						properties: {
-							kind: { type: 'string', enum: ['linear', 'distance', 'height'], description: 'linear = near to far; distance = thickens with distance (density); height = ground fog (density, base, thickness)' },
-							color: { type: 'string' },
-							near: { type: 'number', minimum: 0 },
-							far: { type: 'number', minimum: 0 },
-							density: { type: 'number', exclusiveMinimum: 0 },
-							base: { type: 'number', description: 'ground fog: the height (m) where it is thickest' },
-							thickness: { type: 'number', exclusiveMinimum: 0, description: 'ground fog: how far up (m) it thins out' }
-						}
-					},
-					exposure: { type: 'number', minimum: 0.1, maximum: 4 },
-					...CONFIRM
-				}
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'set_light',
-			description:
-				'The scene\'s own lighting: sun {color, intensity, direction [x,y,z] the light shines (y below 0)} or null for none, ambient {sky, ground, intensity} or null, environment lights (' +
-				ENV_LIGHT_KINDS.join(' / ') +
-				', at most ' +
-				MAX_ENV_LIGHTS +
-				'): add [{kind, color, intensity, position}], update [{id, …}], remove [ids] (get_environment lists their ids), and shadowQuality (off / basic / soft / far). Lamps, spots and area lights in the scene are objects: create_objects kind light. Changes the whole scene\'s look, so the host is asked first (needsConfirm, then repeat with confirmId). One undo step.',
-			parameters: {
-				type: 'object',
-				properties: {
-					sun: { type: ['object', 'null'], properties: { color: { type: 'string' }, intensity: { type: 'number', minimum: 0 }, direction: TRIPLE } },
-					ambient: { type: ['object', 'null'], properties: { sky: { type: 'string' }, ground: { type: 'string' }, intensity: { type: 'number', minimum: 0 } } },
-					add: { type: 'array', maxItems: MAX_ENV_LIGHTS, items: { type: 'object', properties: { kind: { type: 'string', enum: ENV_LIGHT_KINDS }, groundColor: { type: 'string' }, ...LIGHT_FIELDS } } },
-					update: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, groundColor: { type: 'string' }, ...LIGHT_FIELDS } } },
-					remove: { type: 'array', items: { type: 'string' } },
-					shadowQuality: { type: 'string', enum: SHADOW_QUALITIES, description: 'the scene\'s shadows for everyone: off, basic (the default), soft (softer edges), far (soft + the sky sun casts sharp near and far, out to 300 m; none past that); a phone or headset may draw less (get_environment says shadowQualityDrawnHere)' },
-					...CONFIRM
-				}
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'get_environment',
-			description:
-				'Read the scene\'s sky and light: the preset, the sky image and its quality, background, fog, exposure, the sun and ambient, the environment lights (ids for set_light), the light objects (uuid, shadows) and the spawn / opening view; plus the preset and sky names. Read this before changing the look.',
-			parameters: { type: 'object', properties: { names: { type: 'boolean', description: 'false = leave out the preset and sky name lists' } } }
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'place_spawn',
-			description:
-				'Where Play starts: position [x, y, z] of the player\'s feet (or object: a uuid to stand on top of), facing a point [x, y, z] or an object uuid (or yaw in radians, 0 faces -Z); clear: true removes it. One undo step.',
-			parameters: {
-				type: 'object',
-				properties: {
-					position: TRIPLE,
-					object: { type: 'string' },
-					facing: { type: ['array', 'string'], items: { type: 'number' } },
-					yaw: { type: 'number' },
-					clear: { type: 'boolean' }
-				}
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'set_play_camera',
-			description:
-				'How Play looks and where the editor opens. mode: first = through the player\'s eyes; third = behind the player (distance, height above the head, collide: walls pull the camera in); side = a side-scroller (the player walks a locked plane left / right, the view leads by lookAhead); top = top-down (angle in degrees, distance); the wheel zooms third / side / top between minZoom and maxZoom. Every mode walks (fly: true to fly, first / third only) with speed, jumpHeight, eyeHeight, gravity — one Character Controller node in the scene graph, changed in place on a second call; your own avatar is drawn in third / side / top. none = the default Play camera. orbit / fixed are not Play cameras (the answer says what to use instead). openingView (H6): where the editor camera starts when the scene opens — {position, target}, "here" (the person\'s view now), "spawn" (behind the player), "frame" (the whole scene) or null; saved with the scene, nobody\'s view moves now.',
-			parameters: {
-				type: 'object',
-				properties: {
-					mode: { type: 'string', enum: PLAY_CAMERA_MODES },
-					fly: { type: 'boolean' },
-					speed: { type: 'number', minimum: 0.01, maximum: 1 },
-					jumpHeight: { type: 'number', minimum: 0, maximum: 5 },
-					eyeHeight: { type: 'number', minimum: 0.2, maximum: 3 },
-					gravity: { type: 'boolean' },
-					// 92-input GC4: the view tunables (third / side / top)
-					distance: { type: 'number', minimum: 0.5, maximum: 60 },
-					height: { type: 'number', minimum: -2, maximum: 10 },
-					lookAhead: { type: 'number', minimum: 0, maximum: 10 },
-					angle: { type: 'number', minimum: 15, maximum: 90 },
-					minZoom: { type: 'number', minimum: 0.5, maximum: 60 },
-					maxZoom: { type: 'number', minimum: 0.5, maximum: 120 },
-					collide: { type: 'boolean' },
-					openingView: {
-						type: ['object', 'string', 'null'],
-						description: '{position: [x,y,z], target: [x,y,z]}, "here", "spawn", "frame" or null',
-						properties: { position: TRIPLE, target: TRIPLE }
-					}
-				}
-			}
-		}
-	}
+	aiTool('set_sky'),
+	aiTool('set_light'),
+	aiTool('get_environment'),
+	aiTool('place_spawn'),
+	aiTool('set_play_camera')
 ];
 
 export const SCENE_SETUP_PROMPT =

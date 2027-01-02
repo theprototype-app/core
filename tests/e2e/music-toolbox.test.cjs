@@ -105,7 +105,7 @@ h.run(async () => {
 
 	// ---------------------------------------------------------------- section 4
 	console.log('\n=== 4. a scrub: throttled previews, ONE commit, undo to the start ===');
-	await page.evaluate(() => { window.__sent = 0; let peerRef; window.__tp.test.v1.peers.subscribe((p) => (peerRef = p))(); const orig = peerRef.send.bind(peerRef); window.__origSend = orig; peerRef.send = (d) => { if (d?.type === 'objectParameters' && d.parameter === 'device') window.__sent++; return orig(d); }; });
+	await page.evaluate(() => { window.__sent = 0; let peerRef; window.__tp.test.v1.peers.subscribe((p) => (peerRef = p))(); const orig = peerRef.send.bind(peerRef); window.__origSend = orig; peerRef.send = (d) => { if (d?.type === 'objectparams' && d.parameter === 'device') window.__sent++; return orig(d); }; });
 	const startDoc = await docOf(page, ids.osc);
 	const before4 = await undoLen(page);
 	const wrap = page.locator('#music-tbx .music-param[data-key="freq"] .dn-wrap');
@@ -137,8 +137,8 @@ h.run(async () => {
 	await page.locator('#music-preset-name').fill('bright');
 	await page.locator('#music-preset-save').click();
 	await page.waitForTimeout(200);
-	const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('musicPresets') || '{}'));
-	h.check(stored['tb-osc']?.some((p) => p.name === 'bright' && p.params.freq === 640), "5.1 Save stores a named {kind, params} snapshot in localStorage under the device's kind");
+	const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('musicPresets') || '[]'));
+	h.check(stored.some((p) => p.kind === 'tb-osc' && p.name === 'bright' && p.params.freq === 640), "5.1 Save stores a named {kind, params} snapshot in localStorage under the device's kind");
 	await inPage(page, "ad.setDeviceFor(arg, { params: { freq: 200 } })", ids.osc);
 	await page.waitForTimeout(200);
 	const before5 = await undoLen(page);

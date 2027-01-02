@@ -12,8 +12,7 @@ h.run(async () => {
 		localStorage.setItem('timelineDocked', 'false');
 		localStorage.setItem('animationDocked', 'false');
 	});
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock, { timeout: 30000 });
+	await h.freshReload(A, { ready: () => window.__tp?.test.v1 && !!window.__tp.test.v1.bottomDock });
 	await A.page.evaluate(() => {
 		const s = window.__tp?.test.v1;
 		s.commandsHandler.sceneCommand('/create box');

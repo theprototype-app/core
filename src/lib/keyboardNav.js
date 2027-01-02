@@ -133,6 +133,24 @@ export function trackFocus() {
 }
 
 /**
+ * 2.0 N2: A WINDOW THE APP OPENS NEVER TAKES THE KEYBOARD. `agentOpens` says "the next window to come up is the
+ * AI's": ModalDialog then opens it without moving focus (focus stays in the person's field, on the canvas), so a
+ * Space / Enter the person types can never press a button in it. Its buttons need the person's own press (pointer,
+ * or Tab in on purpose). Windows the person opens keep the focus move (accessibility). One-shot, and it lapses.
+ * @param {number} [ms] how long a window may take to come up (its code loads on first open)
+ */
+let agentUntil = 0;
+export function agentOpens(ms = 20000) {
+	agentUntil = Date.now() + ms;
+}
+/** the next window is the AI's (true once: the flag is spent) */
+export function takeAgentOpen() {
+	const on = Date.now() < agentUntil;
+	agentUntil = 0;
+	return on;
+}
+
+/**
  * Where focus was; the returned function restores it, but only when focus is still inside
  * `within` (the surface that is closing) or fell to <body> — a user who already moved on keeps
  * their place. When the element that had focus is gone (a menu row that opened a dialog and
@@ -202,7 +220,7 @@ export function trapTab(node, e) {
  * been in the row (a pill row's chosen pill: Tab lands on what is on, the ARIA radio rule) — the
  * first item when none matches. Once an item has had focus, that one keeps the stop.
  * @param {HTMLElement} node
- * @param {{ item: string, axis?: 'x' | 'y' | 'both', wrap?: boolean, selected?: string }} options
+ * @param {{ item: string, axis?: 'x' | 'y' | 'both', wrap?: boolean, selected?: string, watch?: boolean }} options
  */
 export function roving(node, options) {
 	let opts = options;
@@ -289,7 +307,7 @@ export function roving(node, options) {
 	// mac-keyboard-path-2: a row with a `selected` rule also hears the attributes that move the selection or take an
 	// item out (the pressed pill, a class-driven `on`, a disabled pill) — never `tabindex`, which apply() itself writes.
 	// A toolbar without one (the top-right group) stays on childList only: its cells' classes change often.
-	const attrs = opts.selected ? { attributes: true, attributeFilter: ['aria-pressed', 'class', 'disabled', 'aria-disabled'] } : {};
+	const attrs = opts.selected || opts.watch ? { attributes: true, attributeFilter: ['aria-pressed', 'class', 'disabled', 'aria-disabled'] } : {};
 	mo?.observe(node, { childList: true, subtree: true, ...attrs });
 	// mac-keyboard-path-2: a row that mounts HIDDEN (a docked window not on screen yet, a pane behind a tab) has no
 	// shown items, so apply() left every pill a tab stop of its own; showing it changes nothing in the row's subtree,

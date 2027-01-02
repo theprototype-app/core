@@ -27,57 +27,82 @@ h.run(async () => {
 					name: 'Test module I/O',
 					version: '1.0.0',
 					description: 'proves the A1 seams',
-					register(api) {
-						// DEVX #9a — a VALUE node. Pure of (data, time); `mult` is a declared
-						// input so a core Number can drive it.
-						api.registerValueNode(
-							'testscore',
-							(data, time, ctx) => {
-								window.__io.valueCalls++;
-								window.__io.lastCtx = { id: ctx?.id, graphId: ctx?.graphId };
-								return (Number(data.base) || 0) * (Number(data.mult) || 1);
-							},
-							{ vtype: 'number', inputs: { mult: 'number' } }
-						);
-						// DEVX #9b — an EVENT node, so a module can pulse a core Counter
-						api.registerValueNode('testevent', () => 0, { vtype: 'event' });
-						// a value node that declares an OBJECT input — undeclared, an object
-						// output cannot reach it at all (object -> number is not a coercion)
-						api.registerValueNode('testpicked', (data) => (data.who ? 1 : 0), {
-							vtype: 'number',
-							inputs: { who: 'object' }
-						});
-						// the OLD four-parameter effect shape: must stay byte-unchanged
-						api.registerEffect('testold', (object, base, data, time) => {
-							window.__io.effect4++;
-						});
-						// DEVX #12 — the additive 5th arg
-						api.registerEffect(
-							'testnew',
-							(object, base, data, time, ctx) => {
-								window.__io.effect5 = { id: ctx?.id, graphId: ctx?.graphId, arity: 5 };
-							},
-							{ inputs: { who: 'object' } }
-						);
-						api.registerNodeGroup({
-							group: 'Test IO',
-							items: [
-								{
-									type: 'testscore',
-									label: 'Test Score',
-									defaults: { base: 5, mult: 1, note: '' },
-									params: [
+					sdk: 2,
+					provides: {
+						nodes: [
+							// DEVX #9a: a VALUE node. Pure of (inputs, params, time); `mult` is a declared
+							// input so a core Number can drive it.
+							{
+								type: 'testscore',
+								group: 'Test IO',
+								label: 'Test Score',
+								def: {
+									inputs: { mult: { id: 'mult', type: 'number' } },
+									outputs: { out: { id: 'out', type: 'number' } },
+									params: { base: 5, mult: 1, note: '' },
+									controls: [
 										{ key: 'base', kind: 'range', min: 0, max: 100, step: 1 },
 										{ key: 'note', kind: 'text', placeholder: 'a note', maxLength: 40 }
-									]
-								},
-								{ type: 'testevent', label: 'Test Event', defaults: {} },
-								{ type: 'testpicked', label: 'Test Picked', defaults: {} },
-								{ type: 'testold', label: 'Test Old Effect', defaults: {} },
-								{ type: 'testnew', label: 'Test New Effect', defaults: {} }
-							]
-						});
-					}
+									],
+									eval(inputs, params, ctx) {
+										window.__io.valueCalls++;
+										window.__io.lastCtx = { id: ctx?.id, graphId: ctx?.graphId };
+										return { out: (Number(params.base) || 0) * (Number(inputs.mult) || 1) };
+									}
+								}
+							},
+							// DEVX #9b: an EVENT node, so a module can pulse a core Counter
+							{ type: 'testevent', group: 'Test IO', label: 'Test Event', def: { outputs: { out: { id: 'out', type: 'event' } }, eval: () => ({ out: 0 }) } },
+							// a value node that declares an OBJECT input: undeclared, an object
+							// output cannot reach it at all (object -> number is not a coercion)
+							{
+								type: 'testpicked',
+								group: 'Test IO',
+								label: 'Test Picked',
+								def: {
+									inputs: { who: { id: 'who', type: 'object' } },
+									outputs: { out: { id: 'out', type: 'number' } },
+									eval: (inputs) => ({ out: inputs.who ? 1 : 0 })
+								}
+							},
+							// limits, a setting with no control and the row's own check (section 6b)
+							{
+								type: 'testchecked',
+								group: 'Test IO',
+								label: 'Test Checked',
+								dataDocs: { drag: { kind: 'number', hardMin: 0, hardMax: 1, doc: 'Air drag.' } },
+								def: {
+									params: { from: 1, to: 3, drag: 0.1 },
+									validate: (patch, data) => ({ ...data, ...patch }).from > { ...data, ...patch }.to ? ['from must not be larger than to'] : [],
+									run() {}
+								}
+							},
+							// an effect with no declared inputs
+							{
+								type: 'testold',
+								group: 'Test IO',
+								label: 'Test Old Effect',
+								def: {
+									run() {
+										window.__io.effect4++;
+									}
+								}
+							},
+							// an effect reads its own node id and graph from the third argument
+							{
+								type: 'testnew',
+								group: 'Test IO',
+								label: 'Test New Effect',
+								def: {
+									inputs: { who: { id: 'who', type: 'object' } },
+									run(inputs, params, ctx) {
+										window.__io.effect5 = { id: ctx?.id, graphId: ctx?.graphId, arity: 5 };
+									}
+								}
+							}
+						]
+					},
+					register() {}
 				}
 			]);
 			return true;
@@ -97,7 +122,7 @@ h.run(async () => {
 			effectIsValue: io.isModuleValueNode('testnew')
 		};
 	});
-	h.check(reg.isValue, 'api.registerValueNode lands in the shared registry');
+	h.check(reg.isValue, 'a provides.nodes row with eval lands in the shared registry');
 	h.check(reg.vtype === 'number', `its declared output type is kept (${reg.vtype})`);
 	h.check(reg.eventType === 'event', `an event node declares vtype 'event' (${reg.eventType})`);
 	h.check(
@@ -106,7 +131,7 @@ h.run(async () => {
 	);
 	h.check(
 		JSON.stringify(reg.effectHandles) === '["who"]',
-		`registerEffect can declare inputs too (${JSON.stringify(reg.effectHandles)})`
+		`a row with run can declare inputs too (${JSON.stringify(reg.effectHandles)})`
 	);
 	h.check(!reg.effectIsValue, 'declaring inputs does not make an effect node a value node');
 
@@ -423,6 +448,29 @@ h.run(async () => {
 	});
 	h.check(matched.all === 2, `with no match every instance fires (${matched.all})`);
 	h.check(matched.tagged === 1, `a match predicate picks one instance (${matched.tagged})`);
+
+	// ---- 6b. an assistant's wrong value on a module node: refused with the reason, nothing written on either peer
+	const tool = (name, args) => A.page.evaluate(([n, a]) => window.__tp.test.v1.aiTools.executeAiTool(n, a), [name, args]);
+	const checked = (peer) =>
+		peer.page.evaluate(() => {
+			let nodes;
+			window.__tp.test.v1.flowNodes.subscribe((v) => (nodes = v))();
+			return nodes.filter((n) => n.type === 'testchecked').map((n) => ({ id: n.id, from: n.data.from, drag: n.data.drag }));
+		});
+	const card = await tool('describe_node_types', { types: ['testchecked'] });
+	const drag = card?.types?.[0]?.params?.find((p) => p.key === 'drag');
+	h.check(drag?.hardMax === 1 && drag?.doc === 'Air drag.', `a setting with no control shows its limits (${JSON.stringify(drag)})`);
+	const wrong = await tool('create_flow_nodes', { graph: 'scene', text: 'n = testchecked {drag: 7}' });
+	h.check(/drag must be from 0 to 1, given 7/.test(wrong?.error ?? ''), `a number outside the limits is refused (${wrong?.error})`);
+	const good = await tool('create_flow_nodes', { graph: 'scene', text: 'n = testchecked {drag: 0.5, drga: 1}' });
+	h.check(good?.created?.length === 1 && /did you mean "drag"/.test((good.ignored ?? []).join()), `an unknown name is named and the node is made (${JSON.stringify(good?.ignored)})`);
+	const own = await tool('update_flow_nodes', { graph: 'scene', updates: [{ id: good?.created?.[0]?.id, data: { from: 9, drag: 0.9 } }] });
+	h.check(own?.moduleReasons?.[0]?.reasons?.[0] === 'from must not be larger than to', `the module's own reason comes back (${JSON.stringify(own?.moduleReasons)})`);
+	for (const peer of [A, B]) {
+		await h.eventually(() => checked(peer), (v) => v.length > 0, 'the good node is on the peer', 15000);
+		const now = await checked(peer);
+		h.check(now.length === 1 && now[0].from === 1 && now[0].drag === 0.5, `only the good node, unchanged by the refused edit (${JSON.stringify(now)})`);
+	}
 
 	// ---- 7. teardown: the journal really unregisters -------------------------
 	const gone = await A.page.evaluate(async () => {

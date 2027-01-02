@@ -8,6 +8,9 @@ import {
 	normalizeLodOptions,
 	levelsToBuild,
 	pickLevel,
+	pickSkinLevel,
+	SKIN_RATIOS,
+	SKIN_MIN_TRIANGLES,
 	geometrySignature
 } from './lodCore';
 
@@ -35,10 +38,14 @@ import {
 // in place (sculpt bumps the position version) stops swapping at once and is rebuilt only
 // after it has been stable for a while — a stroke in progress never pays for a rebuild.
 //
-// WHAT IS LEFT ALONE: skinned meshes and morph targets (the simplifier cannot carry
-// weights/deltas), instanced meshes in AUTO mode (one centre for instances spread across a
+// A RIGGED MESH (an animal) gets coarser INDEX lists over its own points instead: its levels share every attribute of the
+// source, so weights, colours and paint stay exact and a level costs its list alone. It is picked by pixels (pickSkinLevel).
+// The undercoat of its fur draws the same lists (fur/furRuntime.js, skinLevelOf).
+//
+// WHAT IS LEFT ALONE: morph targets (the simplifier cannot carry deltas, and on a rigged mesh three would
+// keep them once more per level), instanced meshes in AUTO mode (one centre for instances spread across a
 // dungeon means nothing), and anything under `minTriangles`. A module can still ask for
-// any of its own meshes through `api.lod(object, opts)`.
+// any of its own meshes through `lodObject(object, opts)` (core only since 2.0).
 //
 // LOCAL, like every quality decision: nothing here replicates, saves or undoes. The
 // `lodEnabled` pref (default ON) is the opt-out; the quality governor's `lodBias` pulls the
@@ -48,7 +55,7 @@ import {
 /**
  * @typedef {{mesh: any, source: any, version: number, sig: string, opts: LodOptions,
  *   edges: number[], levels: any[] | null, current: number, explicit: boolean,
- *   stableSince: number, owner: any}} LodEntry
+ *   stableSince: number, owner: any, errors?: number[] | null, list?: any, listVersion?: number}} LodEntry
  */
 
 /** The opt-out. LOCAL, default ON. */
@@ -111,7 +118,7 @@ function trianglesOf(g) {
 /** Why a mesh cannot take levels, '' when it can. @param {any} mesh @param {boolean} explicit */
 function whyNot(mesh, explicit) {
 	if (!mesh?.isMesh || !mesh.geometry?.attributes?.position) return 'not a mesh';
-	if (mesh.isSkinnedMesh) return 'skinned';
+	if (mesh.isSkinnedMesh && !(mesh.geometry.index && mesh.skeleton?.bones?.length)) return 'skinned';
 	if (mesh.isInstancedMesh && !explicit) return 'instanced';
 	const morph = mesh.geometry.morphAttributes;
 	if (morph && Object.keys(morph).some((k) => morph[k]?.length)) return 'morph targets';
@@ -143,12 +150,20 @@ export function registerLodPass(pass) {
 // will actually draw with — its LOD level, not its source). Its `after` runs FIRST on the
 // way out, so every bracket unwinds in reverse.
 /** @typedef {{before: (camera: any) => void, after: () => void}} BatchPass */
-/** @type {BatchPass | null} */
-let batchPass = null;
-/** @param {BatchPass} pass */
-export function registerBatchPass(pass) {
-	batchPass = pass;
+// sprites-one-draw: a LIST (kit pieces, then sprite sheets); each pass registers once under its own
+// name (a re-register replaces it), `before` runs in order and `after` in reverse.
+/** @type {{name: string, pass: BatchPass}[]} */
+const batchPasses = [];
+/** @param {BatchPass} pass @param {string} [name] */
+export function registerBatchPass(pass, name = 'kit') {
+	const at = batchPasses.findIndex((p) => p.name === name);
+	if (at >= 0) batchPasses[at].pass = pass;
+	else batchPasses.push({ name, pass });
 	installHooks();
+}
+/** every batch pass's `after`, last registered first */
+function batchAfter() {
+	for (let i = batchPasses.length - 1; i >= 0; i--) batchPasses[i].pass.after();
 }
 
 // 46 P1: the KTX2 TWIN pass (ktx2Twins.js) lends textures their compressed twin for the render.
@@ -195,7 +210,7 @@ export function swapGeometryForPass(mesh, geometry) {
 	mesh.geometry = geometry;
 }
 
-/** A LOCAL forced level per explicit mesh (`api.lod(...).force(n)`). @type {WeakMap<any, number>} */
+/** A LOCAL forced level per explicit mesh (the explicit handle's `force(n)`). @type {WeakMap<any, number>} */
 const forcedMeshes = new WeakMap();
 
 /**
@@ -366,16 +381,90 @@ function buildLevels(geometry, ratios) {
 	});
 }
 
+/** what a coarser skin keeps apart, and how much (decimateCore.js): the way fur lies counts like a normal */
+const SKIN_KEEPS = Object.freeze({ normal: 0.5, uv: 1, color: 1, _fur: 0.5 });
+
+/** Coarser lists for a rigged mesh, made in the worker. @param {any} geometry @returns {Promise<any[] | null>} */
+function buildSkinLists(geometry) {
+	const g = geometry;
+	const attributes = Object.entries(SKIN_KEEPS).flatMap(([name, weight]) => {
+		const a = g.attributes[name];
+		return a ? [{ array: /** @type {Float32Array} */ (floatsOf(a, a.itemSize)), size: a.itemSize, weight }] : [];
+	});
+	const skin = {
+		key: '0',
+		positions: /** @type {Float32Array} */ (floatsOf(g.attributes.position, 3)),
+		index: Uint32Array.from(g.index.array.subarray(0, g.index.count)),
+		ratios: [...SKIN_RATIOS],
+		attributes,
+		groups: (g.groups ?? []).map((/** @type {any} */ gr) => ({ start: gr.start, count: gr.count, materialIndex: gr.materialIndex }))
+	};
+	const small = g.attributes.position.count <= 65535;
+	const id = nextJob++;
+	const started = now();
+	return new Promise((resolve, reject) => {
+		pending.set(id, { resolve, reject });
+		try {
+			ensureWorker().postMessage({ id, skin }, [skin.positions.buffer, skin.index.buffer, ...attributes.map((a) => a.array.buffer)]);
+		} catch (error) {
+			pending.delete(id);
+			reject(error);
+		}
+	}).then((/** @type {any} */ results) => {
+		stats.builds++;
+		stats.lastBuildMs = Math.round(now() - started);
+		const lists = results[0]?.lists ?? [];
+		return lists.length ? lists.map((/** @type {any} */ l) => ({ index: small ? Uint16Array.from(l.index) : l.index, groups: l.groups, error: l.error })) : null;
+	});
+}
+
+/** One mesh's own levels: its source with other lists. The table of attributes IS the source's, so one that is added or swapped
+ * later (a comb, new weights) is there too. @param {any} source @param {any[]} lists */
+function skinLevels(source, lists) {
+	return lists.map((l, i) => {
+		const level = new THREE.BufferGeometry();
+		level.name = (source.name || 'geometry') + ' LOD' + (i + 1);
+		level.attributes = source.attributes;
+		level.setIndex(new THREE.BufferAttribute(l.index, 1));
+		for (const g of l.groups) level.addGroup(g.start, g.count, g.materialIndex ?? 0);
+		level.boundingBox = source.boundingBox;
+		level.boundingSphere = source.boundingSphere;
+		level.userData = { lodLevel: i + 1, lodOf: source.uuid };
+		return level;
+	});
+}
+
+/** @param {LodEntry} entry */
+function dropSkinLevels(entry) {
+	if (!entry.errors) return;
+	for (const level of entry.levels ?? []) {
+		level.attributes = {}; // the source's: freed with the level, its buffers would be gone from the card
+		level.dispose();
+	}
+	entry.levels = null;
+	entry.errors = null;
+}
+
+/** The coarser lists of a rigged mesh, for what stands on its skin (the same array while they are the same), or null.
+ * @param {any} mesh @param {any} source the geometry they have to be of @returns {any[] | null} */
+export function skinListsOf(mesh, source) {
+	const entry = entries.get(mesh);
+	return entry?.errors && entry.source === source ? entry.levels : null;
+}
+/** which of them the picture now drawn uses, 0 = its own @param {any} mesh */
+export const skinLevelOf = (mesh) => (enabled && entries.get(mesh)?.errors ? /** @type {LodEntry} */ (entries.get(mesh)).current : 0);
+
 // ---- the registry -------------------------------------------------------------------------
 
 /** @param {LodEntry} entry */
 function release(entry) {
+	dropSkinLevels(entry);
 	const c = cache.get(entry.sig);
 	if (!c) return;
 	c.refs--;
 	if (c.refs <= 0) {
 		cache.delete(entry.sig);
-		for (const level of c.value ?? []) level.dispose();
+		for (const level of c.value ?? []) level.dispose?.(); // a rigged mesh's are lists alone
 	}
 }
 
@@ -389,6 +478,8 @@ function requestLevels(entry) {
 	const kept = levelsToBuild(tris, entry.opts);
 	entry.source = geometry;
 	entry.version = geometry.attributes.position.version;
+	entry.list = geometry.index;
+	entry.listVersion = geometry.index?.version;
 	entry.levels = null;
 	entry.current = 0;
 	entry.edges = kept.map((i) => entry.opts.distances[i]);
@@ -397,14 +488,16 @@ function requestLevels(entry) {
 		return;
 	}
 	const ratios = kept.map((i) => entry.opts.ratios[i]);
-	const sig = geometrySignature(geometry.attributes.position.array, geometry.index?.count ?? 0) + '|' + ratios.join(',');
+	const skin = entry.mesh.isSkinnedMesh;
+	// the levels of a rigged mesh are lists over its points: another list over the same points has others
+	const sig = geometrySignature(geometry.attributes.position.array, geometry.index?.count ?? 0) + '|' + (skin ? 'skin' + geometrySignature(geometry.index.array, 0) : ratios.join(','));
 	entry.sig = sig;
 	/** @type {any} */
 	let c = cache.get(sig);
 	if (!c) {
 		/** @type {any} */
 		const fresh = { levels: null, value: null, refs: 0, ratios };
-		fresh.levels = buildLevels(geometry, ratios)
+		fresh.levels = (skin ? buildSkinLists(geometry) : buildLevels(geometry, ratios))
 			.then((levels) => {
 				fresh.value = levels;
 				return levels;
@@ -418,6 +511,11 @@ function requestLevels(entry) {
 	c.levels.then((/** @type {any[]|null} */ levels) => {
 		// the mesh may have moved on (a new geometry, unregistered) while the worker ran
 		if (entries.get(entry.mesh) !== entry || entry.sig !== mine || !levels) return;
+		if (skin) {
+			entry.errors = levels.map((l) => l.error);
+			entry.levels = skinLevels(geometry, levels);
+			return;
+		}
 		// a level the simplifier dropped leaves its distance unpaired: keep edges aligned
 		entry.levels = levels;
 		entry.edges = entry.edges.slice(0, levels.length);
@@ -430,7 +528,7 @@ function requestLevels(entry) {
  */
 function registerMesh(mesh, opts, explicit, owner) {
 	if (whyNot(mesh, explicit)) return false;
-	const o = normalizeLodOptions({ ...(explicit ? { minTriangles: EXPLICIT_MIN_TRIANGLES } : {}), ...opts });
+	const o = normalizeLodOptions({ ...(explicit ? { minTriangles: EXPLICIT_MIN_TRIANGLES } : mesh.isSkinnedMesh ? { minTriangles: SKIN_MIN_TRIANGLES } : {}), ...opts });
 	if (trianglesOf(mesh.geometry) < o.minTriangles || !o.ratios.length) return false;
 	const existing = entries.get(mesh);
 	if (existing) {
@@ -469,7 +567,7 @@ function unregisterMesh(mesh) {
 }
 
 /**
- * Levels for every eligible mesh under `object` — the `api.lod` seam. Options are
+ * Levels for every eligible mesh under `object` — the explicit LOD seam (core only since 2.0). Options are
  * `{ratios?, distances?, minTriangles?}` (see lodCore.DEFAULT_LOD). Returns a handle whose
  * `remove()` gives the meshes their plain geometry back for good, and `ready` resolves once
  * every level has been built (or failed).
@@ -530,16 +628,47 @@ function restoreSwapped() {
 function beforeRender(renderer, scene, camera) {
 	prevBefore?.(renderer, scene, camera);
 	if (renderDepth++ > 0) return; // a nested render (a probe inside a pass) keeps the outer swap
-	batchPass?.after(); // a render that threw last time left members hidden: never keep that
+	// a render that threw (or a compile that never closes its bracket) skips afterRender, and the depth would
+	// read "nested" for every render after it: a render is synchronous, so what is still open next tick is stale
+	queueMicrotask(closeUnfinished);
+	batchAfter(); // a render that threw last time left members hidden: never keep that
 	restoreSwapped(); // a render that threw last time left a swap behind: never keep it
 	twinPass?.after();
 	twinPass?.before(renderer);
-	swapLevels(camera);
-	if (batchPass && camera?.matrixWorld) batchPass.before(camera);
+	swapLevels(camera, renderer);
+	if (camera?.matrixWorld) for (let i = 0; i < batchPasses.length; i++) batchPasses[i].pass.before(camera);
 }
 
-/** The level swaps of one render call (beforeRender's body). @param {any} camera */
-function swapLevels(camera) {
+const place = new THREE.Matrix4();
+const middle = new THREE.Vector3();
+const size = new THREE.Vector2();
+const eye = new THREE.Vector3();
+
+/** How high the picture now drawn is, in pixels @param {any} renderer */
+function tallOf(renderer) {
+	const target = renderer?.getRenderTarget?.();
+	return target ? target.height : (renderer?.getDrawingBufferSize?.(size).y ?? 0);
+}
+
+/** The level of a rigged mesh for this camera @param {LodEntry} entry @param {any} geometry @param {any} camera @param {number} tall */
+function skinLevel(entry, geometry, camera, tall) {
+	const { bones, boneInverses } = entry.mesh.skeleton;
+	// it stands where its first bone does, not where the mesh does
+	place.copy(entry.mesh.matrixWorld).multiply(entry.mesh.bindMatrixInverse).multiply(bones[0].matrixWorld).multiply(boneInverses[0]).multiply(entry.mesh.bindMatrix);
+	const sphere = geometry.boundingSphere ?? (geometry.computeBoundingSphere(), geometry.boundingSphere);
+	const scale = place.getMaxScaleOnAxis();
+	const flat = camera.isOrthographicCamera;
+	// a leg or a tail may reach out of the rest pose
+	const near = flat ? 1 : middle.copy(sphere.center).applyMatrix4(place).distanceTo(eye.setFromMatrixPosition(camera.matrixWorld)) - sphere.radius * scale * 1.2;
+	return pickSkinLevel(/** @type {number[]} */ (entry.errors), scale, (camera.projectionMatrix.elements[5] * tall) / 2, near, bias, entry.current, entry.opts.hysteresis);
+}
+
+/** @param {LodEntry} entry @param {any} geometry */
+const moved = (entry, geometry) =>
+	geometry !== entry.source || geometry.attributes.position.version !== entry.version || (entry.mesh.isSkinnedMesh && (geometry.index !== entry.list || geometry.index?.version !== entry.listVersion));
+
+/** The level swaps of one render call (beforeRender's body). @param {any} camera @param {any} [renderer] */
+function swapLevels(camera, renderer) {
 	stats.drawnCoarse = 0;
 	stats.trianglesSaved = 0;
 	if (groupPass && camera?.matrixWorld) groupPass.before(camera, bias, enabled, overlay);
@@ -558,21 +687,19 @@ function swapLevels(camera) {
 		// 33: a LOD group draws this mesh's levels (an auto entry is dropped on the next scan)
 		if (!entry.explicit && groupPass?.owns(mesh)) continue;
 		const geometry = mesh.geometry;
-		if (geometry !== entry.source || geometry.attributes.position.version !== entry.version) {
+		if (moved(entry, geometry)) {
 			// swapped (meshgeo, undo) or edited in place (sculpt): stand down now, rebuild once
 			// it has held still — a stroke in progress must not rebuild every frame
 			if (entry.levels || entry.sig) {
 				release(entry);
 				entry.levels = null;
 				entry.sig = '';
-				entry.source = geometry;
-				entry.version = geometry.attributes.position.version;
-				entry.stableSince = t;
-			} else if (geometry !== entry.source || geometry.attributes.position.version !== entry.version) {
-				entry.source = geometry;
-				entry.version = geometry.attributes.position.version;
-				entry.stableSince = t;
 			}
+			entry.source = geometry;
+			entry.version = geometry.attributes.position.version;
+			entry.list = geometry.index;
+			entry.listVersion = geometry.index?.version;
+			entry.stableSince = t;
 			continue;
 		}
 		if (!entry.levels) {
@@ -581,6 +708,12 @@ function swapLevels(camera) {
 			continue;
 		}
 		if (!mesh.visible) continue;
+		if (entry.errors) {
+			// part of it hidden by its draw range: a level would show it whole
+			const whole = geometry.drawRange.start === 0 && geometry.drawRange.count === Infinity;
+			drawAt(entry, geometry, whole ? skinLevel(entry, geometry, camera, tallOf(renderer)) : 0);
+			continue;
+		}
 		const sphere = geometry.boundingSphere ?? (geometry.computeBoundingSphere(), geometry.boundingSphere);
 		if (!sphere) continue;
 		const e = mesh.matrixWorld.elements;
@@ -608,17 +741,24 @@ function swapLevels(camera) {
 			distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
 		}
 		const auto = pickLevel(distance, radius, entry.edges, bias, entry.current, entry.opts.hysteresis);
-		const forced = forcedMeshes.get(mesh);
-		const level = forced === undefined ? auto : Math.min(forced, entry.levels.length);
-		entry.current = level;
-		if (overlay) swapMaterialForPass(mesh, overlayMaterial(level));
-		if (level > 0) {
-			const low = entry.levels[level - 1];
-			swapped.push(mesh, geometry);
-			mesh.geometry = low;
-			stats.drawnCoarse++;
-			stats.trianglesSaved += trianglesOf(geometry) - trianglesOf(low);
-		}
+		drawAt(entry, geometry, auto);
+	}
+}
+
+/** @param {LodEntry} entry @param {any} geometry its source @param {number} auto */
+function drawAt(entry, geometry, auto) {
+	const { mesh } = entry;
+	const levels = /** @type {any[]} */ (entry.levels);
+	const forced = forcedMeshes.get(mesh);
+	const level = forced === undefined ? auto : Math.min(forced, levels.length);
+	entry.current = level;
+	if (overlay) swapMaterialForPass(mesh, overlayMaterial(level));
+	if (level > 0) {
+		const low = levels[level - 1];
+		swapped.push(mesh, geometry);
+		mesh.geometry = low;
+		stats.drawnCoarse++;
+		stats.trianglesSaved += trianglesOf(geometry) - trianglesOf(low);
 	}
 }
 
@@ -627,14 +767,21 @@ function afterRender(...args) {
 	// a nested render still hands on to the hook we wrap: beforeRender always calls prevBefore,
 	// so skipping prevAfter here leaked one depth into it per nested render (40 F14 — the water
 	// reflection pass froze every LOD group after its first frame)
-	if (--renderDepth <= 0) {
-		renderDepth = 0;
-		batchPass?.after();
-		groupPass?.after();
-		restoreSwapped();
-		twinPass?.after();
-	}
+	if (--renderDepth <= 0) closePass();
 	prevAfter?.(...args);
+}
+
+/** end the outermost pass: every swap goes back */
+function closePass() {
+	renderDepth = 0;
+	batchAfter();
+	groupPass?.after();
+	restoreSwapped();
+	twinPass?.after();
+}
+
+function closeUnfinished() {
+	if (renderDepth > 0) closePass();
 }
 
 function installHooks() {
@@ -649,7 +796,7 @@ function installHooks() {
 }
 
 function uninstallHooks() {
-	batchPass?.after();
+	batchAfter();
 	restoreSwapped();
 	twinPass?.after();
 	if (!hookedScene) return;
@@ -727,7 +874,8 @@ export function lodStats() {
 			explicit: e.explicit,
 			triangles: trianglesOf(e.source ?? e.mesh.geometry),
 			levels: e.levels?.map((l) => trianglesOf(l)) ?? null,
-			edges: e.edges,
+			edges: e.errors ?? e.edges,
+			skin: !!e.errors,
 			current: e.current
 		}))
 	};

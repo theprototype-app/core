@@ -1,11 +1,16 @@
-import { basedOnOf } from './envPresetCore.js'; // 78-int PL16
+import { basedOnOf, skyStarsOf, starField } from './envPresetCore.js'; // 78-int PL16
+import { setPlayLookHandler } from './playLookHook.js';
+import { sanitizeLooks, sanitizePayload, lookNameOf, stateFromLook, resolveLook, blendPayload, blendSecondsOf, MAX_LOOKS } from './tpenvCore.js'; // tpenv-v1
 import * as THREE from 'three';
 // 101 F3: tone curve + exposure go through the renderer seam's hooks
 import { setToneMapping, setExposure } from './render/mainRenderer.js';
 import { markShadowsDirty } from './render/shadowUpdates.js';
-import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
+import { createSingletonSync, nextStamp } from './singletonSync.js'; // NET-08
+import { sessionNow } from './sessionClock';
+import { rainOf } from './weather/rainCore.js';
+import { wet, driedOut } from './weather/wetGate.js';
 import { writable, get } from 'svelte/store';
-import { globalScene, globalRenderer, objectsGroup, backgroundColor, TControls, passthroughActive, roomLook, skyOverRoom, pokeScene } from '../stores/sceneStore';
+import { isLocked, globalScene, globalRenderer, objectsGroup, backgroundColor, passthroughActive, roomLook, skyOverRoom } from '../stores/sceneStore';
 import { peers } from '../stores/appStore';
 import { sceneRadius } from './sceneBounds';
 import { fogFarFor, mergeFogPatch } from './fogReach';
@@ -23,10 +28,9 @@ function ensureHeightFogShader(scene) {
 	});
 }
 import { registerSystemGroup } from './moduleSDK';
-import { createLight } from './geometries.svelte';
 import { cappedShadowSize, shadowsDisabled, sceneShadowsOff, contactShadowsMode } from './lightParams';
 import { wireframeActive } from './viewMode';
-import { idbGet, idbPut, idbDelete, idbKeys } from './idb';
+import { idbGet, idbKeys, idbDelete } from './idb';
 import { safeStorage } from './safeStorage';
 import { sceneLodBias } from './lod';
 // 37-hdri: the PURE half only (normalize/merge/rotate) — the loader is a registered layer below
@@ -38,6 +42,12 @@ import { ENV_RIG_SUN } from './shadowFitCore.js';
 import { shadowLevelOf, drawnShadowLevel, shadowTierOf } from './shadows/shadowLevelCore.js';
 import { isHeadsetUA } from './hdri/hdriCore.js';
 export { shadowLevelOf, drawnShadowLevel };
+import { stormOf } from './storm/stormState.js';
+import { withStorm } from './storm/stormHook.js'; // the storm itself is a lazy chunk
+import { windOf } from './wind/windOf.js';
+import { setSceneWind } from './wind/windField.js';
+import { flashGuard } from './storm/flashGuard.js';
+import { reducedFlash } from './motion';
 
 // Environment v2 (phase 70). Everything environmental lives under ONE group at
 // the scene root: `environment-root` — the preset rig (hemi+sun) plus any
@@ -127,6 +137,17 @@ export const ENVIRONMENT_PRESETS = {
 		exposure: 1,
 		hdri: { src: 'bundled:starlight' }
 	},
+	// gaps-look-perf: stars all around and nothing else (no ground, no landscape): open walls of a ship or a
+	// station show space. `stars` is additive like `gradient`: an older peer draws the plain dark colour.
+	space: {
+		label: 'Space',
+		background: '#03040a',
+		stars: true,
+		fog: null,
+		hemi: { sky: '#3a4668', ground: '#10131f', intensity: 0.45 },
+		sun: { color: '#f4f7ff', intensity: 1.1, position: [9, 8, 6] },
+		exposure: 1
+	},
 	photostudio: {
 		label: 'Photo studio',
 		background: '#3a3d42',
@@ -215,7 +236,7 @@ export function presetPayload(state) {
 }
 
 /** @param {any} scene */
-function envRoot(scene) {
+export function envRoot(scene) {
 	let root = scene.getObjectByName(ENV_ROOT);
 	if (!root) {
 		root = new THREE.Group();
@@ -295,6 +316,67 @@ export function skyGroundOf(preset) {
 	const g = preset?.ground;
 	if (!g || typeof g.color !== 'string') return null;
 	return { color: g.color, roughness: Number.isFinite(g.roughness) ? g.roughness : 1 };
+}
+
+export { skyStarsOf, starField };
+
+/** the star map's width (an equirectangular picture: 2:1) */
+const STAR_MAP_WIDTH = 2048;
+
+/** @type {{key: string, texture: THREE.CanvasTexture, ctx: CanvasRenderingContext2D, layer: HTMLCanvasElement} | null}
+ * the one star map: the stars are drawn once on a clear layer, and a new background colour (every step of a blend
+ * between two looks) only repaints this same picture: no new canvas, no new texture */
+let starsCache = null;
+
+/** The stars alone, on a clear canvas. @param {number} w @param {number} h */
+function starLayer(w, h) {
+	const layer = document.createElement('canvas');
+	layer.width = w;
+	layer.height = h;
+	const ctx = layer.getContext('2d');
+	if (!ctx) return null;
+	for (const star of starField()) {
+		// a row near a pole covers little sky: widen the dot there so it still reads round
+		const stretch = Math.min(12, 1 / Math.max(0.08, Math.sin(star.v * Math.PI)));
+		const warm = star.tint > 0.85;
+		const cool = star.tint < 0.25;
+		ctx.fillStyle = `rgba(${warm ? 255 : cool ? 205 : 245}, ${warm ? 232 : cool ? 222 : 245}, ${warm ? 205 : 255}, ${star.light.toFixed(3)})`;
+		ctx.beginPath();
+		ctx.ellipse(star.u * w, star.v * h, star.size * stretch, star.size, 0, 0, Math.PI * 2);
+		ctx.fill();
+	}
+	return layer;
+}
+
+/** Stars on the background colour as a sky that stays put when the camera turns. @param {string} background */
+function starsTexture(background) {
+	if (starsCache?.key === background) return starsCache.texture;
+	if (typeof document === 'undefined') return null;
+	if (!starsCache) {
+		const canvas = document.createElement('canvas');
+		const w = (canvas.width = STAR_MAP_WIDTH);
+		const h = (canvas.height = STAR_MAP_WIDTH / 2);
+		const ctx = canvas.getContext('2d');
+		const layer = ctx && starLayer(w, h);
+		if (!ctx || !layer) return null;
+		const texture = new THREE.CanvasTexture(canvas);
+		texture.colorSpace = THREE.SRGBColorSpace;
+		texture.mapping = THREE.EquirectangularReflectionMapping;
+		starsCache = { key: '', texture, ctx, layer };
+	}
+	const { ctx, layer, texture } = starsCache;
+	ctx.fillStyle = background;
+	ctx.fillRect(0, 0, layer.width, layer.height);
+	ctx.drawImage(layer, 0, 0);
+	texture.needsUpdate = true;
+	starsCache.key = background;
+	return texture;
+}
+
+/** Leaving a starry look frees the star map (it is drawn again when a starry look comes back). */
+function dropStarsTexture() {
+	starsCache?.texture.dispose();
+	starsCache = null;
 }
 
 /** @type {{key: string, texture: THREE.CanvasTexture} | null} one cached gradient texture */
@@ -457,13 +539,203 @@ function toneMappingConstant(mode) {
 	return THREE.ACESFilmicToneMapping;
 }
 
+/** 202 G6: a preset shown while the pointer rests on its chip. LOCAL only: the store, storage and peers never see it;
+ * the scene just renders it until the preview ends or a real write lands @type {any} */
+let previewState = null;
+
+/** 202 G6: preview a plain preset key (null = back to the real state). Returns whether a preview is showing.
+ * Pro looks, custom and saved presets are not previewed (they are a stack / payload write, not a key).
+ * @param {string | null} key */
+export function previewEnvironment(key) {
+	previewState = key && PRESETS[key] && key !== get(environment).preset ? { ...get(environment), preset: key, customPreset: null } : null;
+	drawFree = true; // the pointer of this device's user
+	applyEnvironment();
+	return !!previewState;
+}
+
+// ---- tpenv-v1: the Set Look Preset node's PLAY LAYER -----------------------------
+// LOCAL per peer (the Set Look rule): the trigger is replicated, so each peer blends its own view. The store,
+// storage and peers never see it; the authored look shows again when Play ends.
+
+/** `shown`: the flash guard let its blend start (drawGate)
+ * @type {{from: any, to: any, fromExp: number, toExp: number, lights: any[], t0: number, dur: number, shown: boolean} | null} */
+let playLook = null;
+/** the project's named looks (tpenvProject.js keeps it current; /play has none) @type {Record<string, any>} */
+let projectLooksMap = {};
+/** @param {Record<string, any> | null} map */
+export function setProjectLooks(map) {
+	projectLooksMap = map ?? {};
+}
+/** tpenv-v1: the project's named looks now (global.tpenv), for the AI's look tools */
+export function projectLooksNow() {
+	return projectLooksMap;
+}
+
+/** the blend's state now, or null when no play look runs */
+function playState() {
+	if (!playLook) return null;
+	const t = playLook.dur > 0 ? Math.min(1, (performance.now() - playLook.t0) / playLook.dur) : 1;
+	return {
+		...get(environment),
+		preset: 'custom',
+		customPreset: blendPayload(playLook.from, playLook.to, t),
+		exposure: playLook.fromExp + (playLook.toExp - playLook.fromExp) * t,
+		lights: playLook.lights
+	};
+}
+
+let playTicking = false;
+let playLastApply = 0;
+function tickPlayLook() {
+	if (playTicking) return;
+	playTicking = true;
+	const step = () => {
+		if (!playLook) return void (playTicking = false);
+		const now = performance.now();
+		const done = now - playLook.t0 >= playLook.dur;
+		// ~30 a second is smooth for sky and light; each apply rebuilds fog and the backdrop
+		if (done || now - playLastApply >= 33) {
+			playLastApply = now;
+			applyEnvironment();
+		}
+		if (done) return void (playTicking = false);
+		requestAnimationFrame(step);
+	};
+	if (typeof requestAnimationFrame === 'undefined') {
+		playTicking = false;
+		applyEnvironment();
+	} else requestAnimationFrame(step);
+}
+
+/**
+ * Blend this peer's view to a named look (scene > project > built-in) over `seconds`. Sky, light, fog and
+ * exposure; a pro look's post effects are not part of it. Returns false for a name nothing holds.
+ * @param {string} name @param {unknown} seconds
+ */
+export function playLookPreset(name, seconds) {
+	// a play layer only: a peer still editing gets the replicated trigger too, and keeps the authored look
+	if (get(isLocked) !== true) return false;
+	const env = get(environment);
+	const hit = resolveLook(name, { scene: env.looks ?? null, project: projectLooksMap, builtins: PRESETS });
+	if (!hit) return false;
+	const look = hit.from === 'builtin' ? hit.look : sanitizePayload(hit.look) ?? {};
+	const target = { ...env, ...stateFromLook(look, PRESETS) };
+	const now = playState() ?? env;
+	playLook = {
+		from: presetPayload(now),
+		to: presetPayload(target),
+		fromExp: now.exposure ?? 1,
+		toExp: target.exposure ?? 1,
+		lights: target.lights ?? [],
+		t0: typeof performance === 'undefined' ? 0 : performance.now(),
+		dur: blendSecondsOf(seconds) * 1000,
+		shown: false // set where it is drawn (drawGate), when the flash guard lets the blend start
+	};
+	tickPlayLook();
+	return true;
+}
+
+/** Play ended (or a test): the authored look shows again */
+export function clearPlayLook() {
+	if (!playLook) return;
+	playLook = null;
+	applyEnvironment();
+}
+
+/** the play layer, for the suites: null or {to, t} @returns {any} */
+export function playLookNow() {
+	return playLook ? { to: playLook.to, exposure: playLook.toExp, done: performance.now() - playLook.t0 >= playLook.dur } : null;
+}
+
+// PHOTOSENSITIVITY, at the one place the sky is drawn. Whatever asks for a new sky, light, fog or exposure (a look
+// from the room, a look node in Play, a scene load, something not written yet) ends here, and a change that can be
+// seen asks the shared flash guard first. One that is refused is not drawn: the last sky stays, and the newest state
+// is tried again until the guard allows it. Free: a change made by hand on this device (drawFree, set by its writer
+// right before the apply), and the frames of a blend that was allowed to start.
+const DRAW_RETRY_MS = 100;
+const SEEN_KEYS = ['preset', 'customPreset', 'exposure', 'lights', 'shadowLevel', 'storm', 'rain', 'lodBias'];
+/** what a play look does not blend: it comes from the authored state while one runs */
+const UNBLENDED_KEYS = ['shadowLevel', 'storm', 'rain', 'lodBias'];
+/** @type {{state: any, seen: string, end: string, until: number} | null} the state the last apply drew; `end`: where
+ * its blend goes, and `until` when it is there */
+let drawnLook = null;
+let drawFree = false;
+/** @type {any} */
+let drawRetry = null;
+
+/** what a play look shows once its blend is over, as seenOf tells it @param {NonNullable<typeof playLook>} look */
+function playEnd(look) {
+	return seenOf({ ...get(environment), preset: 'custom', customPreset: look.to, exposure: look.toExp, lights: look.lights });
+}
+
+/** `state` with the listed fields of `from` @param {any} state @param {any} from @param {string[]} keys */
+function withFields(state, from, keys) {
+	const out = { ...state };
+	for (const key of keys) out[key] = from[key];
+	return out;
+}
+
+/** the state to draw now: the wanted one, or the last drawn while the flash guard refuses the change
+ * @param {boolean} free the change was made by hand on this device, or has asked the guard already */
+function drawGate(free) {
+	const nowMs = typeof performance === 'undefined' ? Date.now() : performance.now();
+	const ask = () => flashGuard.allow(nowMs, get(reducedFlash));
+	const again = () => {
+		drawRetry ??= setTimeout(() => {
+			drawRetry = null;
+			applyEnvironment();
+		}, DRAW_RETRY_MS);
+	};
+	/** the play look, when it is what this apply draws */
+	const look = previewState ? null : playLook;
+	const starting = !!look && !look.shown;
+	let state = previewState ?? playState() ?? get(environment);
+	const last = drawnLook;
+	const rest = (/** @type {any} */ s) => JSON.stringify(UNBLENDED_KEYS.map((key) => s[key] ?? null));
+	if (look && starting && last) {
+		// A start asks whatever else this apply is for: a free apply must not let a waiting look through. A look node
+		// that asks again for the look on screen changes nothing; nor does one for the look being blended to, unless
+		// it would get there sooner than the blend that runs.
+		const end = playEnd(look);
+		const same = end === last.seen || (end === last.end && nowMs + look.dur >= last.until && rest(state) === rest(last.state));
+		if (!same && !ask()) return again(), last.state;
+	} else if (!free && last) {
+		if (look) {
+			// a blend that runs: its own frames are free, a change under it is not
+			if (rest(state) !== rest(last.state) && !ask()) {
+				again();
+				state = withFields(state, last.state, UNBLENDED_KEYS);
+			}
+		} else if (seenOf(state) !== last.seen && !ask()) {
+			again();
+			// what is not seen at once (wind, the named looks) is not held back
+			return withFields(state, last.state, SEEN_KEYS);
+		}
+	}
+	if (look && starting) {
+		// the blend starts now, from the sky on screen
+		look.shown = true;
+		look.t0 = nowMs;
+		if (last) {
+			look.from = presetPayload(last.state);
+			look.fromExp = last.state.exposure ?? 1;
+		}
+		state = playState();
+		if (typeof requestAnimationFrame !== 'undefined') tickPlayLook();
+	}
+	drawnLook = { state, seen: seenOf(state), end: look ? playEnd(look) : '', until: look ? look.t0 + look.dur : 0 };
+	return state;
+}
+
 /** Re-apply the current environment to the scene/renderer */
 export function applyEnvironment() {
 	const scene = get(globalScene);
 	/** @type {any} */
 	const renderer = get(globalRenderer);
+	const free = drawFree;
+	drawFree = false;
 	if (!scene) return;
-	const state = get(environment);
+	const state = drawGate(free);
 	const preset = presetPayload(state);
 
 	// 37-hdri: the HDRI layer first — when its PMREM is ready it owns the sky (unless the payload
@@ -483,7 +755,9 @@ export function applyEnvironment() {
 		// 30 author-kit: a gradient sky when the payload carries one, else the flat colour
 		const gradient = skyGradientOf(preset);
 		if (!(hdri.ready && hdri.background)) {
-			const sky = (gradient && gradientTexture(gradient)) || new THREE.Color(preset.background);
+			const starry = skyStarsOf(preset);
+			if (!starry) dropStarsTexture();
+			const sky = (starry && starsTexture(preset.background)) || (gradient && gradientTexture(gradient)) || new THREE.Color(preset.background);
 			// fix-film: over a camera feed three clears a COLOUR background to transparent, so the
 			// scene's sky would vanish — a 1x1 texture of that colour is drawn as an opaque backdrop
 			scene.background = get(skyOverRoom) && sky instanceof THREE.Color ? solidBackdrop(sky) : sky;
@@ -551,8 +825,14 @@ export function applyEnvironment() {
 				cam.right = r;
 				cam.top = r;
 				cam.bottom = -r;
-				cam.near = 0.5;
-				cam.far = r * 4;
+				// the shadow camera sits AT the sun (a preset's 12-17 m out), so a near of 0.5 dropped every caster
+				// farther toward the sun than that from the map (a 20 m box cast half a shadow, shadow-levels-106 on a
+				// GPU). An orthographic near may be negative: start the depth window behind the fitted sphere and keep
+				// its LENGTH (4r - 0.5): the bias is a share of it, so a longer window moved every shadow edge (castle-
+				// courtyard 2.5 % of pixels); kept, only the casters that were missing change. Not under Far: a
+				// SunLightShadow reads its near as the cascades' margin over the casters
+				cam.near = sun.shadow.isSunLightShadow ? 0.5 : Math.min(0.5, sun.position.length() - r);
+				cam.far = cam.near + r * 4 - 0.5;
 				cam.updateProjectionMatrix();
 			}
 		} else sun.visible = false;
@@ -588,6 +868,7 @@ export function applyEnvironment() {
 
 	reconcileExtraLights(scene, state.lights ?? []);
 	applySceneShadowLevel(scene, renderer, sun);
+	if (state.storm) void withStorm();
 }
 
 /** 107b H1: told BEFORE every local, replicated write (hand edits get an undo step: ai/sceneSetupHistory.js registers
@@ -599,21 +880,22 @@ export function watchEnvironmentWrites(fn) {
 }
 
 /** Apply a state change locally, persist and replicate @param {any} partial @param {boolean} [replicate] */
-function commit(partial, replicate = true) {
+export function commit(partial, replicate = true) {
+	previewState = null;
 	if (replicate) localWrite?.();
-	const state = { ...get(environment), ...partial, changedAt: sessionNow() };
+	// a gesture writes several times inside one millisecond; peers take only a strictly newer stamp
+	const state = { ...get(environment), ...partial, changedAt: localStamp() };
 	environment.set(state);
+	drawFree = true; // a change made on this device
 	applyEnvironment();
 	if (!replicate) return;
-	/** @type {any} */
-	const peer = get(peers);
-	if (peer) peer.send({ type: 'environment', ...state });
+	environmentSync.broadcast({ type: 'environment', ...state });
 }
 
 /**
  * 85 H4 / H5 / H7: a whole environment state through the one write path — the agent's set_sky / set_light
  * and their undo (the `environment` history kind, ai/sceneSetupHistory.js). Persists, applies, replicates.
- * @param {{preset?: string, exposure?: number, customPreset?: any, lights?: any[], lodBias?: number, shadowLevel?: string}} state
+ * @param {{preset?: string, exposure?: number, customPreset?: any, lights?: any[], lodBias?: number, shadowLevel?: string, looks?: any, wind?: any, rain?: any, storm?: any}} state
  */
 export function commitEnvironment(state) {
 	commit({
@@ -622,8 +904,44 @@ export function commitEnvironment(state) {
 		customPreset: state.customPreset ?? null,
 		lights: Array.isArray(state.lights) ? state.lights : [],
 		lodBias: lodBiasOf(state) === 1 ? undefined : lodBiasOf(state),
-		shadowLevel: shadowLevelOf(state.shadowLevel) === 'basic' ? undefined : shadowLevelOf(state.shadowLevel)
+		shadowLevel: shadowLevelOf(state.shadowLevel) === 'basic' ? undefined : shadowLevelOf(state.shadowLevel),
+		// tpenv-v1: the scene's named looks ride the same step (an entry from before them has none and leaves them alone)
+		...(state.looks !== undefined ? { looks: looksOf(state) } : {}),
+		// the storm likewise; an undo step names it (null = none)
+		...(state.storm !== undefined ? { storm: stormOf(state.storm) ?? undefined } : {}),
+		// the wind too: only a caller that names it changes it (null = still air)
+		...(state.wind !== undefined ? { wind: windOf(state.wind) ?? undefined } : {}),
+		// the rain rides it the same way: null clears it, a caller that does not name it leaves it alone
+		...(state.rain !== undefined ? { rain: rainOf(state.rain) ?? undefined } : {})
 	});
+}
+
+/** tpenv-v1: a received / loaded custom look (wire, .tpscene, autosave) through the .tpenv sanitizer @param {any} v */
+export function customPresetOf(v) {
+	return v == null ? null : sanitizePayload(v, 'customPreset');
+}
+
+/** tpenv-v1: received / loaded extra lights, validated the same way (known kinds, at most MAX_LIGHTS) @param {any} v */
+export function lightsOf(v) {
+	return Array.isArray(v) ? (sanitizePayload({ lights: v })?.lights ?? []) : [];
+}
+
+/** tpenv-v1: the scene's named looks, validated (a received state is data) or undefined when none @param {any} state */
+export function looksOf(state) {
+	const looks = sanitizeLooks(state?.looks);
+	return Object.keys(looks).length ? looks : undefined;
+}
+
+/** tpenv-v1: the project's default look (global.tpenv "look"), set by tpenvProject.js; a scene whose file
+ * says nothing about its look opens with it @type {any} */
+let projectDefaultLook = null;
+/** @param {any} look a validated payload, or null */
+export function setProjectDefaultLook(look) {
+	projectDefaultLook = look ?? null;
+}
+/** the state a scene with no look of its own opens with */
+function defaultState() {
+	return projectDefaultLook ? { ...DEFAULT_STATE, ...stateFromLook(projectDefaultLook, PRESETS) } : { ...DEFAULT_STATE };
 }
 
 /** User action: switch preset/exposure (extra lights survive preset switches)
@@ -635,22 +953,12 @@ export function setEnvironment(preset, exposure) {
 	});
 }
 
-/** Apply a full custom payload (replicates the payload itself, not a key) @param {any} payload */
-export function applyCustomPreset(payload) {
-	commit({
-		preset: 'custom',
-		customPreset: payload,
-		exposure: payload.exposure ?? 1,
-		...(payload.lights ? { lights: payload.lights } : {})
-	});
-}
-
 /**
  * The live custom payload an edit writes into: a copy of what renders now, labelled Custom as before.
  * 78-int PL16: it REMEMBERS the preset it came from (`basedOn`, an additive key — older peers and old
  * scenes simply have none), so the panel can say "Cinematic · Modified: sun" and Reset to it.
  */
-function detachedPayload() {
+export function detachedPayload() {
 	const state = get(environment);
 	const payload = JSON.parse(JSON.stringify(presetPayload(state)));
 	payload.label = 'Custom';
@@ -690,138 +998,20 @@ export function editEnvSky(patch, opts = {}) {
 	commit({ preset: 'custom', customPreset: payload }, opts.replicate !== false);
 }
 
-/**
- * 78-int PL12: put parts of the environment back to a preset's own values (the row reset). Unlike
- * the edit paths it REPLACES each part (a fog reset must not pick up `fit: false`, which a near/far
- * patch adds) and `undefined`/null removes it. One detach + ONE commit, so one message for peers.
- * @param {Partial<Record<'fog'|'background'|'gradient'|'hemi'|'sun', any>>} parts
- */
-export function resetEnvParts(parts) {
-	const payload = detachedPayload();
-	for (const [part, value] of Object.entries(parts)) {
-		if (value === undefined || value === null) {
-			if (part === 'fog') payload.fog = null;
-			else delete payload[part];
-		} else payload[part] = typeof value === 'object' ? JSON.parse(JSON.stringify(value)) : value;
-	}
-	commit({ preset: 'custom', customPreset: payload });
-}
-
-/** Editing a rig component detaches into a live custom payload
- * @param {'hemi'|'sun'} part @param {any} patch */
-export function editRigComponent(part, patch) {
-	const payload = detachedPayload();
-	payload[part] = { ...(payload[part] ?? {}), ...patch };
-	commit({ preset: 'custom', customPreset: payload });
-}
-
-// ---- extra environment lights -------------------------------------------
-
-/** @param {'hemisphere'|'directional'|'point'} kind */
-export function addEnvLight(kind) {
-	const def = {
-		id: crypto.randomUUID().slice(0, 8),
-		kind,
-		color: '#ffffff',
-		...(kind === 'hemisphere' ? { groundColor: '#444444' } : {}),
-		intensity: 1,
-		position: [4, 8, 2]
-	};
-	commit({ lights: [...(get(environment).lights ?? []), def] });
-	return def.id;
-}
-
-/** @param {string} id @param {any} patch */
-export function updateEnvLight(id, patch) {
-	commit({
-		lights: (get(environment).lights ?? []).map((/** @type {any} */ def) =>
-			def.id === id ? { ...def, ...patch } : def
-		)
-	});
-}
-
-/** @param {string} id */
-export function removeEnvLight(id) {
-	commit({
-		lights: (get(environment).lights ?? []).filter((/** @type {any} */ def) => def.id !== id)
-	});
-}
-
-/** Move a normal replicated light INTO the environment: it leaves objectsGroup
- * (delete replicates) and its parameters fold into env state. @param {string} uuid */
-export function convertToEnvironment(uuid) {
-	const group = get(objectsGroup);
-	const object = group?.getObjectByProperty('uuid', uuid);
-	if (!object || !object.isLight) return null;
-	const kind = object.isHemisphereLight
-		? 'hemisphere'
-		: object.isPointLight
-			? 'point'
-			: 'directional';
-	const def = {
-		id: crypto.randomUUID().slice(0, 8),
-		kind,
-		color: '#' + object.color.getHexString(),
-		...(object.groundColor ? { groundColor: '#' + object.groundColor.getHexString() } : {}),
-		intensity: object.intensity ?? 1,
-		position: object.position.toArray()
-	};
-	// explicit conversion — remove the replicated object (no undo entry)
-	/** @type {any} */
-	const controls = get(TControls);
-	if (controls?.object?.uuid === uuid) controls.detach();
-	object.parent?.remove(object);
-	pokeScene();
-	/** @type {any} */
-	const peer = get(peers);
-	if (peer) peer.send({ type: 'delete', uuid, peerId: peer.peer.id });
-	commit({ lights: [...(get(environment).lights ?? []), def] });
-	return def.id;
-}
-
-/** Convert an environment light back into a normal replicated object. @param {string} id */
-export function convertFromEnvironment(id) {
-	const def = (get(environment).lights ?? []).find((/** @type {any} */ entry) => entry.id === id);
-	if (!def) return null;
-	const command = '/light ' + def.kind;
-	const uuid = createLight(command);
-	if (!uuid) return null;
-	const group = get(objectsGroup);
-	const light = group.getObjectByProperty('uuid', uuid);
-	light.color.set(def.color ?? '#ffffff');
-	if (def.groundColor && light.groundColor) light.groundColor.set(def.groundColor);
-	light.intensity = def.intensity ?? 1;
-	if (def.position) light.position.fromArray(def.position);
-	pokeScene();
-	/** @type {any} */
-	const peer = get(peers);
-	if (peer) {
-		peer.send({ type: 'light', command, uuid });
-		peer.send({ type: 'object', element: light.toJSON(), override: true });
-	}
-	removeEnvLight(id);
-	return uuid;
-}
-
 // ---- custom presets (IndexedDB + JSON export/import) ---------------------
 
-const PRESET_KEY = 'envpreset:';
+export const PRESET_KEY = 'envpreset:';
 
-/** Snapshot the current environment as a named payload @param {string} name */
-export function snapshotPreset(name) {
-	const state = get(environment);
-	const out = {
-		...JSON.parse(JSON.stringify(presetPayload(state))),
-		label: name,
-		exposure: state.exposure ?? 1,
-		lights: JSON.parse(JSON.stringify(state.lights ?? []))
-	};
-	// 78-int PL16: a NAMED preset of your own is its own origin — it must not read as "<built-in> · Modified"
-	delete out.basedOn;
-	return out;
+/** tpenv-v1: the project's looks file (tpenvProject.js registers it after boot): saved presets live in
+ * global.tpenv now, not in `envpreset:` records @type {{save: (name: string, payload: any) => Promise<any>, remove: (name: string) => Promise<any>} | null} */
+export let projectLooksApi = null;
+/** @param {{save: (name: string, payload: any) => Promise<any>, remove: (name: string) => Promise<any>} | null} api */
+export function registerProjectLooks(api) {
+	projectLooksApi = api;
 }
 
 export async function loadEnvPresets() {
+	if (projectLooksApi) return; // tpenv-v1: tpenvProject publishes the list from global.tpenv
 	try {
 		const keys = await idbKeys();
 		const names = keys.filter((/** @type {any} */ key) => String(key).startsWith(PRESET_KEY));
@@ -836,22 +1026,6 @@ export async function loadEnvPresets() {
 	}
 }
 
-/** @param {string} name */
-export async function saveEnvPreset(name) {
-	const payload = snapshotPreset(name);
-	await idbPut(PRESET_KEY + name, payload);
-	await loadEnvPresets();
-	broadcastEnvPresets();
-	return payload;
-}
-
-/** @param {string} name */
-export async function deleteEnvPreset(name) {
-	await idbDelete(PRESET_KEY + name);
-	await loadEnvPresets();
-	broadcastEnvPresets();
-}
-
 // ---- preset LIBRARY broadcast (86): peers can apply your presets by name ---
 
 const PRESETS_BROADCAST_CAP = 2_000_000; // bytes of JSON, roughly
@@ -863,7 +1037,7 @@ export function envPresetsState() {
 	let presets = get(envPresets);
 	while (presets.length && JSON.stringify(presets).length > PRESETS_BROADCAST_CAP)
 		presets = presets.slice(0, presets.length - 1);
-	return { type: 'envpresets', from: peer?.peer?.id, presets };
+	return { type: 'envpresets', presets };
 }
 
 export function broadcastEnvPresets() {
@@ -875,7 +1049,12 @@ export function broadcastEnvPresets() {
 /** receiver side @param {any} data */
 export function applyRemoteEnvPresets(data) {
 	if (!data?.from) return;
-	peerEnvPresets.update((map) => ({ ...map, [data.from]: data.presets ?? [] }));
+	// tpenv-v1: a peer's library is data: each row validated, at most MAX_LOOKS
+	const rows = (Array.isArray(data.presets) ? data.presets : [])
+		.slice(0, MAX_LOOKS)
+		.map((/** @type {any} */ row) => ({ name: lookNameOf(row?.name), payload: sanitizePayload(row?.payload) }))
+		.filter((/** @type {any} */ row) => row.name && row.payload);
+	peerEnvPresets.update((map) => ({ ...map, [data.from]: rows }));
 }
 
 /** drop a disconnected peer's library @param {string} peerId */
@@ -887,38 +1066,86 @@ export function dropPeerEnvPresets(peerId) {
 	});
 }
 
-/** JSON for a .envpreset.json download @param {any} payload */
-export function exportEnvPreset(payload) {
-	return JSON.stringify(payload, null, 2);
-}
-
-/** Import a payload JSON: saves it under its label and applies it @param {string} json */
-export async function importEnvPreset(json) {
-	const payload = JSON.parse(json);
-	if (!payload || typeof payload !== 'object' || !payload.background) throw new Error('not an environment preset');
-	payload.label = payload.label || 'Imported';
-	await idbPut(PRESET_KEY + payload.label, payload);
-	await loadEnvPresets();
-	applyCustomPreset(payload);
-	return payload;
-}
-
 // ---- replication ----------------------------------------------------------
+
+/** the storm as a state / save field: absent when there is none @param {any} state @returns {{storm?: any}} */
+function stormField(state) {
+	const storm = stormOf(state?.storm);
+	return storm ? { storm } : {};
+}
+
+// PHOTOSENSITIVITY, the sky's part. A look from the room (sky, fog, exposure, lights, storm) changes the whole view at
+// once, so every change of it that can be seen asks the shared flash guard first (storm/flashGuard.js: two a second,
+// one in two seconds when reduced). There is no size below which a change is free: how large a step looks cannot be
+// told from its numbers. One that is refused waits here; a newer one takes its place, and what waits is shown as soon
+// as the guard allows, so this device ends on the room's look.
+const HELD_RETRY_MS = 100;
+/** a stamp is a time on the session clock. One far ahead of it is not taken: the next change here is stamped one
+ * past the last, and a stamp near the largest number would leave no room for it. A day covers a clock that is wrong. */
+const STAMP_AHEAD_MS = 24 * 60 * 60_000;
+/** @type {any} the newest received state that has not been shown yet */
+let held = null;
+/** @type {any} */
+let heldTimer = null;
+
+/** what of a state the eye sees at once (not: wind, the named looks), as one string to compare @param {any} state */
+function seenOf(state) {
+	return JSON.stringify([presetPayload(state), state.exposure ?? 1, state.lights ?? [], state.shadowLevel ?? 'basic', state.storm ?? null, state.rain ?? null, state.lodBias ?? 1]);
+}
+
+/** a received exposure: a number the renderer can use @param {any} v */
+function exposureOf(v) {
+	const n = v == null ? 1 : Number(v);
+	return Number.isFinite(n) ? Math.min(20, Math.max(0, n)) : 1;
+}
+
+/** a stamp for a change made here: newer than what shows AND than what waits, which it replaces */
+function localStamp() {
+	const stamp = nextStamp(Math.max(get(environment).changedAt || 0, held?.changedAt || 0));
+	held = null;
+	return stamp;
+}
+
+/** @param {any} state */
+function showRemote(state) {
+	held = null;
+	const nowMs = typeof performance === 'undefined' ? Date.now() : performance.now();
+	// nothing seen changes: taken, and drawn as any other apply (what is on screen may be older than the store).
+	// A change waits its turn behind one that waits to be drawn here, so a stream from the room cannot keep it back
+	const same = seenOf(state) === seenOf(get(environment));
+	if (same || (!drawRetry && flashGuard.allow(nowMs, get(reducedFlash)))) {
+		environment.set(state);
+		drawFree = !same; // asked just above
+		applyEnvironment();
+		return;
+	}
+	held = state;
+	heldTimer ??= setTimeout(() => {
+		heldTimer = null;
+		if (held) showRemote(held);
+	}, HELD_RETRY_MS);
+}
 
 /** Remote/handshake apply: newest change wins @param {any} data */
 export function applyRemoteEnvironment(data) {
-	if (!data?.preset) return;
-	if ((data.changedAt ?? 0) <= (get(environment).changedAt ?? 0)) return;
-	environment.set({
+	if (!data?.preset || typeof data.preset !== 'string') return;
+	const at = data.changedAt ?? 0;
+	if (typeof at !== 'number' || !(at <= sessionNow() + STAMP_AHEAD_MS)) return;
+	// (below 0 = this page joined with nothing of its own: even a sky nobody touched is newer)
+	if (!environmentSync.newer(at, Math.max(get(environment).changedAt ?? 0, held?.changedAt ?? -1))) return;
+	showRemote({
 		preset: data.preset,
-		exposure: data.exposure ?? 1,
-		customPreset: data.customPreset ?? null,
-		lights: data.lights ?? [],
+		exposure: exposureOf(data.exposure),
+		customPreset: customPresetOf(data.customPreset),
+		lights: lightsOf(data.lights),
 		...(lodBiasOf(data) !== 1 ? { lodBias: lodBiasOf(data) } : {}),
 		...(shadowLevelOf(data.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(data.shadowLevel) } : {}),
-		changedAt: data.changedAt
+		...stormField(data),
+		...(looksOf(data) ? { looks: looksOf(data) } : {}),
+		...(windOf(data.wind) ? { wind: windOf(data.wind) } : {}),
+		...(rainOf(data.rain) ? { rain: rainOf(data.rain) } : {}),
+		changedAt: at
 	});
-	applyEnvironment();
 }
 
 // 46 P2 — THE PER-SCENE LOD DISTANCE BIAS. It rides the environment singleton on purpose: when
@@ -933,27 +1160,25 @@ export function lodBiasOf(state) {
 	return Number.isFinite(v) && v > 0 ? Math.min(4, Math.max(0.25, v)) : 1;
 }
 
-/** Configure Scene ▸ Level of detail: set the scene's LOD distance (replicated).
- * @param {number} value */
-export function setSceneLodBias(value) {
-	const v = lodBiasOf({ lodBias: value });
-	if (v === lodBiasOf(get(environment))) return;
-	commit({ lodBias: v === 1 ? undefined : v });
-}
-
 environment.subscribe((state) => sceneLodBias.set(lodBiasOf(state)));
+
+// SCENE WIND: `environment.wind` {direction, strength, gust}, absent = still air. It rides this singleton like the
+// LOD bias (saved, sent in the handshake, latest change wins) and everything it moves is a pure function of the
+// shared clock, so a gust is never sent. Consumers read wind/windField.js, a leaf, not this module.
+environment.subscribe((state) => setSceneWind(windOf(state.wind)));
+
+/** Configure Scene, Wind: set the scene's wind (replicated). @param {any} wind null = still air */
+export function setWind(wind) {
+	const v = windOf(wind);
+	if (JSON.stringify(v) === JSON.stringify(windOf(get(environment).wind))) return;
+	commit({ wind: v ?? undefined });
+}
 environment.subscribe((state) => sceneShadowsOff.set(shadowLevelOf(state.shadowLevel) === 'off'));
 // 106: the Cinematic view (Far drawn as Soft) and an XR session (the headset tier) re-apply through hooks the lazy
 // chunk wires the first time it loads: both only change what a Soft / Far scene draws, and such a scene has
 // loaded the chunk already (a capped device that draws Basic stays Basic when it presents).
 
-/** 106 S1: Configure Scene ▸ Lights ▸ Shadow quality (replicated, saved; absent = Basic).
- * @param {any} level 'off' | 'basic' | 'soft' | 'far' */
-export function setSceneShadowLevel(level) {
-	const v = shadowLevelOf(level);
-	if (v === shadowLevelOf(get(environment).shadowLevel)) return;
-	commit({ shadowLevel: v === 'basic' ? undefined : v });
-}
+environment.subscribe((state) => state.rain && wet('wake')); // weather/wetRuntime.js draws it
 
 /** S0 measurement only (debug hook): draw as another tier would, to price Soft / Far on a capped device. */
 let shadowTierOverride = /** @type {null | 'pc' | 'phone' | 'quest'} */ (null);
@@ -1028,13 +1253,18 @@ contactShadowsMode.subscribe(() => {
  * which is why there is no separate fog field: a custom sky IS a customPreset. */
 export function environmentSnapshot() {
 	const state = get(environment);
+	const rain = driedOut() ? null : rainOf(state.rain); // a scene that dried out saves as a dry one
 	const stock =
 		(state.preset ?? 'studio') === 'studio' &&
 		(state.exposure ?? 1) === 1 &&
 		!state.customPreset &&
 		!(state.lights ?? []).length &&
 		lodBiasOf(state) === 1 &&
-		shadowLevelOf(state.shadowLevel) === 'basic';
+		shadowLevelOf(state.shadowLevel) === 'basic' &&
+		!stormOf(state.storm) &&
+		!looksOf(state) &&
+		!windOf(state.wind) &&
+		!rain;
 	if (stock) return null;
 	return {
 		preset: state.preset,
@@ -1043,6 +1273,10 @@ export function environmentSnapshot() {
 		lights: state.lights ?? [],
 		...(lodBiasOf(state) !== 1 ? { lodBias: lodBiasOf(state) } : {}),
 		...(shadowLevelOf(state.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(state.shadowLevel) } : {}),
+		...stormField(state),
+		...(looksOf(state) ? { looks: looksOf(state) } : {}),
+		...(windOf(state.wind) ? { wind: windOf(state.wind) } : {}),
+		...(rain ? { rain } : {}),
 		changedAt: state.changedAt ?? 0
 	};
 }
@@ -1060,24 +1294,29 @@ export function environmentRestore(payload, replicate = false) {
 		? {
 				preset: payload.preset,
 				exposure: payload.exposure ?? 1,
-				customPreset: payload.customPreset ?? null,
-				lights: payload.lights ?? [],
+				customPreset: customPresetOf(payload.customPreset),
+				lights: lightsOf(payload.lights),
 				...(lodBiasOf(payload) !== 1 ? { lodBias: lodBiasOf(payload) } : {}),
 				...(shadowLevelOf(payload.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(payload.shadowLevel) } : {}),
-				changedAt: sessionNow()
+				...stormField(payload),
+				...(looksOf(payload) ? { looks: looksOf(payload) } : {}),
+				...(windOf(payload.wind) ? { wind: windOf(payload.wind) } : {}),
+				...(rainOf(payload.rain) ? { rain: rainOf(payload.rain) } : {}),
+				changedAt: localStamp()
 			}
-		: { ...DEFAULT_STATE, changedAt: sessionNow() };
+		: { ...defaultState(), ...(looksOf(payload) ? { looks: looksOf(payload) } : {}), changedAt: localStamp() };
 	environment.set(state);
 	applyEnvironment();
 	if (!replicate) return;
-	/** @type {any} */
-	const peer = get(peers);
-	if (peer) peer.send({ type: 'environment', ...state });
+	environmentSync.broadcast({ type: 'environment', ...state });
 }
 
 /** Handshake payload */
+// a joiner is answered with the room's newest look: the one that waits here, when one does
+const environmentSync = createSingletonSync({ type: 'environment', state: () => held ?? get(environment) });
+
 export function environmentState() {
-	return { type: 'environment', ...get(environment) };
+	return environmentSync.message();
 }
 
 let started = false;
@@ -1103,6 +1342,11 @@ export function startEnvironment() {
 	passthroughActive.subscribe(() => applyEnvironment());
 	skyOverRoom.subscribe(() => applyEnvironment()); // fix-film
 	roomLook.subscribe(() => applyEnvironment());
+	setPlayLookHandler(playLookPreset); // tpenv-v1: the Set Look Preset node
+	// tpenv-v1: leaving Play drops the Set Look Preset layer
+	isLocked.subscribe((v) => {
+		if (v !== true) clearPlayLook();
+	});
 	// user lights dim the rig so custom lighting reads properly
 	objectsGroup.subscribe((group) => {
 		if (!group) return;
@@ -1116,4 +1360,13 @@ export function startEnvironment() {
 			applyEnvironment();
 		}
 	});
+}
+
+// here, not in environmentEdit.js: the storage list deletes looks too, and that would make the edit half a file of its own
+/** @param {string} name */
+export async function deleteEnvPreset(name) {
+	if (projectLooksApi) await projectLooksApi.remove(name);
+	await idbDelete(PRESET_KEY + name);
+	await loadEnvPresets();
+	broadcastEnvPresets();
 }

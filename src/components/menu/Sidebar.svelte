@@ -1,16 +1,24 @@
 <script lang="ts">
+	import { notOnServer } from '$lib/lazyParts'; // 2.0 EDIT-07: the server build holds no import() of a first-open part (its stylesheet would load at boot)
+	import Lazy from '../shared/Lazy.svelte';
 	import { keyLabel, keyHint } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { backClose } from '$lib/backStack.js'; // phone-polish: Android Back closes it
+	import { arrowNav } from '$lib/arrowNav.js'; // menu-fade-2: Up / Down walk every row, the pinned ones too
 	import { edgeFade } from '$lib/ui/edgeFade.js'; // 98-int UI-6: the edge with more rows fades (the scroll cue)
+
 	import Icon from '../ui/Icon.svelte';
 	import SheetGrip from '../ui/SheetGrip.svelte';
 	import { readSheetH, saveSheetH } from '$lib/ui/sheetDrag.js';
 	import { phoneShellActive, phoneSheetMaxH } from '$lib/ui/phoneShell.js';
+	import { toolbarSlots } from '$lib/toolbarSlots';
+	import { drawerSlot } from '$lib/cloudHooks';
 	import { openPublishExport } from '$lib/export/exportStores.js';
 	import { openBugReport } from '$lib/problemReport';
 	import '../../app.css';
 	import { moduleToolboxes, openToolboxes, buildToolboxItems } from '$lib/moduleToolboxes';
 	import { simpleUntilPlay } from '$lib/onboarding/onboardState.js'; // 76 FW1
+	/** card-menus: at or below this window height the menu opens over a docked Connect bar (see sideTop) */
+	const SHORT_MENU_H = 500;
 	/** 76 FW1: the "More" row was pressed this time the menu is open */
 	let sceneMore = $state(false);
 	import '../../styles/menu.css';
@@ -39,14 +47,15 @@
 	import { whatsNewUnseen, openWhatsNew } from '$lib/whatsNew';
 	// 36 I5: own lines (not the shared icon list) so a merge with the menu's other lanes stays a union
 	import { checkpointsOpen, checkpointSaveOpen, explorerClose, armExplorerSceneSave, showToast } from '../../stores/appStore.js'; // 36 B14; showhide-v8 §6 Save as copy
-	import { commandPaletteOpen } from '../../stores/appStore'; // phone-polish item 5: the palette's touch entry
+	import { commandPaletteOpen, connectDrawerOpen, connectDrawerTab } from '../../stores/appStore'; // phone-polish item 5: the palette's touch entry
 	import { startEditorTour } from '$lib/tours/builtin.js';
 	import { statsOpen } from '$lib/sceneBudget';
 	import { layoutsMenuOpen } from '$lib/uiLayouts'; // 37 R14
+	import { scenePanelsListOpen } from '$lib/scenePanels.js'; // 67 S2
 	import { globalRenderer } from '../../stores/sceneStore'; // 41 G3a
 	import { saveOptions, saveOptionsOpen, setSaveOptions, SAVE_FORMATS } from '$lib/saveOptions'; // 41b H14
 	import { projectActionsLayout } from '$lib/projectActions'; // 41b H14
-	import SaveOptionsModal from './SaveOptionsModal.svelte'; // 41b H14
+	import SaveOptionsModal from './dialogs/SaveOptionsModal.svelte'; // 41b H14
 	import { saveManyDialog } from '$lib/saveManyState'; // 56 C13
 	import { openAssetBrowser } from '$lib/cc0/assetBrowserState.js'; // 47-cc0
 	import { openWindowHere, burgerWindowItems, closeAllFloating } from '$lib/dockMenu'; // dock-fixes D: opens where you work; showhide-v8 §6 Windows ▸
@@ -132,12 +141,12 @@
 		const at = editMark();
 		if (format !== 'tp') {
 			const r = save(format);
-			void Promise.resolve(r).then(() => noteFileSaved(at), () => {});
+			void Promise.resolve(r).then((ok) => ok !== false && noteFileSaved(at), () => {}); // gaps-play-3: a failed file save stays armed
 			return r;
 		}
 		void import('$lib/saveProject').then(async (m) => {
 			const r = await m.saveProjectPressed('burger', () => save(format));
-			if (!r.dialog && r.scene !== 'cancel' && r.scene !== 'without') noteFileSaved(at);
+			if (!r.dialog && !r.failed && r.scene !== 'cancel' && r.scene !== 'without') noteFileSaved(at);
 		});
 	}
 	// Clearing value (instead of the old {#key} recreate) lets the same file be
@@ -175,6 +184,10 @@
 	// 40 F1: on the phone the main menu is a resizable sheet above the bottom bar — its height is
 	// remembered (`mainMenuSheetH`), swipe down to the end closes it, like every other sheet
 	let menuH = $state(readSheetH('mainMenuSheetH', 0));
+	// card-menus: on a short window (a landscape phone, 360-500 px tall) the menu opens from the top bar OVER a docked
+	// Connect bar instead of under it: under it, Search and Settings (pinned) left about two rows to scroll (82 px at 740x360)
+	let viewH = $state(typeof window === 'undefined' ? 900 : window.innerHeight);
+	const sideTop = $derived($connectDocked && viewH > SHORT_MENU_H ? $connectBarHeight + 64 : 64);
 	const menuShown = $derived(Math.min(menuH || $phoneSheetMaxH, $phoneSheetMaxH || 9999));
 	function menuResize(h: number, done: boolean) {
 		menuH = Math.round(h);
@@ -250,6 +263,15 @@
 			}
 		};
 	}
+	/** 1.99.1: a Connect drawer tab from the menu (the same toggle the drawer's own tabs do) */
+	function openConnectTab(tab: string) {
+		if ($connectDrawerOpen && $connectDrawerTab === tab) connectDrawerOpen.set(false);
+		else {
+			connectDrawerTab.set(tab as 'info');
+			connectDrawerOpen.set(true);
+		}
+		closeMenu.set(true);
+	}
 </script>
 
 <!-- mac-shortcut-labels-3: a menu-row hint; its glyphs are drawn by the shared keyHint attachment (-4) -->
@@ -272,18 +294,20 @@
 	<!-- RW/B4: unseen-update cue. A dot, never a boot dialog — the menu's "What's new"
 	     row (and the one update toast) lead to the changelog. Class toggle, not an
 	     {#if}, so nothing is destroyed mid-flush when the cue clears (see the row). -->
-	<span class="update-dot" class:update-dot-on={$whatsNewUnseen} title="Updated — see what's new"></span>
+	<span class="update-dot" class:update-dot-on={$whatsNewUnseen} title="Updated. See what's new"></span>
 </button>
 
+<svelte:window bind:innerHeight={viewH} />
 {#if !$closeMenu}
 	<nav
 		id="sidebar70"
 		use:backClose={() => closeMenu.set(true)}
 		use:clearToolbar={!$phoneShellActive}
-		use:edgeFade={$phoneShellActive ? 'off' : 'y'}
+		use:arrowNav={{ item: 'button:not(:disabled)' }}
 		transition:fade={{ duration: motionMs(130) }}
 		class="app-sidebar tp-ui tp-menu tp-noscrollbar fixed"
-		style="--side-top: {$connectDocked ? $connectBarHeight + 64 : 64}px; {$phoneShellActive ? `--menu-sheet-h: ${menuShown}px` : ''}"
+		class:split={!$phoneShellActive}
+		style="--side-top: {sideTop}px; {$phoneShellActive ? `--menu-sheet-h: ${menuShown}px` : ''}"
 	>
 		{#if $phoneShellActive}
 			<SheetGrip class="side-grip" label="main menu" height={menuShown} onresize={menuResize} onclose={() => closeMenu.set(true)} />
@@ -300,10 +324,13 @@
 		<!-- showhide-v8 §6 (burger direction A, owner 2026-11-09): File · Scene · Versions · Window · Help, the command
 		     search on top and Settings + the version as a footer. Every id and handler is unchanged; only the order and a few
 		     words move ("Load" -> "Open…", "Clear scene…" last in Scene behind a divider). No Undo / Redo row (owner). -->
-		<button id="open-command-palette" class="side-row side-search" onclick={() => { closeMenu.set(true); commandPaletteOpen.set(true); }}>
-			<span class="side-ico"><Icon name="search" size={16} aria-hidden="true" /></span><span class="flex-1 whitespace-nowrap">Search commands…</span>
-			{@render hint('Ctrl+K')}
-		</button>
+		<div class="side-top">
+			<button id="open-command-palette" class="side-row side-search" onclick={() => { closeMenu.set(true); commandPaletteOpen.set(true); }}>
+				<span class="side-ico"><Icon name="search" size={16} aria-hidden="true" /></span><span class="flex-1 whitespace-nowrap">Search commands…</span>
+				{@render hint('Ctrl+K')}
+			</button>
+		</div>
+		<div class="side-scroll" use:edgeFade={$phoneShellActive ? 'off' : 'y'} onfocusin={(e) => (e.target as HTMLElement)?.scrollIntoView?.({ block: 'nearest' })}>
 		<div class="side-label">File</div>
 		{#if $projectActionsLayout === 'compact'}
 			<!-- 41b H14 — COMPACT (the desktop / unfolded default): a strict two-column grid at list-row
@@ -359,7 +386,7 @@
 		     #format-tp — the id addresses the format, not the word — but the label reads
 		     "Project", because that is what the file is. 41b H14: the cog opens "Save options". -->
 		<div id="format-row" class="side-segs mb-0.5 mt-0.5 flex pl-9 pr-2">
-			<button id="format-tp" class="side-seg {saveFormat === 'tp' ? 'on' : ''}" title="Saves the whole project as .tp — the Explorer library, scene history and manifest" onclick={() => pickFormat('tp')}>Project</button>
+			<button id="format-tp" class="side-seg {saveFormat === 'tp' ? 'on' : ''}" title="Saves the whole project as .tp: the Explorer library, scene history and manifest" onclick={() => pickFormat('tp')}>Project</button>
 			<button id="format-tpscene" class="side-seg {saveFormat === 'tpscene' ? 'on' : ''}" title="Saves the open scene as .tpscene" onclick={() => pickFormat('tpscene')}>Scene</button>
 			<button id="export-settings-cog" class="side-seg" title="Save options…" aria-label="Save options" aria-haspopup="dialog" onclick={openSaveOptions}><Icon name="settings" size={16} aria-hidden="true" /></button>
 		</div>
@@ -368,7 +395,7 @@
 		{#if $saveOptions.showGltf || $saveOptions.showJson}
 			<div id="format-row-optional" class="side-segs mb-0.5 flex pl-9 pr-2">
 				{#if $saveOptions.showGltf}
-					<button id="format-gltf" class="side-seg {saveFormat === 'gltf' ? 'on' : ''}" title="Exports the selected objects as glTF (nothing selected: offers the whole scene) — for other tools, not for keeping your work" onclick={() => pickFormat('gltf')}>GLTF</button>
+					<button id="format-gltf" class="side-seg {saveFormat === 'gltf' ? 'on' : ''}" title="Exports the selected objects as glTF (nothing selected: offers the whole scene). For other tools, not for keeping your work" onclick={() => pickFormat('gltf')}>GLTF</button>
 				{/if}
 				{#if $saveOptions.showJson}
 					<button id="format-json" class="side-seg {saveFormat === 'json' ? 'on' : ''}" title="Saves the scene as raw JSON" onclick={() => pickFormat('json')}>JSON</button>
@@ -463,6 +490,10 @@
 		<button id="open-layouts" class="side-row" onclick={() => { layoutsMenuOpen.set(true); closeMenu.set(true); }}>
 			<span class="side-ico"><Icon name="panels-top-left" size={16} aria-hidden="true" /></span><span class="flex-1 whitespace-nowrap">Layouts</span>
 		</button>
+		<!-- 67 S2: the scene's own tool panels (list, open, new, import, allow) -->
+		<button id="open-scene-panels" class="side-row" onclick={() => { scenePanelsListOpen.set(true); closeMenu.set(true); }}>
+			<span class="side-ico"><Icon name="sliders-horizontal" size={16} aria-hidden="true" /></span><span class="flex-1 whitespace-nowrap">Scene panels</span>
+		</button>
 		<!-- showhide-v8 §6: Windows ▸ (every window, its shortcut, open mark; focus / full screen / reset / close floating) -->
 		<button id="open-windows-menu" class="side-row" aria-haspopup="menu" aria-expanded={!!windowsMenu} onclick={openWindowsMenu}>
 			<span class="side-ico"><Icon name="app-window" size={16} aria-hidden="true" /></span><span class="flex-1 whitespace-nowrap">Windows</span>
@@ -473,6 +504,17 @@
 		<button id="open-stats" class="side-row" onclick={() => { statsOpen.set(true); closeMenu.set(true); }}>
 			<span class="side-ico"><Icon name="gauge" size={16} aria-hidden="true" /></span><span class="flex-1 whitespace-nowrap">Statistics</span>
 		</button>
+
+		<!-- 1.99.1: the Connect pill's "⌄" (More) removed in Edit positions: its drawer tabs live here, same labels -->
+		{#if $toolbarSlots.connectMore === false}
+			<div class="side-div"></div>
+			<div class="side-label">Connect</div>
+			{#each [['info', 'Info', 'info'], ...($drawerSlot != null ? [['rooms', 'Rooms', 'globe']] : []), ['toasts', 'Toasts', 'bell']] as [tab, label, ico] (tab)}
+				<button id="open-connect-{tab}" class="side-row" class:active={$connectDrawerOpen && $connectDrawerTab === tab} onclick={() => openConnectTab(tab)}>
+					<span class="side-ico"><Icon name={ico} size={16} aria-hidden="true" /></span><span class="flex-1 whitespace-nowrap">{label}</span>
+				</button>
+			{/each}
+		{/if}
 
 		<div class="side-div"></div>
 		<div class="side-label">Help</div>
@@ -498,6 +540,7 @@
 				<span class="side-ico"><Icon name="bug" size={16} aria-hidden="true" /></span><span class="help-label">Report a bug</span>
 			</button>
 		</div>
+		</div>
 		<!-- showhide-v8 §6: Settings + the version, a footer that stays in view while the rows scroll; the version opens What's new -->
 		<div class="side-foot">
 			<button id="open-settings" class="side-row" onclick={() => { settingsOpen.set(!$settingsOpen); closeMenu.set(true); }}>
@@ -522,7 +565,7 @@
 <SaveOptionsModal />
 <!-- 56 C13: the "Save which libraries?" dialog, mounted only while it is open (lazy chunk) -->
 {#if $saveManyDialog}
-	{#await import('./SaveManyDialog.svelte') then m}<m.default />{/await}
+	<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./dialogs/SaveManyDialog.svelte')} />
 {/if}
 <!-- showhide-v8 §6: the burger's Windows ▸ and Save as… menus, at the root for the same backdrop-filter reason -->
 {#if windowsMenu}<ContextMenu x={windowsMenu.x} y={windowsMenu.y} items={windowsItems()} sizeKey="burger-windows" onclose={() => (windowsMenu = null)} />{/if}
@@ -688,6 +731,62 @@
 	}
 	.side-foot .side-row {
 		flex: 1 1 auto;
+	}
+	/* menu-fade-2 (owner 9 Dec): on the desktop and the unfolded phone the panel is a flex column: the search row and the Settings
+	   footer are pinned (never move, never faded), the rows scroll in .side-scroll and clip at its edges, so they slide UNDER the
+	   pinned rows. The fade is a mask on the scroll area (ui.utilities [data-fade-y]), so it always matches the panel in any theme,
+	   and each edge fades only while rows are hidden that way. A hairline shows under the search row / above the footer only
+	   while rows are scrolled under it. The folded phone sheet keeps its single scrolling panel (.side-scroll is display: contents). */
+	.side-scroll {
+		display: contents;
+	}
+	.app-sidebar.split {
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
+	}
+	.app-sidebar.split .side-scroll {
+		display: block;
+		flex: 1 1 auto;
+		min-height: 0;
+		overflow-y: auto;
+		overflow-x: hidden;
+		overscroll-behavior: contain;
+		scrollbar-width: none;
+		touch-action: pan-y;
+		scroll-padding: 4px 0;
+	}
+	.app-sidebar.split {
+		max-height: calc(100vh - var(--side-top, 64px) - 8px - env(safe-area-inset-bottom, 0px));
+		max-height: calc(100dvh - var(--side-top, 64px) - 8px - env(safe-area-inset-bottom, 0px));
+	}
+	.app-sidebar.split .side-scroll::-webkit-scrollbar {
+		display: none;
+	}
+	/* menu-fade-2 (optional, own commit): the section label of the rows in view stays at the top of the scroll area */
+	.app-sidebar.split .side-label {
+		position: sticky;
+		top: 0;
+		z-index: 1;
+		background: var(--surface-1);
+	}
+	.app-sidebar.split .side-top {
+		flex: 0 0 auto;
+		padding-bottom: 4px;
+		border-bottom: 1px solid transparent;
+	}
+	.app-sidebar.split .side-foot {
+		position: static;
+		margin: 0;
+		padding: 4px 0 0;
+		flex: 0 0 auto;
+		border-top-color: transparent;
+	}
+	.app-sidebar.split:global(:has(> .side-scroll[data-fade-y='end'], > .side-scroll[data-fade-y='both'])) .side-foot {
+		border-top-color: var(--border);
+	}
+	.app-sidebar.split:global(:has(> .side-scroll[data-fade-y='start'], > .side-scroll[data-fade-y='both'])) .side-top {
+		border-bottom-color: var(--border);
 	}
 	.side-version {
 		flex: 0 0 auto;

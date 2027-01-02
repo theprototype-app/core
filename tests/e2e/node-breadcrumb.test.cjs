@@ -1,5 +1,5 @@
 // 41 G15 — THE NODE EDITOR'S BREADCRUMB BAR (the user's node-graph-text.jpg:
-// the "Scene > Angelfish 1 — object flow" chips floated over the graph and wrapped into a tower on a
+// the "Scene > Angelfish 1: object flow" chips floated over the graph and wrapped into a tower on a
 // phone, and a black minimap covered the canvas).
 //
 //   desktop 1440x900 (mouse), dark + light:
@@ -132,7 +132,7 @@ h.run(async () => {
 		const keys = L.crumbs.map((c) => c.key).join(' › ');
 		h.check(keys === 'scene › object', `${theme} desktop: Scene › <object> (${keys})`);
 		const obj = L.crumbs.find((c) => c.key === 'object');
-		h.check(!!obj && obj.title === LONG + ' — object flow', `${theme} desktop: the full name is the crumb's title (${obj?.title})`);
+		h.check(!!obj && obj.title === LONG + ': object flow', `${theme} desktop: the full name is the crumb's title (${obj?.title})`);
 		h.check(L.minimap === 1, `${theme} desktop: the minimap stays on a desktop (${L.minimap})`);
 		if (theme === 'light') {
 			await P.context().close();
@@ -226,7 +226,7 @@ h.run(async () => {
 				});
 				await shot(P, 'phone-folded-dark-longpress-name');
 				const menus = await P.locator('.ctx-scroll[role=menu]').count();
-				h.check(tip === LONG + ' — object flow', `a long press shows the crumb's FULL name (${tip})`);
+				h.check(tip === LONG + ': object flow', `a long press shows the crumb's FULL name (${tip})`);
 				h.check(menus === 0, `...and the lift opens no list (${menus})`);
 				h.check(onTop, '...and nothing covers the name bubble (the selection toolbar above the dock used to)');
 				await P.touchscreen.tap(195, 120);

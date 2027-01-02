@@ -8,16 +8,14 @@
 //
 // Every write goes through hudDocs' single write path inside ONE hud gesture, so a call is one undo step and one
 // broadcast exactly like a drag in the HUD editor; the viewer gate, the A8 log and the batch are the caller's.
+import { endPlayWords } from '../keyLabel.js';
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore.js';
 import { HUD_KINDS, fieldsForKind, kindDef } from '$lib/hudKinds';
 import { HUD_ARRANGE_OPS } from '$lib/hudArrange'; // 107b-nodes: the arrange ops (a leaf that imports nothing)
 import { hudDocOf, hudDocs, setHudDocFor, normalizeHudDoc, newElementId, HUD_SCENE_KEY } from '$lib/hudDocs';
 import {
-	HUD_ANCHOR_NAMES,
-	HUD_STYLE_KEYS,
 	MAX_ELEMENTS_PER_CALL,
-	MAX_ROWS_PER_PANEL,
 	MAX_SCREENS_PER_CALL,
 	SHOW_WHILE,
 	describeHudDoc,
@@ -27,10 +25,12 @@ import {
 	rowPlacement,
 	hudFrame,
 	planDuplicate,
-	planArrange
+	planArrange,
+	fitTextBox
 } from './hudToolsCore.js';
+import { aiTool } from '../agent/catalog/index.js';
 
-export const HUD_TOOL_NAMES = ['create_hud', 'edit_hud', 'list_hud', 'hud_panel'];
+export const HUD_TOOL_NAMES = ['create_hud', 'edit_hud', 'list_hud', 'hud_panel', 'scene_panel'];
 export const HUD_READ_TOOLS = ['list_hud'];
 
 /** the registry, as the pure planner wants it */
@@ -40,6 +40,20 @@ const REG = {
 	heightOf: (/** @type {string} */ kind) => kindDef(kind)?.defaultSize?.h ?? 28
 };
 
+/** gaps-hud-play (G1): a text element with no w / h of its own is sized to its text (never below the kind's default)
+ * @param {any} el the element (label, style, w?, h?) @param {any} spec what the call gave @param {boolean} [grow] only grow */
+function fitText(el, spec, grow = false) {
+	if (el.kind !== 'text' || typeof el.label !== 'string' || !el.label) return;
+	if (spec.w !== undefined && spec.h !== undefined) return;
+	const def = kindDef('text')?.defaultSize ?? { w: 160, h: 28 };
+	const min = { w: grow && finiteNum(el.w) ? el.w : def.w, h: grow && finiteNum(el.h) ? el.h : def.h };
+	const size = el.style?.size ?? kindDef('text')?.styleDefaults?.size ?? 14;
+	const fit = fitTextBox(el.label, size, min);
+	if (spec.w === undefined) el.w = fit.w;
+	if (spec.h === undefined) el.h = fit.h;
+}
+const finiteNum = (/** @type {any} */ v) => typeof v === 'number' && Number.isFinite(v);
+
 /** which HUD document: the scene's, or one attached to a camera object @param {any} args @returns {{key: string} | {error: string}} */
 function docKeyOf(args) {
 	const cam = args?.camera;
@@ -48,6 +62,21 @@ function docKeyOf(args) {
 	const object = get(objectsGroup)?.getObjectByProperty('uuid', cam);
 	if (!object) return { error: 'camera: no object ' + cam.slice(0, 40) };
 	return { key: cam };
+}
+
+/** gaps-hud-play (G1): no camera named and no scene HUD, but exactly one HUD exists (a camera's): that one
+ * @param {any} args @returns {string | null} */
+function onlyOtherHud(args) {
+	if (args?.camera) return null;
+	const keys = Object.keys(get(hudDocs)).filter((k) => hudDocOf(k));
+	return keys.length === 1 ? keys[0] : null;
+}
+
+/** the "no HUD" answer, naming the HUDs there are @returns {string} */
+function noHudHere() {
+	const keys = Object.keys(get(hudDocs)).filter((k) => hudDocOf(k));
+	if (!keys.length) return 'there is no HUD here yet: create_hud first';
+	return 'no HUD for that camera; HUDs here: ' + keys.map((k) => (k === HUD_SCENE_KEY ? 'the scene HUD (leave camera out)' : 'camera ' + k)).join(', ');
 }
 
 /** @param {any} doc @param {any} want id or name @returns {any} */
@@ -98,6 +127,10 @@ function applyScreenFields(screen, spec) {
 		if (spec.input !== 'menu' && spec.input !== 'game') return 'input: "menu" (frees the mouse to click this screen in Play) or "game"';
 		screen.input = spec.input;
 	}
+	if (spec.showBest !== undefined) {
+		if (spec.showBest === false) screen.showBest = false;
+		else delete screen.showBest;
+	}
 	return null;
 }
 
@@ -109,6 +142,7 @@ function addElements(screen, specs, warnings, out) {
 		warnings.push(...planned.warnings.map((m) => 'elements[' + i + ']: ' + m));
 		/** @type {any} */
 		const el = { id: newElementId(planned.element.kind), ...planned.element };
+		fitText(el, spec);
 		screen.elements.push(el);
 		out.push({ id: el.id, kind: el.kind, ...(el.label ? { text: el.label } : {}), screen: screen.id });
 	}
@@ -181,7 +215,7 @@ async function createHudTool(args) {
 			hudEditorFocus.set({ key: where.key, screen: first.id, at: Date.now() });
 			return { ...out, hudEditor: 'selected "' + first.name + '" in the open ' + panel };
 		}
-		return { ...out, hudEditor: 'the ' + panel + ' is closed, so nothing was selected: show {action: "panel", name: "' + panel + '"} opens it (the person: the bottom dock\'s HUD tab), and it then shows the active screen' };
+		return { ...out, hudEditor: 'the ' + panel + ' is closed, so nothing was selected: show {action: "panel", panel: {name: "' + panel + '"}} opens it (the person: the bottom dock\'s HUD tab), and it then shows the active screen' };
 	});
 }
 
@@ -194,7 +228,7 @@ async function createHudTool(args) {
 function whereItShows(doc, screen, key) {
 	const camera = key === HUD_SCENE_KEY ? '' : ' while the view is through its camera';
 	/** @type {Record<string, string>} */
-	const STATE = { menu: 'on the menu (before a round starts)', playing: 'while a round is playing', paused: 'while the game is paused', over: 'when the game is over' };
+	const STATE = { menu: 'on the menu (before a round starts)', playing: 'while a round is playing (plain Play starts one when the scene has no Start, menu or round logic of its own)', paused: 'while the game is paused', over: 'when the game is over' };
 	const play = screen?.showWhile
 		? 'in Play ' + (STATE[screen.showWhile] ?? 'in game state "' + screen.showWhile + '"') + camera + ' (showWhile)'
 		: doc.active === screen?.id
@@ -207,7 +241,11 @@ function whereItShows(doc, screen, key) {
 async function editHudTool(args) {
 	const where = docKeyOf(args);
 	if ('error' in where) return { error: where.error };
-	if (!hudDocOf(where.key)) return { error: 'there is no HUD here yet: create_hud first' };
+	if (!hudDocOf(where.key)) {
+		const other = onlyOtherHud(args);
+		if (!other) return { error: noHudHere() };
+		where.key = other;
+	}
 	const updates = Array.isArray(args?.updates) ? args.updates : [];
 	const remove = Array.isArray(args?.remove) ? args.remove.map(String) : [];
 	const screensIn = Array.isArray(args?.screens) ? args.screens : [];
@@ -260,6 +298,8 @@ async function editHudTool(args) {
 			}
 			Object.assign(found.element, rest);
 			if (style) found.element.style = { ...(found.element.style ?? {}), ...style };
+			// new words or a bigger font: the box grows to fit them unless this update sets its size
+			if (rest.label !== undefined || style?.size !== undefined) fitText(found.element, fields, true);
 			if (moveTo !== undefined) {
 				const target = findScreen(doc, moveTo);
 				if (!target) return { error: 'updates[' + i + '].screen: no screen "' + String(moveTo).slice(0, 40) + '"' };
@@ -404,8 +444,9 @@ async function hudPanelTool(args) {
 export async function selectHudTool(args, ctx = {}) {
 	const where = docKeyOf(args);
 	if ('error' in where) return { error: where.error };
+	if (!hudDocOf(where.key)) where.key = onlyOtherHud(args) ?? where.key;
 	const doc = hudDocOf(where.key);
-	if (!doc) return { error: 'there is no HUD here yet: create_hud first' };
+	if (!doc) return { error: noHudHere() };
 	/** @type {string[]} */
 	const ids = (Array.isArray(args?.elements) ? args.elements : typeof args?.elements === 'string' ? [args.elements] : []).map(String);
 	const firstHit = ids.length ? findElement(doc, ids[0]) : null;
@@ -414,7 +455,7 @@ export async function selectHudTool(args, ctx = {}) {
 	const missing = ids.filter((id) => !screen.elements.some((/** @type {any} */ e) => e.id === id));
 	if (missing.length) return { error: 'not on screen "' + screen.name + '": ' + missing.slice(0, 5).join(', ') + ' (select elements of one screen; list_hud says where each one is)' };
 	const { isLocked } = await import('../../stores/sceneStore.js');
-	if (get(isLocked) === true) return { error: 'the person is playing: the HUD Editor belongs to Edit. Ask them to press Esc, then call again', refused: true, playing: true };
+	if (get(isLocked) === true) return { error: 'the person is playing: the HUD Editor belongs to Edit. Ask them to ' + endPlayWords() + ', then call again', refused: true, playing: true };
 	const S = await import('./showTool.js');
 	// asked as THIS call (its own owner): only it reads the answer
 	const gateShowKind = (/** @type {string} */ kind, /** @type {any} */ a, /** @type {string} */ by, /** @type {() => Promise<any>} */ run) => S.gateShowKind(kind, a, by, run, ctx.owner);
@@ -436,8 +477,8 @@ export async function selectHudTool(args, ctx = {}) {
 	});
 }
 
-/** @param {string} name @param {any} args */
-export async function hudTool(name, args) {
+/** @param {string} name @param {any} args @param {string} [by] who the call acts for (a scene panel's undo line) */
+export async function hudTool(name, args, by = 'The assistant') {
 	switch (name) {
 		case 'create_hud':
 			return createHudTool(args ?? {});
@@ -447,6 +488,9 @@ export async function hudTool(name, args) {
 			return listHudTool(args ?? {});
 		case 'hud_panel':
 			return hudPanelTool(args ?? {});
+		case 'scene_panel':
+			// 67 S3: the scene's own tool windows (the runner rides the tool panel chunk)
+			return (await import('../agentPanels.js')).aiScenePanel(args ?? {}, by);
 		default:
 			return { error: 'unknown HUD tool ' + name };
 	}
@@ -454,126 +498,12 @@ export async function hudTool(name, args) {
 
 // ---- schemas --------------------------------------------------------------------------------
 
-const KIND_WORDS = 'text, bar, image, button, timer, list, slider, toggle, dropdown, textfield, panel, crosshair, minimap, progressradial, iconrow, hotbar, keyhint …';
-const ELEMENT_SCHEMA = {
-	type: 'object',
-	description:
-		'one HUD element: kind (' +
-		KIND_WORDS +
-		'), text, anchor (' +
-		HUD_ANCHOR_NAMES.join(' / ') +
-		') + x / y pixel offsets from that corner or edge, w / h in pixels, style {' +
-		HUD_STYLE_KEYS.join(', ') +
-		'}, plus the kind\'s own fields (bar: min, max, value, orientation; timer: duration, countDown; image: src = a library image hash; slider: min, max, value; dropdown: options; button: enabled)',
-	properties: {
-		kind: { type: 'string' },
-		text: { type: 'string' },
-		anchor: { type: 'string', enum: HUD_ANCHOR_NAMES },
-		x: { type: 'number' },
-		y: { type: 'number' },
-		w: { type: 'number' },
-		h: { type: 'number' },
-		style: { type: 'object' }
-	}
-};
-const CAMERA_SCHEMA = { type: 'string', description: 'a camera object uuid: the HUD shows only while looking through that camera (default: the scene HUD)' };
-const SCREEN_FIELDS = {
-	showWhile: { type: 'string', enum: SHOW_WHILE, description: 'show this screen while the game is menu / playing / paused / over ("" = only when a hudscreen node shows it)' },
-	input: { type: 'string', enum: ['game', 'menu'], description: 'menu = the mouse is free to click this screen in Play' },
-	active: { type: 'boolean', description: 'the screen that shows by default' }
-};
-
 export const HUD_AI_TOOLS = [
-	{
-		type: 'function',
-		function: {
-			name: 'create_hud',
-			description:
-				'Give the game a HUD (2D screen overlay): screens of elements — a timer, a score text, a health bar, buttons, an image. A screen named like an existing one gets the elements added. Returns every element id: bind live values with create_flow_nodes (a hudtext / hudbar / hudtimer node with data.element = the id, e.g. counter -> hudtext; for a game value — score, clock, best, level, stars, lives, a variable, a stored or published value — use gamevalue -> hudtext with data.read and data.format: number, time, fraction, percent, stars, text). A new screen becomes the one that shows when active: true, or (unless active: false) when the HUD is new or the screen showing now is empty; otherwise the one showing stays, and the answer says so. The HUD draws in Play, not over the editor view: each screen in the answer says where it shows (shows.play / shows.editor), and an open HUD Editor turns to it. One undo step.',
-			parameters: {
-				type: 'object',
-				properties: {
-					screens: {
-						type: 'array',
-						maxItems: MAX_SCREENS_PER_CALL,
-						items: {
-							type: 'object',
-							properties: { name: { type: 'string' }, ...SCREEN_FIELDS, elements: { type: 'array', maxItems: MAX_ELEMENTS_PER_CALL, items: ELEMENT_SCHEMA } }
-						}
-					},
-					camera: CAMERA_SCHEMA
-				},
-				required: ['screens']
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'edit_hud',
-			description:
-				'Change a HUD that exists (list_hud first): updates = [{id, …any element field to change, screen?: move it to that screen}], remove = element ids (a panel takes its rows with it), screens = [{id or name, rename?, showWhile?, input?, active?, remove?: true}], duplicate = copies (a panel brings its rows), arrange = align / distribute / equalize as the HUD Editor does. One undo step.',
-			parameters: {
-				type: 'object',
-				properties: {
-					updates: { type: 'array', maxItems: MAX_ELEMENTS_PER_CALL, items: { ...ELEMENT_SCHEMA, properties: { id: { type: 'string' }, screen: { type: 'string' }, ...ELEMENT_SCHEMA.properties } } },
-					remove: { type: 'array', items: { type: 'string' } },
-					screens: {
-						type: 'array',
-						items: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, rename: { type: 'string' }, remove: { type: 'boolean' }, ...SCREEN_FIELDS } }
-					},
-					// 107b-nodes (N1): the HUD Editor's Duplicate and Arrange
-					duplicate: {
-						type: 'array',
-						description: 'copies: {id, count?, dx?, dy?} pixels right / down on screen (default: just under it)',
-						items: { type: 'object', properties: { id: { type: 'string' }, count: { type: 'number' }, dx: { type: 'number' }, dy: { type: 'number' } }, required: ['id'] }
-					},
-					arrange: {
-						type: 'object',
-						description: 'line elements of one screen up: ids (the first is equalize\'s size) and op',
-						properties: { ids: { type: 'array', items: { type: 'string' } }, op: { type: 'string', enum: HUD_ARRANGE_OPS.map((o) => o.key) } },
-						required: ['ids', 'op']
-					},
-					camera: CAMERA_SCHEMA
-				}
-			}
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'list_hud',
-			description: 'Read the HUD: its screens (which one shows, showWhile), every element (id, kind, text, place, size, style) and what each element is bound to. Read this before editing a HUD a person made.',
-			parameters: { type: 'object', properties: { camera: CAMERA_SCHEMA } }
-		}
-	},
-	{
-		type: 'function',
-		function: {
-			name: 'hud_panel',
-			description:
-				'A panel on the HUD: a backdrop box with a title and rows laid out top-down inside it (a settings menu with sliders and toggles, a scoreboard, a start menu with buttons). Goes on `screen` (made if missing) or the screen showing. Returns the panel id and each row id; moving or removing the panel with edit_hud moves or removes its rows. One undo step.',
-			parameters: {
-				type: 'object',
-				properties: {
-					title: { type: 'string' },
-					rows: { type: 'array', maxItems: MAX_ROWS_PER_PANEL, items: ELEMENT_SCHEMA },
-					screen: { type: 'string', description: 'screen id or name (made when missing)' },
-					anchor: { type: 'string', enum: HUD_ANCHOR_NAMES, description: 'default center' },
-					x: { type: 'number' },
-					y: { type: 'number' },
-					w: { type: 'number', description: 'default 260' },
-					h: { type: 'number', description: 'default: fits the rows' },
-					gap: { type: 'number' },
-					pad: { type: 'number' },
-					style: { type: 'object', description: 'the backdrop: bg, border, radius, opacity' },
-					...SCREEN_FIELDS,
-					camera: CAMERA_SCHEMA
-				},
-				required: ['rows']
-			}
-		}
-	}
+	aiTool('create_hud'),
+	aiTool('edit_hud'),
+	aiTool('list_hud'),
+	aiTool('hud_panel'),
+	aiTool('scene_panel')
 ];
 
 export const HUD_PROMPT =

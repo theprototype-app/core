@@ -61,6 +61,8 @@ import { gameSoundVolume } from '../gameSfx';
 import { uiScale, DEFAULT_UI_SCALE } from '../uiScale';
 import { motionPref, DEFAULT_MOTION } from '../motion';
 import { editorCaptions } from '../captionsPref';
+import { captionEnginePref, captionLanguage } from '../captionEngines';
+import { liveCaptionConsent, liveCaptionsShown, liveTranscribe } from '../liveCaptions';
 import { gameMusicVolume } from '../gameMusic';
 import { showWelcomeOnStart, showWhatsNewNotice } from '../whatsNew';
 import { resetNotifyPrefs } from '../notifyPrefs';
@@ -105,14 +107,15 @@ import { disabledNodeTypes } from '../nodeTypePrefs';
 import { setExportPrefs, DEFAULT_EXPORT_PREFS } from '../export/exportStores.js';
 import { vrSmoothTurn, vrSmoothTurnSpeed, vrComfortVignette, vrStance, vrHeightOffset, vrSnapAngleLast } from '../vr/prefs.js';
 import { resetBindings } from '../vr/bindings.js';
-import { setVrHudPlacement, setVrHudSize, setVrHudHints } from '../vrHudPrefs';
-import { vrFaceCap, VR_FACE_CAP } from '../faceEditState';
-import { vrVertexCap, VR_VERTEX_CAP } from '../meshEdit';
+import { setVrHudPlacement, setVrHudSize, setVrHudHints } from '../vr/vrHudPrefs';
+import { vrFaceCap, VR_FACE_CAP, meshEditTriWire } from '../faceEditState';
+import { vrVertexCap, VR_VERTEX_CAP, vertexHandleScale } from '../meshEdit';
 import { setMyHandModel, myHandModel } from '../handModels';
 import { colocatedGhostHands } from '../colocationPresence';
 import { setAiEnabled } from '../ai/providers';
 import { setMeshGenEnabled } from '../ai/meshProviders';
 import { setSttConfig, sttPresetFor } from '../ai/stt.js';
+import { speakReplies, loadSpeech } from '../ai/aiState.js';
 import { peerServerConfig } from '../peerServer';
 import { peerRateLimits } from '../peerRateGate';
 import { DEFAULT_RATE_PRESET } from '../peerRateLimit';
@@ -137,6 +140,12 @@ const RESETS = {
 		uiScale.set(DEFAULT_UI_SCALE);
 		motionPref.set(DEFAULT_MOTION);
 		editorCaptions.set(false);
+		// 77: captions from speech (+ C3's live-caption rows)
+		captionEnginePref.set('auto');
+		captionLanguage.set('');
+		liveCaptionConsent.set(false);
+		liveCaptionsShown.set(true);
+		liveTranscribe.set('auto');
 		// 53-int: the page's High contrast switch writes $theme, so its reset turns it off (only when on)
 		if (get(theme) === 'contrast') theme.set('dark');
 	},
@@ -165,7 +174,7 @@ const RESETS = {
 		objectSearchEnabled.set(false);
 		perfStatsShown.set(false);
 		perfReportsOn.set(false);
-		setViewPrefs({ dockPushesViewport: DEFAULT_VIEW_PREFS.dockPushesViewport });
+		setViewPrefs({ dockPushesViewport: DEFAULT_VIEW_PREFS.dockPushesViewport, frameInVisibleArea: DEFAULT_VIEW_PREFS.frameInVisibleArea });
 		uiDensity.set('comfortable');
 		projectActions.set('auto');
 	},
@@ -185,8 +194,8 @@ const RESETS = {
 		nodeEditorOpens.set('left');
 	},
 	touchcontrols() {
-		const { visibility, showInEdit, haptics } = DEFAULT_TOUCH_PREFS;
-		setTouchPrefs({ visibility, showInEdit, haptics });
+		const { visibility, showInEdit, showExit, showDot, haptics } = DEFAULT_TOUCH_PREFS;
+		setTouchPrefs({ visibility, showInEdit, showExit, showDot, haptics });
 		setTouchLookSpeed(1);
 		touchTextures.set({});
 		safeStorage.removeItem('touchControlsTextures');
@@ -230,6 +239,8 @@ const RESETS = {
 		safeStorage.removeItem('placeholderStyleChosen');
 		placeholderGrid.set({ ...DEFAULT_GRID });
 		placeholderStuckSeconds.set(10);
+		vertexHandleScale.set(1); // Q27 (#869): the vertex dot size and the triangulation wire are Scene rows too
+		meshEditTriWire.set(false);
 	},
 	explorer() {
 		shareNewFiles.set('ask');
@@ -290,6 +301,15 @@ const RESETS = {
 		setMeshGenEnabled(false);
 		const p = sttPresetFor('openai');
 		setSttConfig({ preset: p.preset, baseUrl: p.baseUrl, model: p.defaultModel, language: '', enabled: true });
+		// fw-voice-replies: spoken replies go back to off on the browser's own voice (the API key stays, like every key here)
+		// (the stored engine goes, the loaded one is reset if the speech code is in this tab)
+		speakReplies.set(false);
+		const ttsKey = safeStorage.getItem('aiTts');
+		if (ttsKey) void loadSpeech().then((s) => s.tts.resetTts()).catch(() => {});
+		// voice-hf-core: the headphones switch and the first-start answer go (hands-free itself is never stored)
+		const handsKey = safeStorage.getItem('aiHandsFree');
+		safeStorage.removeItem('aiHandsFree');
+		if (handsKey) void loadSpeech().then((s) => s.handsFree.resetHandsFree()).catch(() => {});
 		safeStorage.removeItem('tools:blender');
 		void import('../tools/builtinTools.js').then((m) => m.setBlenderEnabled(true)).catch(() => {});
 	},
@@ -327,9 +347,6 @@ export function resetAllSettings() {
 	safeStorage.clear();
 }
 
-/** the section keys a reset exists for (the unit test walks them) */
-export const RESETTABLE = Object.keys(RESETS);
-
 /**
  * The footer link: ask, then reset one category. Resolves true when it reset.
  * @param {string} key the section key @param {string} label its title ("Interface")
@@ -340,7 +357,7 @@ export async function askResetCategory(key, label) {
 		title: `Reset ${label} to defaults?`,
 		message:
 			key === 'ai'
-				? 'Every tool here is switched back to its default on this device: the assistant and mesh generation off, voice typing on OpenAI, desktop tools on. Your saved providers and API keys stay.'
+				? 'Every tool here is switched back to its default on this device: the assistant and mesh generation off, voice typing on OpenAI, spoken replies off, desktop tools on. Your saved providers and API keys stay.'
 				: `Every setting on the ${label} page goes back to its default, on this device only. Nothing else changes.`,
 		confirmLabel: 'Reset',
 		cancelLabel: 'Cancel'
@@ -356,7 +373,7 @@ export async function askResetAllSettings() {
 	const ok = await showConfirm({
 		title: 'Reset all settings?',
 		message:
-			'Every setting on this device goes back to its default — including window positions, saved AI providers and their keys. Your scenes, library and saved sessions are not touched.',
+			'Every setting on this device goes back to its default, including window positions, saved AI providers and their keys. Your scenes, library and saved sessions are not touched.',
 		confirmLabel: 'Reset all settings',
 		cancelLabel: 'Cancel'
 	});
@@ -368,7 +385,7 @@ export async function askResetAllSettings() {
 	resetAllSettings();
 	offerUndo({
 		id: 'reset-settings',
-		text: 'Settings reset — the defaults apply after a reload.',
+		text: 'Settings reset: the defaults apply after a reload.',
 		done: 'Settings restored',
 		undo: () => {
 			for (const [key, value] of saved) if (value !== null) safeStorage.setItem(key, value);

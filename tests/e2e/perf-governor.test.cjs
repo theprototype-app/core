@@ -422,6 +422,8 @@ h.run(async () => {
 		return {
 			engagedAfterMs,
 			state,
+			beforeBySource: before.callsBySource ?? null,
+			afterBySource: after.callsBySource ?? null,
 			beforeCalls: before.calls,
 			afterCalls: after.calls,
 			beforeP95: pct(beforeRun.deltas),
@@ -431,8 +433,19 @@ h.run(async () => {
 	});
 	console.log('real 3,000 boxes: ' + JSON.stringify(real));
 	h.check(real.beforeP95 > 35, `premise: 3,000 real boxes miss 30fps on this GPU (p95 ${real.beforeP95}ms)`);
-	h.check(real.state.level >= 1, `the governor engaged ON ITS OWN from real frames (level ${real.state.level} after ${real.engagedAfterMs}ms: ${real.state.labels.join(', ')})`);
-	h.check(real.afterCalls < real.beforeCalls * 0.75, `…and the measured draw calls fell (${real.beforeCalls} -> ${real.afterCalls})`);
+	// owed-proofs-196: only a FRAMES step counts. A level can also come from the long tasks of building the boxes
+	// (reason 'long tasks'), on some runs and not others: on a GPU that draws the boxes at 60 fps (premise red) the row
+	// used to pass or fail by chance (Mac: base 48/2, a branch 47/3). Now it is red there every time, like the premise.
+	h.check(real.state.level >= 1 && real.state.reason === 'frames', `the governor engaged ON ITS OWN from real frames (level ${real.state.level} after ${real.engagedAfterMs}ms, reason ${real.state.reason}: ${real.state.labels.join(', ')})`);
+	// The first step is "Shadows off". The app renders a static scene's shadow map ONCE (the directional light's
+	// shadow.autoUpdate is false: it re-renders on a change), so in the settled frames this suite samples the shadow
+	// pass costs 0 calls before AND after, and the step saves per-pixel shading, not calls (measured 2930 -> 2928: the
+	// "fell by 25 %" line could never hold on a settled scene). What the step must do is leave no shadow draws behind
+	// and never ADD calls; the per-source split names which pass owns each call.
+	h.check(
+		real.afterCalls <= real.beforeCalls && (real.afterBySource?.shadows ?? 0) === 0,
+		`…and the measured draw calls did not rise, with no shadow-pass calls left (${real.beforeCalls} -> ${real.afterCalls}; shadow share ${real.beforeBySource?.shadows} -> ${real.afterBySource?.shadows})`
+	);
 	h.check(real.heavyStill === true, '…while 26-G still judges the scene heavy');
 
 	await A.page.evaluate(() => {

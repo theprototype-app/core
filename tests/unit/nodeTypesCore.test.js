@@ -53,7 +53,7 @@ describe('86 T1 describe_node_types', () => {
 		]);
 		// a default the editor draws no row for still shows (Path patrol's waypoints)
 		expect(patrol.params.find((/** @type {any} */ p) => p.key === 'points')).toEqual({ key: 'points', type: 'array', default: [] });
-		expect(r.wiring).toMatch(/fromHandle only for namedOutputs/);
+		expect(r.wiring).toMatch(/only for namedOutputs/);
 	});
 	it('near-misses resolve and say so; unknown names do not fail the call', () => {
 		const r = describeNodeTypes({ types: ['Latch', 'teleporter'] }, SRC);
@@ -71,22 +71,23 @@ describe('86 T1 describe_node_types', () => {
 		expect(r.types.length).toBe(1); // duplicates collapse
 		expect(r.note).toMatch(String(MAX_TYPES));
 	});
-	it('paramsOf skips legacy params and the label default', () => {
-		expect(paramsOf({ defaults: { label: 'x', a: 1 }, params: [{ key: 'old', kind: 'number', legacy: true }] })).toEqual([{ key: 'a', type: 'number', default: 1 }]);
+	it('paramsOf skips the label default (2.0: no `legacy` key any more, a param reads like any other)', () => {
+		expect(paramsOf({ defaults: { label: 'x', a: 1 }, params: [{ key: 'old', kind: 'number', legacy: true }] })).toEqual([{ key: 'old', type: 'number' }, { key: 'a', type: 'number', default: 1 }]);
 		expect(paramsOf({ defaults: { c: '#ff0000' } })).toEqual([{ key: 'c', type: 'color', default: '#ff0000' }]);
 	});
 });
 
-describe('2.0 N2 describe_node_types behind the codeView flag', () => {
-	it('flag off: no code anywhere (contract 1.9 shape)', () => {
-		const r = describeNodeTypes({ types: ['latch'] }, SRC);
-		expect(r.types[0].code).toBeUndefined();
-		expect(r.code).toBeUndefined();
-	});
-	it('flag on: each card says how the type reads in the code view', () => {
-		const r = describeNodeTypes({ types: ['latch', 'time'] }, { ...SRC, codeView: true });
+describe('2.0 N2 describe_node_types always carries code', () => {
+	it('each card says how the type reads in the code view', () => {
+		const r = describeNodeTypes({ types: ['latch', 'time'] }, SRC);
 		expect(r.types[0].code).toBe('latch({ perRound?, initial? }, { set: event, reset: event, toggle: event }) -> boolean');
 		expect(r.types[1].code).toBe('time({ mode?, rate? }) -> number');
 		expect(r.code).toMatch(/list_scene \{flow\}/);
 	});
+});
+
+it('a card carries the manual\'s note and the sentence the caller added, not one of the two', () => {
+	const src = { ...SRC, note: (/** @type {string} */ t) => (t === 'latch' ? 'From the manual.' : ''), spec: (/** @type {string} */ t) => (t === 'time' ? SPECS[t] : { ...SPECS[t], note: 'Added.' }) };
+	const cards = /** @type {any} */ (describeNodeTypes({ types: ['latch', 'onclap', 'time'] }, src)).types;
+	expect(cards.map((/** @type {any} */ c) => c.note)).toEqual(['From the manual. Added.', 'Added.', undefined]);
 });

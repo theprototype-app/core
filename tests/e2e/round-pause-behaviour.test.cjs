@@ -17,6 +17,7 @@ const PROBE = () => {
 			id: 'pauseprobe',
 			name: 'Pause probe',
 			version: '1.0.0',
+			sdk: 2,
 			register(/** @type {any} */ api) {
 				/** @type {any} */ (window).__pApi = api;
 			}
@@ -30,7 +31,7 @@ const round = (/** @type {any} */ p) =>
 		const r = /** @type {any} */ (window).__tp.test.v1.kit.kit.impls.round;
 		return { phase: r.phase(), elapsed: r.elapsed(), remaining: r.remaining(), outcome: r.outcome(), pausedMs: r.extra.state().pausedMs };
 	});
-const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep } = require('./helpers.cjs');
 
 h.run(async () => {
 	const browser = await h.launch();

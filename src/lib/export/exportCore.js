@@ -45,6 +45,8 @@ export function rewriteIndexHtml(html, { title }) {
 	out = out.replace(/\s*<meta[^>]+name=["']apple-mobile-web-app-title["'][^>]*>/gi, '');
 	// the hosted play page asks search engines to skip it (/play is a shell); an exported game is the author's own page
 	out = out.replace(/\s*<meta[^>]+name=["']robots["'][^>]*>/gi, '');
+	// the play page's loading screen stays away: an exported game shows its author's own
+	out = out.replace(/<div id="tp-load"/, '<div id="tp-load" hidden');
 	const tag = `<title>${escapeHtml(title || 'Game')}</title>`;
 	if (/<title>[\s\S]*?<\/title>/i.test(out)) out = out.replace(/<title>[\s\S]*?<\/title>/i, tag);
 	else out = out.replace(/<meta charset="utf-8"\s*\/?>/i, (m) => m + '\n\t\t' + tag);
@@ -126,7 +128,7 @@ export function hostRemovalNotes(path, r) {
 
 /** play.js's text for a config. PURE. @param {any} config */
 export function makePlayJs(config) {
-	return '// Made with ThePrototype (https://theprototype.app) — the exported game’s settings.\n' + 'window.__TP_EXPORT__ = ' + JSON.stringify(config, null, '\t') + ';\n';
+	return '// Made with ThePrototype (https://theprototype.app). The exported game’s settings.\n' + 'window.__TP_EXPORT__ = ' + JSON.stringify(config, null, '\t') + ';\n';
 }
 
 /**

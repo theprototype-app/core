@@ -1,6 +1,6 @@
 // Roadmap 108 A1 (lane 108-assistant) — HAND A TASK TO THE PERSON'S OWN ASSISTANT, the runtime. Rides the connector's
 // chunk (connector.js imports it; the chat client loads by the dynamic import the Assistant already uses). The rules are
-// in handoverCore.js; the dispatcher answers `assistant_task` (run {action: "assistant"}) through `run` here.
+// in handoverCore.js; the dispatcher answers show {action: "assistant"} through `run` here.
 //
 //   CONSENT   its own first-use kind `assistant`, keyed app + kind (Always for a named app / This time / No), listed in
 //             Settings > Privacy with Revoke, never part of show's combined question, so no "Allow everything" covers it.
@@ -15,7 +15,7 @@
 //             as the app's own calls) and tpAgent's exec, each call CARRYING the hand-over frame's own app (its connection):
 //             every grant question is the app's, never the Assistant's own. Nothing tab-wide is pinned, so another app's
 //             call during the run is still that other app's.
-//   NO LOOPS  the run is never offered assistant_task or the connector's own tools, and is refused them if it names one.
+//   NO LOOPS  the run is never offered show {action: "assistant"} or the connector's own tools, and is refused them if it names one.
 //   ONE STEP  the run holds ONE history batch from start to end (the inner calls open none: createConnectorAgent's
 //             holdsBatch), so undo takes back the whole hand-over; Stop ends it and the step keeps what was done.
 //   ONE AT A TIME  a second hand-over waits (WAIT_MS), then is refused "busy"; the app's own edits are refused "busy"
@@ -115,7 +115,7 @@ export function createHandOver(deps) {
 			running: true,
 			busy: true,
 			steps: run.steps.slice(0, 40),
-			note: 'The Assistant is still working on it. Call run {action: "assistant", reply: true} to wait for the reply (up to 90 s a call). Your own edits wait until it ends; the person can Stop it.'
+			note: 'The Assistant is still working on it. Call show {action: "assistant", assistant: {reply: true}} to wait for the reply (up to 90 s a call). Your own edits wait until it ends; the person can Stop it.'
 		};
 	}
 
@@ -140,7 +140,7 @@ export function createHandOver(deps) {
 		pace.note();
 		debug.runs++;
 		holding = true;
-		beginHistoryBatch();
+		const opened = beginHistoryBatch();
 		const before = get(undoStack);
 		const top = before[before.length - 1] ?? null;
 		const st = /** @type {import('./connectorStore.js').AssistantState} */ (assistantStateOf()); // run() checked it
@@ -170,7 +170,7 @@ export function createHandOver(deps) {
 					maxIterations: STEP_LIMIT,
 					signal: controller.signal,
 					executeTool: async (/** @type {string} */ name, /** @type {any} */ args) => {
-						const no = innerRefusal(String(name));
+						const no = innerRefusal(String(name), args);
 						if (no) {
 							run.steps.push({ tool: String(name), ok: false });
 							return { error: no, refused: true };
@@ -193,7 +193,7 @@ export function createHandOver(deps) {
 					error = err?.noProvider ? 'the person has no AI provider set' : 'the Assistant stopped: its AI provider refused or failed' + (Number(err?.status) ? ' (HTTP ' + Number(err.status) + ')' : '');
 				}
 			} finally {
-				endHistoryBatch(batchLabel);
+				endHistoryBatch(batchLabel, undefined, opened);
 				holding = false;
 				st.aiBusy.set(false);
 				st.aiStatus.set('');
@@ -232,7 +232,7 @@ export function createHandOver(deps) {
 	}
 
 	/**
-	 * The dispatcher's `assistant_task` call. @param {any} args @param {RunCtx} ctx
+	 * The dispatcher's show {action: "assistant"} call. @param {any} args @param {RunCtx} ctx
 	 * @returns {Promise<any>} the tool's answer (`{error, refused}` = a refusal the dispatcher says as one)
 	 */
 	async function run(args, ctx) {
@@ -271,13 +271,16 @@ export function createHandOver(deps) {
 		};
 		const { sessionAnswers, alwaysAllowed, setAlways } = await import('../ai/showGrants.js');
 		// the Privacy list's key (showGrants appKey: the name trimmed, at most 40 characters)
-		const key = ASSISTANT_KIND + '\n' + app.trim().slice(0, 40);
+		const nameKey = ASSISTANT_KIND + '\n' + app.trim().slice(0, 40);
 		// Always only: "This time" is never kept (each hand-over may cost credits, so each one is asked)
 		if (trusted(app) && alwaysAllowed(ASSISTANT_KIND, app)) return go();
 		const { askPerson, personQuestionOpen, personQuestionOwner } = await import('../ai/personAsk.js');
 		// the question belongs to this call's own connection (1.88.1's question owners): another connection's confirmId
 		// reads as an id that does not exist, so it can neither answer it nor run its task
 		const asker = deps.ownerOf ? deps.ownerOf(ctx.connection) : 'connector:' + ctx.connection;
+		// the session's No, per app; apps with no name of their own all show one name, so theirs is also keyed by the
+		// connection (as show's answers are). The one-card-at-a-time slot below stays per shown name.
+		const key = nameKey + (trusted(app) ? '' : '\n' + asker);
 		const reading = args?.confirmId !== undefined && args?.confirmId !== null && args?.confirmId !== '';
 		if (!reading) {
 			// a No holds for the session: no card again
@@ -287,7 +290,7 @@ export function createHandOver(deps) {
 					{ denied: true }
 				);
 			// one open question per app: a new task does not put a second card up
-			const open = openAsk.get(key);
+			const open = openAsk.get(nameKey);
 			if (open && personQuestionOpen(open))
 				return personQuestionOwner(open) === asker
 					? refuse('Your hand-over question is already on the person\'s screen: call again with {"confirmId": "' + open + '", "wait": 30} for their answer.', { confirmId: open })
@@ -295,6 +298,8 @@ export function createHandOver(deps) {
 		}
 		const r = await askPerson(HANDOVER_TOOL, args, {
 			owner: asker,
+			// ai-trust-toast: the app's own level and Safety rows (this run is not in the relayed-call list)
+			who: app,
 			summary: 'give your Assistant a task (your own AI provider: it may cost you credits)',
 			prompt: askText(app, task),
 			choices: [...(trusted(app) ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'once' }, { label: 'No', value: 'no', cancel: true }],
@@ -307,7 +312,7 @@ export function createHandOver(deps) {
 				return go();
 			}
 		});
-		if (r?.needsConfirm && r.confirmId) openAsk.set(key, String(r.confirmId));
+		if (r?.needsConfirm && r.confirmId) openAsk.set(nameKey, String(r.confirmId));
 		if (r?.cancelled) sessionAnswers.set(key, 'no');
 		return r;
 	}

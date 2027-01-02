@@ -17,6 +17,30 @@
 // release does nothing.
 
 /** a landing surface's world normal.y must reach this (about 45 degrees) */
+/** Does a teleport-stick position arm the teleport arc? (up + more up than sideways; xr-standard: up is NEGATIVE y)
+ * @param {number} x @param {number} y @returns {boolean} */
+export function teleportArms(x, y) {
+	return y < -0.7 && Math.abs(y) > Math.abs(x);
+}
+
+/** vr-teleport-recentre: how near the centre (each axis) the teleport stick must come back before it aims again */
+export const TELEPORT_RECENTRE = 0.3;
+
+/**
+ * vr-teleport-recentre: may the teleport stick aim this frame? `ready` is false after a frame where navigation stood down
+ * (the radial open, a grab, a panel: vr/frame.js); the stick then has to come back to centre (one-handed: its held press
+ * let go) before it aims again, as snap turn's latch. A radial sector picked with the stick and let go teleported ~4 m.
+ * @param {boolean} ready @param {number} x @param {number} y @param {boolean} one one-handed (the held press aims)
+ * @param {boolean} held @returns {{ready: boolean, aim: boolean}}
+ */
+export function teleportStickLatch(ready, x, y, one, held) {
+	if (!ready) {
+		const centred = one ? !held : Math.abs(x) < TELEPORT_RECENTRE && Math.abs(y) < TELEPORT_RECENTRE;
+		return { ready: centred, aim: false };
+	}
+	return { ready: true, aim: one ? held : teleportArms(x, y) };
+}
+
 export const WALKABLE_NORMAL_Y = 0.7;
 /** content bounds are shrunk by this on x and z when no play.bounds is given */
 export const BOUNDS_INSET = 0.3;

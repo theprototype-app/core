@@ -12,6 +12,8 @@
 	import SettingRow from '../../ui/SettingRow.svelte';
 	import Toggle from '../../ui/Toggle.svelte';
 	import Button from '../../ui/Button.svelte';
+	// plan 116: the apps that may search the community library on this page (no Always exists)
+	import { libraryGrantRows, revokeLibraryGrant } from '../../../lib/connector/connectorStore.js';
 	// the grants module loads when this page is shown, not with the editor (this component is in a boot chunk)
 	/** @type {typeof import('$lib/ai/showGrants.js') | null} */
 	let G = $state(null);
@@ -46,10 +48,20 @@
 		return R ? R.referenceGrants() : [];
 	});
 	/** Revoke all: the screen grants AND the picture answers */
+	let revoked = $state(false);
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
+	let revokedTimer;
+	$effect(() => () => clearTimeout(revokedTimer));
 	async function revokeAll() {
 		const [g, r] = await Promise.all([G ?? import('$lib/ai/showGrants.js'), R ?? import('$lib/ai/referenceAsk.js')]);
 		g.revokeAllGrants();
 		r.revokeReferenceGrants();
+		revokeLibraryGrant();
+		revoked = true; // the list here may have been empty already: the button says it was done
+		clearTimeout(revokedTimer);
+		revokedTimer = setTimeout(() => (revoked = false), 4000);
+		// settings-map-114: what the host let invited agents do without asking ends too (the trust book, host's tab)
+		import('$lib/agent/confirmGate').then((m) => m.trustRevokeAll()).catch(() => {});
 	}
 
 	/** the app the three switches stand for (showGrants.OLD_GRANTS_APP) */
@@ -68,7 +80,9 @@
 		// 108 A1
 		{ kind: 'assistant', label: 'Give tasks to my Assistant', desc: 'Give tasks to your Assistant. It uses your own AI provider and may cost you credits. It may use only what the app itself may do here, and while a task runs a line on your screen names the app and the task, with Stop.' },
 		// 110 (110-settings-ask): show {preference} and set_quality ask it, on ONE question (showTool.gatePrefsKind)
-		{ kind: 'prefs', label: 'Change this device’s preferences', desc: 'Quality, controls, gizmo style and size, and a few layout rows, one at a time, each shown on your screen with Back. Never privacy, safety, sign-in, account, AI keys, connection or sharing, and never anyone else’s device.' }
+		{ kind: 'prefs', label: 'Change this device’s preferences', desc: 'Quality, controls, gizmo style and size, and a few layout rows, one at a time, each shown on your screen with Back. Never privacy, safety, sign-in, account, AI keys, connection or sharing, and never anyone else’s device.' },
+		// plan 99 K7 (showTool.gateOfficialModule)
+		{ kind: 'modules', label: 'Load official modules', desc: 'Modules published by ThePrototype and checked against this app version. Other modules always ask.' }
 	];
 	// 107b G1: the scene-wide look changes that ask on every call until you allow them (This session / Always)
 	const LOOK_ROWS = [
@@ -83,7 +97,7 @@
 		void version;
 		const g = G;
 		if (!g) return { claude: /** @type {Record<string, boolean>} */ ({}), list: /** @type {any[]} */ ([]) };
-		return { claude: Object.fromEntries([...ROWS, ...LOOK_ROWS].map((r) => [r.kind, g.alwaysAllowed(r.kind, APP)])), list: g.showGrants() };
+		return { claude: Object.fromEntries([...ROWS, ...LOOK_ROWS].map((r) => [r.kind, g.alwaysAllowed(r.kind, APP) || g.heldByAll(r.kind, APP)])), list: g.showGrants() };
 	});
 	const allow = $derived(grants.claude);
 	/** 108: the Guide marks switches, one per app (on by default; not a grant, so Revoke all leaves them) */
@@ -97,8 +111,10 @@
 		g.setMarksEnabled(app, on);
 	}
 	/** every grant the switches do not show: another app's, and any "This time" */
-	const others = $derived(grants.list.filter((g) => g.answer !== 'no' && !(g.answer === 'always' && g.app === APP)));
-	const anyGranted = $derived(grants.list.some((g) => g.answer !== 'no') || refGrants.length > 0);
+	// Claude's Always for a kind with a switch above is that switch; every other grant (114: Claude's "allow everything"
+	// too, which has no switch) is a row with Revoke
+	const others = $derived(grants.list.filter((g) => g.answer !== 'no' && !(g.answer === 'always' && g.app === APP && [...ROWS, ...LOOK_ROWS].some((r) => r.kind === g.kind))));
+	const anyGranted = $derived(grants.list.some((g) => g.answer !== 'no') || refGrants.length > 0 || $libraryGrantRows.length > 0);
 	/** an app name as an id part @param {string} app */
 	const slug = (app) => String(app || 'assistant').toLowerCase().replace(/[^a-z0-9]+/g, '-');
 	/** @param {string} kind @param {boolean} on */
@@ -135,14 +151,15 @@
 		{/each}
 	</Section>
 	<Section variant="card" label="What you allowed" badge="Revoke">
-		{#if !others.length && !anyGranted}
+		{#if !others.length && !anyGranted && !refGrants.length && !$libraryGrantRows.length}
 			<SettingRow id="row-grants-none" label="Nothing yet" keywords="assistant claude permission granted">
 				{#snippet desc()}When you answer Always, This time or This session on a question, or Yes to showing an AI app a reference image, it is listed here with Revoke.{/snippet}
 			</SettingRow>
 		{/if}
 		{#each others as g (g.kind + '\n' + g.app + '\n' + g.answer)}
-			<SettingRow id={'row-show-grant-' + g.kind + '-' + slug(g.app)} label={(g.app || 'The assistant') + ' may ' + g.what} keywords="assistant claude permission granted revoke">
-				{#snippet desc()}{g.answer === 'always' ? 'Always, on this device.' : g.guest ? 'For this session (you allowed it on their question). Ends when they leave or this page reloads.' : 'Until this page reloads (you answered This time or This session).'}{/snippet}
+			<!-- 114: the "allow everything" grant says Q1's words (showCore.ALLOW_ALL_WORDS) -->
+			<SettingRow id={'row-show-grant-' + g.kind + '-' + slug(g.app)} label={g.kind === 'all' ? G?.ALLOW_ALL_WORDS.settingsRow(g.app || 'The assistant') : (g.app || 'The assistant') + ' may ' + g.what} keywords="assistant claude permission granted revoke">
+				{#snippet desc()}{g.kind === 'all' ? (g.answer === 'always' ? G?.ALLOW_ALL_WORDS.settingsAlways : G?.ALLOW_ALL_WORDS.settingsSession) : g.answer === 'always' ? 'Always, on this device.' : g.guest ? 'For this session (you allowed it on their question). Ends when they leave or this page reloads.' : 'Until this page reloads (you answered This time or This session).'}{/snippet}
 				<Button id={'show-grant-revoke-' + g.kind + '-' + slug(g.app)} size="sm" variant="outline" onclick={() => G?.revokeGrant(g.kind, g.app)}>Revoke</Button>
 			</SettingRow>
 		{/each}
@@ -152,12 +169,17 @@
 				<Button id={'privacy-reference-revoke-' + slug(R?.grantAppName(r.app) ?? r.app)} size="sm" variant="outline" onclick={() => R?.revokeReferenceGrants(r.app)}>Revoke</Button>
 			</SettingRow>
 		{/each}
-		{#if anyGranted}
-			<SettingRow id="row-show-revoke-all" label="Take back everything" keywords="assistant claude permission revoke all">
-				{#snippet desc()}Every app asks again the next time it wants to change your screen or see a reference image.{/snippet}
-				<Button id="show-grant-revoke-all" size="sm" variant="outline" onclick={revokeAll}>Revoke all</Button>
+		{#each $libraryGrantRows as l (l.key)}
+			<SettingRow id={'row-library-grant-' + slug(l.app)} label={l.label} keywords="assistant claude community library kits search permission granted revoke">
+				{#snippet desc()}{l.desc}{/snippet}
+				<Button id={'library-grant-revoke-' + slug(l.app)} size="sm" variant="outline" onclick={() => revokeLibraryGrant(l.key)}>Revoke</Button>
 			</SettingRow>
-		{/if}
+		{/each}
+		<!-- always here: an answer for this session is listed only in the tab where it was given -->
+		<SettingRow id="row-show-revoke-all" label="Take back everything" keywords="assistant claude permission revoke all">
+			{#snippet desc()}Every app asks again the next time it wants to change your screen or see a reference image, in every open tab of this browser. An answer for this session is listed only in the tab where you gave it.{/snippet}
+			<Button id="show-grant-revoke-all" size="sm" variant="outline" onclick={revokeAll}>{revoked ? 'All taken back' : 'Revoke all'}</Button>
+		</SettingRow>
 	</Section>
 </div>
 

@@ -25,7 +25,7 @@ const h = require('./helpers.cjs');
 const THEME = process.env.THEME || 'dark';
 
 const DESK = { viewport: { width: 1440, height: 900 } };
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 const read = (page, path) =>
 	S(page, (path) => {
 		const [mod, name] = path.split('.');
@@ -249,9 +249,8 @@ h.run(async () => {
 	await page.waitForTimeout(1200);
 	st = await hostState(page, '#object-list');
 	h.check(st.host === 'shown' && (await read(page, 'bottomDock.visibleDockKey')) === 'objects', `7.3 the O key reopens it IN THE DOCK (${JSON.stringify({ host: st.host })})`);
-	await page.reload({ waitUntil: 'domcontentloaded' });
+	await h.freshReload({ page });
 	await page.waitForTimeout(4000);
-	await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, { timeout: 30000 });
 	await openDock(page);
 	await S(page, () => window.__tp.test.v1.objectListClose.set(false));
 	await page.waitForTimeout(1500);

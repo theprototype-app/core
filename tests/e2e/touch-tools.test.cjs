@@ -218,7 +218,7 @@ h.run(async () => {
 		localStorage.setItem('hasSeenDisclaimer', 'true');
 	});
 	await P.goto(h.URL, { waitUntil: 'domcontentloaded' });
-	await P.waitForFunction(() => !!window.__tp?.test.v1?.moduleSDK, { timeout: 25000 });
+	await h.waitForBoot(P, 'touch page');
 	await P.waitForTimeout(1500);
 	const onPhone = await P.evaluate(() => {
 		let on;

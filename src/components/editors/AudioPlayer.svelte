@@ -165,10 +165,6 @@
 	export function toggleLoop() {
 		loop = !loop;
 	}
-	export function nudgeVolume(by: number) {
-		volume = Math.max(0, Math.min(1, volume + by));
-		if (volume > 0) muted = false;
-	}
 	export function hasAudio() {
 		return duration > 0;
 	}

@@ -20,7 +20,7 @@
 
 import { get, writable } from 'svelte/store';
 import { strFromU8 } from 'fflate';
-import { scriptEditorOpen, behaviourViewOpen, nodeDesignerOpen, activeGraphId, setActiveGraph, graphOf } from '../stores/flowStore';
+import { scriptEditorOpen, behaviourViewOpen, activeGraphId, setActiveGraph, graphOf } from '../stores/flowStore';
 import { setNodeData } from './nodesHandler';
 import { recordFlowNodesEntry } from './flowGraphs';
 
@@ -75,13 +75,6 @@ function fallbackOpen(req) {
 		case 'behaviour':
 			// `code: true` — the view opens with its source panel shown (Open code means the code)
 			behaviourViewOpen.set(/** @type {any} */ ({ id: req.ref, graphId: req.graphId ?? get(activeGraphId), code: true }));
-			return true;
-		case 'customnode':
-			// the Designer opens on the def OBJECT (its own seeding rule)
-			void import('./customNodes').then((m) => {
-				const def = m.findNodeDef(req.ref);
-				if (def) nodeDesignerOpen.set(def);
-			});
 			return true;
 		case 'module': {
 			const [module, ...rest] = String(req.ref).split('/');

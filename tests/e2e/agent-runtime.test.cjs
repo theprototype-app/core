@@ -2,7 +2,7 @@
 // client spawns `tools/agent/src/cli.js mcp <link>`, the host approves, and every result is read back on the HOST
 // page (a second peer), where it has to be true. THE GEM ARENA PROOF (78-nodes' scene, mocked with core nodes until
 // feat/78 lands: On Click → Latch → Not → Visibility per gem):
-//   1  inspect_runtime / validate_scene / logs / playtest are listed; undo_last carries checkpoint / restore
+//   1  inspect_runtime / validate_scene / logs / playtest are listed; history carries checkpoint / restore
 //   2  validate_scene finds the deliberately broken gate (an Object Selector wired INTO an On Click) and says how
 //      to fix it; inspect_runtime explains why that gate never fires; after the fix validate is clean
 //   3  playtest clicks every gem in the agent's own Play: each gem's On Click fired, and the HOST sees every gem
@@ -13,15 +13,13 @@
 //   6  S2: the host PINGS the table top; create_objects at: {ping: "latest"} stands a lamp ON the table on the
 //      host; a wall ping + align: "surface" backs a painting onto the wall
 //   7  the host's A8 log has the lines; Undo on the lamp's line takes it away on the host
+//   3b a walk of floor points [x, z] ends on the floor
 //   8  a viewer's page refuses playtest and placement (it may still ping)
 // Run: e2e-slot --dev <tree> 5875 -- node tests/e2e/agent-runtime.test.cjs
 const path = require('path');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 const TOOLS = ['inspect_runtime', 'validate_scene', 'logs', 'playtest'];
 
@@ -52,23 +50,6 @@ const onHost = (page, uuid) =>
 		};
 	}, uuid);
 
-async function startBridge(args, onChanged) {
-	const { Client } = await sdk('client/index.js');
-	const { StdioClientTransport } = await sdk('client/stdio.js');
-	const { ToolListChangedNotificationSchema } = await sdk('types.js');
-	const transport = new StdioClientTransport({
-		command: process.execPath,
-		args: [path.join(agentDir, 'src/cli.js'), 'mcp', ...args, '--verbose'],
-		env: { ...process.env },
-		stderr: 'pipe'
-	});
-	const client = new Client({ name: 'claude-code', version: 'e2e' });
-	client.setNotificationHandler(ToolListChangedNotificationSchema, () => onChanged && onChanged());
-	await client.connect(transport);
-	return { client, transport };
-}
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 const short = (v) => JSON.stringify(v ?? null).slice(0, 240);
 
 const CAP_MS = 15 * 60 * 1000;
@@ -76,7 +57,6 @@ setTimeout(() => {
 	console.error('SCRIPT FAILED: agent-runtime passed its ' + CAP_MS / 60000 + ' min cap');
 	process.exit(2);
 }, CAP_MS).unref();
-const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms).unref())]);
 
 h.run(async () => {
 	const browser = await h.launch();
@@ -88,8 +68,8 @@ h.run(async () => {
 		await h.eventually(async () => changed, (n) => n > 0, 'the host tools arrived (tools/list_changed)', 60000);
 		const tools = (await B.client.listTools()).tools;
 		h.check(TOOLS.every((n) => tools.some((t) => t.name === n)), '1. the four runtime tools are listed');
-		const undo = tools.find((t) => t.name === 'undo_last');
-		h.check(!!undo?.inputSchema?.properties?.checkpoint && !!undo.inputSchema.properties.restore, '1. undo_last takes checkpoint / restore');
+		const undo = tools.find((t) => t.name === 'history');
+		h.check(['checkpoint', 'restore'].every((a) => undo?.inputSchema?.properties?.action?.enum?.includes(a)) && undo.inputSchema.properties.name?.type === 'string', '1. history takes the checkpoint / restore actions and a name');
 		const create = tools.find((t) => t.name === 'create_objects');
 		h.check(JSON.stringify(create?.inputSchema ?? {}).includes('"face_user"'), '1. create_objects takes at / align / snap / face_user');
 		let st = null;
@@ -121,8 +101,7 @@ h.run(async () => {
 			const f = json(
 				await call(B.client, 'create_flow_nodes', {
 					graph: id[g],
-					nodes: [{ ref: 'c', type: 'onclick' }, { ref: 'l', type: 'latch' }, { ref: 'n', type: 'gate', data: { op: 'not' } }, { ref: 'v', type: 'visibility' }],
-					edges: [{ from: 'c', to: 'l', toHandle: 'set' }, { from: 'l', to: 'n', toHandle: 'a' }, { from: 'n', to: 'v', toHandle: 'on' }]
+					text: 'c = onclick\nl = latch\nn = gate {op: "not"}\nv = visibility\nc -> l.set\nl -> n.a\nn -> v.on'
 				})
 			);
 			h.check(!f.error && !f.partial, g + ': collect chain wired: ' + short(f.errors ?? f.error));
@@ -131,8 +110,7 @@ h.run(async () => {
 		const gate = json(
 			await call(B.client, 'create_flow_nodes', {
 				graph: 'scene',
-				nodes: [{ ref: 's', type: 'objectselector', data: { selected: id.Gate } }, { ref: 'c', type: 'onclick', data: { label: 'Gate click' } }],
-				edges: [{ from: 's', to: 'c' }]
+				text: `s = objectselector {selected: ${JSON.stringify(id.Gate)}}\nc = onclick {label: "Gate click"}\ns -> c`
 			})
 		);
 		const gateClick = (gate.created ?? []).find((n) => n.type === 'onclick')?.id;
@@ -142,8 +120,7 @@ h.run(async () => {
 		const btn = json(
 			await call(B.client, 'create_flow_nodes', {
 				graph: id.Button,
-				nodes: [{ ref: 'c', type: 'onclick' }, { ref: 'l', type: 'latch' }, { ref: 'n', type: 'gate', data: { op: 'not' } }, { ref: 'v', type: 'visibility', data: { target: id.Door } }],
-				edges: [{ from: 'c', to: 'l', toHandle: 'set' }, { from: 'l', to: 'n', toHandle: 'a' }, { from: 'n', to: 'v', toHandle: 'on' }]
+				text: `c = onclick\nl = latch\nn = gate {op: "not"}\nv = visibility {target: ${JSON.stringify(id.Door)}}\nc -> l.set\nl -> n.a\nn -> v.on`
 			})
 		);
 		h.check(!btn.error && !btn.partial, 'R10: a Visibility with a direct target is accepted: ' + short(btn.errors ?? btn.error));
@@ -155,6 +132,21 @@ h.run(async () => {
 		h.check(!(v1.issues ?? []).some((i) => /Gem_/.test(String(i.message)) && i.level === 'error'), '2. the gems are clean');
 		const why = json(await call(B.client, 'inspect_runtime', { node: gateClick }));
 		h.check(Array.isArray(why.why) && why.why.join(' ').length > 10, '2. inspect_runtime explains the gate: ' + short(why.why));
+		// 2.0 per-node versions (C1): a node saved by a newer build says so in its row, so the AI leaves its settings alone
+		h.check(!/newer version/.test(JSON.stringify(why)), '2. a node of this version carries no "newer" note');
+		const setV = (nid, v) => A.page.evaluate(([nid, ver]) => window.__tp.test.v1.flowGraphs.update((gs) => Object.fromEntries(Object.entries(gs).map(([k, g]) => [k, { ...g, nodes: g.nodes.map((n) => (n.id === nid ? { ...n, v: ver } : n)) }]))), [nid, v]);
+		await setV(gateClick, 9);
+		await setV(gateSel, 9);
+		const hostV = await A.page.evaluate((nid) => Object.values(window.__tp.test.v1.nodesHandler ? (() => { let all; window.__tp.test.v1.flowGraphs.subscribe((v) => (all = v))(); return all; })() : {}).flatMap((g) => g.nodes).find((n) => n.id === nid)?.v, gateClick);
+		h.check(hostV === 9, 'premise: the host graph holds the node with v 9 (' + hostV + ')');
+		// the agent reads its own tab. A store write sends nothing by itself, and the 10 s hash sync lets the peer with the
+		// higher id pull (equal counts), which half the time is the HOST taking the agent's copy back: send the graphs
+		await A.page.evaluate(() => { let p; window.__tp.test.v1.peers.subscribe((x) => (p = x))(); for (const id of Object.keys(p?.connections ?? {})) window.__tp.test.v1.nodesHandler.sendNodes(id); });
+		await h.eventually(async () => json(await call(B.client, 'inspect_runtime', { node: gateSel })), (r) => /made with a newer version/.test(JSON.stringify(r?.node ?? null)), '2. a versioned type (Object Selector, v 9) carries the note in inspect_runtime', 60000);
+		const newer = json(await call(B.client, 'inspect_runtime', { node: gateClick }));
+		h.check(/made with a newer version/.test(JSON.stringify(newer)), '2. and so does a type with no upgrade steps of its own (On Click, v 9): ' + short(newer.node));
+		await setV(gateClick, undefined);
+		await setV(gateSel, undefined);
 		// the fix: the wrong-way selector goes
 		const fixed = json(await call(B.client, 'update_flow_nodes', { graph: 'scene', remove: [gateSel] }));
 		h.check(!fixed.error, 'the selector is removed: ' + short(fixed));
@@ -173,6 +165,11 @@ h.run(async () => {
 		for (const g of ['Gem_1', 'Gem_2', 'Gem_3'])
 			await h.eventually(() => onHost(A.page, id[g]), (o) => o && o.visible === false, '3. the host sees ' + g + ' collected', 20000);
 		await h.eventually(() => onHost(A.page, id.Door), (o) => o && o.visible === false, '3. R10: the button hid the Door it names (on the host)', 20000);
+		// gaps-hud-play (G1): a floor point [x, z] stands on the floor there
+		const pt2 = json(await call(B.client, 'playtest', { steps: [{ walk: [[-3, 1], [-3, 3]] }, { wait: 0.3 }] }));
+		h.check(!pt2.error, '3b. playtest takes floor points [x, z]: ' + short(pt2.error ?? pt2.steps));
+		const at = (pt2.steps ?? []).find((st) => st.did === 'walked to')?.at;
+		h.check(Array.isArray(at) && at.length === 3 && Math.abs(at[1]) < 0.5 && at[0] === -3 && at[2] === 3, '3b. ... the walk ends ON the floor at [-3, 3]: ' + short(at));
 		const logs = json(await call(B.client, 'logs', { count: 5 }));
 		h.check(Array.isArray(logs.lines), '3. logs answers its lines: ' + short(logs).slice(0, 80));
 
@@ -185,16 +182,16 @@ h.run(async () => {
 		h.check(inBox.matched === 3, '4. bounds finds the three gems: ' + short(inBox.objects?.map((o) => o.name)));
 
 		console.log('\n=== 5. named checkpoints (R6b) ===');
-		const cp = json(await call(B.client, 'undo_last', { checkpoint: 'arena' }));
+		const cp = json(await call(B.client, 'history', { action: 'checkpoint', name: 'arena' }));
 		h.check(!cp.error, '5. checkpoint saved: ' + short(cp));
 		const junk = json(await call(B.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Junk', position: [0, 0.5, 6] }] }));
 		const junkId = junk.created?.[0]?.uuid;
 		await h.eventually(() => onHost(A.page, junkId), (o) => !!o, '5. the junk box reached the host', 20000);
-		const ask = json(await call(B.client, 'undo_last', { restore: 'arena' }));
+		const ask = json(await call(B.client, 'history', { action: 'restore', name: 'arena' }));
 		h.check(ask.needsConfirm === true && !!ask.confirmId, '5. with a person here, restore asks the host first: ' + short(ask));
 		const allow = A.page.locator('.tp-toast', { hasText: 'wants to go back to a checkpoint' }).getByText('Allow', { exact: true });
 		await allow.first().click({ timeout: 30000 });
-		const done = json(await call(B.client, 'undo_last', { restore: 'arena', confirmId: ask.confirmId, wait: 10 }));
+		const done = json(await call(B.client, 'history', { action: 'restore', name: 'arena', confirmId: ask.confirmId, wait: 10 }));
 		h.check(!done.error, '5. allowed: restored in one call: ' + short(done));
 		await h.eventually(() => onHost(A.page, junkId), (o) => o === null, '5. the junk box is gone on the host', 20000);
 
@@ -270,7 +267,7 @@ h.run(async () => {
 	for (const [tool, args] of [
 		['playtest', { steps: [{ wait: 0.1 }] }],
 		['create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', at: { ping: 'latest' } }] }],
-		['undo_last', { checkpoint: 'x' }]
+		['history', { action: 'checkpoint', name: 'x' }]
 	]) {
 		const r = await V.page.evaluate(([t, a]) => window.tpAgent.exec(t, a), [tool, args]);
 		h.check(r?.refused === true || r?.viewOnly === true || /viewer|view only|look/i.test(String(r?.error)), '8. a viewer\'s ' + tool + ' is refused: ' + String(r?.error).slice(0, 70));

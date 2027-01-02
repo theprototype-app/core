@@ -205,7 +205,7 @@ export function soleVertices(mesh, id) {
 export class RiggedAvatar {
 	/**
 	 * @param {string} peerId @param {AvatarLook} look
-	 * @param {{onReady?: () => void, onIk?: (sides: {left: boolean, right: boolean}) => void}} [hooks]
+	 * @param {{onReady?: () => void, onIk?: (sides: {left: boolean, right: boolean}) => void, warm?: (object: THREE.Object3D, since: number) => Promise<any>}} [hooks]
 	 */
 	constructor(peerId, look, hooks = {}) {
 		this.peerId = peerId;
@@ -254,6 +254,8 @@ export class RiggedAvatar {
 		/** where the feet were anchored from: the sender's walker ('wire') or the head ('head') */
 		this.anchor = 'head';
 		/** 37 R22: the knocked-off idle (stars, sway, star eyes) — one instanced draw while it shows */
+		/** joiner-avatar-precompile: what the warm before the first frame did (debug) @type {any} */
+		this.warmed = null;
 		this.dizzy = new DizzyFx();
 		this.object.add(this.dizzy.mesh);
 		/** @type {{eyes: THREE.Vector3[], ring: number, lift: number} | null} */
@@ -274,9 +276,12 @@ export class RiggedAvatar {
 	async build(look) {
 		const id = look.character;
 		this.characterId = id;
+		/** joiner-avatar-delay: when each stage of the build ran (performance.now, debug) */
+		const at = { build: Math.round(performance.now()), loaded: 0, warm: 0, ready: 0 };
 		let gltf, clips;
 		try {
 			[gltf, clips] = await Promise.all([loadCharacter(id), loadClips()]);
+			at.loaded = Math.round(performance.now());
 		} catch (err) {
 			console.warn('[avatar] could not load', id, err);
 			return;
@@ -330,6 +335,18 @@ export class RiggedAvatar {
 			this.actions[slot] = action;
 		}
 		this.buildHead();
+		// joiner-avatar-precompile: link its programs before the first frame shows it (hidden until ready),
+		// so a new peer's avatar does not freeze the frame it appears in. Bounded inside the hook: joiner-avatar-delay,
+		// at most AVATAR_WARM_MS (warm.js) of wall time however busy the page is, then it shows regardless.
+		if (this.hooks.warm) {
+			at.warm = Math.round(performance.now());
+			try {
+				this.warmed = await this.hooks.warm(this.object, at.warm);
+			} catch {}
+			if (this.disposed || this.characterId !== id || this.inst !== inst) return;
+		}
+		at.ready = Math.round(performance.now());
+		if (this.warmed) this.warmed.at = at;
 		this.ready = true;
 		this.hooks.onReady?.();
 	}
@@ -632,6 +649,7 @@ export class RiggedAvatar {
 		const wristR = this.arms?.right?.wrist?.getWorldPosition(new THREE.Vector3()).toArray();
 		return {
 			ready: this.ready,
+			warmed: this.warmed ?? null,
 			character: this.characterId,
 			head: this.look.head,
 			visible: this.object.visible,

@@ -55,14 +55,6 @@ export const codeRightPanel = persisted('code:rightPanel', /** @type {any} */ (R
 /** bumped by Ctrl+Shift+F: the Find box takes focus (a write-once poke, the codeWorkspaceRaise shape) */
 export const codeFindFocus = writable(0);
 
-/** Ctrl+B @param {boolean} [force] */
-export function toggleLeftSidebar(force) {
-	codeLeftOpen.set(force ?? !get(codeLeftOpen));
-}
-/** Ctrl+Alt+B @param {boolean} [force] */
-export function toggleRightSidebar(force) {
-	codeRightOpen.set(force ?? !get(codeRightOpen));
-}
 /** show one right-sidebar panel (opening the sidebar) @param {typeof RIGHT_PANELS[number]} panel */
 export function showRightPanel(panel) {
 	codeRightPanel.set(panel);

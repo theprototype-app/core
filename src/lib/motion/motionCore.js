@@ -18,11 +18,8 @@
 
 /** @typedef {[number, number, number]} V3 */
 
-export const MOTION_VERSION = 1;
-/** where the forward axis of a model can point; Path patrol's convention (+Z) is the default */
-export const FORWARD_AXES = ['+z', '-z', '+x', '-x'];
 /** samples per control-point span when a path is densified */
-export const SAMPLES_PER_SPAN = 16;
+const SAMPLES_PER_SPAN = 16;
 /** the most control points a path keeps (the spline tool's own cap) */
 export const MAX_PATH_POINTS = 200;
 
@@ -341,20 +338,6 @@ export function waveOffset(u, phase, drive, shape) {
 	return drive.amplitude * env * wave + drive.bend * u * u;
 }
 
-/** the unit vector of a forward-axis name @param {string} name @returns {V3} */
-export function forwardVector(name) {
-	switch (name) {
-		case '-z':
-			return [0, 0, -1];
-		case '+x':
-			return [1, 0, 0];
-		case '-x':
-			return [-1, 0, 0];
-		default:
-			return [0, 0, 1];
-	}
-}
-
 /**
  * The Euler Y (radians) that turns a model whose nose is `forward` so it faces +Z — the
  * correction every mover applies after building a +Z-forward frame.
@@ -395,7 +378,7 @@ export function damp(rate, dt) {
 /** hops in one random-mode cycle (long enough that nobody sees it repeat) */
 export const RANDOM_HOPS = 64;
 /** the most arrival events one scheduleEvents call reports (a long pause never floods) */
-export const MAX_EVENTS_PER_CALL = 64;
+const MAX_EVENTS_PER_CALL = 64;
 
 /** @param {number} u @param {string | undefined} ease */
 export function easeProgress(u, ease) {

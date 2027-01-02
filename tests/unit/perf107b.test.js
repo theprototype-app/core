@@ -265,9 +265,9 @@ describe('perf_recording', () => {
 		expect(personToolReads('perf_recording', {})).toBe(true);
 	});
 
-	it('the connector reaches it as run {action: "record"} and the tool reaches no live peer stream', async () => {
+	it('the connector reaches it as inspect {action: "record"} and the tool reaches no live peer stream', async () => {
 		const { FAMILY_ACTIONS } = await import('../../src/lib/agent/toolFamilies.js');
-		expect(FAMILY_ACTIONS.run.record).toBe('perf_recording');
+		expect(FAMILY_ACTIONS.inspect.record).toBe('perf_recording');
 		const fs = await import('node:fs');
 		const src = fs.readFileSync(new URL('../../src/lib/ai/perfRecordTool.js', import.meta.url), 'utf8') + fs.readFileSync(new URL('../../src/lib/ai/perfRecordCore.js', import.meta.url), 'utf8');
 		// the code, not the comments that say so

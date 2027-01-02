@@ -15,6 +15,7 @@
 //   createSceneAudioRing()  a rolling PCM ring of the last seconds (the moment buffer), stamped on the
 //                           performance clock the moment's frames use
 import { ensureAudioContext, bus, graphDebug, resumeAudio, resumable, BUS_NAMES } from '../audioEngine';
+import tapWorkletSource from './sceneAudioTap.worklet.js?raw';
 
 /** the buses a recording hears (never `voice`) */
 export const SCENE_BUSES = Object.freeze(BUS_NAMES.filter((b) => b !== 'voice'));
@@ -195,7 +196,16 @@ export function createSceneAudioRing(o) {
 	async function attachWorklet(ctx, input) {
 		if (!ctx.audioWorklet || typeof AudioWorkletNode === 'undefined') return null;
 		if (!workletReady.has(ctx)) {
-			await ctx.audioWorklet.addModule(new URL('./sceneAudioTap.worklet.js', import.meta.url).href);
+			// The worklet's SOURCE rides this chunk (?raw) and is loaded from a Blob URL. Not `new URL(..., import.meta.url)`:
+			// the build inlines a file this small as a data: URL, and the app's Content-Security-Policy allows blob: scripts
+			// but not data: ones (csp.config.js), so in a built app the module was refused and the tap ran on its
+			// ScriptProcessor fallback (lane csp-worklet; e2e csp-build). Same shape as ai/handsFree.js.
+			const url = URL.createObjectURL(new Blob([tapWorkletSource], { type: 'text/javascript' }));
+			try {
+				await ctx.audioWorklet.addModule(url);
+			} finally {
+				URL.revokeObjectURL(url);
+			}
 			workletReady.add(ctx);
 		}
 		const node = new AudioWorkletNode(ctx, 'tp-scene-audio-tap', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 2, channelCountMode: 'explicit' });

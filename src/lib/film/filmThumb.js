@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { globalRenderer, globalScene } from '../../stores/sceneStore';
 import { withMarkersHidden } from '../helperLayer';
+import { mainContextReleased } from '../render/view.js';
 import { createRenderTarget, readPixels } from '../render/renderTargets.js'; // 101 F3: the one factory
 
 /** the long edge of a thumbnail, px */
@@ -33,6 +34,16 @@ export async function captureThumb(camera, aspect = 16 / 9) {
 	if (!renderer || !scene || !camera || typeof document === 'undefined') return null;
 	const w = THUMB_W;
 	const h = Math.max(2, Math.round(w / (aspect > 0 ? aspect : 16 / 9)));
+	const encode = (/** @type {HTMLCanvasElement} */ c) => new Promise((resolve) => c.toBlob((b) => resolve(b), 'image/jpeg', 0.72));
+	if (mainContextReleased()) {
+		try {
+			const drawn = await (await import('../render/cover.js')).cinematicPicture({ camera, width: w, height: h });
+			if (drawn) return await encode(drawn);
+		} catch (error) {
+			console.warn('film thumbnail:', error);
+			return null;
+		}
+	}
 	const target = createRenderTarget(w, h, { colorSpace: THREE.SRGBColorSpace });
 	const previous = renderer.getRenderTarget();
 	const xrWas = renderer.xr.enabled;
@@ -62,7 +73,7 @@ export async function captureThumb(camera, aspect = 16 / 9) {
 	const row = w * 4;
 	for (let y = 0; y < h; y++) image.data.set(pixels.subarray((h - 1 - y) * row, (h - y) * row), y * row);
 	ctx.putImageData(image, 0, 0);
-	return new Promise((resolve) => canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.72));
+	return encode(canvas);
 }
 
 /**

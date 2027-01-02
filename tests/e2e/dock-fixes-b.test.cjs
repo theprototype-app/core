@@ -17,7 +17,7 @@ const DESK = { viewport: { width: 1440, height: 900 } };
 const UNFOLD = { viewport: { width: 770, height: 850 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2.9 };
 const BASE_STORAGE = { explorerDocked: 'false', statsDocked: 'false', chatDocked: 'false', aiAssistantDocked: 'false', 'sidebar:inspectorSide': 'right' };
 
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 const read = (page, path) =>
 	S(page, (path) => {
 		const [mod, name] = path.split('.');
@@ -187,7 +187,7 @@ h.run(async () => {
 	await page.waitForSelector('#sidebar70', { timeout: 10000 });
 	await page.waitForTimeout(600);
 	const menuFade = await S(page, () => {
-		const n = document.getElementById('sidebar70');
+		const n = document.querySelector('#sidebar70 .side-scroll'); // menu-fade-2: the rows scroll in the area between the pinned rows
 		if (!n) return null;
 		const before = { fade: n.dataset.fadeY || '', more: n.scrollHeight - n.clientHeight };
 		n.scrollTop = n.scrollHeight;

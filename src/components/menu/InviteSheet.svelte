@@ -1,4 +1,5 @@
 <script>
+	import { editorFilesNote } from '$lib/sceneRefTrust';
 	// 55 A4 — THE INVITE SHEET (Connect ▸ Invite; 78 PL36 folded the robot "Request AI" into it). ONE
 	// mechanism, two tabs: *Person* (first, the default) and *AI agent* mint the same signed, host-verified invite (inviteCore/inviteStore). The
 	// host picks the role (View preselected for people, Edit for agents — hidden in the OSS
@@ -17,7 +18,8 @@
 	import { peers, showToast } from '../../stores/appStore';
 	import { rolesInfo } from '$lib/cloudHooks';
 	import { peerServerStatus, inviteServerParam } from '$lib/peerServer';
-	import { invites, inviteSheet, createInvite, revokeInvite, listInvites, handover, tokenOf } from '$lib/inviteStore';
+	import { invites, inviteSheet, createInvite, revokeInvite, listInvites, handover, tokenOf, takeJobsInvites, setTakeJobs, takeJobsOffered, TAKE_JOBS_WORDS } from '$lib/inviteStore';
+	import Toggle from '../ui/Toggle.svelte';
 	// 94 SP4: a person invite also comes as a PLAY link (the play-only entry joins the session)
 	import { playInviteLink } from '$lib/inviteCore';
 	import { playUrl } from '$lib/playOrigin.js';
@@ -76,7 +78,7 @@
 
 	function create() {
 		if (!myId || !$peers?.peer?.open) {
-			showToast('Not connected to the signaling server yet — try again in a moment.');
+			showToast('Not connected to the signaling server yet. Try again in a moment.');
 			return;
 		}
 		const { record, refused: no } = createInvite({
@@ -102,7 +104,7 @@
 			await navigator.clipboard.writeText(text);
 			showToast(what + ' copied.');
 		} catch {
-			showToast('Could not reach the clipboard — select the text and copy it.');
+			showToast('Could not reach the clipboard. Select the text and copy it.');
 		}
 	}
 
@@ -151,9 +153,9 @@
 	<div id="invite-sheet" class="inv" data-tab={tab}>
 		<p class="inv-lead">
 			{#if tab === 'agent'}
-				A link an AI agent (Claude Code, Claude Desktop) uses to join — no approval card. It joins as an AI, with no character.
+				A link an AI agent (Claude Code, Claude Desktop) uses to join, with no approval card. It joins as an AI, with no character.
 			{:else}
-				A link a friend opens to join straight away — no approval card.
+				A link a friend opens to join straight away, with no approval card.
 			{/if}
 		</p>
 		{#if tab === 'agent' && $connectorAvailable}
@@ -177,6 +179,7 @@
 						bind:value={role}
 					/>
 				</div>
+				{#if role === 'edit'}<p class="inv-note" id="invite-editor-note">{$editorFilesNote}</p>{/if}
 			{/if}
 			<div class="inv-row">
 				<span class="inv-label" id="invite-expiry-label">Expires</span>
@@ -211,6 +214,14 @@
 			{#if refused}<p id="invite-refused" class="invite-refused" role="alert">{refused}</p>{/if}
 		{:else}
 			<p id="invite-state" class="inv-state" data-state={current.state}>{stateText}</p>
+			{#if tab === 'agent' && takeJobsOffered(current.id)}
+				<!-- plan 90 A6: the host's own pre-answer to the agents question, this tab's memory only; a person's press, never an AI's -->
+				<div class="inv-row inv-take-jobs" data-tree-skip>
+					<span class="inv-label" id="invite-take-jobs-label">{TAKE_JOBS_WORDS.label}</span>
+					<Toggle id="invite-take-jobs" labelledby="invite-take-jobs-label" describedby="invite-take-jobs-help" checked={$takeJobsInvites.has(current.id)} onchange={(/** @type {boolean} */ on) => setTakeJobs(current.id, on)} />
+				</div>
+				<p id="invite-take-jobs-help" class="inv-take-jobs-help" data-tree-skip>{TAKE_JOBS_WORDS.help}</p>
+			{/if}
 			{#if strings && current.state === 'active'}
 				<div class="inv-field">
 					<span class="inv-label">Link</span>
@@ -228,7 +239,7 @@
 				{/if}
 				{#if playLink}
 					<div class="inv-field">
-						<span class="inv-label" id="invite-play-label">Play link — opens straight into the game, no editor</span>
+						<span class="inv-label" id="invite-play-label">Play link: opens straight into the game, no editor</span>
 						<div class="inv-copy">
 							<input id="invite-play-link" class="ui-input inv-text" readonly value={playLink} aria-labelledby="invite-play-label" />
 							<Button variant="secondary" size="sm" id="invite-copy-play-link" icon="play" onclick={() => copyText(playLink, 'Play link')}>Copy</Button>
@@ -268,7 +279,7 @@
 		{/if}
 		<p class="inv-note">
 			<Icon name="info" size={16} aria-hidden="true" />
-			<span>The link holds a one-off key in the part after <code>#</code>, which browsers never send to a server. Anyone you forward it to can use it — revoke it in Users.</span>
+			<span>The link holds a one-off key in the part after <code>#</code>, which browsers never send to a server. Anyone you forward it to can use it. Revoke it in Users.</span>
 		</p>
 	</div>
 </ModalDialog>
@@ -295,6 +306,11 @@
 		gap: 6px;
 		align-items: flex-start;
 		font-size: var(--fs-desc);
+	}
+	.inv-take-jobs-help {
+		margin: -4px 0 0;
+		font-size: 12px;
+		opacity: 0.75;
 	}
 	.inv-row {
 		display: flex;

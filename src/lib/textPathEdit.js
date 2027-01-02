@@ -11,7 +11,7 @@ import { spawnAtPoint } from './addObjects.js';
 import { isSplineObject, normalizeSpline } from './splineTube';
 
 // 64 D2: the ONE write path for `userData.textPath` — the setFlowPathFor shape: merge,
-// normalize, one `props` undo entry, the existing `objectParameters` message, a poke. A scrub
+// normalize, one `props` undo entry, the existing `objectparams` message, a poke. A scrub
 // (DragRow) or a typing session is ONE undo step through the 37 R26 gesture merge. The letters
 // themselves never travel: every peer lays them out from the record (textPathRuntime).
 
@@ -74,7 +74,7 @@ export function setTextPathFor(uuid, patch) {
 	recordEntry({ kind: 'props', uuid, before: { textPath: before }, after: { textPath: next } });
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'objectParameters', parameter: 'textPath', uuid, textPath: next });
+	peer?.send({ type: 'objectparams', parameter: 'textPath', uuid, textPath: next });
 	pokeScene();
 	return next;
 }
@@ -196,7 +196,7 @@ export async function bakeTextToMesh(uuid) {
 	if (rec.mode !== 'extruded' || !isBlockText(rec)) return { ok: false, error: 'Only solid (extruded) text bakes to a mesh. Switch it to Solid first.' };
 	const m = await build3dModule();
 	const geo = object.geometry;
-	if (!geo || !m.ownsGeometry(geo) || !(geo.getAttribute?.('position')?.count > 0)) return { ok: false, error: 'The solid text is still being built — try again in a moment.' };
+	if (!geo || !m.ownsGeometry(geo) || !(geo.getAttribute?.('position')?.count > 0)) return { ok: false, error: 'The solid text is still being built. Try again in a moment.' };
 	bumpTextTurn(uuid);
 	object.geometry = m.bakeCopy(geo);
 	object.material = Array.isArray(object.material) ? object.material.map((/** @type {any} */ mt) => mt.clone()) : object.material;
@@ -212,7 +212,7 @@ export async function bakeTextToMesh(uuid) {
 	// mesh itself does not travel: a sign's toJSON is ~1 MB of plain number arrays, past what the peer
 	// encoder packs (measured: "Maximum call stack size exceeded", nothing sent). `bake` is additive — an older
 	// peer only drops the record
-	peer?.send({ type: 'objectParameters', parameter: 'textPath', uuid, textPath: null, bake: true });
+	peer?.send({ type: 'objectparams', parameter: 'textPath', uuid, textPath: null, bake: true });
 	pokeScene();
 	return { ok: true };
 }

@@ -8,7 +8,7 @@
 //   3  edit ELSEWHERE (subdivide the back, inset the top): the nose is untouched (1 face), on the host too
 //   4  "make the nose longer": edit_mesh {select: {part: "nose"}, ops: [inset, extrude 0.3]}: the nose grows to the 9
 //      faces made from it and reaches z 0.8, on the host too; `changed` says so without a picture
-//   5  a call that fails half way changes nothing (the part neither); undo_last takes request 4 back whole, part too
+//   5  a call that fails half way changes nothing (the part neither); history takes request 4 back whole, part too
 //   6  {parts: "suggest"} on a fresh box: six regions named by facing, nothing saved
 //   7  a boolean cut through the nose (an edit that does not carry parts) SAYS so: partsLost ["nose"]
 //   8  {forget}: the part is gone on the host as well
@@ -18,12 +18,9 @@
 //      part by name (select {part: "lid"}, move), one call; undo on the host brings the 2-triangle lid back
 // Run: e2e-slot --dev <tree> 8098 -- node tests/e2e/agent-named-parts-110.test.cjs
 const path = require('path');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { startBridge, call, json, bounded, schemaFault } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 
 /** what the HOST holds for one mesh's parts: names, triangles per part, and each part's local z range
@@ -59,18 +56,6 @@ const partsOnHost = (page, uuid) =>
 		return out;
 	}, uuid);
 
-async function startBridge(args, onChanged) {
-	const { Client } = await sdk('client/index.js');
-	const { StdioClientTransport } = await sdk('client/stdio.js');
-	const { ToolListChangedNotificationSchema } = await sdk('types.js');
-	const transport = new StdioClientTransport({ command: process.execPath, args: [path.join(agentDir, 'src/cli.js'), 'mcp', ...args, '--verbose'], env: { ...process.env }, stderr: 'pipe' });
-	const client = new Client({ name: 'claude-code', version: 'e2e' });
-	client.setNotificationHandler(ToolListChangedNotificationSchema, () => onChanged && onChanged());
-	await client.connect(transport);
-	return { client, transport };
-}
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 const short = (v) => JSON.stringify(v ?? null).slice(0, 260);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -81,7 +66,6 @@ setTimeout(() => {
 	process.exit(2);
 }, CAP_MS).unref();
 /** a promise that gives up after `ms` @param {Promise<any>} p @param {number} ms */
-const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms).unref())]);
 
 h.run(async () => {
 	const browser = await h.launch();
@@ -97,7 +81,8 @@ h.run(async () => {
 			const t = window.__tp.test.v1.aiTools.getAiTools().find((x) => (x.function || x).name === 'edit_mesh');
 			return JSON.stringify((t.function || t).parameters);
 		});
-		h.check(JSON.stringify(tool?.inputSchema) === hostSchema, '1. edit_mesh schema = the host registry, verbatim');
+		const fault = await schemaFault(B.client, tool, JSON.parse(hostSchema));
+		h.check(!fault, `1. edit_mesh: what_can_you_do answers the host registry's schema verbatim, the listed form only says less of it (${fault || 'same fields'})`);
 		const props = tool?.inputSchema?.properties ?? {};
 		h.check(!!props.name && !!props.forget && same(props.parts?.enum, ['suggest']) && !!props.select?.properties?.part, '1. edit_mesh takes name, forget, parts: "suggest" and select.part');
 		let st = null;
@@ -122,7 +107,7 @@ h.run(async () => {
 		await h.eventually(() => partsOnHost(A.page, headId), (o) => o?.triangles === 12, 'premise: the host has the head, 12 triangles', 20000);
 
 		console.log('\n=== 2. "name the front face of this box nose" ===');
-		const r2 = json(await call(B.client, 'edit_mesh', { object: headId, name: 'nose', select: { normal: 'front' } }));
+		const r2 = json(await call(B.client, 'edit_mesh', { verbose: true, object: headId, name: 'nose', select: { normal: 'front' } }));
 		const nose2 = (r2.parts ?? []).find((/** @type {any} */ p) => p.name === 'nose');
 		h.check(r2.ok === true && nose2?.faces === 1 && nose2.triangles === 2 && nose2.area === 1, '2. one call, in one try: the part "nose" = 1 face, 2 triangles, 1 m2: ' + short(r2.error ?? r2.parts));
 		h.check(same(r2.changed?.counts?.before, r2.changed?.counts?.after), '2. changed: the mesh itself did not change');
@@ -137,7 +122,7 @@ h.run(async () => {
 		await h.eventually(() => partsOnHost(A.page, headId), (o) => o?.triangles > 12 && o?.parts?.nose?.tris === 2, '3. on the host too: more triangles, the nose still 2', 20000);
 
 		console.log('\n=== 4. "make the nose longer" ===');
-		const r4 = json(await call(B.client, 'edit_mesh', { object: headId, select: { part: 'nose' }, ops: [{ op: 'inset', amount: 0.1 }, { op: 'extrude', distance: 0.3 }] }));
+		const r4 = json(await call(B.client, 'edit_mesh', { verbose: true, object: headId, select: { part: 'nose' }, ops: [{ op: 'inset', amount: 0.1 }, { op: 'extrude', distance: 0.3 }] }));
 		const nose4 = (r4.updated?.[0]?.parts ?? []).find((/** @type {any} */ p) => p.name === 'nose');
 		h.check(r4.updated?.[0]?.ok === true && nose4?.faces === 9, '4. one call, in one try: the nose = the 9 faces made from it (inset ring, four walls, cap): ' + short(r4.error ?? nose4));
 		h.check(nose4?.bounds?.min?.[2] === 0.5 && nose4?.bounds?.max?.[2] === 0.8, '4. it reaches from z 0.5 to 0.8: ' + short(nose4?.bounds));
@@ -150,8 +135,8 @@ h.run(async () => {
 		h.check(!!(bad.error ?? bad.updated?.[0]?.error), '5. the second op cannot run: ' + short(bad.error ?? bad.updated?.[0]?.error));
 		await new Promise((r) => setTimeout(r, 1500));
 		h.check(same(await partsOnHost(A.page, headId), host4), '5. all taken back on the host, the part as it was');
-		const undone = json(await call(B.client, 'undo_last'));
-		await h.eventually(() => partsOnHost(A.page, headId), (o) => o?.parts?.nose?.tris === 2 && same(o.parts.nose.z, [0.5, 0.5]), '5. undo_last takes request 4 back whole on the host, the part too: ' + short(undone).slice(0, 80), 20000);
+		const undone = json(await call(B.client, 'history', { action: 'undo' }));
+		await h.eventually(() => partsOnHost(A.page, headId), (o) => o?.parts?.nose?.tris === 2 && same(o.parts.nose.z, [0.5, 0.5]), '5. history takes request 4 back whole on the host, the part too: ' + short(undone).slice(0, 80), 20000);
 		const unknown = json(await call(B.client, 'edit_mesh', { object: headId, select: { part: 'ear' }, ops: [] }));
 		h.check(/no part "ear" \(it has "nose"\)/.test(String(unknown.error)), '5. a part that does not exist is said, with the ones that do: ' + short(unknown.error));
 

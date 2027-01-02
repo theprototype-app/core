@@ -4,6 +4,7 @@ import { addDeformer, removeDeformer, hasDeformer } from '../vertexDeform.js';
 import { allNodes, allEdges, SCENE_GRAPH, flowGraphs } from '../../stores/flowStore';
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore';
+import { registerPosePark } from '../parkHooks.js';
 import { resolveTargets } from '../selectorPick.js'; // 102b-flows: a selector may name a set
 import {
 	normalizeJiggle,
@@ -14,6 +15,8 @@ import {
 	JIGGLE_VERTEX,
 	JIGGLE_UNIFORMS_DECL
 } from './jiggleCore.js';
+import { hasWind, windRt } from '../wind/windField.js';
+import { soaked } from '../weather/wetGate.js';
 
 // 36-sim U2b: the JIGGLE runtime — every peer, every frame, LOCAL.
 //
@@ -163,7 +166,7 @@ function pickBones(object, spec) {
 	object.traverse((/** @type {any} */ o) => {
 		if (!o.isSkinnedMesh || !o.skeleton) return;
 		for (const bone of o.skeleton.bones) {
-			if (!bone.parent?.isBone) continue; // a root never swings
+			if (!bone.isBone || !bone.parent?.isBone) continue; // a root never swings, a helper follows its bone
 			if (match) {
 				if (match(bone.name)) bones.add(bone);
 				continue;
@@ -231,7 +234,7 @@ let lastTime = 0;
  * @param {any} root @param {number} now ms
  */
 export function tickJiggle(root, now) {
-	const dt = lastTime ? Math.min((now - lastTime) / 1000, 0.1) : 1 / 60;
+	const dt = lastTime ? Math.max(0, Math.min((now - lastTime) / 1000, 0.1)) : 1 / 60;
 	lastTime = now;
 	if (!root) targets = [];
 	else if (targetsDirty) {
@@ -275,7 +278,8 @@ function tickEntry(entry, dt, time) {
 	anchorArr[0] = anchorWorld.x;
 	anchorArr[1] = anchorWorld.y;
 	anchorArr[2] = anchorWorld.z;
-	stepJiggle(state, anchorArr, params, dt, time, entry.lastKick ?? undefined);
+	const blown = params.windFollow > 0 && hasWind();
+	stepJiggle(state, anchorArr, params, dt, time, entry.lastKick ?? undefined, blown ? windRt?.windPush(anchorArr, params.windFollow) : null);
 	entry.lastKick = null;
 	// world offset -> object local (rotation + scale out)
 	object.matrixWorld.decompose(v1, objQuatInv, objScale);
@@ -288,7 +292,7 @@ function tickEntry(entry, dt, time) {
 		m.uniforms.jFalloff.value = params.falloff;
 		m.uniforms.jWobble.value = wobble;
 	}
-	if (entry.bones.length) tickBones(entry, dt);
+	if (entry.bones.length) tickBones(entry, dt, blown);
 }
 
 /**
@@ -349,14 +353,17 @@ export function springBoneStep(bone, b, params, dt) {
 	bone.quaternion.premultiply(q2);
 }
 
-/** a spring per bone tip; the bone turns toward its lagging tip @param {JiggleEntry} entry @param {number} dt */
-function tickBones(entry, dt) {
+/** a spring per bone tip; the bone turns toward its lagging tip @param {JiggleEntry} entry @param {number} dt
+ * @param {boolean} blown the scene wind reaches it */
+function tickBones(entry, dt, blown) {
+	const params = soaked(entry.object, entry.params);
 	for (const b of entry.bones) {
 		const bone = b.bone;
 		// whoever posed the bone this frame (a mixer) owns its base; else back to rest
 		if (!bone.quaternion.equals(b.written)) b.rest.copy(bone.quaternion);
 		else bone.quaternion.copy(b.rest);
-		springBoneStep(bone, b, entry.params, dt);
+		if (blown) b.vel.addScaledVector(v2.fromArray(/** @type {any} */ (windRt).windPush(anchorArr, params.windFollow, entry.bones.indexOf(b))), dt);
+		springBoneStep(bone, b, params, dt);
 		b.written.copy(bone.quaternion);
 	}
 }
@@ -366,21 +373,23 @@ function tickBones(entry, dt) {
  * the model's rest pose. Returns an idempotent restore (the parkAnimatedAtBase shape).
  */
 export function parkJiggle() {
-	/** @type {{bone: any, q: THREE.Quaternion}[]} */
+	/** @type {{bone: any, b: any, rest: THREE.Quaternion}[]} */
 	const parked = [];
 	for (const entry of live.values())
 		for (const b of entry.bones) {
-			parked.push({ bone: b.bone, q: b.bone.quaternion.clone() });
+			parked.push({ bone: b.bone, b, rest: b.rest.clone() });
 			b.bone.quaternion.copy(b.rest);
 			b.bone.updateMatrix();
 		}
 	let restored = false;
-	return () => {
+	return Object.assign(() => {
 		if (restored) return;
 		restored = true;
-		for (const p of parked) p.bone.quaternion.copy(p.q);
-	};
+		// what the spring wrote LAST (it may have ticked meanwhile): any other pose would become the bone's rest
+		for (const p of parked) if (p.bone.quaternion.equals(p.rest)) p.bone.quaternion.copy(p.b.written);
+	}, { nodes: parked.map((p) => p.bone) });
 }
+registerPosePark(parkJiggle, { top: true }); // it swings on top of a mixer's pose: lifted before the mixer's park sets the rest
 
 /** TEST/DEBUG: what is jiggling, with its live numbers */
 export function jiggleDebug() {

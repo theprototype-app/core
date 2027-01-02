@@ -1,5 +1,6 @@
 import { rollBackRosterRows } from './rosterOrigin'; // 80a R1
 import { get } from 'svelte/store';
+import { armCard } from './askArm.js';
 import { peers, userdata, pendingApprovals, waitingForApproval, showToast, cloudIdentity } from '../stores/appStore';
 import {
 	sessionHost,
@@ -13,7 +14,8 @@ import {
 	clearJoinRefusal
 } from './connectionState';
 // 55 A4: how a peer got in + the dial's kind on its roster row (store-only, no cycle)
-import { noteJoinedVia, isAgentPeer, myKind } from './inviteStore';
+import { noteJoinedVia, isAgentPeer, myKind, grantFromReview } from './inviteStore';
+import { rolesInfo } from './cloudHooks';
 import { forgetRemoved } from './peerModeration';
 import { joinWhyText } from './inviteLimits.js';
 // 78 PL34: a join asks for a name (once it is remembered, never again)
@@ -37,7 +39,7 @@ export function approvePeer(peerId) {
 	// VR panel's yes, a plugin), which used to approve straight past the cap.
 	if (peer && roomIsFull(peer)) {
 		denyPeer(peerId, 'full');
-		showToast('This session is full (' + HARD_PEER_CAP + ' people) — ' + label(peerId) + ' was told.');
+		showToast('This session is full (' + HARD_PEER_CAP + ' people). ' + label(peerId) + ' was told.');
 		return;
 	}
 	pendingApprovals.set(get(pendingApprovals).filter((/** @type {any} */ p) => p.peerId !== peerId));
@@ -54,6 +56,23 @@ export function approvePeer(peerId) {
 	// 25-F: the dial-back SAYS it is an approval (older peers still read the conn alone)
 	if (typeof peer.approveDialBack === 'function') peer.approveDialBack(peerId);
 	else peer.connectToPeer(peerId, true);
+}
+
+/**
+ * 1.92.1 (owner, 4 Dec): Let in from the failed-invite row's Review. A dial whose link was only
+ * used up comes in with that invite's role (never more; `grantFromReview`), a link that did not
+ * check out as a plain approval. A full room is refused as `approvePeer` refuses it, before any
+ * use is spent. @param {string} peerId
+ */
+export function approveFromReview(peerId) {
+	/** @type {any} */
+	const peer = get(peers);
+	if (peer && !roomIsFull(peer)) {
+		const role = grantFromReview(peerId, peer.peer?.id ?? '');
+		// the dial-back says the role, as a working invite's does (the OSS build has no roles: everyone edits)
+		if (role) peer.invitedRoles?.set(peerId, get(rolesInfo) ? role : 'edit');
+	}
+	approvePeer(peerId);
 }
 
 /** @param {string} peerId */
@@ -226,7 +245,7 @@ export async function requestConnect(rawId, cloudMeta) {
 	const peer = get(peers);
 	if (!peer || !peerId) return;
 	if (!peer.peer?.open) {
-		showToast('Not connected to a signaling server yet — try again in a moment.');
+		showToast('Not connected to a signaling server yet. Try again in a moment.');
 		return;
 	}
 	maybeAskJoinName({ accountName: /** @type {any} */ (get(cloudIdentity))?.username, agent: !!myKind() });
@@ -265,7 +284,7 @@ function dial(peerId, cloudMeta) {
 		armApprovalTimeout(peerId);
 	} else {
 		const pend = /** @type {any[]} */ (get(pendingApprovals));
-		pend.push({ peerId, status: 'retry' });
+		pend.push(armCard({ peerId, status: 'retry' }));
 		pendingApprovals.set(/** @type {any} */ (pend));
 	}
 }

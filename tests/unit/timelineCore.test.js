@@ -14,7 +14,9 @@ import {
 	colorToLinear,
 	easedKeys,
 	describeClipFile,
-	EASE_BEZIER
+	EASE_BEZIER,
+	relativeKeys,
+	startOfClip
 } from '../../src/lib/ai/timelineCore.js';
 import { sampleCurve } from '../../src/lib/curveCore.js';
 
@@ -242,5 +244,110 @@ describe('a clip file in words', () => {
 		expect(d.tracks[0]).toEqual({ track: 0, node: 'rightUpperArm', property: 'rotation', keys: 2, from: 0, to: 1 });
 		expect(d.keys.keys[1][1][1]).toBeCloseTo(90, 1);
 		expect(attempt(() => describeClipFile(tp, { track: 3 }))).toEqual({ error: expect.stringContaining('tracks 0 to 0') });
+	});
+});
+
+// 77 (video desk): the AI reaches the cut and the captions through the same timeline tool
+describe('the cut and captions in words (77)', () => {
+	const mctx = {
+		...ctx,
+		media: (/** @type {string} */ ref) => (ref === 'beach.mp4' || ref === 'feedbeef00112233' ? { hash: 'feedbeef00112233', name: 'beach.mp4', kind: 'video' } : ref === 'card.png' || ref === 'cafe0011' ? { hash: 'cafe0011', name: 'card.png', kind: 'image' } : null)
+	};
+	const film = {
+		name: 'Cut',
+		tracks: [
+			{ kind: 'video', items: [{ t: 0, dur: 4, clip: 'beach.mp4' }, { t: 4, dur: 2, clip: 'card.png', trans: { kind: 'crossfade', dur: 0.5 }, fadeOut: 0.5 }] },
+			{ kind: 'title', items: [{ t: 0.5, dur: 2, text: 'Summer', sub: 'a short film', preset: 'lower' }] },
+			{ kind: 'captions', items: [{ t: 1, dur: 2, text: 'Hello there', speaker: 'Ana' }] }
+		]
+	};
+	it('creates video, title and caption tracks the document understands', () => {
+		const { doc } = buildSequence(film, {}, mctx);
+		expect(doc.tracks.map((/** @type {any} */ t) => t.kind)).toEqual(['video', 'title', 'caption']);
+		expect(doc.tracks[0].items[0]).toMatchObject({ src: 'feedbeef00112233', name: 'beach.mp4', media: 'video' });
+		expect(doc.tracks[0].items[1]).toMatchObject({ media: 'image', trans: { kind: 'crossfade', dur: 0.5 }, fadeOut: 0.5 });
+		expect(doc.tracks[1].items[0]).toMatchObject({ text: 'Summer', sub: 'a short film', preset: 'lower' });
+		expect(doc.tracks[2].items[0]).toMatchObject({ text: 'Hello there', speaker: 'Ana' });
+	});
+	it('edits a cue and takes a transition off, and reads them back in its own words', () => {
+		const { id, doc } = buildSequence(film, {}, mctx);
+		const cue = doc.tracks[2].items[0].id;
+		const still = doc.tracks[0].items[1].id;
+		const r = editSequenceDoc(doc, { change: [{ id: cue, text: 'Hi' }, { id: still, trans: null }] }, { [id]: doc }, mctx);
+		expect(r.doc.tracks[2].items[0]).toMatchObject({ text: 'Hi', speaker: 'Ana' });
+		expect(r.doc.tracks[0].items[1].trans).toBeUndefined();
+		const read = describeSequence(r.doc, () => '', { full: true });
+		expect(JSON.stringify(read)).toContain('Hi');
+	});
+	it('refuses what it cannot place', () => {
+		expect((/** @type {any} */ (attempt(() => buildSequence({ tracks: [{ kind: 'video', items: [{ t: 0, clip: 'nope.mp4' }] }] }, {}, mctx)))).error).toMatch(/no video or image/);
+		expect((/** @type {any} */ (attempt(() => buildSequence({ tracks: [{ kind: 'title', items: [{ t: 0, preset: 'huge' }] }] }, {}, mctx)))).error).toMatch(/preset/);
+		expect((/** @type {any} */ (attempt(() => buildSequence({ tracks: [{ kind: 'caption', items: [{ t: 0 }] }] }, {}, mctx)))).error).toMatch(/needs text/);
+		expect((/** @type {any} */ (attempt(() => buildSequence({ tracks: [{ kind: 'title', items: [{ t: 0, trans: 'spin' }] }] }, {}, mctx)))).error).toMatch(/crossfade/);
+	});
+});
+
+describe('77 K4: the timeline tool mixes sound (vol curve, fades, dialogue, ducking)', () => {
+	const mixed = {
+		name: 'Mix',
+		duration: 10,
+		tracks: [
+			{ kind: 'audio', name: 'Music', duck: 0.2, items: [{ t: 0, dur: 10, sound: 'music.mp3', trans: 'fade', fadeOut: 2, vol: [{ t: 0, v: 1 }, { t: 8, v: 0.5 }] }] },
+			{ kind: 'audio', name: 'Voice', voice: true, items: [{ t: 3, dur: 2, sound: 'music.mp3' }] }
+		]
+	};
+	it('builds: duck / voice on the tracks, the curve and fades on the sound, and describes them back', () => {
+		const { doc } = buildSequence(mixed, {}, ctx);
+		const [music, voice] = doc.tracks;
+		expect(music.duck).toBe(0.2);
+		expect(voice.voice).toBe(true);
+		expect(music.items[0].vol.map((/** @type {any} */ k) => [k.t, k.v])).toEqual([[0, 1], [8, 0.5]]);
+		expect(music.items[0].fadeOut).toBe(2);
+		expect(music.items[0].trans.kind).toBe('fade');
+		const d = /** @type {any} */ (describeSequence(doc, ctx.nameOf, { full: true }));
+		const md = d.tracks.find((/** @type {any} */ t) => t.name === 'Music');
+		expect(md.duck).toBe(0.2);
+		expect(md.items[0].vol).toEqual([{ t: 0, v: 1 }, { t: 8, v: 0.5 }]);
+		expect(d.tracks.find((/** @type {any} */ t) => t.name === 'Voice').voice).toBe(true);
+	});
+	it('edits: duck off, vol null takes the curve off, a bad vol is refused', () => {
+		const { id, doc } = buildSequence(mixed, {}, ctx);
+		const music = doc.tracks[0];
+		const r = /** @type {any} */ (editSequenceDoc(doc, { change: [{ id: music.id, duck: false }, { id: music.items[0].id, vol: null }] }, { [id]: doc }, ctx));
+		const next = r.doc.tracks[0];
+		expect(next.duck).toBe(false);
+		expect('vol' in next.items[0]).toBe(false);
+		expect(attempt(() => editSequenceDoc(doc, { change: [{ id: music.items[0].id, vol: 3 }] }, { [id]: doc }, ctx))).toEqual({ error: expect.stringContaining('vol') });
+		expect(attempt(() => editSequenceDoc(doc, { change: [{ id: doc.tracks[0].id, voice: true }] }, { [id]: doc }, ctx))).not.toHaveProperty('error');
+	});
+});
+
+// 111 deform-motion: key_object {space}. The spike's bounce keyed heights 0 -> 2 -> 0 on a box standing at y = 3;
+// the replay (stands + key - first key) is right only when the object stands at the first key.
+describe('key_object space', () => {
+	const box = { name: 'Box', applies: () => true, value: (/** @type {string} */ ch) => (ch === 'pos.y' ? 3 : 0) };
+	const bounce = [{ t: 0, position: [0, 0, 0] }, { t: 0.5, position: [0, 2, 0] }, { t: 1, position: [0, 0, 0] }];
+	const stands = [0, 3, 0];
+	it('absolute: the object moves to the first key, so the lowest point is the floor, not 3 m under it', () => {
+		const built = buildAuthoredClip(null, { keys: bounce }, box);
+		const to = startOfClip(built, stands);
+		expect(to).toEqual([0, 0, 0]);
+		// replay at the bottom of the bounce = base (now the first key) + (key - first key)
+		const y = built.clip.tracks.find((/** @type {any} */ t) => t.channel === 'pos.y');
+		const low = Math.min(...y.keys.map((/** @type {any} */ k) => (to?.[1] ?? NaN) + (k.v - y.keys[0].v)));
+		expect(low).toBe(0);
+	});
+	it('absolute: no move when it already stands at the first key, or the first key is after 0 s', () => {
+		expect(startOfClip(buildAuthoredClip(null, { keys: [{ t: 0, position: [0, 3, 0] }, { t: 1, position: [0, 5, 0] }] }, box), stands)).toBeNull();
+		expect(startOfClip(buildAuthoredClip(null, { keys: [{ t: 1, position: [0, 5, 0] }] }, box), stands)).toBeNull();
+		expect(startOfClip(buildAuthoredClip(null, { keys: [{ t: 0, opacity: 1 }, { t: 1, opacity: 0 }] }, box), stands)).toBeNull();
+	});
+	it('relative: offsets from where it stands, no move', () => {
+		const keys = relativeKeys(bounce, stands);
+		expect(keys.map((/** @type {any} */ k) => k.position[1])).toEqual([3, 5, 3]);
+		expect(startOfClip(buildAuthoredClip(null, { keys }, box), stands)).toBeNull();
+		// a bad position is left for the builder to refuse in its own words
+		expect(relativeKeys([{ t: 0, position: [0, 'up', 0] }], stands)[0].position[1]).toBe('up');
+		expect(() => buildAuthoredClip(null, { keys: relativeKeys([{ t: 0, position: [0, 'up', 0] }], stands) }, box)).toThrow(/position/);
 	});
 });

@@ -85,22 +85,25 @@ export function clipRefKeepPlan(refs, tpOf, hasNode, humanoid) {
 }
 
 /** three property -> glTF channel path */
-const PATHS = /** @type {Record<string, 'translation'|'rotation'|'scale'>} */ ({
+const PATHS = /** @type {Record<string, 'translation'|'rotation'|'scale'|'weights'>} */ ({
 	position: 'translation',
 	quaternion: 'rotation',
-	scale: 'scale'
+	scale: 'scale',
+	morphTargetInfluences: 'weights'
 });
 
 /**
  * One three AnimationClip as glTF channels against `nodeIndex` (name -> glTF node index, from the
- * new file's own parse). Translation/rotation/scale tracks only: a shape-key (`morphTargetInfluences`)
- * track is skipped and counted, because its three name targets a mesh and glTF's targets a node.
+ * new file's own parse): translation, rotation, scale, and with `shapes` the weights of a mesh's shape keys.
+ * A weights track holds one number per shape IN THE OLD MODEL'S ORDER, so it is written by shape name into the new
+ * one's; a shape the new mesh does not have is left out. Anything else is skipped and counted.
  * Interpolation keeps STEP/LINEAR/CUBICSPLINE (GLTFLoader's cubic tracks carry the tangents in
  * glTF's own layout); three's Smooth has no glTF twin and goes out LINEAR.
  * @param {any} clip @param {Map<string, number>} nodeIndex
+ * @param {{from: any, to: any} | null} [shapes] the model the clip comes from and the new one (three roots)
  * @returns {{animation: import('./glbEdit').GlbAnimation, skipped: number}}
  */
-export function clipToGlbAnimation(clip, nodeIndex) {
+export function clipToGlbAnimation(clip, nodeIndex, shapes = null) {
 	/** @type {import('./glbEdit').GlbChannel[]} */
 	const channels = [];
 	let skipped = 0;
@@ -108,21 +111,41 @@ export function clipToGlbAnimation(clip, nodeIndex) {
 		const target = trackTarget(track.name);
 		const path = target ? PATHS[target.property] : undefined;
 		const node = target ? nodeIndex.get(target.node) : undefined;
-		if (!path || node === undefined || !track.times?.length) {
+		const cubic = !!track.createInterpolant?.isInterpolantFactoryMethodGLTFCubicSpline;
+		const values = path === 'weights' ? shapeValues(track, cubic, shapes, target?.node) : track.values;
+		if (!path || node === undefined || !track.times?.length || !values) {
 			skipped++;
 			continue;
 		}
-		const cubic = !!track.createInterpolant?.isInterpolantFactoryMethodGLTFCubicSpline;
 		const interpolation = cubic ? 'CUBICSPLINE' : track.getInterpolation?.() === InterpolateDiscrete ? 'STEP' : 'LINEAR';
 		channels.push({
 			node,
 			path,
 			interpolation,
 			times: Float32Array.from(track.times),
-			values: Float32Array.from(track.values)
+			values: Float32Array.from(values)
 		});
 	}
 	return { animation: { name: clip.name, channels }, skipped };
+}
+
+/**
+ * The values of a weights track in the order of the new mesh's shapes, by name; null = nothing of it fits.
+ * @param {any} track @param {boolean} cubic three numbers per key and shape (glTF: all in-tangents, all values, all out-tangents)
+ * @param {{from: any, to: any} | null} shapes @param {string | undefined} name of the mesh
+ */
+function shapeValues(track, cubic, shapes, name) {
+	const from = shapes?.from?.getObjectByName?.(name)?.morphTargetDictionary;
+	const to = shapes?.to?.getObjectByName?.(name)?.morphTargetDictionary;
+	if (!from || !to || track.name.endsWith(']')) return null;
+	const n = Object.keys(from).length,
+		m = Object.keys(to).length,
+		rows = track.times.length * (cubic ? 3 : 1);
+	const pairs = Object.keys(to).filter((k) => Object.hasOwn(from, k)).map((k) => [from[k], to[k]]);
+	if (!pairs.length || track.values.length !== rows * n) return null;
+	const out = new Float32Array(rows * m);
+	for (let r = 0; r < rows; r++) for (const [a, b] of pairs) out[r * m + b] = track.values[r * n + a];
+	return out;
 }
 
 /**

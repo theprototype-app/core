@@ -14,7 +14,7 @@
 import * as THREE from 'three';
 import { get, writable } from 'svelte/store';
 import { globalScene, globalRenderer } from '../../stores/sceneStore';
-import { overlayPanel } from '../vrPanelOverlay';
+import { overlayPanel } from './vrPanelOverlay';
 import { registerVRFrameHook } from './hooks.js';
 
 const NOTE_MS = 2600;

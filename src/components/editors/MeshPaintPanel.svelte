@@ -11,16 +11,40 @@
 	// Mirror X, stamp, new-map size, channel view, what a stroke paints). A lazy chunk: UvEditor imports it with the
 	// painter (meshPaint.js) when Paint is armed, so none of it is in the boot bundle.
 	import Icon from '../ui/Icon.svelte';
+	import Slider from '../ui/Slider.svelte';
 	import HudImagePicker from '../hud/HudImagePicker.svelte';
 	import {
 		paintChannel, paintValue, paintHardness, paintOpacity, paintFlow, paintErase, paintMirror, paintStamp,
 		paintMapSize, paintShowChannel, paintTargetInfo, paintSpacing, paintSmoothing
 	} from '$lib/meshPaintPrefs';
 	import { penOnlyDraws, penSeen } from '$lib/penInput';
+	import { brushPinchZoom } from '$lib/brushTouch.js';
+	import Checkbox from '../ui/Checkbox.svelte';
 	// 103: the pen-pressure store comes as a PROP — importing $lib/uvEditor here would write the whole app graph
 	// into this lazy chunk's preload list, which lives in the boot chunk that imports it (the 102 trap)
-	/** @type {{ uvPenPressure: import('svelte/store').Writable<string> }} */
-	let { uvPenPressure } = $props();
+	/** @type {{ uvPenPressure: import('svelte/store').Writable<string>, onrule?: (rule: string, width: number, uneven: number) => Promise<any> }} */
+	let { uvPenPressure, onrule } = $props();
+
+	// card ai-paint-rule: paint the whole object by a rule (the editor runs it on its target)
+	const RULE_CHOICES = /** @type {const} */ ([
+		['edges', 'Edges', 'Paint along the outer edges of the object (worn paint, rust)'],
+		['cavity', 'Cavity', 'Paint into its inner corners (dirt, grime)'],
+		['top', 'Top', 'Paint the faces that look up (snow, dust)'],
+		['contact', 'Contact', 'Paint where it touches other objects (grime, rubbed spots)']
+	]);
+	let ruleWidthCm = $state(5);
+	let ruleUneven = $state(0);
+	let ruleBusy = $state(false);
+	/** @param {string} rule */
+	async function runRule(rule) {
+		if (!onrule || ruleBusy) return;
+		ruleBusy = true;
+		try {
+			await onrule(rule, ruleWidthCm / 100, ruleUneven / 100);
+		} finally {
+			ruleBusy = false;
+		}
+	}
 
 	const CHANNEL_CHOICES = /** @type {const} */ ([
 		['color', 'Colour', 'Paint the base colour'],
@@ -46,12 +70,16 @@
 	{/each}
 </div>
 <!-- 103 H2: fingers stop drawing once a pen is seen -->
-<label class="mt-2 flex items-center gap-2 text-[11px] text-text-muted" title="Once a pen touches the screen, fingers pan and pinch-zoom instead of painting. Turn off to paint with a finger too.">
+<label class="mt-2 flex items-center gap-2 text-[11px] text-text-muted" title="Once a pen touches the screen, one finger does nothing and two move the view. Turn off to paint with a finger too.">
 	<input id="uv-pen-only" type="checkbox" class="tp-check" checked={$penOnlyDraws}
 		onchange={(e) => penOnlyDraws.set(e.currentTarget.checked)} />
 	Pen only draws
 </label>
-{#if $penSeen && $penOnlyDraws}<p id="uv-pen-only-note" class="mt-0.5 text-[10px] text-text-faint">Pen found: one finger pans, two pinch-zoom.</p>{/if}
+<label class="mt-2 flex items-center gap-2 text-[11px] text-text-muted" title="With the brush in hand two fingers turn the view, or move the picture here. Switch this on to zoom with them too.">
+	<Checkbox id="uv-pinch-zoom" label="Two-finger zoom" checked={$brushPinchZoom} onchange={(/** @type {boolean} */ v) => brushPinchZoom.set(!!v)} />
+	Two-finger zoom
+</label>
+{#if $penSeen && $penOnlyDraws}<p id="uv-pen-only-note" class="mt-0.5 text-[10px] text-text-faint">Pen found: one finger does nothing, two move the view.</p>{/if}
 <div class="mt-3 text-[11px] text-text-muted">Channel</div>
 <div id="paint-channel" class="mt-1 grid grid-cols-4 gap-1" role="radiogroup" aria-label="Paint channel">
 	{#each CHANNEL_CHOICES as [value, label, hint] (value)}
@@ -121,6 +149,26 @@
 			onclick={() => paintMapSize.set(/** @type {any} */ (value))}>{label}</button>
 	{/each}
 </div>
+{#if onrule}
+	<div class="mt-3 text-[11px] text-text-muted" title="Paint the whole object at once, with the brush colour (or value), channel and opacity. One undo step.">Paint by rule</div>
+	<div id="paint-rule" class="mt-1 grid grid-cols-2 gap-1">
+		{#each RULE_CHOICES as [value, label, hint] (value)}
+			<button type="button" data-rule={value} title={hint} disabled={ruleBusy}
+				class="rounded-sm bg-surface-2 px-1 py-0.5 text-[11px] text-text-2 hover:bg-surface-active disabled:opacity-50"
+				onclick={() => runRule(value)}>{label}</button>
+		{/each}
+	</div>
+	<label class="mt-2 block text-[11px] text-text-muted" title="How far from the edge (Edges, Cavity) or the other object (Contact) it paints">
+		Rule width <span class="tabular-nums text-text-2">{ruleWidthCm} cm</span>
+		<Slider id="paint-rule-width" class="mt-1" width="100%" min={1} max={50} step={1} readout={false}
+			value={ruleWidthCm} onchange={(/** @type {number} */ v) => (ruleWidthCm = Math.round(v) || 5)} />
+	</label>
+	<label class="mt-2 block text-[11px] text-text-muted" title="Break the paint into patches, as real wear is. 0 paints evenly.">
+		Uneven <span class="tabular-nums text-text-2">{ruleUneven} %</span>
+		<Slider id="paint-rule-uneven" class="mt-1" width="100%" min={0} max={100} step={5} readout={false}
+			value={ruleUneven} onchange={(/** @type {number} */ v) => (ruleUneven = Math.round(v) || 0)} />
+	</label>
+{/if}
 <label class="mt-2 flex items-center gap-2 text-[11px] text-text-muted" title="Show the channel you are painting by itself on the model (only on your screen)">
 	<input id="paint-show-channel" type="checkbox" class="tp-check" checked={$paintShowChannel}
 		onchange={(e) => paintShowChannel.set(e.currentTarget.checked)} />

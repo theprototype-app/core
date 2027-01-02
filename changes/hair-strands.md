@@ -1,0 +1,2 @@
+- **Changed:** dry bob and long hair: a softer shine from behind, a soft hairline, narrower locks and no dark slits on the crown (computer).
+- **Changed:** long hair in Cinematic comes in softly at the start instead of jumping from coarse to fine.

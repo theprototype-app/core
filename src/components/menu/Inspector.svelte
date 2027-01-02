@@ -1,4 +1,7 @@
 <script module>
+	import { TEXTURE_CAP_HINT } from '$lib/textureCap.js';
+	import Lazy from '../shared/Lazy.svelte';
+	import { notOnServer } from '$lib/lazyParts'; // 2.0 EDIT-09: first-open panels load on first open
 	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	// 105-slots: the slot list (SlotList.svelte, shared with the UV editor) is lazy — not in the boot's static closure,
 	// no modulepreload — and WARMED right after this module loads, so the Materials pane has it the moment it opens
@@ -20,6 +23,7 @@
 	import { fly } from 'svelte/transition';
 	import { reducedMotion } from '$lib/motion';
 	import ThemedSelect from '../ui/ThemedSelect.svelte';
+	import { normalizeStarts, startsValue, MAX_TEAMS, FALL_DEPTH } from '$lib/startSettings'; // roadmap 112 (a leaf)
 	import InspectorHead from './inspector/InspectorHead.svelte';
 	import Section from '../ui/Section.svelte';
 	import CameraHoldSetting from './scene/CameraHoldSetting.svelte';
@@ -27,12 +31,11 @@
 	import SimOnLoadSetting from './scene/SimOnLoadSetting.svelte';
 	import LevelsSection from './scene/LevelsSection.svelte'; // 93 LP0
 	import FluidBudgetSetting from './scene/FluidBudgetSetting.svelte'; // 36-fb S3
-	import LodGroupPanel from './LodGroupPanel.svelte';
 	import LoadStatePanel from './LoadStatePanel.svelte';
-	import WaterPanel from '../water/WaterPanel.svelte';
 	import SliderRow from '../ui/SliderRow.svelte';
 	import { fogKindOf } from '$lib/fogModes.js';
-	import SceneLodSection from './SceneLodSection.svelte'; // 46 P2
+	import SceneLodSection from './inspector/SceneLodSection.svelte'; // 46 P2
+	import SceneWindSection from './inspector/SceneWindSection.svelte';
 	import PropRow from '../ui/PropRow.svelte';
 	import Badge from '../ui/Badge.svelte';
 	import PlayStartFrom from '../play/PlayStartFrom.svelte';
@@ -49,6 +52,7 @@
 	 * @param {any} o @param {any} _tick */
 	const scatterHostOk = (o, _tick) => isMeshHost(o);
 	import MeasureSection from './inspector/MeasureSection.svelte'; // 48 B2
+	import SectionCutSection from './inspector/SectionCutSection.svelte'; // section-cut
 	import ModelSourceSection from './inspector/ModelSourceSection.svelte'; // 59 T1/T2/T7a
 	import { isReplaceableModel } from '$lib/modelTarget';
 	import HdriSection from './scene/HdriSection.svelte'; // 37-hdri
@@ -60,7 +64,7 @@
 	import FluidInteractionRow from '../sim/FluidInteractionRow.svelte'; // 36-fb F23
 	import FlowPathSection from '../sim/FlowPathSection.svelte'; // 36-fb F24
 	import LevelObjectSection from './inspector/LevelObjectSection.svelte'; // 93 LP1/LP3
-	import TextPathSection from './TextPathSection.svelte'; // 64 D2
+	import TextPathSection from './inspector/TextPathSection.svelte'; // 64 D2
 	import { offers2dLayer } from '$lib/sprite2d/sprite2dTick.js'; // 64-2d (the sections themselves are lazy)
 	import TextOnPathButton from './TextOnPathButton.svelte'; // 64 D2
 	import PathSection from './inspector/PathSection.svelte'; // 78 F4
@@ -104,10 +108,11 @@
 	import { faceEditObject, faceEditSelectedTris } from '$lib/faceEditState'; // 102-int-3: the boot half (faceEdit.js is lazy, 102-boot-diet-2)
 	import { recordEntry, beginHistoryBatch, endHistoryBatch, recordTransformSet, registerPendingSeal } from '$lib/history';
 	import { withWireBatch, withWireBatchAsync } from '$lib/wireBatch';
+	import { switchShadow } from '$lib/render/lightSet.js';
 	import { setObjectFlag, lightStateOf, recordLightChange, sendLight, allMembers } from '$lib/multiEdit';
 	import { currentHistoryGesture, withHistoryGesture } from '$lib/historyGesture';
 	import { deviceOf, deviceSpec, isDeviceObject, setDeviceFor, previewDeviceParams } from '$lib/audioDevices';
-	import { MUSIC_TOOLBOX_ID, musicToolboxPick } from '$lib/musicToolbox';
+	import { MUSIC_TOOLBOX_ID, musicToolboxPick, openPianoRollOn } from '$lib/musicToolbox';
 	import { openModuleToolbox, moduleToolboxes } from '$lib/moduleToolboxes';
 	// 30 P3: a Module content row selected in the object list (a proxy, not an object)
 	import { moduleSelection } from '$lib/moduleContent';
@@ -144,11 +149,12 @@
 	import { roundedBoxOffer } from '$lib/roundedBoxGate.js'; // 102b-papercuts
 	import { nameOf } from '$lib/lockControl';
 	import { geometrySpec } from '$lib/geometryParams';
-	import { LIGHT_PARAMS, SHADOW_TYPES, SHADOW_SIZES, setShadowMapSize, cappedShadowSize } from '$lib/lightParams';
-	import { animatedObjects, setAnimationState, restRowsOf } from '$lib/animatedImports';
+	import { LIGHT_PARAMS, SHADOW_TYPES, SHADOW_SIZES, setShadowMapSize, cappedShadowSize, ownSoftness, setOwnSoftness } from '$lib/lightParams';
+	import { animatedObjects, setAnimationState, restRowsOf, vrmExpressionNames } from '$lib/animatedImports';
 	import CharacterSection from './inspector/CharacterSection.svelte';
-	import { captureAutoKey, playheadOf } from '$lib/animationPreview';
+	import { captureAutoKey, playheadOf, keyChannelsNow } from '$lib/animationPreview';
 	import { moveObjectToGroup, selectObject, flyTo, setPickThrough, renameObject } from '$lib/objectActions';
+	import { writingBasePose } from '$lib/flowRuntime'; // motion-vs-edits: typed transforms write the animation bases
 	import { listPhysicsObjects, enablePhysicsOnSelection, setPhysicsFor, PHYSICS_MATERIALS } from '$lib/physics';
 	import {
 		sceneGravity,
@@ -168,9 +174,8 @@
 	import { fanTargets as fanMaterialTargets, unlinkMaterial } from '$lib/materialSharing';
 	import MaterialPresetsRow from './MaterialPresetsRow.svelte'; // 37 R5
 	import Cc0Credit from '../editors/Cc0Credit.svelte'; // 47-cc0: where a CC0 asset came from
-	import PostStack from './PostStack.svelte';
 	import PhotoEntry from '../photo/PhotoEntry.svelte';
-	import { showColliders, colliderVizObjects, setColliderViz } from '$lib/colliderHelpers';
+	import { showColliders, colliderVizObjects, setColliderViz } from '$lib/colliderViz.js';
 	import { enterColliderEdit } from '$lib/colliderEdit';
 	import { inferredColliderKind } from '$lib/colliderSpec';
 	import PhysicsGroupRow from './PhysicsGroupRow.svelte'; // 36 X5
@@ -248,21 +253,11 @@
 		envPresets,
 		peerEnvPresets,
 		presetPayload,
-		editRigComponent,
-		addEnvLight,
-		updateEnvLight,
-		removeEnvLight,
-		convertToEnvironment,
-		convertFromEnvironment,
-		snapshotPreset,
-		saveEnvPreset,
-		deleteEnvPreset,
-		exportEnvPreset,
-		importEnvPreset,
-		applyCustomPreset,
 		editEnvSky,
-		resetEnvParts
+		previewEnvironment,
+		drawnSceneShadowLevel
 	} from '$lib/environment';
+	import { editRigComponent, addEnvLight, updateEnvLight, removeEnvLight, convertToEnvironment, convertFromEnvironment, snapshotPreset, saveEnvPreset, deleteEnvPreset, exportEnvPreset, importEnvPreset, applyCustomPreset, resetEnvParts } from '$lib/environmentEdit.js';
 	import {
 		globalScene,
 		objectsGroup,
@@ -275,6 +270,8 @@
 		showGrid, pokeScene, lockedObjects, sceneRevision } from '../../stores/sceneStore';
 	// 80a K1: an object another peer holds shows read-only, with who and Request control
 	import { myLocks, holderNow } from '$lib/lockHeld';
+	// fw-mesh-features: subdivision as an object property (levels 0-3, drawn live over the cage)
+	import { subdivOf, isSubdivisible, setSubdivision, applySubdivision, subdivDisplay, subdivCageOnly, SUBDIV_MAX_LEVELS } from '$lib/subdivProp';
 	import { heldReadOnly } from '$lib/ui/heldReadOnly';
 	import HeldBanner from './HeldBanner.svelte';
 	// 16-P3: grid + snapping prefs (LOCAL, like the clip planes)
@@ -311,6 +308,7 @@
 	} from '$lib/snapEngine';
 	import { peers, inspectorClose, inspectorKind, showToast, inspectorFilter, userdata, closeSelectionInspector } from '../../stores/appStore.js';
 	import { get as getStore } from 'svelte/store'; // 102 M6: the unlink send reads the peer once
+	import { bakeSlotShader, bakeDesktop, BAKE_LIMITS, MESH_BAKE_LIMITS } from '$lib/shaderBake.js'; // bake-slot-shader, bake-ao-normal
 	// 78-int PL13: "changed by <peer / agent> · time" under the shared Configure Scene sections
 	import { sceneSectionEdits } from '$lib/sceneEditBy.js';
 	import { editLine } from '$lib/sceneEditByCore.js';
@@ -350,7 +348,7 @@
 		return (
 			(scene ? 'A scene default' : 'No scene default') +
 			(own ? ' and ' + own + ' object' + (own === 1 ? '' : 's') + ' with their own' : '') +
-			' — driving ' + driven + ' object' + (driven === 1 ? '' : 's') +
+			', driving ' + driven + ' object' + (driven === 1 ? '' : 's') +
 			', ' + keys.length + ' program' + (keys.length === 1 ? '' : 's') + '.'
 		);
 	};
@@ -554,6 +552,39 @@
 	});
 	/** 0 when a single object is being edited, else the number of targets */
 	const multiCount = $derived(insTargets.length > 1 ? insTargets.length : 0);
+
+	/**
+	 * AA2 "Animate this" (the field menu of a keyable row): a key at the object's playhead with the value now, and the
+	 * Animation window opens at that track. One object only (a set has no single playhead). `channels` are the
+	 * Animation window's channels for the row; on a vector's axis box only that axis is keyed.
+	 * @param {string[]} channels @returns {((axis?: number) => void) | null}
+	 */
+	function animateThis(channels) {
+		if (multiCount) return null;
+		return (axis) => {
+			const uuid = $selectedObject?.uuid;
+			if (!uuid) return;
+			const pick = axis !== undefined && channels.length === 3 ? [channels[axis]] : channels;
+			const trackId = keyChannelsNow(uuid, pick, playheadOf(uuid));
+			if (!trackId) {
+				showToast('This value cannot be animated on this object');
+				return;
+			}
+			Promise.all([import('$lib/dockMenu'), import('$lib/panelToggles'), import('../../stores/appStore.js')]).then(
+				([{ openInDock }, { togglePanel }, app]) =>
+					openInDock('animation', () => {
+						if (getStore(app.animationClose)) togglePanel('animation');
+					})
+			);
+		};
+	}
+	/** a material row keys the FIRST material (what the Animation window drives): offered on slot 0 only @param {string[]} channels */
+	const matAnimate = (channels) => (slotFor($selectedObject) === 0 ? animateThis(channels) : null);
+	const XYZ_CHANNELS = {
+		position: ['pos.x', 'pos.y', 'pos.z'],
+		rotation: ['rot.x', 'rot.y', 'rot.z'],
+		scale: ['scale.x', 'scale.y', 'scale.z']
+	};
 	/** 105-slots: the primary object wears a SLOT LIST (2+ materials). Then the Material section edits that object
 	 * only, at its ACTIVE slot (every fan below is then exactly one slot), and says so when more is selected. */
 	const primaryMulti = $derived.by(() => {
@@ -763,9 +794,9 @@
 		// and the next edit of this one changed both over there. An older peer ignores the parameter.
 		/** @type {any} */
 		const peer = getStore(peers);
-		peer?.send({ type: 'objectParameters', parameter: 'materialUnlink', uuid });
+		peer?.send({ type: 'objectparams', parameter: 'materialUnlink', uuid });
 		showToast(
-			'This object has its own material now — the other ' +
+			'This object has its own material now. The other ' +
 				count +
 				(count === 1 ? ' object keeps' : ' objects keep') +
 				' the shared one'
@@ -833,6 +864,58 @@
 		showToast(own.length === 1 ? 'Shader removed from this object' : 'Shader removed from ' + own.length + ' objects');
 	}
 
+	/** bake-slot-shader: Bake to texture is offered for ONE driven object (its active slot), on a desktop */
+	const canBake = $derived(shaderDriven.length === 1 && matTargets.length === 1 && bakeDesktop());
+	let baking = $state(false);
+	/** Draw the active slot's shader into its colour texture; the shader stays until Detach. */
+	async function bakeShader() {
+		const object = shaderDriven[0];
+		if (!object || baking) return;
+		baking = true;
+		try {
+			const done = await bakeSlotShader(object.uuid, primaryMulti ? activeSlot : 0);
+			showToast('error' in done ? done.error : 'Baked into the texture. Detach the shader to use the texture on its own.');
+		} finally {
+			baking = false;
+		}
+	}
+
+	/** bake-ao-normal: Bake from a detailed mesh. Two meshes selected: the active one takes the other's detail as
+	 * normal + AO maps (its active slot); one mesh: its own AO. A desktop only; the shader case says why in a toast. */
+	const meshBake = $derived.by(() => {
+		$objectsGroup;
+		const target = $selectedObject;
+		if (!target?.isMesh || !target.geometry?.attributes?.uv || !canEditObject(target) || !bakeDesktop()) return null;
+		const meshes = insTargets.filter((/** @type {any} */ o) => o?.isMesh);
+		if (meshes.length !== insTargets.length || meshes.length > 2) return null;
+		const source = meshes.find((/** @type {any} */ o) => o.uuid !== target.uuid) ?? null;
+		return { target, source };
+	});
+	let meshBaking = $state(-1);
+	/** Bake (or, while one runs, cancel it). */
+	async function bakeFromMesh() {
+		const mb = await import('$lib/meshBake.js');
+		if (meshBaking >= 0) return mb.cancelMeshBake();
+		const pair = meshBake;
+		if (!pair) return;
+		meshBaking = 0;
+		try {
+			const done = await mb.bakeMeshMaps(pair.target.uuid, pair.source?.uuid ?? null, {
+				slot: primaryMulti ? activeSlot : 0,
+				onProgress: (share) => (meshBaking = share)
+			});
+			showToast(
+				'error' in done
+					? done.error
+					: done.maps.length > 1
+						? 'Baked the normal and AO maps from ' + (pair.source?.name || 'the detailed mesh') + '. You can hide it now.'
+						: 'Baked the AO map.'
+			);
+		} finally {
+			meshBaking = -1;
+		}
+	}
+
 	/** Run a per-object write across `list`; N>1 collapses into ONE undo entry.
 	 * @param {any[]} list @param {string} label @param {(object:any)=>void} fn */
 	function fanOn(list, label, fn) {
@@ -894,7 +977,7 @@
 			showToast(
 				skipped +
 					(skipped === 1 ? ' object was' : ' objects were') +
-					' skipped — a shader graph drives its material. Detach it, or edit the graph.'
+					' skipped because a shader graph drives its material. Detach it, or edit the graph.'
 			);
 	}
 
@@ -949,7 +1032,7 @@
 	function applyOriginPreset(kind) {
 		if (!originTarget) return;
 		if (originPreset(originTarget.uuid, kind) === null) {
-			showToast('Nothing to measure for that preset — use World 0 or type the origin');
+			showToast('Nothing to measure for that preset. Use World 0 or type the origin');
 			return;
 		}
 		reseatPivot();
@@ -1034,13 +1117,13 @@
 		if (!originTarget) return;
 		const point = vertexSelectionWorldPoint();
 		if (!point) {
-			showToast('Click a vertex first — ctrl-click both ends of an edge to hinge on it');
+			showToast('Click a vertex first, then ctrl-click both ends of an edge to hinge on it');
 			return;
 		}
 		setOriginFromWorld(originTarget.uuid, point);
 		reseatPivot();
 		selectedObject.update((v) => v);
-		showToast('Origin set from the mesh — Spin and hinges now turn about it');
+		showToast('Origin set from the mesh. Spin and hinges now turn about it');
 	}
 
 	const isLight = $derived($selectedObject?.type?.endsWith?.('Light') ?? false);
@@ -1142,7 +1225,7 @@
 			// 41 G16: discarding edits is a modal question, not a toast
 			void showConfirm({
 				title: 'Discard the vertex edits?',
-				message: 'This mesh has vertex edits — rebuilding the geometry discards them.',
+				message: 'This mesh has vertex edits. Rebuilding the geometry discards them.',
 				confirmLabel: 'Rebuild',
 				cancelLabel: 'Keep edits'
 			}).then((ok) => (ok ? run() : geoTick++));
@@ -1163,7 +1246,7 @@
 		if (!uuid || !params) return;
 		void showConfirm({
 			title: 'Rebuild this terrain?',
-			message: 'It is rebuilt from its parameters — the sculpted shape is discarded.',
+			message: 'It is rebuilt from its parameters, so the sculpted shape is discarded.',
 			confirmLabel: 'Rebuild',
 			cancelLabel: 'Keep sculpt'
 		}).then((ok) => {
@@ -1504,7 +1587,12 @@
 			// no pivot seated (VR, or a gizmo-suppressed mode): fall through to the plain write
 		}
 		trackTransformGesture(); // capture the BEFORE pose before we write
-		$selectedObject[field][axis] = next;
+		// motion-vs-edits: a flow effect's base (a Rotate / Motor turns ON TOP of the typed rotation) and a stopped
+		// clip's base take the typed value; written straight onto the live pose the next frame put it back
+		const target = $selectedObject;
+		writingBasePose(target.uuid, () => {
+			target[field][axis] = next;
+		});
 		sendMove($selectedObject);
 		selectedObject.update((v) => v); // refresh rows + object list
 		autoKeyAfterEdit([$selectedObject]); // a typed transform keys too (17-E)
@@ -1693,10 +1781,10 @@
 
 	// P-A: physics body params live on userData.physics (replicates free via
 	// object sync / GLTF extras / sessions); flow nodes override at sim start.
-	// Each edit replicates via objectParameters and records a props undo entry.
+	// Each edit replicates via objectparams and records a props undo entry.
 	// PFX-A: particle emitter config lives on userData.particles (replicates
 	// free via object sync / GLTF extras / sessions); particleActions records
-	// the props undo entry and replicates each edit via objectParameters.
+	// the props undo entry and replicates each edit via objectparams.
 	/** @param {any} patch */
 	function setParticles(patch) {
 		fan('Particles', (object) => updateObjectParticles(object.uuid, patch));
@@ -1928,7 +2016,7 @@
 					count: key === envState.basedOn && envState.modified.length ? '•' : undefined,
 					title:
 						key === envState.basedOn && envState.modified.length
-							? 'Modified: ' + envState.modified.join(', ') + ' — press to reset to ' + (ENV_BY_KEY[key]?.label ?? key)
+							? 'Modified: ' + envState.modified.join(', ') + '. Press to reset to ' + (ENV_BY_KEY[key]?.label ?? key)
 							: ENV_BY_KEY[key]?.pro
 								? 'Pro look: also sets tone mapping and effects'
 								: undefined
@@ -1981,7 +2069,7 @@
 
 	function savePresetPrompt() {
 		const name = prompt('Preset name', $environment.customPreset?.label ?? 'My preset');
-		if (name) saveEnvPreset(name);
+		if (name) saveEnvPreset(name).catch((/** @type {any} */ err) => showToast(err?.projectFile ? err.message : 'The preset was not saved'));
 	}
 	function exportCurrentPreset() {
 		const payload = snapshotPreset($environment.customPreset?.label ?? envPayload.label ?? 'environment');
@@ -1998,8 +2086,8 @@
 		if (!file) return;
 		try {
 			await importEnvPreset(await file.text());
-		} catch {
-			showToast('That file is not an environment preset');
+		} catch (/** @type {any} */ err) {
+			showToast(err?.projectFile ? err.message : 'That file is not an environment preset');
 		}
 		event.target.value = '';
 	}
@@ -2054,6 +2142,18 @@
 		{ value: 'allowed', label: 'Allowed', title: 'Players may fly: Q / E on desktop, Up / Down on touch, the VR stick along the aim' },
 		{ value: 'removed', label: 'Removed', title: 'Nobody flies in this scene, even if a game module asks' }
 	];
+	// roadmap 112 (1.98): the scene's start rule, Configure Scene > Play (place_spawn rule / teams / fall is the AI's way)
+	const START_RULE_CHOICES = [
+		{ value: 'ring', label: 'Ring', title: 'Players start around the scene\'s start (the default)' },
+		{ value: 'slots', label: 'Slots', title: 'One start point each, in order' },
+		{ value: 'random', label: 'Random', title: 'Any start point (the same for everyone in this session)' },
+		{ value: 'team', label: 'Team', title: 'The start points of the player\'s team' }
+	];
+	const TEAM_COUNT_CHOICES = Array.from({ length: MAX_TEAMS - 1 }, (_, i) => ({ value: String(i + 2), name: i + 2 + ' teams' }));
+	/** one write of play.starts (the default writes no key) @param {Record<string, any>} change */
+	function setStarts(change) {
+		setScenePhysics({ play: { starts: startsValue({ ...normalizeStarts($scenePlay.starts), ...change }) } });
+	}
 	/** @param {any} play */
 	function flyChoiceOf(play) {
 		return play?.locomotion?.noFly ? 'removed' : play?.locomotion?.fly ? 'allowed' : 'off';
@@ -2072,7 +2172,7 @@
 	}
 	/** @param {any} spawn */
 	function spawnText(spawn) {
-		if (!spawn) return 'Default — (0, 2, 3), facing −Z';
+		if (!spawn) return 'Default: (0, 2, 3), facing −Z';
 		const deg = Math.round((((spawn.yaw * 180) / Math.PI) % 360 + 360) % 360);
 		return '(' + spawn.position.map((/** @type {number} */ v) => v.toFixed(1)).join(', ') + '), facing ' + deg + '°';
 	}
@@ -2187,7 +2287,7 @@
 			     what only this device keeps. Environment + Scene look start open, the rest closed (remembered
 			     per device by Section). Deep links and the filter key off the labels / aliases, unchanged. -->
 			<h3 id="scene-group-shared" class="ins-group-label">The scene <span class="ins-group-who">· everyone sees it</span></h3>
-			<Section variant="panel" label="Environment" aliases={['Background', 'Fog']} note={sectionNote('Environment')}>
+			<Section variant="panel" help="camera/#environment-presets" label="Environment" aliases={['Background', 'Fog']} note={sectionNote('Environment')}>
 				<!-- 38 R5: the presets are Chips in the one accent; a press re-applies the
 				     preset even when it is already selected, exactly as the old buttons did -->
 				<Chips
@@ -2196,6 +2296,7 @@
 					options={envPresetOptions}
 					value={envPillValue}
 					onpress={applyEnvKey}
+					onpreview={previewEnvironment}
 				/>
 				<!-- 78-int PL16 (scene panel item 4): what the applied preset is for and what it sets (read only;
 				     editing a preset is the presets lane's file), then what changed since + Reset -->
@@ -2207,7 +2308,7 @@
 						{#if envState.modified.length}
 							<p id="env-preset-modified" class="env-modified">
 								<span><b>{envState.label}</b> · Modified: {envState.modified.join(', ')}</span>
-								<button type="button" id="env-reset" class="env-reset-btn" title={'Back to ' + envState.label + ' as it ships — one undo step'} onclick={() => resetEnvironmentPreset()}>
+								<button type="button" id="env-reset" class="env-reset-btn" title={'Back to ' + envState.label + ' as it ships (one undo step)'} onclick={() => resetEnvironmentPreset()}>
 									<Icon name="rotate-ccw" size={16} aria-hidden="true" />Reset
 								</button>
 							</p>
@@ -2238,6 +2339,7 @@
 								options={g.keys.map(envOption)}
 								value={envPillValue}
 								onpress={applyEnvKey}
+								onpreview={previewEnvironment}
 							/>
 						{/each}
 						{#if $environment.customPreset && !envPresetOptions.some((o) => o.value === 'custom') && !($environment.preset === 'custom' && envState.basedOn)}
@@ -2260,7 +2362,7 @@
 											class="ins-saved-del"
 											aria-label="Delete saved preset {saved.name}"
 											title="Delete saved preset"
-											onclick={() => deleteEnvPreset(saved.name)}>✕</button>
+											onclick={() => deleteEnvPreset(saved.name).catch((/** @type {any} */ err) => showToast(err?.projectFile ? err.message : 'The preset was not deleted'))}>✕</button>
 									</span>
 								{/each}
 							</div>
@@ -2407,7 +2509,7 @@
 				<!-- 78-int PL17 (scene panel item 7): Background and Fog are rows of the environment, so they
 				     live here now (they sat eleven sections below it). The deep links "Background" / "Fog" are
 				     this section's aliases and land on these sub-headings. -->
-				<p class="ui-section-label" data-anchor="Background">Background{#if envBase && (!envSame(envPayload.background, envBase.background) || !envSame(envPayload.gradient, envBase.gradient))}<button type="button" id="env-background-reset" class="env-mark" data-row-changed title={'Differs from the ' + envState.label + ' preset — press to reset'} aria-label={'Background: differs from the ' + envState.label + ' preset — press to reset'} onclick={() => envRowReset(() => resetEnvParts({ background: envBase.background, gradient: envBase.gradient }))}></button>{/if}</p>
+				<p class="ui-section-label" data-anchor="Background">Background{#if envBase && (!envSame(envPayload.background, envBase.background) || !envSame(envPayload.gradient, envBase.gradient))}<button type="button" id="env-background-reset" class="env-mark" data-row-changed title={'Differs from the ' + envState.label + ' preset. Press to reset'} aria-label={'Background: differs from the ' + envState.label + ' preset. Press to reset'} onclick={() => envRowReset(() => resetEnvParts({ background: envBase.background, gradient: envBase.gradient }))}></button>{/if}</p>
 				<FieldClip clip={colorClip('Background', () => $backgroundColor, (hex) => setBackground(hex))}>
 				<ColorPicker
 					isAlpha={false}
@@ -2429,7 +2531,7 @@
 					onInput={(/** @type {any} */ c) => setBackground(c.hex)}
 				/>
 				</FieldClip>
-				<p class="ui-section-label" data-anchor="Fog">Fog{#if envBase && !envSame(envPayload.fog, envBase.fog)}<button type="button" id="env-fog-reset" class="env-mark" data-row-changed title={'Differs from the ' + envState.label + ' preset — press to reset'} aria-label={'Fog: differs from the ' + envState.label + ' preset — press to reset'} onclick={() => envRowReset(() => resetEnvParts({ fog: envBase.fog }))}></button>{/if}</p>
+				<p class="ui-section-label" data-anchor="Fog">Fog{#if envBase && !envSame(envPayload.fog, envBase.fog)}<button type="button" id="env-fog-reset" class="env-mark" data-row-changed title={'Differs from the ' + envState.label + ' preset. Press to reset'} aria-label={'Fog: differs from the ' + envState.label + ' preset. Press to reset'} onclick={() => envRowReset(() => resetEnvParts({ fog: envBase.fog }))}></button>{/if}</p>
 				<FieldClip clip={colorClip('Fog color', () => envFog?.color ?? FOG_DEFAULT, (hex) => editEnvSky({ fog: { color: hex } }), FOG_DEFAULT)}>
 				<ColorPicker
 					isAlpha={false}
@@ -2456,7 +2558,7 @@
 				</FieldClip>
 				<!-- 102b-papercuts: Linear / Distance / Height fog (Near and Far are the linear fog's rows) -->
 				<!-- 102b-papercuts: a lazy chunk (the boot carries no fog-kind rows) -->
-				{#await import('./scene/FogKindRows.svelte') then m}<m.default fog={envFog} />{/await}
+				<Lazy load={() => import('./scene/FogKindRows.svelte')} fog={envFog} />
 				{#if fogKindOf(envFog) === 'linear'}
 				<SliderRow id="fog-near" label="Near" min={0} max={Math.max(10, Math.ceil(envFog?.near ?? 0))} step={0.1} decimals={1} value={envFog?.near ?? 0}
 					onchange={(v) => editEnvSky({ fog: { near: v } })} />
@@ -2472,7 +2574,11 @@
 
 			<!-- 106 S1: Lights ▸ Shadow quality (scene data, lazy row); collapsed at first like every section but Environment
 				 and Scene look (78-int PL17, owner-approved) -->
-			<Section variant="panel" label="Lights" closed aliases={['Shadow quality', 'Shadows', 'Soft shadows', 'Far shadows']}>{#await import('./inspector/SceneShadowSection.svelte') then m}<m.default />{/await}</Section>
+			<Section variant="panel" help="camera/#lights" label="Lights" closed aliases={['Shadow quality', 'Shadows', 'Soft shadows', 'Far shadows']}><Lazy load={() => import('./inspector/SceneShadowSection.svelte')} /></Section>
+			<Section variant="panel" label="Storm" closed aliases={['Lightning', 'Thunder', 'Weather']}><Lazy load={() => import('./inspector/StormSection.svelte')} /></Section>
+
+			<!-- rain and wet surfaces: scene data on the environment state, lazy row -->
+			<Section variant="panel" label="Rain and wetness" closed note={sectionNote('Rain and wetness')} aliases={['Rain', 'Wet', 'Puddles', 'Weather']}><Lazy load={() => import('./inspector/SceneRainSection.svelte')} /></Section>
 
 			<!-- P6 — ONE STORY, not three. The post stack, the scene default material and
 				 per-object shaders are three LAYERS of one authored look (the look plan's own
@@ -2483,15 +2589,15 @@
 				 The LABEL changed and the deep-link name did not: `openSceneSection` matches
 				 on it, so both names resolve (the 21-G1 rule — the user-visible word moves,
 				 the identifier already written down does not). -->
-			<Section variant="panel" label="Scene look" aliases={['Post-processing']} note={sectionNote('Scene look')}>
+			<Section variant="panel" help="post-processing/" label="Scene look" aliases={['Post-processing']} note={sectionNote('Scene look')}>
 				<p class="mb-1 text-[length:var(--fs-badge)] text-text-muted">
 					Three layers, all of them scene data that everyone sees: effects over the
 					finished frame (below), a default material every object without its own
 					inherits, and a material on one object. Only the right to switch a layer off
-					is local — that is View ▸ Overrides, above.
+					is local. That is View ▸ Overrides, above.
 				</p>
 				<PhotoEntry />
-				<PostStack />
+				<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./PostStack.svelte')} />
 				<BakeLightSection /><!-- 98 P1: scene data, saved + replicated -->
 				<p class="ui-section-label" data-anchor="Materials">Shader materials</p>
 				<p id="scene-look-shaders" class="text-[length:var(--fs-badge)] text-text-muted">
@@ -2500,7 +2606,7 @@
 				<button
 					id="scene-look-open-shader"
 					class="ui-chip w-full justify-center"
-					title="Open the shader editor — the scene default with nothing selected, an object's own when one is"
+					title="Open the shader editor: the scene default with nothing selected, an object's own when one is"
 					onclick={() => openShaderEditor()}
 				>
 					Open the shader editor
@@ -2568,6 +2674,30 @@
 				>
 					Start the simulation when play mode opens
 				</InsToggle>
+				<!-- walker-feet-above-ground: walking with no Character Controller = the default walker (gravity, jump, steps);
+				     on for every new scene; a scene saved before 1.96 is opened with it off (the eye-height pin) -->
+				<InsToggle
+					id="physics-play-walker"
+					checked={$scenePlay.walker === true}
+					onchange={(e) => setScenePhysics({ play: { walker: e.currentTarget.checked } })}
+				>
+					Walk with gravity, jumps and steps (no Character Controller needed)
+				</InsToggle>
+				<InsToggle
+					id="physics-play-walk-stick"
+					checked={$scenePlay.walkStick !== false}
+					onchange={(e) => setScenePhysics({ play: { walkStick: e.currentTarget.checked } })}
+				>
+					Walk stick on touch screens
+				</InsToggle>
+				<InsToggle
+					id="physics-play-world-sounds"
+					checked={$scenePlay.worldSounds === true}
+					onchange={(e) => setScenePhysics({ play: { worldSounds: e.currentTarget.checked } })}
+				>
+					Steps and hits make sounds
+				</InsToggle>
+				{#if $scenePlay.worldSounds === true}<Lazy load={() => import('./inspector/shapeSections.js').then((m) => ({ default: m.SceneSoundsSection }))} />{/if}
 				<!-- 95 SM3: Share a moment for a PUBLISHED game's players (default off). In the editor
 				     everyone in Play may share; a play link / embed / export only when this is on. -->
 				<InsToggle
@@ -2629,17 +2759,52 @@
 						<UiButton id="physics-spawn-clear" variant="ghost" size="sm" onclick={() => setScenePhysics({ play: { spawn: null } })}>Clear</UiButton>
 					{/if}
 				</div>
+				<!-- roadmap 112 (1.98): the scene's START RULE (play.starts): how players are dealt onto the start points
+				     (an object's right-click > Start point). One undo step a change; peers get it with the scene settings. -->
+				<PropRow label="Start rule" valueBox={false} id="physics-play-starts-rule-row"
+					clip={{ kind: 'enum', options: START_RULE_CHOICES, get: () => normalizeStarts($scenePlay.starts).rule, set: (/** @type {any} */ v) => setStarts({ rule: v }), reset: 'ring' }}>
+					{#snippet control()}
+						<Segmented
+							id="physics-play-starts-rule"
+							label="Start rule"
+							full
+							options={START_RULE_CHOICES}
+							value={normalizeStarts($scenePlay.starts).rule}
+							onchange={(/** @type {any} */ v) => setStarts({ rule: v })}
+						/>
+					{/snippet}
+				</PropRow>
+				{#if normalizeStarts($scenePlay.starts).rule === 'team'}
+					<PropRow label="Teams" valueBox={false}>
+						{#snippet control()}
+						<ThemedSelect
+							id="physics-play-starts-teams"
+							class="flex-1"
+							value={String(normalizeStarts($scenePlay.starts).teams)}
+							items={TEAM_COUNT_CHOICES}
+							onchange={(/** @type {any} */ v) => setStarts({ teams: Number(v) })}
+						/>
+						{/snippet}
+					</PropRow>
+				{/if}
+				<InsToggle
+					id="physics-play-starts-fall"
+					checked={normalizeStarts($scenePlay.starts).fall != null}
+					onchange={(e) => setStarts({ fall: e.currentTarget.checked ? FALL_DEPTH : null })}
+				>
+					A player who falls out of the world goes back to their start
+				</InsToggle>
 			</Section>
 
 			<!-- 102b-arrange row 2: the scene's layers (a lazy chunk) -->
-			<Section variant="panel" label="Layers" closed aliases={['Layer', 'Hide layer', 'Lock layer']}>{#await import('./inspector/LayersSection.svelte') then m}<m.default />{/await}</Section>
+			<Section variant="panel" help="arrange/#layers" label="Layers" closed aliases={['Layer', 'Hide layer', 'Lock layer']}><Lazy load={() => import('./inspector/LayersSection.svelte')} /></Section>
 
-			<Section variant="panel" label="Levels" closed aliases={['Level', 'Portals', 'Checkpoints', 'Loading screen', 'Keep across levels']} note={sectionNote('Levels')}><LevelsSection /></Section>
+			<Section variant="panel" help="levels-and-progress/#the-levels-table" label="Levels" closed aliases={['Level', 'Portals', 'Checkpoints', 'Loading screen', 'Keep across levels']} note={sectionNote('Levels')}><LevelsSection /></Section>
 
 			<!-- 92 (GC1/GC2/GC5/GC8): title screen, pause, save slots, auto-admit (a lazy chunk) -->
-			<Section variant="panel" label="Game menus" closed aliases={['Title screen', 'Start screen', 'Pause menu', 'Save slots', 'Auto-admit']}>{#await import('./scene/GameMenusSection.svelte') then m}<m.default />{/await}</Section>
+			<Section variant="panel" label="Game menus" closed aliases={['Title screen', 'Start screen', 'Pause menu', 'Save slots', 'Auto-admit']}><Lazy load={() => import('./scene/GameMenusSection.svelte')} /></Section>
 
-			<Section variant="panel" label="Physics" closed note={sectionNote('Physics')}>
+			<Section variant="panel" help="physics/" label="Physics" closed note={sectionNote('Physics')}>
 				<!-- B4: ONE section, three labelled sub-blocks (the Snapping section's
 					 internal grouping). Splitting it would break its collapse state, the
 					 openSceneSection('Physics') deep link AND inspectorFilter, all three
@@ -2659,8 +2824,8 @@
 				/>
 				{#if $scenePhysicsDefaults.timeScale > 1.5 && !$scenePhysicsDefaults.ccd}
 					<p class="text-[length:var(--fs-badge)] italic text-warn-text">
-						Above 1.5x bodies travel further per step — turn Continuous collision on
-						below, or fast objects can pass through thin walls.
+						Above 1.5x bodies travel further per step. Turn Continuous collision on
+						below, or fast objects can pass through thin things that move.
 					</p>
 				{/if}
 				<div class="ui-row items-center gap-2">
@@ -2714,7 +2879,7 @@
 					/>
 				{:else}
 					<p class="text-[length:var(--fs-badge)] italic text-text-muted">
-						No floor — objects fall until they hit something you placed, then the
+						No floor: objects fall until they hit something you placed, then the
 						out-of-bounds rule below.
 					</p>
 				{/if}
@@ -2792,7 +2957,8 @@
 					Continuous collision (fast objects)
 				</InsToggle>
 				<p class="text-[length:var(--fs-badge)] italic text-text-muted">
-					Costs a little speed; thrown objects turn it on for themselves either way.
+					For fast objects against things that move; walls that stay put stop them anyway. Costs a
+					little speed, and thrown objects turn it on for themselves.
 				</p>
 				<!-- C1: every object that gets a body at sim start; click = select -->
 				{#if physicsRows.length === 0}
@@ -2893,7 +3059,7 @@
 
 			</Section>
 
-			<Section variant="panel" label="Music" closed note={sectionNote('Music')}>
+			<Section variant="panel" help="audio/#scene-music" label="Music" closed note={sectionNote('Music')}>
 				<p class="ui-section-label">Scene track (shared)</p>
 				<!-- 38 NOTES-38 #24 (design page): the track and its Play/Stop on one row -->
 				<div class="flex items-center gap-2">
@@ -2937,6 +3103,9 @@
 				</p>
 			</Section>
 
+			<!-- scene wind (replicated, saved with the sky) -->
+			<SceneWindSection closed note={sectionNote('Wind')} />
+
 			<!-- 46 P2: the scene's LOD distance (replicated) -->
 			<SceneLodSection closed note={sectionNote('Level of detail')} />
 
@@ -2947,7 +3116,7 @@
 			<!-- 42 I12 put Quality on TOP; 78-int PL17 makes it the first of This device -->
 			<SceneQualitySection closed />
 			<Section variant="panel" label="View" closed>
-				<p class="ui-section-label">Viewport — this device</p>
+				<p class="ui-section-label">Viewport (this device)</p>
 				{#if !$phoneShell && !$unfoldedPhone}
 				<!-- 103 H11 (claude:9, Q6): one home per setting. Where the Preview pill shows, how this device
 					 draws the scene lives in its menu, and this row points there; phones keep the chips. -->
@@ -2977,7 +3146,7 @@
 				</div>
 				{/if}
 				<p class="mb-1 text-xs text-text-muted">
-					How YOUR viewport shades the scene — not shown to peers. The scene's own look
+					How YOUR viewport shades the scene. It is not shown to peers. The scene's own look
 					(post-processing) renders for everyone regardless; switch it off below if you need to.
 				</p>
 				{#if sceneProvidesAo($scenePost)}
@@ -2989,7 +3158,7 @@
 				<!-- B: ONE place for "the scene says X, but not on my screen". Layers 2 and 3
 					 add a key here rather than each inventing their own checkbox and their own
 					 "do my peers need to switch this on?" question. -->
-				<p class="ui-section-label" data-anchor="Overrides">Overrides — this device</p>
+				<p class="ui-section-label" data-anchor="Overrides">Overrides (this device)</p>
 				{#each OVERRIDES as override (override.key)}
 					<InsToggle
 						id={'override-' + override.key}
@@ -3001,7 +3170,7 @@
 					<p class="mb-1 text-[length:var(--fs-badge)] italic text-text-muted">{override.hint}</p>
 				{/each}
 				<InsToggle bind:checked={$showLightHelpers}>Show light helpers</InsToggle>
-				<InsToggle bind:checked={$showColliders}>Show colliders — this device</InsToggle>
+				<InsToggle bind:checked={$showColliders}>Show colliders (this device)</InsToggle>
 			</Section>
 
 			<!-- 16-P4: everything about the VIEWPORT camera in one place (it used to be a
@@ -3167,7 +3336,7 @@
 
 			<!-- 16-P3: grid + snapping are LOCAL view prefs (like the clip planes and
 			     the render mode above) — peers each get their own. -->
-			<Section variant="panel" label="Grid" closed>
+			<Section variant="panel" help="camera/#the-grid" label="Grid" closed>
 				<InsToggle
 					id="grid-show"
 					checked={!!$showGrid}
@@ -3310,7 +3479,7 @@
 				</div>
 			</Section>
 
-			<Section variant="panel" label="Snapping" closed>
+			<Section variant="panel" help="snapping/" label="Snapping" closed>
 				<InsToggle
 					id="snap-enabled"
 					checked={$snapEnabled}
@@ -3419,7 +3588,7 @@
 				<div class="snap-sub">
 					<span class="text-xs text-text-muted">Targets</span>
 					<span class="snap-sub-hint">
-						{activeTargetCount === 0 ? 'none — element snap is idle' : `${activeTargetCount} on`}
+						{activeTargetCount === 0 ? 'none, so element snap is idle' : `${activeTargetCount} on`}
 					</span>
 				</div>
 				<div class="snap-cloud" role="group" aria-label="Snap to" use:roving={PILLS}>
@@ -3545,7 +3714,7 @@
 						<button
 							id="snap-anchor-save-origin"
 							class="ui-chip"
-							title="Keep this point for good: it becomes the object's own origin — shared with peers, undoable, and it survives selecting something else"
+							title="Keep this point for good: it becomes the object's own origin. It is shared with peers, undoable, and survives selecting something else"
 							onclick={() => saveSnapAnchorAsOrigin()}>Save as object origin</button
 						>
 						<button
@@ -3558,7 +3727,7 @@
 					</div>
 				{/if}
 				<p class="text-[length:var(--fs-badge)] italic text-text-muted">
-					A picked origin is local and lasts until you select something else — save it to keep it.
+					A picked origin is local and lasts until you select something else. Save it to keep it.
 				</p>
 				<p class="text-[length:var(--fs-badge)] italic text-text-muted">
 					Snapping is per-device; the same steps drive the viewport menu.
@@ -3571,7 +3740,7 @@
 		<InspectorHead badge="Module content" panel="properties" {popped} />
 		<div id="module-content-card" class="mt-2 flex flex-col gap-2 rounded-sm border border-border p-2 text-xs text-text-2">
 			<p class="text-sm font-semibold text-text">{$moduleSelection.label}</p>
-			<p>Made by the <strong>{$moduleSelection.moduleName}</strong> module — edit it with its toolbox or nodes.</p>
+			<p>Made by the <strong>{$moduleSelection.moduleName}</strong> module. Edit it with its toolbox or nodes.</p>
 			{#if moduleToolbox}
 				<button type="button" class="ui-button self-start" onclick={() => openModuleToolbox(moduleToolbox.id)}>Open {moduleToolbox.title}</button>
 			{/if}
@@ -3615,7 +3784,10 @@
 						// 107b H1: one undo step, replicated (renameObject records it; an empty name keeps the old one)
 						const name = e.currentTarget.value;
 						if (!name) e.currentTarget.value = $selectedObject.name;
-						else if ($objectsGroup?.getObjectByProperty('uuid', $selectedObject.uuid)) renameObject($selectedObject.uuid, name);
+						else if ($objectsGroup?.getObjectByProperty('uuid', $selectedObject.uuid)) {
+							renameObject($selectedObject.uuid, name);
+							e.currentTarget.value = $selectedObject.name; // a refused name goes back
+						}
 						else {
 							// not a scene object (no undo step for it): the old direct write
 							$selectedObject.name = name;
@@ -3656,11 +3828,11 @@
 			<!-- 102 M3: a decal's look is its own section, first (where a model's source sits) -->
 			{#if !multiCount && $selectedObject.userData?.decal}
 				<!-- a lazy chunk: the boot never pays for decals -->
-				{#await import('./DecalSection.svelte') then m}<m.default object={$selectedObject} />{/await}
+				<Lazy load={() => import('./inspector/DecalSection.svelte')} object={$selectedObject} />
 			{/if}
 			{#if !multiCount && isReplaceableModel($selectedObject) && !$selectedObject.userData?.decal}
 				<!-- 59 T1/T2/T7a: Replace model… / Edit in Blender… / the watched file -->
-				<ModelSourceSection object={$selectedObject} />
+				<ModelSourceSection object={$selectedObject} locked={!canEditObject($selectedObject)} />
 			{/if}
 
 						{#if $animatedObjects[$selectedObject.uuid]?.clips?.length}
@@ -3694,22 +3866,22 @@
 							/>
 						</div>
 						<p class="pt-1 text-[length:var(--fs-badge)] italic text-text-muted">
-							Clips run on the synced clock — peers see the same pose.
+							Clips run on the synced clock, so peers see the same pose.
 						</p>
 					</div>
 				</Section>
 			{/if}
 			<!-- 57: a rigged model's humanoid map, applied clips, licence -->
-			{#if $animatedObjects[$selectedObject.uuid] && restRowsOf($selectedObject.uuid).length}
+			{#if ($animatedObjects[$selectedObject.uuid] && restRowsOf($selectedObject.uuid).length) || ($sceneRevision >= 0 && vrmExpressionNames($selectedObject.uuid).length)}
 				<CharacterSection object={$selectedObject} />
 			{/if}
 			<!-- 102 M7: constraints + IK on any object or bone (lazy: its own chunk) -->
 			{#if $selectedObject?.uuid && !multiCount && !$selectedObject.userData?.isHelper}
-				{#await import('./inspector/ConstraintsSection.svelte') then m}<m.default object={$selectedObject} />{/await}
+				<Lazy load={() => import('./inspector/ConstraintsSection.svelte')} object={$selectedObject} />
 			{/if}
 
 			<!-- 16-P5: a camera OBJECT is a marker mesh carrying userData.camera. All
-			     writes go through setCameraFor (props history + objectParameters +
+			     writes go through setCameraFor (props history + objectparams +
 			     viz/preview poke) — the setPhysicsFor precedent. -->
 			{#if isCameraObject($selectedObject)}
 				{@const cam = cameraSpec($selectedObject)}
@@ -3840,12 +4012,15 @@
 						id="camera-frustums"
 						checked={$showCameraFrustums}
 						onchange={(/** @type {any} */ e) => showCameraFrustums.set(e.currentTarget.checked)}
-						>Show camera frustums — this device</InsToggle
+						>Show camera frustums (this device)</InsToggle
 					>
 					<p class="text-[length:var(--fs-badge)] italic text-text-muted">
 						The camera itself is shared; previewing and the frustum lines are yours alone.
 					</p>
 				</Section>
+				<!-- 77 L1: the camera's film look (DOF, focus target, letterbox) -->
+				<!-- boot-diet-195: lazy, fetched the first time the Inspector shows a camera (one file, no CSS of its own) -->
+				<Lazy load={() => import('./inspector/FilmLookSection.svelte')} object={$selectedObject} />
 			{/if}
 			<!-- 36 U9: a kit piece still loading — its file, its progress, Retry / Replace / Remove -->
 			{#if !multiCount && isLoadingStubOf($selectedObject, $objectsGroup)}
@@ -3895,7 +4070,7 @@
 				<!-- 38 R5: the transform rows are PropRows — a fixed label column and the three
 				     axis fields as its control; every field is the same DragRow as before -->
 				<div class="ins-transform">
-					<PropRow label={multiCount ? 'Origin' : 'Position'} valueBox={false} clip={xformClip('position')}>
+					<PropRow label={multiCount ? 'Origin' : 'Position'} valueBox={false} clip={xformClip('position')} animate={animateThis(XYZ_CHANNELS.position)}>
 					{#snippet control()}
 					<div id="inspector-position" class="ins-axes">
 						<DragRow label="X" accent="ins-axis-x" step={0.02} unit="length"
@@ -3911,7 +4086,7 @@
 					{/snippet}
 					</PropRow>
 					{#if !isLight && !$pivotOnly}
-						<PropRow label="Rotation" valueBox={false} clip={xformClip('rotation')}>
+						<PropRow label="Rotation" valueBox={false} clip={xformClip('rotation')} animate={animateThis(XYZ_CHANNELS.rotation)}>
 						{#snippet control()}
 						<div id="inspector-rotation" class="ins-axes">
 							<DragRow label="X" accent="ins-axis-x" step={0.01} snap={RAD_SNAP} unit="angle"
@@ -3926,7 +4101,7 @@
 						</div>
 						{/snippet}
 						</PropRow>
-						<PropRow label="Scale" valueBox={false} clip={xformClip('scale')}>
+						<PropRow label="Scale" valueBox={false} clip={xformClip('scale')} animate={animateThis(XYZ_CHANNELS.scale)}>
 						{#snippet control()}
 						<div id="inspector-scale" class="ins-axes">
 							<DragRow label="X" accent="ins-axis-x" step={0.01} snap={0.1}
@@ -4085,17 +4260,17 @@
 						</div>
 						{#if editingThis}
 							<p class="mt-1 text-[length:var(--fs-badge)] ins-accent-text">
-								Click a vertex — {keyText('ctrl')}-click both ends of an edge to hinge on it — then press Set
+								Click a vertex, then {keyText('ctrl')}-click both ends of an edge to hinge on it, then press Set
 								origin here.
 							</p>
 						{/if}
 						<p class="mt-1 text-[length:var(--fs-badge)] text-text-faint">
 							{#if $pivotOnly}
-								Drag the gizmo (or type above) to place the origin — the mesh stays put. Grid and
+								Drag the gizmo (or type above) to place the origin. The mesh stays put. Grid and
 								surface snapping apply. Press Done to transform around it.
 							{:else}
 								Bottom puts the pivot on the footprint so the object sits on the ground. Spin and
-								Orbit flow nodes turn around this point — that is how you hinge a door.
+								Orbit flow nodes turn around this point. That is how you hinge a door.
 							{/if}
 						</p>
 					</div>
@@ -4103,12 +4278,12 @@
 				<p class="text-[length:var(--fs-badge)] text-text-faint">
 					{#if multiCount && $pivotOnly}
 						Re-place the origin, then press Done to rotate or scale the selection around it. The
-						origin is a local editing aid — peers keep their own.
+						origin is a local editing aid. Peers keep their own.
 					{:else if multiCount}
 						Rotation and scale are per-gesture handles: they turn the whole set around the origin,
 						then reset for the next move.
 					{:else}
-						Drag to scrub — Shift fine, {keyText('Ctrl')} snap, click to type.
+						Drag to scrub. Shift is fine, {keyText('Ctrl')} snap, click to type.
 					{/if}
 				</p>
 			</Section>
@@ -4120,7 +4295,7 @@
 
 			<!-- 102b-arrange row 2: Tidy (layer, select similar, rename many, randomise) — a lazy chunk -->
 			{#if $selectedObjects?.length}
-				{#await import('./inspector/TidySection.svelte') then m}<m.default />{/await}
+				<Lazy load={() => import('./inspector/TidySection.svelte')} />
 			{/if}
 
 			{#if !isLight}
@@ -4169,15 +4344,15 @@
 
 			{#if !isLight && !multiCount && $selectedObject?.uuid}
 				<!-- 33 (K6): the object's LOD GROUP — levels, transitions, Force LOD, edit a level -->
-				<Section variant="panel" label="LOD">
-					<LodGroupPanel uuid={$selectedObject.uuid} />
+				<Section variant="panel" help="lod/" label="LOD">
+					<Lazy load={import.meta.env.SSR ? notOnServer : () => import('./LodGroupPanel.svelte')} uuid={$selectedObject.uuid} />
 				</Section>
 			{/if}
 
 			{#if !isLight && !multiCount && $selectedObject?.uuid}
 				<!-- 36-water: make any object water (a tank, a pool, an ocean) or a bubble emitter -->
 				<Section variant="panel" label="Water">
-					<WaterPanel uuid={$selectedObject.uuid} />
+					<Lazy load={import.meta.env.SSR ? notOnServer : () => import('../water/WaterPanel.svelte')} uuid={$selectedObject.uuid} />
 				</Section>
 			{/if}
 
@@ -4190,7 +4365,12 @@
 
 			{#if !isLight && !multiCount && $selectedObject?.uuid && $selectedObject?.isObject3D && !$selectedObject.userData?.decal && !$selectedObject.userData?.splat}
 				<!-- 102b-arrange row 1: Array (102-int-2: not on a decal or splat carrier, which has no mesh of its own) (a lazy chunk — nothing here is paid at boot) -->
-				{#await import('./inspector/ArraySection.svelte') then m}<m.default object={$selectedObject} />{/await}
+				<Lazy load={() => import('./inspector/ArraySection.svelte')} object={$selectedObject} />
+			{/if}
+
+			{#if !isLight && !multiCount && $selectedObject?.uuid && $selectedObject?.isObject3D && !$selectedObject.userData?.decal && !$selectedObject.userData?.splat}
+				<!-- 111 deform-ui: Deform (a lattice of control points, presets, forms; lazy, nothing paid at boot) -->
+				<Lazy load={() => import('./inspector/shapeSections.js').then((m) => ({ default: m.DeformSection }))} object={$selectedObject} />
 			{/if}
 
 			{#if devPrimary}
@@ -4234,6 +4414,7 @@
 								value={Number(devValue(p.key) ?? p.default ?? 0)}
 								min={p.min}
 								max={p.max}
+								scale={p.scale}
 								step={(Number(p.max ?? 1) - Number(p.min ?? 0)) / 240}
 								snap={p.step ?? 0.01}
 								decimals={p.step && p.step >= 1 ? 0 : 2}
@@ -4248,6 +4429,12 @@
 						<button id="device-open-toolbox" class="ui-button-quiet" onclick={() => openMusicToolboxOnPrimary()}>
 							Open in Music toolbox
 						</button>
+						{#if typeof deviceSpec(devPrimary.userData.device.kind)?.onNote === 'function'}
+							<!-- 75 MU2: a device that plays notes can play a clip -->
+							<button id="device-open-pianoroll" class="ui-button-quiet" onclick={() => openPianoRollOn(devPrimary.uuid)}>
+								Piano roll
+							</button>
+						{/if}
 					</div>
 					<p class="text-[length:var(--fs-badge)] text-text-faint">Presets and the mixer live in the Music toolbox.</p>
 				</Section>
@@ -4261,7 +4448,7 @@
 					{#if geoOtherTypes.length}
 						<p id="geometry-mixed-note" class="rounded-sm bg-surface-inset px-2 py-1 text-[length:var(--fs-badge)] text-text-2">
 							Only the {geoTargets.length} {geoParams.gtype} object{geoTargets.length === 1 ? '' : 's'}
-							in this selection change — {geoOtherTypes.join(', ')}
+							in this selection change: {geoOtherTypes.join(', ')}
 							{geoOtherTypes.length === 1 ? 'has' : 'have'} different parameters.
 						</p>
 					{/if}
@@ -4269,7 +4456,7 @@
 						<!-- 164: once the mesh is edited, the parametric controls are LOCKED
 						     (changing one rebuilds the primitive + discards the edits) -->
 						<p id="geometry-locked" class="rounded-sm bg-surface-inset px-2 py-1 text-[length:var(--fs-badge)] text-warn-text">
-							Mesh edited — geometry parameters are locked (changing them would rebuild the shape and discard your edits).
+							Mesh edited. Geometry parameters are locked (changing them would rebuild the shape and discard your edits).
 						</p>
 						{#if $selectedObject.userData?.terrain}
 							<!-- 21-C1: the sculpt handoff is a ONE-WAY DOOR, and a one-way door needs a
@@ -4353,17 +4540,79 @@
 				<!-- 102b-papercuts: a BAKED rounded box (a mesh of vertices that is exactly one) is OFFERED as a Box
 				     with a corner radius. Never automatic: the shape stays the same, the file gets smaller and the
 				     Geometry rows come back. One undo step. -->
-				{#await import('./RoundedBoxOffer.svelte') then m}<m.default offer={roundOffer} uuid={$selectedObject.uuid} onconverted={() => geoTick++} />{/await}
+				<Lazy load={() => import('./RoundedBoxOffer.svelte')} offer={roundOffer} uuid={$selectedObject.uuid} onconverted={() => geoTick++} />
+			{/if}
+
+			{#if $sceneRevision >= 0 && !multiCount && isSubdivisible($selectedObject) && !$selectedObject.userData?.sprite && !$selectedObject.userData?.splat && !$selectedObject.userData?.terrain}
+				{@const sd = subdivOf($selectedObject)}
+				{@const shown = $subdivDisplay[$selectedObject.uuid]}
+				<!-- fw-mesh-features stage 1: Subdivision is a PROPERTY (the geometry stays the cage); Apply makes it real
+				     geometry in one undo step. The words say when this device draws a lower level than the stored one. -->
+				<Section variant="panel" label="Subdivision" aliases={['Subdivide', 'Smooth surface', 'Catmull-Clark']}>
+					<div class="ui-row items-center gap-2">
+						<span class="w-20 shrink-0 text-xs text-text-muted">Levels</span>
+						<div id="subdiv-levels" class="flex flex-wrap gap-1" role="group" aria-label="Subdivision levels" use:roving={PILLS}>
+							{#each Array.from({ length: SUBDIV_MAX_LEVELS + 1 }, (_, i) => i) as lv (lv)}
+								<button
+									id={`subdiv-level-${lv}`}
+									class={'ui-chip ' + ((sd?.levels ?? 0) === lv ? 'ins-chip-on' : '')}
+									aria-pressed={(sd?.levels ?? 0) === lv}
+									title={lv === 0 ? 'Off: the cage only' : `Draw the smooth surface ${lv} level${lv === 1 ? '' : 's'} deep`}
+									onclick={() => setSubdivision($selectedObject.uuid, lv ? { levels: lv, uv: sd?.uv ?? 'linear' } : null)}>{lv === 0 ? 'Off' : lv}</button
+								>
+							{/each}
+						</div>
+					</div>
+					{#if sd}
+						<InsToggle
+							id="subdiv-uv-smooth"
+							checked={sd.uv === 'smooth'}
+							onchange={(/** @type {any} */ e) => setSubdivision($selectedObject.uuid, { levels: sd.levels, uv: e.target.checked ? 'smooth' : 'linear' })}
+						>
+							Smooth UVs
+						</InsToggle>
+						<InsToggle
+							id="subdiv-cage-only"
+							checked={$subdivCageOnly}
+							title="While editing this mesh, draw the cage instead of the smooth surface (this device only)"
+							onchange={(/** @type {any} */ e) => subdivCageOnly.set(!!e.target.checked)}
+						>
+							Cage only while editing
+						</InsToggle>
+						{#if shown && shown.shown < shown.levels}
+							<p id="subdiv-held" class="rounded-sm bg-surface-inset px-2 py-1 text-[length:var(--fs-badge)] text-warn-text">
+								{shown.why ? shown.why.charAt(0).toUpperCase() + shown.why.slice(1) : `Showing level ${shown.shown} on this device`}
+							</p>
+						{/if}
+						<UiButton
+							id="subdiv-apply"
+							size="sm"
+							variant="outline"
+							title="Make the smooth surface real geometry (one undo step)"
+							onclick={async () => {
+								const r = await applySubdivision($selectedObject.uuid);
+								if (!r.ok) showToast(r.error);
+							}}>Apply</UiButton
+						>
+					{/if}
+				</Section>
+				<!-- modifier-stack (1.96): Mirror / Bevel / Solidify, a lazy chunk -->
+				<Lazy load={() => import('./inspector/ModifiersSection.svelte')} object={$selectedObject} />
 			{/if}
 
 			{#if geoParams?.gtype === 'Vector' && !meshEditedLock && !multiCount}
 				<!-- 64-vector: a vector shape's colours and Edit points (its numeric rows are the Geometry section's); a lazy chunk -->
-				{#await import('./inspector/VectorSection.svelte') then m}<m.default object={$selectedObject} />{/await}
+				<Lazy load={() => import('./inspector/VectorSection.svelte')} object={$selectedObject} />
 			{/if}
 
 			{#if $selectedObject?.userData?.terrain && !multiCount}
 				<!-- 47 T1/T2: terrain paint layers + scatter sets -->
 				<TerrainPaintSection object={$selectedObject} />
+			{/if}
+
+			{#if $selectedObject?.userData?.sectionCut && !multiCount}
+				<!-- section-cut: On / Flip side / players may slide it -->
+				<SectionCutSection object={$selectedObject} />
 			{/if}
 
 			{#if $selectedObject?.userData?.measure?.points && !multiCount}
@@ -4373,7 +4622,7 @@
 
 			{#if insTargets.length}
 				<!-- 102b-flows: the tags an Object Selector set to By tag finds (union over a multi-select) -->
-				{#await import('./inspector/TagsSection.svelte') then m}<m.default objects={insTargets} />{/await}
+				<Lazy load={() => import('./inspector/TagsSection.svelte')} objects={insTargets} />
 			{/if}
 
 			{#if isGroup}
@@ -4389,7 +4638,7 @@
 				<Section variant="panel" label="Light" clip={{ count: () => lightTargets.length, fans: true }}>
 					{#if lightTargets.length > 1}
 						<p id="light-multi-note" class="text-[length:var(--fs-badge)] italic text-text-muted">
-							Applies to {lightTargets.length} selected lights{lightMixed((l) => l.color?.getHex?.()) ? ' — their colours differ (—); picking one sets all' : ''}.
+							Applies to {lightTargets.length} selected lights{lightMixed((l) => l.color?.getHex?.()) ? '. Their colours differ, and picking one sets all' : ''}.
 						</p>
 					{/if}
 					<FieldClip clip={colorClip('Color', () => color, (hex) => { color = hex; setLights((light) => light.color.set(hex), (light) => !!light.color); })}>
@@ -4448,7 +4697,7 @@
 					<PropRow label="Intensity" valueBox={false}>
 					{#snippet control()}
 						<div id="inspector-intensity" class="ins-axes ins-solo">
-							<DragRow step={0.02} min={0} snap={0.5} ariaLabel="Intensity"
+							<DragRow step={0.02} min={0} snap={0.5} ariaLabel="Intensity" animate={animateThis(['light.intensity'])}
 								value={$selectedObject.intensity}
 								mixed={lightMixed((l) => l.intensity)}
 								onchange={(v) => setLights((light) => (light.intensity = v))}
@@ -4498,7 +4747,7 @@
 						<p class="text-[length:var(--fs-badge)] text-text-faint">
 							Rotating the light (gizmo or the rotation rows) aims it too. Shadows follow.
 							{#if $selectedObject.isDirectionalLight}
-								A directional light has a direction, not a distance — the helper's line length is Settings ▸ Scene.
+								A directional light has a direction, not a distance. The helper's line length is Settings ▸ Scene.
 							{/if}
 						</p>
 					{/if}
@@ -4511,7 +4760,7 @@
 							indeterminate={lightMixed((l) => !!l.castShadow)}
 							onchange={(/** @type {any} */ e) => {
 								const on = e.currentTarget.checked;
-								setLights((light) => (light.castShadow = on), (light) => !!light.shadow);
+								setLights((light) => switchShadow(light, on), (light) => !!light.shadow);
 							}}
 						>
 							Cast Shadow
@@ -4534,9 +4783,12 @@
 							mixed={lightMixed((l) => l.shadow?.bias)}
 							onchange={(v) => setLights((light) => (light.shadow.bias = v), (light) => !!light.shadow)} />
 						<SliderRow label="Softness" min={0} max={10} step={0.1} decimals={1}
-							value={$selectedObject.shadow.radius}
-							mixed={lightMixed((l) => l.shadow?.radius)}
-							onchange={(v) => setLights((light) => (light.shadow.radius = v), (light) => !!light.shadow)} />
+							value={ownSoftness($selectedObject.shadow)}
+							mixed={lightMixed((l) => ownSoftness(l.shadow))}
+							onchange={(v) => setLights((light) => setOwnSoftness(light.shadow, v), (light) => !!light.shadow)} />
+						{#if $environment.shadowLevel && ['soft', 'far'].includes(drawnSceneShadowLevel())}
+							<p id="light-softness-note" class="text-[length:var(--fs-badge)] italic text-text-muted">Shows on Basic. Soft and Far set their own softness.</p>
+						{/if}
 					{/if}
 					<InsToggle
 						id="light-visible"
@@ -4566,30 +4818,13 @@
 					{#if primaryMulti}
 						{#if slotOthers}
 							<p id="material-slot-note" class="text-[length:var(--fs-badge)] italic text-text-muted">
-								Edits the active slot of this object only — the other {slotOthers} selected
+								Edits the active slot of this object only. The other {slotOthers} selected
 								{slotOthers === 1 ? 'object is' : 'objects are'} not changed.
 							</p>
 						{/if}
-						{#await import('./SlotList.svelte') then SlotListModule}
-							<SlotListModule.default
-								object={$selectedObject}
-								idPrefix="ins-slot"
-								onswitch={openSlotSwitch}
-								onselectfaces={selectSlotFaces}
-								onassign={assignFacesToSlot}
-								canAssign={pickedFaces > 0}
-							/>
-						{/await}
+						<Lazy load={() => import('./SlotList.svelte')} object={$selectedObject} idPrefix="ins-slot" onswitch={openSlotSwitch} onselectfaces={selectSlotFaces} onassign={assignFacesToSlot} canAssign={pickedFaces > 0} />
 						{#if slotSwitch}
-							{#await import('./SlotSwitch.svelte') then SlotSwitchModule}
-								<SlotSwitchModule.default
-									object={$selectedObject}
-									index={slotSwitch.index}
-									x={slotSwitch.x}
-									y={slotSwitch.y}
-									onclose={() => (slotSwitch = null)}
-								/>
-							{/await}
+							<Lazy load={() => import('./SlotSwitch.svelte')} object={$selectedObject} index={slotSwitch.index} x={slotSwitch.x} y={slotSwitch.y} onclose={() => (slotSwitch = null)} />
 						{/if}
 					{/if}
 					{#if matCount}
@@ -4621,7 +4856,7 @@
 												? 'The shader of all slots drives this slot.'
 												: 'A shader graph drives this slot.'
 											: 'A shader graph drives this material.'
-									: `A shader graph drives ${shaderDriven.length} of ${matTargets.length} selected materials — edits below skip those.`}
+									: `A shader graph drives ${shaderDriven.length} of ${matTargets.length} selected materials, so edits below skip those.`}
 							</p>
 							<div class="shader-driven-actions">
 								<button
@@ -4631,6 +4866,17 @@
 								>
 									Open in Shader editor
 								</button>
+								{#if canBake}
+									<button
+										id="material-bake-shader"
+										class="ui-button-quiet"
+										disabled={baking}
+										title={'Draw this shader into the texture, so the look stays after Detach. ' + BAKE_LIMITS}
+										onclick={bakeShader}
+									>
+										{baking ? 'Baking…' : 'Bake to texture'}
+									</button>
+								{/if}
 								{#if shaderOwn.length}
 									<button
 										id="material-detach-shader"
@@ -4652,6 +4898,24 @@
 							</div>
 						</div>
 					{/if}
+					{#if meshBake}
+						<div id="material-bake-mesh-row" class="shader-driven-actions">
+							<button
+								id="material-bake-mesh"
+								class="ui-button-quiet"
+								title={(meshBake.source
+									? 'Bake the detail of ' + (meshBake.source.name || 'the other selected mesh') + ' into this object\'s normal and AO maps. '
+									: 'Bake this object\'s ambient occlusion into its AO map. Select a detailed mesh too to bake its normals. ') + MESH_BAKE_LIMITS}
+								onclick={bakeFromMesh}
+							>
+								{meshBaking >= 0
+									? 'Baking ' + Math.round(meshBaking * 100) + ' % (click to cancel)'
+									: meshBake.source
+										? 'Bake detail from ' + (meshBake.source.name || 'selected mesh')
+										: 'Bake AO'}
+							</button>
+						</div>
+					{/if}
 
 					<!-- D2: a SHARED material is one material on several objects, so an edit below
 					     changes all of them — for everyone. Said here rather than left to be
@@ -4660,7 +4924,7 @@
 					{#if singleShared}
 						<div id="material-slot-shared-note" class="shader-driven">
 							<p class="shader-driven-text">
-								This material is shared with {singleShared} other slot{singleShared === 1 ? '' : 's'} — editing it here
+								This material is shared with {singleShared} other slot{singleShared === 1 ? '' : 's'}. Editing it here
 								changes {singleShared === 1 ? 'that one' : 'them'} too, for everyone.
 							</p>
 							<div class="shader-driven-actions">
@@ -4674,7 +4938,7 @@
 						<div id="material-shared-note" class="shader-driven">
 							<p class="shader-driven-text">
 								This material is shared with {sharedWith.length}
-								other object{sharedWith.length === 1 ? '' : 's'} — editing it here changes
+								other object{sharedWith.length === 1 ? '' : 's'}. Editing it here changes
 								{sharedWith.length === 1 ? 'that one' : 'them'} too, for everyone.
 							</p>
 							<div class="shader-driven-actions">
@@ -4709,10 +4973,10 @@
 						{#if matMixed((o) => matOf(o).color?.getHex?.())}
 							<!-- 37 R1: the picker can only show ONE colour; say the set differs -->
 							<p id="material-color-mixed" class="text-[10px] italic text-text-muted">
-								Colour — (mixed): picking one sets all {matCount}.
+								Colour (mixed): picking one sets all {matCount}.
 							</p>
 						{/if}
-						<FieldClip clip={colorClip('Color', () => color, (hex) => { color = hex; fanMat('Colour', (object) => setObjectColor(object.uuid, hex, true, slotFor(object))); })}>
+						<FieldClip clip={{ ...colorClip('Color', () => color, (hex) => { color = hex; fanMat('Colour', (object) => setObjectColor(object.uuid, hex, true, slotFor(object))); }), animate: matAnimate(['color.r', 'color.g', 'color.b']) }}>
 						<ColorPicker
 							isAlpha={false}
 							isTextInput={true}
@@ -4748,7 +5012,7 @@
 										m.needsUpdate = true;
 										// a slot's colour is a per-slot materialParam (the `color` receiver assumes one material)
 										if (isMultiMaterial(object)) {
-											$peers.send({ type: 'objectParameters', parameter: 'materialParam', uuid: object.uuid, key: 'color', value: c.hex, ...(slot ? { slot } : {}) });
+											$peers.send({ type: 'objectparams', parameter: 'materialParam', uuid: object.uuid, key: 'color', value: c.hex, ...(slot ? { slot } : {}) });
 										} else $peers.send({ type: 'color', uuid: object.uuid, color: c.hex });
 									}
 								});
@@ -4761,7 +5025,7 @@
 					<!-- materials supporting textures initialize map to null; ShadowMaterial has no map at all -->
 					{#if typeof material.map !== 'undefined'}
 						<p class="ui-section-label">
-							Texture{matCount ? ` — applies to all ${matCount}` : ''}
+							Texture{matCount ? ` (applies to all ${matCount})` : ''}
 						</p>
 						<!-- svelte-ignore a11y_no_static_element_interactions -->
 						<div
@@ -4799,7 +5063,7 @@
 									size="sm"
 									variant="outline"
 									icon="square-pen"
-									title="Edit this texture in the Image editor — crop, rotate, resize, adjust"
+									title="Edit this texture in the Image editor: crop, rotate, resize, adjust"
 									onclick={() => {
 										const uuid = matTargets[0]?.uuid;
 										if (uuid) import('$lib/image/imageEditor').then((m) => m.editMaterialTexture(uuid, primaryMulti ? activeSlot : 0));
@@ -4830,7 +5094,7 @@
 								title="Pick the colour map from the Explorer (or drop an Explorer image here)"
 								label="Pick the colour map from the Explorer"
 								onclick={async () => {
-									const item = await pickFromExplorer({ title: 'Pick the colour map' });
+									const item = await pickFromExplorer({ title: 'Pick the colour map', hint: TEXTURE_CAP_HINT });
 									if (item) await fanTexture((uuid) => applyExplorerImage(uuid, { id: item.id }, primaryMulti ? activeSlot : 0), 'Texture');
 								}}
 							/>
@@ -4845,11 +5109,15 @@
 					<!-- 72 LK1: normal, roughness, metalness, emissive, AO + tiling / offset / rotation -->
 					<MaterialMapSlots {material} targets={shaderFree} {matMixed} materialSlot={primaryMulti ? activeSlot : 0} refresh={() => selectedObject.update((s) => s)} />
 
+					{#if (material.type === 'MeshStandardMaterial' || material.type === 'MeshPhysicalMaterial') && $selectedObject?.uuid}
+						<Lazy load={() => import('./inspector/ObjectWetRows.svelte')} uuid={$selectedObject.uuid} />
+					{/if}
+
 					{#if material.type === 'MeshStandardMaterial' || material.type === 'MeshPhysicalMaterial'}
-						<SliderRow label="Roughness" resetValue={1} min={0} max={1} step={0.05} value={material.roughness}
+						<SliderRow label="Roughness" animate={matAnimate(['roughness'])} resetValue={1} min={0} max={1} step={0.05} value={material.roughness}
 							mixed={matMixed((o) => matOf(o).roughness)}
 							onchange={(v) => setMat('roughness', v)} onrelative={matRelative('roughness')} />
-						<SliderRow label="Metalness" resetValue={0} min={0} max={1} step={0.05} value={material.metalness}
+						<SliderRow label="Metalness" animate={matAnimate(['metalness'])} resetValue={0} min={0} max={1} step={0.05} value={material.metalness}
 							mixed={matMixed((o) => matOf(o).metalness)}
 							onchange={(v) => setMat('metalness', v)} onrelative={matRelative('metalness')} />
 					{/if}
@@ -4874,11 +5142,11 @@
 					{/if}
 					{#if material.type === 'MeshNormalMaterial' || material.type === 'MeshDepthMaterial'}
 						<p class="text-[length:var(--fs-badge)] italic text-text-muted">
-							This material type derives its look from geometry — no color or surface parameters.
+							This material type derives its look from geometry, so it has no color or surface parameters.
 						</p>
 					{/if}
 					{#if typeof material.opacity !== 'undefined' && material.type !== 'ShadowMaterial'}
-						<SliderRow label="Opacity" resetValue={1} min={0} max={1} step={0.05} value={material.opacity}
+						<SliderRow label="Opacity" animate={matAnimate(['opacity'])} resetValue={1} min={0} max={1} step={0.05} value={material.opacity}
 							mixed={matMixed((o) => matOf(o).opacity)}
 							onchange={(v) =>
 								fanMat('Opacity', (object) => {
@@ -4930,7 +5198,7 @@
 					     emission however high it goes — hence the note. -->
 					{#if material.emissive}
 						<p class="ui-section-label">Emission</p>
-						<SliderRow label="Strength" resetValue={1} min={0} max={5} step={0.05} value={material.emissiveIntensity ?? 1}
+						<SliderRow label="Strength" animate={matAnimate(['emissive'])} resetValue={1} min={0} max={5} step={0.05} value={material.emissiveIntensity ?? 1}
 							mixed={matMixed((o) => matOf(o).emissiveIntensity)}
 							onchange={(v) => setMat('emissiveIntensity', v)} />
 						<FieldClip clip={colorClip('Emission color', () => '#' + material.emissive.getHexString(), (hex) => setMat('emissive', hex), NO_EMISSION)}>
@@ -4944,7 +5212,7 @@
 								value={'#' + material.emissive.getHexString()}
 								oninput={(/** @type {any} */ e) => setMat('emissive', e.currentTarget.value)}
 							/>
-							<span class="text-[length:var(--fs-badge)] italic text-text-muted">{matMixed((o) => matOf(o).emissive?.getHex?.()) ? '— (mixed) · ' : ''}black = no glow</span>
+							<span class="text-[length:var(--fs-badge)] italic text-text-muted">{matMixed((o) => matOf(o).emissive?.getHex?.()) ? '(mixed) · ' : ''}black = no glow</span>
 						</div>
 						</FieldClip>
 					{/if}
@@ -4975,16 +5243,20 @@
 				</Section>
 			{/if}
 
+			{#if !$selectedObject.isLight && !$selectedObject.userData?.splat}<Lazy load={() => import('./inspector/MaterialVariantsSection.svelte')} object={$selectedObject} />{/if}<!-- 102b-embed row 16 -->
 			{#if $selectedObject.userData?.fluid}<FluidTankSection object={$selectedObject} />{/if}<!-- 36-sim U2b -->
 			{#if $selectedObject.userData?.fluidEmitter}<FluidEmitterSection object={$selectedObject} />{/if}<!-- 36-fb F23 -->
 			{#if $selectedObject.userData?.flowPath}<FlowPathSection object={$selectedObject} />{/if}<!-- 36-fb F24 -->
 			{#if $selectedObject.userData?.portal || $selectedObject.userData?.checkpoint}<LevelObjectSection object={$selectedObject} />{/if}<!-- 93 LP1/LP3 -->
 			{#if $selectedObject.userData?.textPath}<TextPathSection object={$selectedObject} />{/if}<!-- 64 D2 -->
-			{#if $selectedObject.isMesh && $selectedObject.userData?.sprite}{#await import('../sprite2d/SpriteSection.svelte') then m}<m.default object={$selectedObject} />{/await}{/if}<!-- 64-2d: lazy -->
-			{#if $sceneRevision >= 0 && offers2dLayer($selectedObject)}{#await import('../sprite2d/Layer2dSection.svelte') then m}<m.default object={$selectedObject} />{/await}{/if}<!-- 64-2d: lazy -->
-			{#if $selectedObject.userData?.splat}{#await import('./SplatSection.svelte') then m}<m.default object={$selectedObject} />{/await}{/if}<!-- 102: a lazy chunk (off the boot path) -->
+			{#if $selectedObject.isMesh && $selectedObject.userData?.sprite}<Lazy load={() => import('../sprite2d/SpriteSection.svelte')} object={$selectedObject} />{/if}<!-- 64-2d: lazy -->
+			{#if $sceneRevision >= 0 && offers2dLayer($selectedObject)}<Lazy load={() => import('../sprite2d/Layer2dSection.svelte')} object={$selectedObject} />{/if}<!-- 64-2d: lazy -->
+			{#if $selectedObject.isMesh && !$selectedObject.isSkinnedMesh && !$selectedObject.userData?.sprite && !$selectedObject.userData?.splat}<Lazy load={() => import('./inspector/shapeSections.js').then((m) => ({ default: m.SoftSection }))} object={$selectedObject} />{/if}<!-- cloth and ropes: lazy -->
+			{#if $selectedObject.parent === $objectsGroup && !$selectedObject.isLight && !$selectedObject.userData?.sprite && !$selectedObject.userData?.splat && !$selectedObject.userData?.cloth && !$selectedObject.userData?.rope}<Lazy load={() => import('./inspector/shapeSections.js').then((m) => ({ default: m.BreakSection }))} object={$selectedObject} />{/if}<!-- breaking: lazy -->
+			{#if !$selectedObject.isLight && !$selectedObject.isCamera && !$selectedObject.userData?.splat}<Lazy load={() => import('./inspector/shapeSections.js').then((m) => ({ default: m.SurfaceSection }))} object={$selectedObject} />{/if}<!-- world sounds: lazy -->
+			{#if $selectedObject.userData?.splat}<Lazy load={() => import('./inspector/SplatSection.svelte')} object={$selectedObject} />{/if}<!-- 102: a lazy chunk (off the boot path) -->
 			{#if !$selectedObject.isLight && !$selectedObject.userData?.splat}
-				<Section variant="panel" label="Physics" clip={{ count: () => insTargets.length, fans: true }}>
+				<Section variant="panel" help="physics/#giving-an-object-physics" label="Physics" clip={{ count: () => insTargets.length, fans: true }}>
 					{#if multiCount}
 						<p id="physics-multi-note" class="text-[length:var(--fs-badge)] italic text-text-muted">
 							Applies to {multiCount} selected objects.
@@ -5046,6 +5318,8 @@
 								{ value: 'cylinder', name: 'Cylinder' },
 									{ value: 'cone', name: 'Cone' },
 								{ value: 'hull', name: 'Convex hull' },
+								// a group: every part its own shape (Box = one box around the whole group)
+								...($selectedObject.children?.length ? [{ value: 'compound', name: 'Per part' }] : []),
 								// 36 X2: exact trimesh — static/kinematic only, so a dynamic body is not offered it
 								...(($selectedObject.userData.physics?.mode ?? 'auto') !== 'dynamic'
 									? [{ value: 'trimesh', name: 'Exact mesh (static)' }]
@@ -5077,7 +5351,7 @@
 						checked={allOf((o) => o.userData.physics?.sensor)}
 						indeterminate={mixed((o) => !!o.userData.physics?.sensor)}
 						onchange={(/** @type {any} */ e) => setPhysics({ sensor: e.currentTarget.checked || null })}
-						>Sensor — no collision, fires On Enter / On Exit</InsToggle
+						>Sensor: no collision, fires On Enter / On Exit</InsToggle
 					>
 					<PhysicsGroupRow physics={$selectedObject.userData.physics} water={$selectedObject.userData.water} onchange={setPhysics} />
 					{#if ($selectedObject.userData.physics?.mode ?? 'auto') === 'dynamic'}
@@ -5106,7 +5380,7 @@
 						</div>
 						<!-- 49 P1: per-body continuous collision; Scene default = no key saved -->
 						<div class="ui-row items-center gap-2">
-							<span class="w-20 shrink-0 text-xs text-text-muted" title="Continuous collision detection: a fast body cannot pass through thin walls, at a small cost per step">Continuous collision</span>
+							<span class="w-20 shrink-0 text-xs text-text-muted" title="Continuous collision detection: a fast body cannot pass through thin things that move, at a small cost per step. Walls that stay put stop it either way">Continuous collision</span>
 							<ThemedSelect
 								id="physics-object-ccd"
 								items={[
@@ -5129,7 +5403,7 @@
 						id="physics-show-collider"
 						checked={$colliderVizObjects.has($selectedObject.uuid)}
 						onchange={(/** @type {any} */ e) => setColliderViz($selectedObject.uuid, e.currentTarget.checked)}
-						>Show collider — this device</InsToggle
+						>Show collider (this device)</InsToggle
 					>
 					<p class="mt-1 text-xs text-text-muted">
 						Dynamic bodies fall and collide when a simulation runs; flow Mass/Bounciness/Friction nodes override these.
@@ -5169,7 +5443,7 @@
 						{#if splineRadius === null}
 							<div class="ui-row items-center gap-2">
 								<span class="flex-1 text-[length:var(--fs-badge)] text-warn-text"
-									>Points have different radii — Thickness flattens them.</span
+									>Points have different radii. Thickness flattens them.</span
 								>
 								<UiButton size="sm" variant="outline" onclick={() => scaleSplineRadii($selectedObject.uuid, 1.25)}
 									>Thicker</UiButton
@@ -5216,7 +5490,7 @@
 						</UiButton>
 						<TextOnPathButton object={$selectedObject} /><!-- 64 D2 -->
 						<p class="text-[length:var(--fs-badge)] text-text-faint">
-							Per-point thickness lives on the handles — open the editor and drag the amber dot above a point.
+							Per-point thickness lives on the handles. Open the editor and drag the amber dot above a point.
 						</p>
 						<!-- the same two directions the context menu offers, and the same
 						     interaction: press, then click the partner in the viewport. A
@@ -5249,7 +5523,7 @@
 						</div>
 						<p class="text-[length:var(--fs-badge)] text-text-faint">
 							{#if $flattenPicking}
-								Click the {$flattenPicking.kind === 'carve' ? 'terrain' : 'surface'} in the viewport — Esc cancels.
+								Click the {$flattenPicking.kind === 'carve' ? 'terrain' : 'surface'} in the viewport. Esc cancels.
 							{:else}
 								Either level a strip of ground under this spline, or drop this spline onto a surface and
 								leave the surface alone. One undo step each.
@@ -5270,7 +5544,7 @@
 				{#if multiCount}
 					<Section variant="panel" label="Particles">
 						<p id="particles-multi-note" class="text-[length:var(--fs-badge)] text-text-muted">
-							{multiCount} objects selected — an emitter is edited one object at a time so tuned
+							{multiCount} objects selected. An emitter is edited one object at a time so tuned
 							configs are not overwritten. Right-click the selection for Particles ▸ Add, Burst or
 							Remove across all {multiCount}.
 						</p>
@@ -5338,6 +5612,8 @@
 							onchange={(v) => setParticles({ speed: v })} />
 						<SliderRow label="Gravity" resetValue={0} min={-10} max={10} step={0.1} value={p.gravity ?? 0}
 							onchange={(v) => setParticles({ gravity: v })} />
+						<SliderRow id="particles-wind-follow" label="Follow wind" resetValue={0} min={0} max={1} step={0.05} value={p.windFollow ?? 0}
+							onchange={(v) => setParticles({ windFollow: v })} />
 						{#if p.shape === 'box'}
 							<!-- 36 B3: a weather area (rain / snow) -->
 							<SliderRow label="Area width" resetValue={8} min={0.5} max={60} step={0.5} value={p.area?.[0] ?? 8}

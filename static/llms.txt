@@ -30,17 +30,30 @@
   window; an MCP agent listens with `wait_for_message` → work → `reply` (the user
   types "listen to my theprototype session" once), `ask` for buttons, `get_thread`
   for history. Each message carries the sender's `role` and `chatId`; pictures
-  come as image blocks + temp files. GLB models: `import_model` (≤ 25 MB, local `path`).
+  come as image blocks + temp files. Model files: `assets {action: "import"}` (≤ 25 MB, local `path`).
 - `animate_parts` keys a model's named parts (a rotor, a door) or an imported rig's bones by name into a `.tpanim` clip, one undo step; `layer: true` plays it over the clip already running (`additive`, `weight`).
-- Files made on the agent's own machine come in with `import_file` (PNG / WebP /
+- Files made on the agent's own machine come in with `assets {action: "import"}` (models, PNG / WebP /
   JSON / .tpanim, type read from the bytes; the bridge takes a local `path` +
   `spec_path`): filed in Explorer ▸ Generated for everyone, the generator's spec
   beside it, an image placed as a card (`filter: "nearest"`, `frame`, `facing`).
   Recipe: generate pixel art with Pixling and Claude Code (in the agent guide).
+- A person's tool panels in their own tab: `show {action: "panels"}` lists open
+  ones under `custom`; `show {action: "panel", panel: {name: "<title>"}}` focuses or
+  closes one, with `set: {controlId: value}` / `press: "<button id>"`.
+- Agent panels (contract 1.21): `panels {action: "open", spec}` puts a small tool
+  window in
+  front of the person you work for — spec `{v: 1, title, controls | sections |
+  tabs}`, controls slider / number / select / toggle / colour / text / textarea /
+  button / image (data: URL) / files / progress / status / table. Their changes
+  and presses arrive through `wait_for_message` as `{kind: "panel", event:
+  change | press | …, control, value, values}`; answer with `panels {action: "update"}` and
+  tool calls. Owner only until they Share with editors; viewers never get one;
+  no password fields, no links, at most 6 per person. Full spec in the agent guide.
 - A plain link waits for the host's Approve; an invite link (`&invite=…`) joins
   in one step. A VIEW-ONLY agent's edits are refused — check `status().canEdit`.
-- [Agent guide, inlined](/llms-full.txt): the whole contract, the view-only
-  trap and the replication rules an agent must respect (AGENT-SESSIONS.md).
+- [Agent start page, inlined](/llms-full.txt): seven steps from a link to a
+  checked build, then the whole contract, the view-only trap and the rules an
+  agent must respect (the README of `@theprototype/agent`).
 - [Build with an AI agent](https://docs.theprototype.app/ai/build-with-an-agent/):
   the same for people.
 - Model round trip (1.53): a person presses Edit in Blender… (a `.glb` carrying
@@ -51,6 +64,12 @@
   [Agents + Blender](https://docs.theprototype.app/ai/agents-and-blender/).
 - Setup status: [Tools & connections](https://docs.theprototype.app/tools-and-connections/); an agent reads
   what is missing from `status().missingTools`.
+
+Tool names as the Claude connector lists them (made from the tool catalog; a family takes an `action`):
+
+<!-- catalog:names -->
+`list_scene`, `create_objects`, `update_objects`, `delete_objects`, `group_objects`, `clear_scene`, `animate_parts`, `create_shape`, `edit_shape`, `set_look`, `inspect`, `play`, `assets`, `effects`, `hud`, `game_setup`, `timeline`, `history`, `playtest`, `probe`, `rig`, `create_flow_nodes`, `update_flow_nodes`, `describe_node_types`, `create_behaviour`, `edit_behaviour`, `set_physics`, `create_joints`, `control_simulation`, `build_with_code`, `install_modules`, `pending_offers`, `panels`, `accept_offer`, `what_can_you_do`, `files`, `show`, `scene`, `generate_mesh`, `connect`, `status`, `screenshot`, `wait_for_edit`, `join_session`
+<!-- /catalog -->
 
 ## Key concepts
 
@@ -71,8 +90,8 @@
 - [llms-full.txt](/llms-full.txt): this map plus the entire module SDK guide
   and the agent guide inline (works offline / without repo access).
 - [Source repository](https://github.com/theprototype-app/core): MIT-licensed
-  code; CLAUDE.md in the repo root documents the architecture, replication
-  rules and conventions agents should follow when contributing.
+  code; AGENTS.md in the repo root holds the commands, the golden rules and
+  where the rules for each area live, for agents that contribute.
 - [README](https://github.com/theprototype-app/core#readme): feature overview,
   quick start, self-hosting notes.
 - [Module SDK guide, raw](https://raw.githubusercontent.com/theprototype-app/core/main/MODULES.md):

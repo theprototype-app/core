@@ -15,6 +15,7 @@
 
 import { get } from 'svelte/store';
 import { isLocked } from '../../stores/sceneStore';
+import { armActions } from '../askArm.js';
 
 /** at most this many steps in one arrange */
 export const ARRANGE_MAX = 12;
@@ -68,6 +69,8 @@ export function planStep(s, core) {
 		const name = String(n ?? '');
 		if (core.blockedOf(name)) return { error: '"' + name.slice(0, 60) + '" is not something show opens (' + core.blockedReason(name) + ')' };
 		const id = core.panelOf(name);
+		// 2.0 EDIT-07: a dialog opens and closes (show {action: "panel"}); it has no place in a layout
+		if (id && core.PANEL_BY_ID[id]?.via === 'dialog') return { error: '"' + name.slice(0, 60) + '" is a dialog over the app: show {action: "panel"} opens and closes it, and it is not part of a layout' };
 		return id ? { id } : { error: 'no panel "' + name.slice(0, 60) + '". The panels are ' + core.validNames().slice(0, -3).join(', ') };
 	};
 	/** @param {any} list @param {number} min @returns {{error: string} | {ids: string[]}} */
@@ -131,7 +134,15 @@ async function runStep(step, core, P, phone) {
 	if (phone && step.kind !== 'close' && !(step.kind === 'move' && step.to === 'dock'))
 		return { error: 'on a phone the panels live in the bottom sheet: only open (to: "dock") and close work here; splits, sidebars, groups and sizes are for a wider screen' };
 	if (step.kind === 'close') {
-		if ((await P.readPanel(defs[0].id))?.open) await P.closePanel(defs[0]);
+		if (!(await P.readPanel(defs[0].id))?.open) return { done: 'closed ' + defs[0].title };
+		const unsaved = await P.unsavedFiles(defs[0]);
+		await P.closePanel(defs[0]);
+		// 1.92.1 (3): a window that asked "Save changes?" and stayed open was not closed
+		if ((await P.readPanel(defs[0].id))?.open)
+			return {
+				error: defs[0].title + ' is still open' + (unsaved.length ? ': unsaved changes (' + unsaved.slice(0, 5).join(', ') + '); the person was asked "Save changes?"' : ''),
+				...(unsaved.length ? { blocked: 'unsaved', files: unsaved.slice(0, 20) } : {})
+			};
 		return { done: 'closed ' + defs[0].title };
 	}
 	if (step.kind === 'move') {
@@ -223,7 +234,7 @@ export async function arrangeAction(args, ctx) {
 		const r = await runStep(plan[i], core, P, phone);
 		if ('error' in r) {
 			await putBack(before);
-			return ctx.fail('move ' + (i + 1) + ': ' + r.error + '. Nothing changed (the moves before it were put back).', { step: i + 1, putBack: true });
+			return ctx.fail('move ' + (i + 1) + ': ' + r.error + '. Nothing changed (the moves before it were put back).', { step: i + 1, putBack: true, ...(r.blocked ? { blocked: r.blocked, files: r.files } : {}) });
 		}
 		done.push(r.done);
 	}
@@ -266,7 +277,7 @@ export async function layoutDelete(args, ctx) {
 	const wasActive = get(L.activeLayoutId) === record.id;
 	L.deleteLayout(record.id);
 	ctx.push('deleted the layout "' + record.name + '"', () => {
-		L.restoreLayout(record, index);
+		L.restoreLayout(record);
 		if (wasActive) L.activeLayoutId.set(record.id);
 		return 'put the layout "' + record.name + '" back';
 	});
@@ -303,7 +314,7 @@ export async function applyNamed(hit, ctx) {
  * @param {string} text @param {string} label @param {() => void} press */
 async function personButton(text, label, press) {
 	const { showToastById } = await import('../../stores/appStore');
-	showToastById('show-gesture', text, [{ label, action: press }, { label: 'No', action: () => {} }]);
+	showToastById('show-gesture', text, armActions([{ label, action: press }, { label: 'No', action: () => {} }]));
 }
 
 /** @param {any} p a panel @param {Ctx} ctx */

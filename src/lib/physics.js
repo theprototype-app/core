@@ -7,7 +7,9 @@ import { flowGraphs, allNodes, allEdges, SCENE_GRAPH, runtimeGraph } from '../st
 import { objectsGroup, lockedObjects, selectedObject, selectedObjects, pokeScene, editorMode, isLocked, sceneRevision } from '../stores/sceneStore';
 import { resolveTargets } from './selectorPick.js'; // 102b-flows: a selector may name a set
 import { peers, showToast, openSceneSection, peerPlayModes } from '../stores/appStore';
-import { recordTransformSet, recordEntry } from './history';
+import { recordTransformSet, recordEntry, undoStack, redoStack } from './history';
+import { noteRunStart, noteRunMoved, noteStartMove, runStartOf, parkAtRunStart } from './simStart.js'; // a leaf
+import { registerRunStartPark } from './parkHooks.js'; // a leaf
 import {
 	notifyExternalMove,
 	setPostTick,
@@ -15,12 +17,14 @@ import {
 	suspendAnimation,
 	resumeAnimation,
 	fireObjectImpact,
+	hasImpactNodes,
 	fireObjectEnter,
 	fireObjectExit,
 	fireObjectRest,
 	noteObjectPose
 } from './flowRuntime';
 import { colliderSpecOf } from './colliderSpec';
+import { nodeBodyOf, coreBodyTypes } from './nodes/index.js'; // NODE-01 part D: the physics nodes' `body`
 import { charControl, holdWalker, releaseWalker, setWalkerWaterTest } from './charController'; // 78 F11: a leaf (stores + THREE)
 import { colliderDescsFor } from './colliderDescs';
 import { groupOf, interactionGroups, isGroupId, playerInteractionGroups, groupsInteract } from './collisionGroups';
@@ -38,19 +42,24 @@ import { velocityFromSamples, clampThrow, MAX_LINVEL, MAX_ANGVEL } from './throw
 // 29-F: the lower-id-keeps-the-world rule, as a leaf that imports nothing — the whole
 // decision is a pure function of four facts, so its truth table is a vitest unit.
 import { simulateVerdict } from './simAuthority';
-import { myKind, isAgentPeer } from './inviteStore'; // 55: an agent page never simulates
-import { pickSuccessor, takeOverVerdict } from './simSuccessor'; // mac-play-sim-successor (a leaf)
+import { peerFacts } from './inviteStore'; // 55: an agent page never simulates
+import { pickSuccessor, takeOverVerdict, olderResumesPaused } from './simSuccessor'; // mac-play-sim-successor (a leaf)
+// phone-host-handoff: the stepper went away without leaving (hidden / frozen tab): away handoff, silence, epoch (a leaf)
+import { pickAwayTarget, awayVotes, readDev, stepperSilent, startEpoch, readEpoch, epochVerdict, resumeHoldMs, deviceOf, BEAT_STEP_MS } from './simAway';
 import { rolesInfo } from './cloudHooks'; // mac-play-sim-successor: a viewer never takes the run over (store-only)
 // 78 F25: the pace caps + the handoff vote rules (a leaf: pure functions + the frame meter)
+import { filmMs } from './filmClock.js';
 import { paceLimits, catchUpFeed, handoffCandidate, handoffDue, handoffBlocked, currentFrameMs, startFrameMeter, VOTE_EVERY_MS, VOTE_STALE_MS } from './simPace';
 import { isViewer } from './objectPermissions'; // 78 F25: a viewer never takes the world
 // fix-batch-1 #14: the impact rule (closing speed along the contact normal, the legacy
 // downward channel beside it) as a leaf of pure functions
+import { hearContact, soundsOn } from './worldSound/door.js';
+import { levelWithGround } from './sim/levelWithGround.js';
 import { closingSpeed, IMPACT_MIN_DOWN_VY, IMPACT_MIN_SPEED } from './impactSpeed';
 // B7: spawned objects are swept when the run ends. transientObjects is a LEAF (the two
 // stores only), so this edge closes nothing — unlike objectActions, which the
 // out-of-bounds delete has to reach dynamically.
-import { removeTransientObjects } from './transientObjects';
+import { removeTransientObjects, transientUuids } from './transientObjects';
 import { burstObjectParticles } from './particleActions';
 import { hasImpactEmitter, applyBurst } from './particleRuntime';
 import { sessionNow } from './sessionClock';
@@ -66,6 +75,9 @@ import { waterHoles, groundSlabs, holesKey, GROUND_THICK, setLiveGroundHoles } f
 // mac-play-walls-guest: the player's query world on a peer that does not step (a leaf: THREE + colliderDescs, both
 // already here — static, so it costs no chunk; the build's file ceiling is exact)
 import * as queryLib from './sim/queryWorld.js';
+import { sceneLoad, loading, loadSettled } from './sceneLoader';
+import { softNow } from './softbody/softProps.js'; // E6: ropes that carry a load
+import { playerSolidFilter, hiddenKey } from './sim/playerSolid.js'; // 197-walker-hidden: a leaf
 import { singleFlight } from './sim/singleFlight.js'; // mac-walls-load-hold: one rapier warmup at a time
 
 // Physics preview (P-A rework): the INITIATOR runs rapier and broadcasts plain
@@ -108,7 +120,7 @@ export const remoteSimulating = writable(null);
  *   samples: {t: number, pos: THREE.Vector3, quat: THREE.Quaternion}[],
  *   lastWritten: {pos: THREE.Vector3, quat: THREE.Quaternion},
  *   lastSent?: {pos: THREE.Vector3, quat: THREE.Quaternion},
- *   colliders: any[], shapeKey: string,
+ *   colliders: any[], shapeKey: string, fresh?: boolean, ahead?: boolean,
  *   oob?: boolean, restSince?: number | null,
  *   preV?: {x: number, y: number, z: number}, ccd?: boolean,
  *   buoy?: {points: Float32Array, weights: Float32Array, volume: number, cellH: number}}} BodyEntry */
@@ -123,6 +135,10 @@ const liveJointDefs = new Map();
 let fixedBodies = new Map();
 /** @type {string[]} dynamic+animated uuids whose effects we suspended for the run */
 let suspendedForRun = [];
+/** dynamic objects this run had to leave still because somebody was editing them (freeHeldBodies) @type {Set<string>} */
+let heldOut = new Set();
+/** the peer this run was taken over from: what it has selected moved in its world, so it moves on in ours @type {string | null} */
+let runFrom = null;
 let lastStep = 0;
 let lastBroadcast = 0;
 let accumulator = 0; // fixed-timestep leftover (see step)
@@ -130,14 +146,14 @@ let accumulator = 0; // fixed-timestep leftover (see step)
 let substepEma = 0;
 /** @type {{simTime: number, startedAt: number, maxSub: number, feed: number, substeps: number, dropped: number}} */
 let pace = { simTime: 0, startedAt: 0, maxSub: 8, feed: 0.25, substeps: 0, dropped: 0 };
-/** @type {Map<string, {peerId: string, frameMs: number, at: number}>} the spectators' frame times (initiator) */
+/** @type {Map<string, {peerId: string, frameMs: number, at: number, dev?: string, takesPaused?: boolean}>} the spectators' frame times (initiator) */
 const simVotes = new Map();
 let handoffState = { candidate: /** @type {string | null} */ (null), since: 0, lastHandoff: 0 };
 let handoffCount = 0;
 let handoffEnabled = true; // TEST/DEBUG knob (setSimHandoffEnabled)
 /** 78-int u1: when a body was last seen held at a vote round (0 = never this run) */
 let lastHeldAt = 0;
-/** @type {{from: string, at: number, velocities: Record<string, number[]>, before: Record<string, any>} | null} */
+/** @type {{from: string, at: number, velocities: Record<string, number[]>, before: Record<string, any>, paused?: boolean} | null} */
 let pendingHandoff = null;
 /** @type {ReturnType<typeof setInterval> | null} */
 let paceTimer = null;
@@ -147,8 +163,14 @@ const runPoses = new Map();
 /** when the stepper we watch last moved a body here, and when its link was last seen open (Date.now ms) */
 let runMoveAt = 0;
 let stepperSeenAt = 0;
-/** @type {{from: string, name: string, seenAt: number, tries: number, skip: string[], timer: any} | null} */
+/** @type {{from: string, name: string, seenAt: number, tries: number, skip: string[], timer: any, away?: boolean, paused?: boolean} | null} */
 let succession = null;
+/** the run is on its way from one peer to another: nobody steps it, and it has not stopped */
+export const runMoving = () => !!((pendingHandoff && Date.now() - pendingHandoff.at <= VOTE_STALE_MS) || succession);
+/** paused-handoff-edges (3): the peers whose votes promised to start a run handed over paused, paused @type {Set<string>} */
+const pausedTakers = new Set();
+/** paused-handoff-edges (3): how often an older build's successor started a paused run running here (debug) */
+let resumedByOlder = 0;
 /** when this peer last took a run over (the successor's hold against an automatic handoff away) */
 let takenOverAt = 0;
 let takeOverCount = 0;
@@ -158,6 +180,21 @@ let lastSuccession = null;
 /** @type {{at: number} | null} */
 let orphanedRun = null;
 let orphanYields = 0;
+// phone-host-handoff (simAway.js): ordered claims on the world, the stepper's beat, the away handoff
+/** the highest epoch this peer has seen, the epoch of the run WE step, and of the stepper we watch */
+let seenEpoch = 0;
+let myEpoch = 0;
+/** @type {number | null} */
+let stepperEpoch = null;
+/** the watched stepper's last beat (Date.now ms) and how many it sent (0 = an older build: never judged silent) */
+let stepperBeatAt = 0;
+let stepperBeats = 0;
+let lastRoundAt = 0;
+/** performance.now() until which a page back from away holds its steps (0 = not holding) */
+let resumeHoldUntil = 0;
+let awayListening = false;
+/** @type {{handoffs: number, silent: number, epochYields: number, resumeHolds: number, last: Record<string, any> | null}} */
+const awayStats = { handoffs: 0, silent: 0, epochYields: 0, resumeHolds: 0, last: null };
 /** when our own signalling was last seen down (a pace round samples it while a run is on) */
 let signallingDownAt = 0;
 const ORPHAN_RECHECK_MS = 5000;
@@ -186,7 +223,7 @@ const PLAY_NOTICE_PAUSE = /** @type {any} */ ({ play: 'pause' });
 // stepping peer has a world) and replicate through the existing shared-stamp
 // paths: applyNodeTrigger for On Impact nodes, particleburst for emitters.
 /** @type {any} */ let eventQueue = null;
-/** @type {Map<number, {uuid: string, entry: BodyEntry | null, sensor: boolean}>} collider handle -> owner */
+/** @type {Map<number, {uuid: string, entry: BodyEntry | null, sensor: boolean, object?: any}>} collider handle -> owner */
 let colliderOwner = new Map();
 let groundHandle = -1;
 /** B4: the live ground collider, so a config change can swap it mid-sim */
@@ -218,7 +255,7 @@ let lastAnyImpactAt = new Map();
 /** contacts collected inside the substep loop (36 X6: + the other body; fix-batch-1 #14: the
  * two channels — `down` = downward speed, `speed` = closing speed along the contact normal,
  * null where that channel did not count the contact)
- * @type {{uuid: string, down: number | null, speed: number | null, other: string, contact?: {point: number[], normal: number[]} | null}[]} */
+ * @type {{uuid: string, down: number | null, speed: number | null, other: string, under?: string, contact?: {point: number[], normal: number[]} | null}[]} */
 let pendingImpacts = [];
 /** CL-A: colliders attached to FIXED scenery bodies (rebuild bookkeeping —
  * BodyEntry only exists for dynamic/kinematic). @type {Map<string, any[]>} */
@@ -244,7 +281,8 @@ let sensorEventSeen = new Set();
 let liveUnsubs = [];
 let liveSnapshot = '';
 
-const PHYSICS_TYPES = ['mass', 'bounciness', 'friction', 'angularvelocity', 'motor', 'collider'];
+/** NODE-01 part D: the nodes that write a body's params (`body` on the definition), palette order */
+const PHYSICS_TYPES = coreBodyTypes();
 
 // CL-A A4: physics material presets — picking one in the Inspector writes BOTH
 // friction and restitution via setPhysics (sliders stay editable; the select
@@ -264,8 +302,8 @@ const IMPACT_COOLDOWN_MS = 300; // per-body: a roll/settle can't machine-gun imp
 /** mac-walls-load-hold: rapier's init() is not re-entrant (sim/singleFlight.js says what broke): every caller shares
  * the one warmup in flight. */
 const warmupOnce = singleFlight(async () => {
-	const module = await import('@dimforge/rapier3d-compat');
-	await initQuietly(module);
+	const module = await import('./sim/rapierRuntime.js');
+	await module.init();
 	RAPIER = module;
 });
 /** Pre-load the wasm module (also lets tests warm the vite dep cache) */
@@ -281,30 +319,6 @@ export async function rapierModule() {
 	return RAPIER;
 }
 
-// 30 P0: rapier-compat's own `init()` hands wasm-bindgen's init a bare byte array — the
-// pre-0.2.93 calling convention — and wasm-bindgen answers with "using deprecated
-// parameters for the initialization function; pass a single object instead". The call
-// is INSIDE rapier's bundle (`init` takes no arguments and the inner init is not
-// exported), so there is no single-object form for us to pass, and rapier is a FROZEN
-// dependency (solver behaviour). So the one warning is filtered for the length of that
-// call and nothing else: an exact-prefix match, restored in `finally`, every other
-// console.warn passes straight through.
-const RAPIER_INIT_WARNING = 'using deprecated parameters for the initialization function';
-
-/** @param {any} module */
-async function initQuietly(module) {
-	const warn = console.warn;
-	console.warn = (/** @type {any[]} */ ...args) => {
-		if (typeof args[0] === 'string' && args[0].startsWith(RAPIER_INIT_WARNING)) return;
-		warn.apply(console, args);
-	};
-	try {
-		await module.init();
-	} finally {
-		console.warn = warn;
-	}
-}
-
 /** @param {any} object */
 function transformOf(object) {
 	return {
@@ -313,6 +327,17 @@ function transformOf(object) {
 		scale: object.scale.toArray()
 	};
 }
+
+/** a run begins (or moved here): where everything stands is what a save made during it writes
+ * @param {{object: any, pose?: any}[]} rows @param {boolean} same the run that was on already */
+function noteRun(rows, same) {
+	(same ? noteRunMoved : noteRunStart)(rows.filter((r) => r.object), [...get(undoStack), ...get(redoStack)]);
+}
+registerRunStartPark(() =>
+	get(simulating) || get(remoteSimulating)
+		? parkAtRunStart((uuid) => get(objectsGroup)?.getObjectByProperty('uuid', uuid), get(undoStack), get(redoStack))
+		: null
+);
 
 /**
  * mcp-fix: why a start found nothing to run. Only `objectsGroup`'s direct children get bodies, while set_physics and
@@ -326,7 +351,7 @@ export function simulationGaps() {
 		if (o === group || o.parent === group || o.userData?.physics?.mode !== 'dynamic') return;
 		nested.push({ uuid: o.uuid, name: o.name || o.type, group: o.parent?.name || 'a group' });
 	});
-	const locked = new Set(get(lockedObjects).map((/** @type {any} */ l) => l[1]));
+	const locked = editedElsewhere();
 	const lockedOut = (group?.children ?? [])
 		.filter((/** @type {any} */ o) => o.userData?.physics?.mode === 'dynamic' && locked.has(o.uuid))
 		.map((/** @type {any} */ o) => o.name || o.type);
@@ -372,6 +397,18 @@ function collectParams(group) {
 		// 102b: per-body gravity scale + damping; absent = gravity 1 and the scene's damping
 		for (const key of BODY_TUNING_KEYS) if (Number.isFinite(p[key])) map[object.uuid][key] = p[key];
 	});
+	// a trigger INSIDE a group takes part as its own pass-through shape (only a trigger: a body in a
+	// group would need its pose written back through the group's own)
+	group?.children.forEach((/** @type {any} */ top) => {
+		if (!top.children?.length) return;
+		top.traverse((/** @type {any} */ object) => {
+			const p = object.userData?.physics;
+			if (object === top || !p?.sensor) return;
+			map[object.uuid] = { group: groupOf(p, null), sensor: true, forceStatic: true, nested: true };
+			if (Array.isArray(p.collidesWith)) map[object.uuid].collidesWith = p.collidesWith;
+			if (p.collider) map[object.uuid].collider = p.collider;
+		});
+	});
 	// H1: physics nodes live in ANY graph (scene or per-object documents)
 	// 36 U11: a muted physics node does nothing (runtimeGraph drops it and its wires)
 	const { nodes, edges } = runtimeGraph(allNodes(), allEdges());
@@ -384,45 +421,14 @@ function collectParams(group) {
 	/** @type {Set<string>} edge sources that reach an Object Selector */
 	const toSelector = new Set();
 	for (const e of edges) if (byId.get(e.target)?.type === 'objectselector') toSelector.add(e.source);
+	const bodyLocals = { edges, byId };
 	/** apply one physics node's params onto an object's entry @param {any} source @param {string} uuid */
 	const applyPhysicsNode = (source, uuid) => {
 		map[uuid] ??= {};
 		map[uuid].flow = true; // provenance for the Inspector physics list (C1)
 		// flow wiring wins over userData (incl. re-dynamicizing a 'static' object)
-		if (source.type === 'mass') {
-			map[uuid].mass = source.data?.kg ?? 1;
-			delete map[uuid].forceStatic;
-		}
-		if (source.type === 'bounciness') map[uuid].restitution = source.data?.value ?? 0.3;
-		if (source.type === 'friction') map[uuid].friction = source.data?.value ?? 0.5;
-		// C2: constant spin — implies dynamic (mass 1) so wiring it ALONE works;
-		// an explicit Mass node still wins (processed independently, ??=)
-		if (source.type === 'angularvelocity') {
-			map[uuid].angvel = { axis: source.data?.axis ?? 'y', speed: source.data?.speed ?? 2 };
-			if (!map[uuid].forceStatic) map[uuid].mass ??= 1;
-		}
-		// C2: drives every revolute joint touching the selected object (the car
-		// recipe: select the body -> all wheel motors). Joints stay def-owned.
-		if (source.type === 'motor')
-			map[uuid].motor = {
-				vel: source.data?.vel ?? 3,
-				maxForce: source.data?.maxForce ?? 100,
-				side: source.data?.side ?? 'all' // B6
-			};
-		// CL-C C1: collider node — shape/sensor/scale WIN over the Inspector
-		// pick (flow-overrides-Inspector, the mass precedent); shape 'object'
-		// hulls the object wired into the node's `source` handle
-		if (source.type === 'collider') {
-			map[uuid].collider = source.data?.shape ?? 'box';
-			// 36 X5: the node's group wins too ('inherit' keeps the Inspector's)
-			if (isGroupId(source.data?.group)) map[uuid].group = source.data.group;
-			if (source.data?.scale != null) map[uuid].colliderScale = source.data.scale;
-			if (source.data?.sensor) map[uuid].sensor = true;
-			const sourceEdge = edges.find((e) => e.target === source.id && e.targetHandle === 'source');
-			const sourceNode = sourceEdge ? byId.get(sourceEdge.source) : null;
-			const sourceUuid = sourceNode?.type === 'objectselector' ? sourceNode.data?.selected : null;
-			if (sourceUuid && sourceUuid !== '-None-') map[uuid].colliderSource = sourceUuid;
-		}
+		// NODE-01 part D: what each node writes lives on its definition (`body`, families/physics.js)
+		nodeBodyOf(source.type)?.(source, map[uuid], bodyLocals);
 	};
 	edges.forEach((edge) => {
 		const source = byId.get(edge.source);
@@ -711,7 +717,10 @@ function rebuildColliders(entry, p) {
 		world.removeCollider(c, true);
 	});
 	entry.colliders = [];
-	createCollidersFor(entry.object, entry.body, p ?? {}, entry.mode === 'dynamic', entry);
+	const made = createCollidersFor(entry.object, entry.body, p ?? {}, entry.mode === 'dynamic', entry);
+	// nothing of it is left: it stays where it broke
+	entry.body.setEnabled(!!made);
+	if (!made) entry.shapeKey = shapeKeyOf(p ?? {}, entry.object);
 	if (entry.mode === 'dynamic') applyFreeze(entry.body, p?.freeze); // set OR clear
 	// the write-back bookkeeping changed shape: refresh the deviation baseline
 	entry.lastWritten.pos.copy(entry.object.position);
@@ -735,7 +744,7 @@ function rebuildFixedColliders(uuid, p) {
 }
 
 /**
- * CL-A A2: an Inspector setPhysics / remote objectParameters 'physics' write
+ * CL-A A2: an Inspector setPhysics / remote objectparams 'physics' write
  * changed an object's collider-relevant params — rebuild live if a sim runs.
  * (userData.physics has no flowGraphs subscription, so callers poke this
  * directly; no-op unless simulating with a live body.) @param {string} uuid
@@ -797,7 +806,7 @@ export function listPhysicsObjects() {
  * Set/merge physics body params on ONE object's userData.physics — the shared
  * write path for the Inspector, quick actions and the AI set_physics tool.
  * Rides the existing 'props' history kind (undo/redo replays + re-broadcasts
- * free) and replicates via objectParameters. Returns the new params, or null
+ * free) and replicates via objectparams. Returns the new params, or null
  * when the object doesn't exist.
  * @param {string} uuid
  * @param {{mode?: 'auto'|'static'|'dynamic', mass?: number, restitution?: number,
@@ -827,7 +836,7 @@ export function setPhysicsFor(uuid, patch) {
 	recordEntry({ kind: 'props', uuid, before: { physics: before }, after: { physics: next } });
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'objectParameters', parameter: 'physics', uuid, physics: next });
+	peer?.send({ type: 'objectparams', parameter: 'physics', uuid, physics: next });
 	pokeScene(); // collider viz re-syncs from the poke
 	physicsShapeChanged(uuid); // CL-A A2: live mid-sim collider rebuild
 	return next;
@@ -836,7 +845,7 @@ export function setPhysicsFor(uuid, patch) {
 /**
  * C1 quick action: make the current selection dynamic (userData.physics mode
  * 'dynamic', mass 1 unless already set) — replicates via the existing
- * objectParameters message and records a props undo entry per object.
+ * objectparams message and records a props undo entry per object.
  * @returns {number} objects updated
  */
 export function enablePhysicsOnSelection() {
@@ -855,12 +864,12 @@ export function enablePhysicsOnSelection() {
 		if (next) count++;
 	});
 	if (count === 0) {
-		showToast('Select an object first — then Enable physics makes it fall and collide');
+		showToast('Select an object first. Then Enable physics makes it fall and collide');
 		return 0;
 	}
 	pokeScene();
 	selectedObject.update((v) => v);
-	showToast(count === 1 ? 'Physics enabled — dynamic, mass 1' : 'Physics enabled on ' + count + ' objects — dynamic, mass 1');
+	showToast(count === 1 ? 'Physics enabled: dynamic, mass 1' : 'Physics enabled on ' + count + ' objects: dynamic, mass 1');
 	return count;
 }
 
@@ -877,14 +886,14 @@ export async function toggleSimulation(opts) {
 	}
 	const busy = get(remoteSimulating);
 	if (busy) {
-		showToast(nameOf(busy) + ' is already simulating — one run at a time');
+		showToast(nameOf(busy) + ' is already simulating. One run at a time');
 		return;
 	}
 	// 55 (41's physics research): AN AI AGENT'S PAGE NEVER STEPS THE WORLD. It renders at ~2 fps, and
 	// the stepping peer feeds at most 0.25 s of sim time a frame — the whole session ran 4-6x slow.
-	// Its control_simulation runs on the host (agent/simRelay.js); a scene's sim-on-load or play waits
+	// Its control_simulation runs on the host (agent/hostRelay.js); a scene's sim-on-load or play waits
 	// for a person to start it.
-	if (myKind() === 'agent') return;
+	if (!peerFacts.mayBeAuthority()) return;
 	await startSimulation({ play: !!(opts && typeof opts === 'object' && opts.play === true) });
 }
 
@@ -895,8 +904,45 @@ export function sceneHasDynamicBodies() {
 	const group = get(objectsGroup);
 	if (!group) return false;
 	const params = collectParams(group);
-	const locked = get(lockedObjects).map((l) => l[1]);
-	return Object.keys(params).some((u) => params[u].mass != null && !params[u].forceStatic && !locked.includes(u));
+	const locked = editedElsewhere();
+	return Object.keys(params).some((u) => params[u].mass != null && !params[u].forceStatic && !locked.has(u));
+}
+
+/**
+ * What a run leaves still: the objects somebody else is EDITING. A selection stays locked when its holder presses Play,
+ * and a player edits nothing: a football its maker had made last stood still for the match once another page stepped it.
+ * @returns {Set<string>}
+ */
+function editedElsewhere() {
+	const modes = /** @type {Record<string, string>} */ (get(peerPlayModes) ?? {});
+	const rows = /** @type {any[]} */ (get(lockedObjects)).filter(([holder]) => modes[holder] !== 'playing' && (!runFrom || holder !== runFrom));
+	return new Set(rows.map((row) => row[1]));
+}
+
+/** An object left still at the start gets its body once nobody edits it any more: the run goes on with it. */
+function freeHeldBodies() {
+	if (!world || !heldOut.size) return;
+	const edited = editedElsewhere();
+	for (const uuid of [...heldOut]) {
+		if (edited.has(uuid)) continue;
+		heldOut.delete(uuid);
+		const fixed = fixedBodies.get(uuid);
+		if (fixed) {
+			(fixedColliders.get(uuid) ?? []).forEach((c) => colliderOwner.delete(c.handle));
+			world.removeRigidBody(fixed);
+			fixedBodies.delete(uuid);
+			fixedColliders.delete(uuid);
+			fixedShapeKeys.delete(uuid);
+		} else physicsRemoveBody(uuid);
+		if (physicsAddBody(uuid)) noteRun([{ object: get(objectsGroup)?.getObjectByProperty('uuid', uuid) }], true);
+		// its joints went with the old body
+		for (const def of get(sceneJoints)) {
+			if (def.a !== uuid && def.b !== uuid) continue;
+			liveJoints.delete(def.id);
+			liveJointDefs.delete(def.id);
+			buildLiveJoint(def);
+		}
+	}
 }
 
 /** CL-A A5: apply (or clear) per-axis locks on a dynamic body.
@@ -929,7 +975,8 @@ function shapeKeyOf(p, object) {
 		cs: p?.colliderScale ?? null, // CL-C: node shape scale
 		g: p?.group ?? null, // 36 X5: collision group + filter
 		cw: p?.collidesWith ?? null,
-		src: p?.colliderSource ?? null // CL-C: 'object' shape source uuid
+		src: p?.colliderSource ?? null, // CL-C: 'object' shape source uuid
+		b: softNow()?.standing.get(object?.uuid)?.rev // E7: what of it still stands
 	});
 }
 
@@ -937,19 +984,23 @@ function shapeKeyOf(p, object) {
  * shape — resolve those extras into the shared spec. 36 X2: `dynamic` turns an
  * exact (trimesh) pick into its hull. @param {any} object @param {any} p @param {boolean} dynamic */
 function specOf(object, p, dynamic) {
+	const left = softNow()?.standing.get(object?.uuid);
+	if (left) return left.spec(object); // broken in this run: the pieces that stand, or nothing
 	const sourceObject = p?.colliderSource
 		? get(objectsGroup)?.getObjectByProperty('uuid', p.colliderSource)
 		: null;
-	return colliderSpecOf(object, p?.collider, { sourceObject, scale: p?.colliderScale, dynamic });
+	const nested = !!object?.parent && object.parent !== get(objectsGroup);
+	return colliderSpecOf(object, p?.collider, { sourceObject, scale: p?.colliderScale, dynamic, nested });
 }
 
 /** 36 X2: the toast for a spec that could not be built as asked. @param {any} spec @param {any} p @param {any} object */
 function fallbackMessage(spec, p, object) {
 	const name = '"' + (object.name || object.type) + '"';
 	if (spec.reason === 'dynamic')
-		return 'Exact mesh collider is for static bodies — ' + name + ' is dynamic, so it uses a convex hull';
+		return 'Exact mesh collider is for static bodies. ' + name + ' is dynamic, so it uses a convex hull';
+	if (spec.asked === 'compound') return 'Per-part collider unavailable for ' + name + ' (' + spec.reason + '), using one box';
 	const what = p?.collider === 'custom' ? 'Custom collider' : spec.reason ? 'Exact mesh collider' : 'Convex hull';
-	return what + ' unavailable for ' + name + (spec.reason ? ' (' + spec.reason + ')' : '') + ' — using a box';
+	return what + ' unavailable for ' + name + (spec.reason ? ' (' + spec.reason + ')' : '') + ', using a box';
 }
 
 /**
@@ -985,12 +1036,21 @@ function createCollidersFor(object, body, p, dynamic, entry, knownSpec) {
 	// primitives sit at the AABB centre (36 X2: lifted into colliderDescs.js)
 	const origin = localOf(object.position);
 	const center = localOf(spec.center);
+	/** @type {Map<any, number>} */
+	const massShares = new Map();
 	const descs = colliderDescsFor(RAPIER, spec, {
 		origin,
 		center,
 		relQuat,
-		onHull: dynamic ? (/** @type {Float32Array} */ baked) => buoyParts.push(hullPart(baked, origin)) : undefined
+		onHull: dynamic ? (/** @type {Float32Array} */ baked) => buoyParts.push(hullPart(baked, origin)) : undefined,
+		// a per-part collider shares the body's mass by each part's size, so a lamp on a car weighs little
+		onPiece:
+			dynamic && spec.kind === 'compound'
+				? (/** @type {any} */ desc, /** @type {any} */ piece) => massShares.set(desc, pieceVolume(piece.verts))
+				: undefined
 	});
+	let shareTotal = 0;
+	massShares.forEach((v) => (shareTotal += v));
 	if (dynamic && !buoyParts.length)
 		buoyParts.push({
 			kind: spec.pieces ? 'box' : spec.kind,
@@ -1009,7 +1069,10 @@ function createCollidersFor(object, body, p, dynamic, entry, knownSpec) {
 		const friction = p?.friction ?? sceneMaterial.friction;
 		if (restitution != null) desc.setRestitution(restitution);
 		if (friction != null) desc.setFriction(friction);
-		if (dynamic) desc.setMass((p.mass ?? 1) / descs.length);
+		if (dynamic)
+			desc.setMass(
+				shareTotal > 0 ? ((p.mass ?? 1) * (massShares.get(desc) ?? 0)) / shareTotal : (p.mass ?? 1) / descs.length
+			);
 		// PFX-C: dynamics report contact starts; CL-A: sensors need events too
 		if (dynamic || p?.sensor) desc.setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
 		if (p?.sensor) desc.setSensor(true);
@@ -1018,9 +1081,16 @@ function createCollidersFor(object, body, p, dynamic, entry, knownSpec) {
 		// has to be explicit or a default body (rapier: member of EVERY group)
 		// would slip through any filter that names one group
 		desc.setCollisionGroups(interactionGroups(p?.group ?? 'default', p?.collidesWith));
-		const collider = world.createCollider(desc, body);
+		/** @type {any} */
+		let collider;
+		try {
+			collider = world.createCollider(desc, body);
+		} catch {
+			// a hull with no volume: the thing stands on its other parts
+			return;
+		}
 		colliders.push(collider);
-		colliderOwner.set(collider.handle, { uuid: object.uuid, entry, sensor: !!p?.sensor });
+		colliderOwner.set(collider.handle, { uuid: object.uuid, entry, sensor: !!p?.sensor, object });
 	});
 	// write-back bookkeeping, generalized to any body pose: at sim start (body
 	// world-aligned) these equal the classic values (objPos-center / objQuat)
@@ -1030,12 +1100,25 @@ function createCollidersFor(object, body, p, dynamic, entry, knownSpec) {
 		entry.offset = localOf(object.position);
 		entry.initialQuat = invBody.clone().multiply(object.quaternion);
 		entry.colliders = colliders;
+		entry.fresh = false; // new colliders carry no hook yet
 		entry.hull = !!spec.pieces;
 		entry.shapeKey = shapeKeyOf(p, object);
 		// 36-sim I1: rebuilt with the colliders, so a mid-sim shape swap floats right
 		entry.buoy = dynamic && buoyParts.length ? bodySamples(buoyParts) : undefined;
 	}
 	return { colliders, spec };
+}
+
+/** the volume of a piece's bounding box, floored so a flat part still weighs something @param {Float32Array} verts */
+function pieceVolume(verts) {
+	const min = [Infinity, Infinity, Infinity];
+	const max = [-Infinity, -Infinity, -Infinity];
+	for (let i = 0; i < verts.length; i += 3)
+		for (let a = 0; a < 3; a++) {
+			if (verts[i + a] < min[a]) min[a] = verts[i + a];
+			if (verts[i + a] > max[a]) max[a] = verts[i + a];
+		}
+	return Math.max(max[0] - min[0], 0.02) * Math.max(max[1] - min[1], 0.02) * Math.max(max[2] - min[2], 0.02);
 }
 
 /**
@@ -1089,6 +1172,7 @@ function createBodyFor(object, p, opts) {
 	// lid — collectParams puts it in the Water group, which is always a SENSOR, so bodies fall
 	// in (buoyancy comes from the water itself) and On Enter / On Exit still fire on it.
 	const { dynamic, kinematic } = opts;
+	if (isSoft(object)) return null; // a curtain is no board: cloth and ropes move in a world of their own
 	const spec = opts.spec ?? specOf(object, p, dynamic);
 	if (!spec) return null; // lights/empties
 	// hull/custom bodies sit at the OBJECT ORIGIN (verts are origin-relative);
@@ -1131,6 +1215,7 @@ function createBodyFor(object, p, opts) {
 		holdUntil: 0,
 		samples: /** @type {any[]} */ ([]),
 		colliders: /** @type {any[]} */ ([]),
+		fresh: false,
 		shapeKey: '',
 		ccd,
 		// the pose WE last wrote — a deviation means someone else (a peer's
@@ -1153,12 +1238,13 @@ function createBodyFor(object, p, opts) {
 function trackBody(object, p, made) {
 	const { entry, body, colliders } = made;
 	if (entry?.mode === 'dynamic') {
-		beforeStates.push({ uuid: object.uuid, before: transformOf(object) });
-		// dynamic wins over an animation: suspend the effect for the run
+		// dynamic wins over an animation: suspend the effect for the run. First, for that puts the object where it was
+		// built: what Stop gives back is that place, not a moment of the animation
 		if (isAnimatedTarget(object.uuid)) {
 			suspendAnimation(object.uuid);
 			suspendedForRun.push(object.uuid);
 		}
+		beforeStates.push({ uuid: object.uuid, before: transformOf(object) });
 		bodies.push(entry);
 	} else if (entry) {
 		bodies.push(entry);
@@ -1191,10 +1277,11 @@ export function physicsAddBody(uuid) {
 	// over one transform, and the write-back would alternate between them
 	if (bodies.some((e) => e.object.uuid === uuid) || fixedBodies.has(uuid)) return false;
 	const p = collectParams(group)[uuid] ?? {};
-	const locked = get(lockedObjects).map((l) => l[1]);
+	const locked = editedElsewhere();
 	// the same eligibility test startSimulation runs, minus the "nothing has physics,
 	// simulate the selection" fallback — that is a start-up affordance, not a rule
-	const dynamic = p.mass != null && !p.forceStatic && !locked.includes(uuid);
+	const dynamic = p.mass != null && !p.forceStatic && !locked.has(uuid);
+	if (p.mass != null && !p.forceStatic && !dynamic) heldOut.add(uuid);
 	const kinematic = !dynamic && isAnimatedTarget(uuid);
 	const made = createBodyFor(object, p, { dynamic, kinematic });
 	if (!made) return false;
@@ -1216,10 +1303,15 @@ export function simStartReport() {
 	return { fallback: startFallback, overridden: [...suspendedForRun] };
 }
 
+/** starts of other peers followed here: one that arrives while our own start still loads the engine replaces ours */
+let startsHeard = 0;
+
 /** 78 F25: `handoff` = this peer takes over a run a slower initiator handed it (the bodies'
  * velocities and the run's original start poses ride along).
- * @param {{play?: boolean, handoff?: {from: string, velocities: Record<string, number[]>, before: Record<string, any>}}} [opts] */
+ * @param {{play?: boolean, handoff?: {from: string, velocities: Record<string, number[]>, before: Record<string, any>, paused?: boolean}}} [opts] */
 async function startSimulation(opts = {}) {
+	const scene = sceneRuns;
+	const heard = startsHeard;
 	startFallback = null;
 	const group = get(objectsGroup);
 	/** @type {any} */
@@ -1228,17 +1320,28 @@ async function startSimulation(opts = {}) {
 	await warmup();
 	// 48 B1: the scatter collider builders (dynamic: terrainSurface pulls three-heavy render code)
 	if (!scatterBuild) [scatterRuntime, scatterBuild] = await Promise.all([import('./terrainSurface'), import('./scatterColliders')]);
+	if (scene !== sceneRuns) return; // another scene was opened meanwhile: this run belonged to the one that is gone
+	if (get(simulating)) return; // a second press while the engine loaded: one world
+	// Two people press Play at once: the other start arrived while the engine loaded here, so that run is the one we follow.
+	// Starting ours late took the run away again seconds later, also after it had been stopped.
+	if (!opts.handoff && heard !== startsHeard) return;
+
+	// Spawned copies live for ONE run. A host that reloaded gets the old run's back from its guests, and a new run would
+	// deal its own beside them. A run that only moves to this peer (`handoff`) keeps them, and so does another peer's.
+	if (!opts.handoff && !get(remoteSimulating)) removeTransientObjects();
 
 	const params = collectParams(group);
-	const locked = get(lockedObjects).map((l) => l[1]);
+	runFrom = opts.handoff?.from || null;
+	const locked = editedElsewhere();
 	let dynamicUuids = Object.keys(params).filter(
-		(u) => params[u].mass != null && !params[u].forceStatic && !locked.includes(u)
+		(u) => params[u].mass != null && !params[u].forceStatic && !locked.has(u)
 	);
+	heldOut = new Set(Object.keys(params).filter((u) => params[u].mass != null && !params[u].forceStatic && locked.has(u)));
 	// 78 F11: A LEVEL IS STATIC COLLIDERS AND A PLAYER. Started by Play, while playing, or with a
 	// Character Controller in the scene, a run with no dynamic body is the player's world (walls,
 	// floors, sensors) — not "nothing to simulate", and never the selection fallback below (which
 	// would turn the platform you last placed into a falling crate the moment you press Play).
-	const levelRun = opts.play === true || get(isLocked) === true || get(charControl) !== null || !!opts.handoff;
+	const levelRun = opts.play === true || get(isLocked) === true || get(charControl) !== null || !!opts.handoff || softNow()?.hasSoft();
 	if (dynamicUuids.length === 0 && !levelRun) {
 		const selected = get(selectedObject);
 		// 33 P2: never a FUNCTIONAL pack item (a door, a chest): its colliders are the frame
@@ -1246,17 +1349,17 @@ async function startSimulation(opts = {}) {
 		// every click as a carry. `selectedObject` is sticky, so the door just placed (and
 		// deselected) was exactly what this picked.
 		// mcp-fix: only a top-level object gets a body, so a selection inside a group would start an empty world
-		if (selected && !selected.userData?.behavior && selected.parent === group && !locked.includes(selected.uuid)) {
+		if (selected && !selected.userData?.behavior && selected.parent === group && !locked.has(selected.uuid)) {
 			params[selected.uuid] = { ...(params[selected.uuid] ?? {}), mass: 1 };
 			delete params[selected.uuid].forceStatic;
 			dynamicUuids = [selected.uuid];
 			startFallback = selected.uuid; // 107: control_simulation says so (the toast is all a person gets)
 			showToast(
-				'No objects have physics yet — simulating the selected object with mass 1. Make it permanent in Inspector ▸ Physics.'
+				'No objects have physics yet. Simulating the selected object with mass 1. Make it permanent in Inspector ▸ Physics.'
 			);
 		} else {
 			showToast(
-				'Nothing to simulate — enable physics on an object first (select it → Inspector ▸ Physics, or wire a Mass node)'
+				'Nothing to simulate: enable physics on an object first (select it → Inspector ▸ Physics, or wire a Mass node)'
 			);
 			return;
 		}
@@ -1264,7 +1367,7 @@ async function startSimulation(opts = {}) {
 
 	// CL-A A6: scene gravity is a replicated singleton (scenePhysics.js); the
 	// live subscription below applies mid-sim changes on the stepping peer
-	world = new RAPIER.World({ x: 0, y: get(sceneGravity), z: 0 });
+	world = RAPIER.simWorld(get(sceneGravity));
 	worldSteps = 0;
 	groundCollider = null;
 	groundHandle = -1;
@@ -1298,6 +1401,14 @@ async function startSimulation(opts = {}) {
 		if (!made) return; // lights/empties
 		trackBody(object, p, made);
 	});
+	// a trigger inside a group: its own fixed pass-through body where it stands at the start
+	for (const [uuid, p] of Object.entries(params)) {
+		if (!p?.nested) continue;
+		const object = group.getObjectByProperty('uuid', uuid);
+		if (!object || object.parent === group) continue;
+		const made = createBodyFor(object, p, { dynamic: false, kinematic: false });
+		if (made) trackBody(object, p, made);
+	}
 
 	// 48 B1: every scatter set with a collider becomes static colliders, one per instance
 	scatterBodies = new Map();
@@ -1333,6 +1444,8 @@ async function startSimulation(opts = {}) {
 	liveUnsubs = [
 		flowGraphs.subscribe(onGraphChange), // H1: sees every graph
 		sceneJoints.subscribe(syncLiveJoints), // 37-fx: joints added / detached mid-run
+		lockedObjects.subscribe(freeHeldBodies),
+		peerPlayModes.subscribe(freeHeldBodies),
 		sceneRevision.subscribe(() => syncScatterColliders()), // 48 B1: a set edited / undone mid-run
 		// A6: gravity applies live (world.gravity is a plain setter; dynamics
 		// never sleep, so they notice immediately)
@@ -1384,15 +1497,22 @@ async function startSimulation(opts = {}) {
 			entry.body.setAngvel({ x: v[3], y: v[4], z: v[5] }, true);
 		});
 		beforeStates.forEach((row) => {
-			if (before?.[row.uuid]) row.before = before[row.uuid];
+			const start = before?.[row.uuid] ?? runStartOf(row.uuid);
+			if (start) row.before = { ...row.before, ...start };
 		});
 	}
+	noteRun(beforeStates.map((row) => ({ object: group?.getObjectByProperty('uuid', row.uuid), pose: row.before })), !!opts.handoff);
 
 	simulating.set(true);
-	simPaused.set(false);
+	// host-away-followups: a run handed over paused (its host went away while it was paused) stays paused here
+	simPaused.set(opts.handoff?.paused === true);
 	releaseWalker(true); // mac-play-stop-walls: the world is back — a held player walks again once it has stepped
-	if (peer) peer.send({ type: 'simulate', running: true, peerId: peer.peer.id, ...(opts.handoff ? { handoff: true } : {}) });
-	lastStep = performance.now();
+	// phone-host-handoff: a run that moves house (handoff, succession) is one epoch above the highest seen and keeps
+	// the world from the page it left; a person's own Play keeps the epoch, so a race of two presses is the lower-id rule
+	myEpoch = seenEpoch = startEpoch(seenEpoch, !!opts.handoff);
+	resumeHoldUntil = 0;
+	if (peer) peer.send({ type: 'simulate', running: true, epoch: myEpoch, ...(opts.handoff ? { handoff: true } : {}), ...(get(simPaused) ? { paused: true } : {}) });
+	lastStep = filmMs();
 	lastStepEnd = 0;
 	accumulator = 0;
 	resetPace();
@@ -1402,7 +1522,7 @@ async function startSimulation(opts = {}) {
 	// had not landed when our start did) adopts us from this second start
 	if (opts.handoff && peer)
 		setTimeout(() => {
-			if (get(simulating) && peer) peer.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: peer.peer.id, handoff: true });
+			if (get(simulating) && peer) peer.send({ type: 'simulate', running: true, paused: get(simPaused), epoch: myEpoch, handoff: true });
 		}, 1000);
 }
 
@@ -1495,7 +1615,7 @@ function syncScatterColliders() {
 			desc.setCollisionGroups(groups);
 			const collider = world.createCollider(desc, body);
 			// a hit reads as the TERRAIN (On Impact / impacts name the object the rock belongs to)
-			colliderOwner.set(collider.handle, { uuid: o.uuid, entry: null, sensor: false });
+			colliderOwner.set(collider.handle, { uuid: o.uuid, entry: null, sensor: false, object: o });
 		}
 		scatterBodies.set(o.uuid, { body, block, pending: waiting, count: descs.length });
 	});
@@ -1540,6 +1660,49 @@ export function physicsRemoveBody(uuid) {
 }
 
 /**
+ * A dynamic body back where the run began, at rest: beforeStates already holds that transform per uuid (for a
+ * spawned copy, the place it was dealt). @param {BodyEntry} entry
+ */
+function bodyToStart(entry) {
+	const before = beforeStates.find((b) => b.uuid === entry.object.uuid)?.before;
+	if (!before) return false;
+	entry.object.position.fromArray(before.pos);
+	entry.object.rotation.set(before.rot[0], before.rot[1], before.rot[2]);
+	const target = kinematicTargetOf(entry);
+	entry.body.setTranslation({ x: target.pos.x, y: target.pos.y, z: target.pos.z }, true);
+	entry.body.setRotation({ x: target.quat.x, y: target.quat.y, z: target.quat.z, w: target.quat.w }, true);
+	entry.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+	entry.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+	entry.lastWritten.pos.copy(entry.object.position);
+	entry.lastWritten.quat.copy(entry.object.quaternion);
+	entry.oob = false; // it is back in play
+	return true;
+}
+
+/**
+ * The Reset Physics node: the run goes on, its bodies start over. With a uuid only that body; without one every
+ * dynamic body, and spawned copies go (the Reset button's rule), so a Spawn on the same trigger deals fresh ones.
+ * Initiator-only, and a body somebody holds is left in their hand. The moves reach peers as any other motion.
+ * @param {string | null} [uuid]
+ */
+export function resetBodies(uuid = null) {
+	if (!world || !get(simulating)) return false;
+	if (!uuid) {
+		for (const copy of transientUuids()) physicsRemoveBody(copy);
+		removeTransientObjects();
+	}
+	let any = false;
+	for (const entry of bodies) {
+		if (entry.mode !== 'dynamic' || entry.hold || (uuid && entry.object.uuid !== uuid)) continue;
+		// "freeze" when out of bounds made it a fixed body
+		if (entry.oob) entry.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+		entry.restSince = null;
+		any = bodyToStart(entry) || any;
+	}
+	return any;
+}
+
+/**
  * B4: a dynamic body fell past the scene's out-of-bounds limit. ONE toast per
  * burst rather than per body: a collapsing stack drops several in the same
  * frame, and plain-string toasts dedupe but would still emit one per distinct
@@ -1562,23 +1725,7 @@ function handleOutOfBounds(entry, action) {
 			.then((m) => m.deleteObjectsByUuid([uuid]))
 			.catch(() => {});
 	} else {
-		// respawn: beforeStates already holds the sim-start transform per dynamic
-		// uuid, which is exactly the right answer for a pad-spawned crate
-		const before = beforeStates.find((b) => b.uuid === uuid)?.before;
-		if (!before) return;
-		entry.object.position.fromArray(before.pos);
-		entry.object.rotation.set(before.rot[0], before.rot[1], before.rot[2]);
-		const target = kinematicTargetOf(entry);
-		entry.body.setTranslation({ x: target.pos.x, y: target.pos.y, z: target.pos.z }, true);
-		entry.body.setRotation(
-			{ x: target.quat.x, y: target.quat.y, z: target.quat.z, w: target.quat.w },
-			true
-		);
-		entry.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-		entry.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-		entry.lastWritten.pos.copy(entry.object.position);
-		entry.lastWritten.quat.copy(entry.object.quaternion);
-		entry.oob = false; // it is back in play
+		if (!bodyToStart(entry)) return;
 	}
 	oobCount++;
 	oobAction = action;
@@ -1596,7 +1743,7 @@ function flushOutOfBoundsToast() {
 				? 'removed'
 				: 'returned to spawn';
 	oobCount = 0;
-	showToast(what + ' out of bounds — ' + fate, [
+	showToast(what + ' out of bounds: ' + fate, [
 		{ label: 'Physics settings', action: () => openSceneSection('Physics') }
 	]);
 }
@@ -1757,6 +1904,9 @@ export function parkedBodies() {
  * @param {string} uuid
  */
 export function physicsExternalMove(uuid, peerId = null) {
+	// somebody who is not in Play puts it there (in Play it is a throw)
+	if (peerId && peerId !== get(remoteSimulating) && /** @type {any} */ (get(peerPlayModes))?.[peerId] !== 'playing' && (get(simulating) || get(remoteSimulating)))
+		noteStartMove(get(objectsGroup)?.getObjectByProperty('uuid', uuid));
 	if (!world || !get(simulating)) return false;
 	const entry = bodies.find((e) => e.object.uuid === uuid && e.mode === 'dynamic');
 	if (!entry || entry.hold === 'user') return false;
@@ -1920,6 +2070,20 @@ function step(now) {
 		const started = performance.now();
 		// mac-play-stop-walls: how long the page was NOT stepping since the last step ended (a stall, a hidden tab)
 		const idle = lastStepEnd ? started - lastStepEnd : 0;
+		// phone-host-handoff: BACK FROM AWAY (hidden, frozen, suspended): the room may have given the run to a successor
+		// while this page slept, and its claim is queued behind this frame. Hold the first steps (and so every move
+		// they would send) until it has been read; the epoch rule then stops this run before it rewinds the game.
+		if (resumeHoldUntil) {
+			if (started < resumeHoldUntil) return;
+			resumeHoldUntil = 0;
+		} else {
+			const hold = resumeHoldMs(idle, hasOpenPeers());
+			if (hold) {
+				resumeHoldUntil = started + hold;
+				awayStats.resumeHolds++;
+				return;
+			}
+		}
 		stepInner(now);
 		const ended = performance.now();
 		lastStepEnd = ended;
@@ -1994,7 +2158,7 @@ registerMetricSource('physicsStepMs', () => {
 function stopForSlowSteps() {
 	slowStepWatch.reset();
 	stopSimulation({ reason: 'too slow' });
-	announceSelfStop('too slow', 'Physics stopped — the simulation was too slow for this device (over ' + PHYSICS_SLOW_MS + 'ms a step). The scene is intact.', '');
+	announceSelfStop('too slow', 'Physics stopped: the simulation was too slow for this device (over ' + PHYSICS_SLOW_MS + 'ms a step). The scene is intact.', '');
 }
 
 /** TEST-ONLY: feed `n` step durations of `ms` through the SAME watch the real step uses,
@@ -2024,7 +2188,7 @@ function stepInner(now) {
 	}
 	if (!world) return;
 	if (get(simPaused)) {
-		lastStep = now; // don't accumulate a giant timestep across the pause
+		lastStep = filmMs(now); // don't accumulate a giant timestep across the pause
 		accumulator = 0;
 		return;
 	}
@@ -2043,9 +2207,10 @@ function stepInner(now) {
 	const limits = paceLimits(substepEma, FIXED_DT);
 	pace.maxSub = limits.maxSub;
 	pace.feed = limits.feed;
-	accumulator += catchUpFeed((now - lastStep) / 1000, limits.feed) * timeScale; // a gap catches up one feed at most
-	lastStep = now;
-	const substeps = Math.min(Math.floor(accumulator / FIXED_DT), limits.maxSub);
+	const clock = filmMs(now); // a film's own clock while one is made
+	accumulator += catchUpFeed((clock - lastStep) / 1000, limits.feed) * timeScale; // a gap catches up one feed at most
+	lastStep = clock;
+	const substeps = Math.min(Math.floor(accumulator / FIXED_DT + 1e-6), limits.maxSub); // (a film's 1/30 s is two steps, not 1.9999999)
 	if (substeps === 0) return; // sub-frame remainder — step next frame
 	accumulator -= substeps * FIXED_DT;
 	const keep = Math.max(FIXED_DT, limits.feed * timeScale);
@@ -2153,17 +2318,18 @@ function stepInner(now) {
 		for (const f of floaters)
 			if (!f.entry.hold && f.entry.buoy)
 				applyBuoyancy(f.entry.body, f.entry.buoy, queryWater, f.floats, gravityY, FIXED_DT, buoyOut);
-		world.step(eventQueue);
-		worldSteps++;
-		// drain per SUBSTEP or events from early substeps get merged/lost
-		eventQueue.drainCollisionEvents((/** @type {number} */ h1, /** @type {number} */ h2, /** @type {boolean} */ started) => {
+		softNow()?.syncRopeLoads(world, RAPIER, worldSteps, (/** @type {string} */ id) => bodies.find((b) => b.object.uuid === id)?.body ?? fixedBodies.get(id), dropLiveJoint);
+		// contacts per SUBSTEP or events from early substeps get merged/lost
+		RAPIER.stepWorld(world, bodies, eventQueue, (/** @type {number} */ h1, /** @type {number} */ h2, /** @type {boolean} */ started) => {
 			if (started) queueContact(h1, h2, now);
 			queueSensorEvent(h1, h2, started); // A3: enter/exit edges
 		});
+		worldSteps++;
 	}
 	const perSubstep = (performance.now() - substepsStarted) / substeps;
 	substepEma = substepEma ? substepEma * 0.8 + perSubstep * 0.2 : perSubstep;
 	dispatchImpacts();
+	softNow()?.breakNow()?.stepped();
 	dispatchEnterExit();
 
 	/** @type {any} */
@@ -2200,6 +2366,7 @@ function stepInner(now) {
 		// sleeping body never wakes it).
 		const linear = body.linvel();
 		const spin = body.angvel();
+		RAPIER.freshContacts(entry, spin);
 		const still =
 			Math.hypot(linear.x, linear.y, linear.z) < 0.05 &&
 			Math.hypot(spin.x, spin.y, spin.z) < 0.1;
@@ -2269,12 +2436,13 @@ function queueContact(h1, h2, now) {
 		const other = handle === h1 ? h2 : h1;
 		const hit = groundHandles.has(other) ? null : colliderOwner.get(other);
 		const uuid = entry.object.uuid;
+		softNow()?.breakNow()?.met(entry, hit, () => closingSpeed(/** @type {any} */ (entry.preV), hit?.entry?.preV ?? null, RAPIER.contactNormal(world, handle, other)), () => RAPIER.contactPlace(world, handle, other)?.point ?? null);
 		const fall = -entry.preV.y;
 		const down = fall >= IMPACT_MIN_DOWN_VY && now - (lastImpactAt.get(uuid) ?? -Infinity) >= IMPACT_COOLDOWN_MS ? fall : null;
 		let speed = null;
 		if (now - (lastAnyImpactAt.get(uuid) ?? -Infinity) >= IMPACT_COOLDOWN_MS) {
 			// the ground and fixed scenery stand still; anything else brings its own velocity
-			const closing = closingSpeed(entry.preV, hit?.entry?.preV ?? null, contactNormal(handle, other));
+			const closing = closingSpeed(entry.preV, hit?.entry?.preV ?? null, RAPIER.contactNormal(world, handle, other));
 			if (closing >= IMPACT_MIN_SPEED) speed = closing;
 		}
 		if (down === null && speed === null) continue;
@@ -2282,79 +2450,15 @@ function queueContact(h1, h2, now) {
 		if (speed !== null) lastAnyImpactAt.set(uuid, now);
 		// 36 X6: and what it hit — the other collider's owner, '' for the ground
 		// 102 M3: + WHERE (world point, the other surface's outward normal) for Stamp decal
-		pendingImpacts.push({ uuid, down, speed, other: hit?.uuid ?? '', contact: contactPlace(handle, other) });
+		const contact = RAPIER.contactPlace(world, handle, other);
+		// only asked for when somebody will hear of it: a ray through the scene for every ground landing otherwise
+		const under = groundHandles.has(other)
+			? levelWithGround(soundsOn() || hasImpactNodes(), /** @type {any} */ (get(objectsGroup)), contact, world.getCollider(other).translation().y + GROUND_THICK / 2, entry.object)
+			: '';
+		pendingImpacts.push({ uuid, down, speed, other: hit?.uuid ?? '', under, contact });
 		if (hit && !hit.sensor && hit.uuid !== uuid && hit.entry?.mode !== 'dynamic')
-			pendingImpacts.push({ uuid: hit.uuid, down, speed, other: uuid, contact: contactPlace(other, handle) });
+			pendingImpacts.push({ uuid: hit.uuid, down, speed, other: uuid, contact: RAPIER.contactPlace(world, other, handle) });
 	}
-}
-
-/**
- * fix-batch-1 #14: the world-space normal of a contact that just started (its sign is
- * irrelevant to the caller), or null when rapier holds no manifold for the pair — the
- * caller then falls back to the vertical, the old landing assumption.
- * @param {number} h1 @param {number} h2 @returns {{x: number, y: number, z: number} | null}
- */
-function contactNormal(h1, h2) {
-	const c1 = world?.getCollider(h1);
-	const c2 = world?.getCollider(h2);
-	if (!c1 || !c2) return null;
-	/** @type {{x: number, y: number, z: number} | null} */
-	let n = null;
-	world.contactPair(c1, c2, (/** @type {any} */ manifold) => {
-		if (n || !manifold.numContacts()) return;
-		const v = manifold.normal();
-		n = { x: v.x, y: v.y, z: v.z };
-	});
-	return n;
-}
-
-/**
- * 102 M3: where a contact that just started touches, in world space, and the normal of the
- * OTHER collider's surface there (pointing out of it, toward `mover`). Null when rapier holds
- * no manifold for the pair. Initiator-local (only the stepping peer has contacts).
- * @param {number} mover @param {number} other @returns {{point: number[], normal: number[]} | null}
- */
-function contactPlace(mover, other) {
-	const c1 = world?.getCollider(mover);
-	const c2 = world?.getCollider(other);
-	if (!c1 || !c2) return null;
-	/** @type {{point: number[], normal: number[]} | null} */
-	let out = null;
-	try {
-		world.contactPair(c1, c2, (/** @type {any} */ manifold, /** @type {boolean} */ flipped) => {
-			if (out || !manifold.numContacts()) return;
-			const n = manifold.normal();
-			// the manifold's normal points from its first collider to its second: first = the mover
-			// unless flipped, and the surface we want faces the mover
-			const s = flipped ? 1 : -1;
-			let p = null;
-			if (manifold.numSolverContacts() > 0) {
-				const v = manifold.solverContactPoint(0);
-				p = [v.x, v.y, v.z];
-			} else {
-				const first = flipped ? c2 : c1;
-				const l = manifold.localContactPoint1(0);
-				if (l) {
-					const t = first.translation();
-					const q = first.rotation();
-					// rotate the local point by the collider's quaternion, then translate
-					const ix = q.w * l.x + q.y * l.z - q.z * l.y;
-					const iy = q.w * l.y + q.z * l.x - q.x * l.z;
-					const iz = q.w * l.z + q.x * l.y - q.y * l.x;
-					const iw = -q.x * l.x - q.y * l.y - q.z * l.z;
-					p = [
-						ix * q.w + iw * -q.x + iy * -q.z - iz * -q.y + t.x,
-						iy * q.w + iw * -q.y + iz * -q.x - ix * -q.z + t.y,
-						iz * q.w + iw * -q.z + ix * -q.y - iy * -q.x + t.z
-					];
-				}
-			}
-			if (p && p.every(Number.isFinite)) out = { point: p, normal: [n.x * s, n.y * s, n.z * s] };
-		});
-	} catch {
-		return null;
-	}
-	return out;
 }
 
 /**
@@ -2368,7 +2472,8 @@ function queueSensorEvent(h1, h2, entered) {
 	const o1 = colliderOwner.get(h1);
 	const o2 = colliderOwner.get(h2);
 	if (!o1 || !o2) return; // ground / unknown
-	if (!o1.sensor && !o2.sensor) return;
+	// one side is a trigger zone and the other a BODY: two zones that overlap are not a visit
+	if (!!o1.sensor === !!o2.sensor) return;
 	const key = o1.uuid + '|' + o2.uuid + '|' + entered;
 	if (sensorEventSeen.has(key)) return;
 	sensorEventSeen.add(key);
@@ -2559,11 +2664,12 @@ function dispatchImpacts() {
 	const impacts = pendingImpacts;
 	pendingImpacts = [];
 	const group = get(objectsGroup);
-	impacts.forEach(({ uuid, down, speed, other, contact }) => {
+	impacts.forEach(({ uuid, down, speed, other, under, contact }) => {
 		// flow path: pulse On Impact nodes targeting this object — the trigger
 		// stamp replicates (nodetrigger), so every peer computes the same pulse.
 		// fix-batch-1 #14: each node picks its channel (direction any | down)
-		fireObjectImpact(uuid, down, other, speed, contact);
+		fireObjectImpact(uuid, down, other, speed, contact, under);
+		hearContact(uuid, other || under || '', speed, contact); // world sounds: nothing unless the scene has them on
 		// the emitters keep the landing rule: their "On impact" has no direction option, so
 		// a sideways contact bursting them would change every scene that uses one
 		if (down === null) return;
@@ -2584,7 +2690,7 @@ export function pauseSimulation(paused) {
 	simPaused.set(next);
 	/** @type {any} */
 	const peer = get(peers);
-	if (peer) peer.send({ type: 'simulate', running: true, paused: next, peerId: peer.peer.id });
+	if (peer) peer.send({ type: 'simulate', running: true, paused: next, epoch: myEpoch });
 }
 
 /** @param {{reset?: boolean, reason?: string, yielded?: boolean, handoff?: boolean}=} opts reset restores the
@@ -2639,6 +2745,8 @@ export function stopSimulation(opts = {}) {
 	// (or reset) pose becomes the new animation base
 	suspendedForRun.forEach((uuid) => resumeAnimation(uuid));
 	suspendedForRun = [];
+	heldOut = new Set();
+	runFrom = null;
 
 	clearTimeout(oobTimer);
 	oobTimer = null;
@@ -2668,8 +2776,8 @@ export function stopSimulation(opts = {}) {
 	scatterRetry = null;
 	simulating.set(false);
 	simPaused.set(false);
-	if (peer) peer.send({ type: 'simulate', running: false, peerId: peer.peer.id });
-	if (items.length > 0) showToast('Simulation stopped — Ctrl+Z restores the initial layout');
+	if (peer) peer.send({ type: 'simulate', running: false, epoch: myEpoch });
+	if (items.length > 0) showToast('Simulation stopped. Ctrl+Z restores the initial layout');
 	pokeScene();
 }
 
@@ -2766,13 +2874,38 @@ export function applySimulate(data) {
 	/** @type {any} */
 	const peer = get(peers);
 	const theirs = typeof data?.peerId === 'string' ? data.peerId : null;
-	const verdict = simulateVerdict({
+	const theirEpoch = readEpoch(data?.epoch);
+	if (theirEpoch && theirEpoch > seenEpoch) seenEpoch = theirEpoch;
+	const watched = get(remoteSimulating);
+	// phone-host-handoff: the watched stepper's BEAT ("I stepped") is not a claim: note it and change nothing
+	if (data?.beat === true && data?.running && theirs && theirs === watched && !get(simulating)) {
+		stepperBeatAt = Date.now();
+		stepperBeats++;
+		if (theirEpoch) stepperEpoch = theirEpoch;
+		remoteSimPaused.set(!!data?.paused);
+		return;
+	}
+	let verdict = simulateVerdict({
 		running: !!data?.running,
 		mine: peer?.peer?.id ?? null,
 		theirs,
 		simulating: get(simulating) === true,
-		remote: get(remoteSimulating)
+		remote: watched
 	});
+	// phone-host-handoff: TWO CLAIMS ON ONE WORLD — the higher epoch keeps it, whatever the ids (a page that slept
+	// through its own succession wakes still believing it steps; its epoch is the older one). Equal or absent
+	// epochs leave the lower-id verdict above as it was.
+	let byEpoch = false;
+	if (data?.running && theirs && theirs !== (peer?.peer?.id ?? null)) {
+		if (get(simulating)) {
+			const e = epochVerdict(myEpoch, theirEpoch);
+			if (e) verdict = e === 'theirs' ? 'yield' : 'keep';
+			byEpoch = e === 'theirs';
+		} else if (watched && watched !== theirs) {
+			const e = epochVerdict(stepperEpoch, theirEpoch);
+			if (e) verdict = e === 'theirs' ? 'adopt' : 'ignore';
+		}
+	}
 	if (verdict === 'ignore') {
 		// a stop from a peer we were not watching still ends ITS stream, so the holds it
 		// claimed in our world can go now (the race's loser sends exactly this)
@@ -2788,24 +2921,54 @@ export function applySimulate(data) {
 		// on arrival — because nothing else will ever tell it, and it would step a second
 		// world forever. At most ONE of these per race (only the keeper sends, and the
 		// loser answers with a stop we `ignore`), so it cannot storm.
-		if (peer) peer.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: peer.peer.id });
+		if (peer) peer.send({ type: 'simulate', running: true, paused: get(simPaused), epoch: myEpoch });
 		return;
 	}
+	// paused-handoff-edges (frozen case): an older build's leave path starts a PAUSED run we hold running, and the
+	// lower id gives it the room. The flip stands (simSuccessor.olderResumesPaused says why); it is said, once
+	const stepping = get(simulating) === true;
+	const olderResumed = olderResumesPaused({
+		verdict,
+		running: !!data?.running,
+		paused: data?.paused === true,
+		epoch: theirEpoch,
+		heldPaused: stepping ? get(simPaused) === true : !!watched && get(remoteSimPaused) === true,
+		theirs,
+		held: stepping ? (peer?.peer?.id ?? null) : watched
+	});
 	if (verdict === 'yield') {
 		stopSimulation({ yielded: true });
-		showToast(nameOf(data.peerId) + ' is simulating too — handing the physics over (lower id keeps it)');
+		if (olderResumed) {
+			// noteSuccessor says it below
+		} else if (byEpoch) {
+			awayStats.epochYields++;
+			console.info('[physics] this page was away: ' + theirs + ' runs the game now (epoch ' + theirEpoch + ' over ' + myEpoch + ')');
+			showToast(nameOf(data.peerId) + ' runs the game now (this tab was in the background)', undefined, PLAY_NOTICE_USERS);
+		} else showToast(nameOf(data.peerId) + ' is simulating too, handing the physics over (lower id keeps it)');
 	}
 	if (verdict === 'clear') releaseExternalHoldsBy(theirs);
 	const before = get(remoteSimulating);
-	if (data?.running && theirs && theirs !== before) noteSuccessor(theirs, before, peer);
-	if (!data?.running || theirs !== before) runPoses.clear();
+	if (data?.running && theirs && theirs !== before) noteSuccessor(theirs, before, peer, data?.paused === true, olderResumed);
+	if (!data?.running || theirs !== before) {
+		runPoses.clear();
+		stepperBeats = 0;
+		stepperBeatAt = 0;
+	}
+	stepperEpoch = data?.running ? theirEpoch : null;
+	if (data?.running && !watched) {
+		const root = get(objectsGroup);
+		const movable = Object.entries(collectParams(root)).filter(([, p]) => p.mass != null && !p.forceStatic);
+		noteRun(movable.map(([uuid]) => ({ object: root?.getObjectByProperty('uuid', uuid) })), data?.handoff === true || verdict === 'yield');
+	}
+	if (data?.running) startsHeard++;
 	remoteSimulating.set(data?.running ? theirs : null);
+	arrivalWaits = false;
 	queryOwnerLeft = false; // mac-play-walls-guest: a run started or stopped — the query world follows it again
 	remoteSimPaused.set(!!(data?.running && data?.paused));
 	// a finished run must not leave an interpolation half-applied
 	if (!data?.running) import('./moveSmoothing').then((m) => m.clearMoveSmoothing()).catch(() => {});
 	// 78 F25: a handed-over run is the same run moving house — no "is simulating" toast
-	if (data?.running && !data?.paused && verdict !== 'yield' && !data?.handoff)
+	if (data?.running && !data?.paused && verdict !== 'yield' && !data?.handoff && !olderResumed)
 		showToast('▶ ' + nameOf(data.peerId) + ' is simulating physics');
 	if (data?.running) ensurePaceTimer();
 	// 78 F25: the old initiator's stop is the cue to take the world it handed us (it arrives
@@ -2833,6 +2996,7 @@ function resetPace() {
 /** start the vote/handoff round timer (idempotent; it stops itself once no run is on) */
 function ensurePaceTimer() {
 	startFrameMeter();
+	listenForAway();
 	if (paceTimer || typeof setInterval !== 'function') return;
 	paceTimer = setInterval(paceRound, VOTE_EVERY_MS);
 }
@@ -2842,8 +3006,16 @@ function paceRound() {
 	const peer = get(peers);
 	const mine = peer?.peer?.id;
 	if (signallingDown()) signallingDownAt = Date.now(); // mac-play-sim-successor: were WE the one offline?
+	const roundNow = Date.now();
+	const roundLateMs = lastRoundAt ? roundNow - lastRoundAt - VOTE_EVERY_MS : 0;
+	lastRoundAt = roundNow;
 	if (get(simulating)) {
 		maybeHandOff(peer, mine);
+		// phone-host-handoff: the BEAT — "a step ran here just now" (a hidden tab's timers still fire, its frames do
+		// not, so the timer alone proves nothing). A paused run steps nothing and beats anyway, so a paused page that froze
+		// goes quiet like a running one (host-away-cards).
+		if (get(simulating) && peer && mine && (get(simPaused) || (lastStepEnd && performance.now() - lastStepEnd < BEAT_STEP_MS)))
+			peer.send({ type: 'simulate', running: true, paused: get(simPaused), epoch: myEpoch, handoff: true, beat: true });
 		return;
 	}
 	if (get(remoteSimulating)) {
@@ -2851,9 +3023,22 @@ function paceRound() {
 		const stepper = get(remoteSimulating);
 		if (stepper && peer?.connections?.[stepper]?.open) stepperSeenAt = Date.now();
 		// a spectator votes; an agent page and a viewer never take the world, so they never vote
-		if (!peer || !mine || myKind() === 'agent' || isViewer()) return;
+		if (!peer || !mine || !peerFacts.mayBeAuthority() || isViewer()) return;
+		// phone-host-handoff: a hidden page draws no frames, so its last frame time is stale: it neither votes (so it is
+		// never handed the world) nor judges the stepper
+		const hidden = pageHidden();
+		// paused-handoff-edges (2): `awaySince` = when the stepper's `linkaway` said hidden (0 = visible): a hidden paused
+		// page whose handler did not run keeps beating on its timers, so its beats alone never go quiet
+		const awaySince = Number(peer.awayPeers?.get?.(stepper)) || 0;
+		if (stepper && !loading() && stepperSilent({ now: roundNow, heardAt: Math.max(stepperBeatAt, runMoveAt), beats: stepperBeats, linkOpen: !!peer.connections?.[stepper]?.open, selfHidden: hidden, roundLateMs, awaySince })) {
+			deposeSilentStepper(stepper);
+			return;
+		}
+		if (hidden) return;
 		const frameMs = currentFrameMs();
-		if (frameMs > 0) peer.send({ type: 'simvote', peerId: mine, frameMs: Math.round(frameMs * 10) / 10 });
+		// host-away-followups: `takesPaused` = this build starts a run handed over paused, paused (an older one ignores
+		// the handoff's flag and would run it)
+		if (frameMs > 0) peer.send({ type: 'simvote', peerId: mine, frameMs: Math.round(frameMs * 10) / 10, dev: myDevice(), takesPaused: true });
 		return;
 	}
 	if (paceTimer) clearInterval(paceTimer);
@@ -2882,6 +3067,13 @@ function maybeHandOff(peer, mine) {
 	const votes = [...simVotes.values()].filter((v) => !open.size || open.has(v.peerId));
 	const due = handoffDue(handoffState, handoffCandidate(currentFrameMs(), votes, now), now);
 	if (!due) return;
+	console.info('[physics] handing the simulation to', due, '(frame', currentFrameMs().toFixed(1), 'ms here, theirs', simVotes.get(due)?.frameMs, 'ms)');
+	handOffTo(peer, mine, due);
+}
+
+/** the F25 handoff itself: every body's velocity + the run's start poses to `to`, then a quiet stop (the target
+ * starts on the stop; one ordered connection) @param {any} peer @param {string} mine @param {string} to */
+function handOffTo(peer, mine, to) {
 	/** @type {Record<string, number[]>} */
 	const velocities = {};
 	bodies.forEach((entry) => {
@@ -2894,17 +3086,90 @@ function maybeHandOff(peer, mine) {
 	const before = {};
 	beforeStates.forEach((row) => (before[row.uuid] = row.before));
 	handoffCount++;
-	console.info('[physics] handing the simulation to', due, '(frame', currentFrameMs().toFixed(1), 'ms here, theirs', simVotes.get(due)?.frameMs, 'ms)');
-	peer.send({ type: 'simhandoff', to: due, from: mine, velocities, before });
+	peer.send({ type: 'simhandoff', to, from: mine, velocities, before, ...(get(simPaused) ? { paused: true } : {}) });
 	stopSimulation({ handoff: true });
+}
+
+// ---- phone-host-handoff: the stepper's page goes away (simAway.js) -----------------------------------
+
+function pageHidden() {
+	return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
+/** @type {'desktop' | 'phone' | 'vr' | null} */
+let myDeviceKind = null;
+function myDevice() {
+	if (myDeviceKind) return myDeviceKind;
+	let coarse = false;
+	try {
+		coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+	} catch {}
+	return (myDeviceKind = deviceOf({ ua: typeof navigator !== 'undefined' ? navigator.userAgent : '', coarse }));
+}
+
+/** hidden / pagehide / freeze on the page that steps: hand the world to the best visible spectator NOW, in this
+ * handler (the page may be frozen right after it). Unlike the slow-initiator vote this ignores Play, the successor
+ * hold and a carry: a page that is away walks nowhere and holds nothing, and its world would stand still.
+ * host-away-followups: a PAUSED run moves too, still paused (only to a voter that promised to keep it paused), so the
+ * room can resume it without the away page. @param {string} why */
+function hostAway(why) {
+	if (!get(simulating) || !handoffEnabled) return;
+	/** @type {any} */
+	const peer = get(peers);
+	const mine = peer?.peer?.id;
+	if (!peer || !mine) return;
+	const now = Date.now();
+	const paused = get(simPaused) === true;
+	const to = pickAwayTarget(awayVotes([...simVotes.values()], paused), now, { open: peer.openedPeers ?? [] });
+	awayStats.last = { why, to, at: now, epoch: myEpoch, paused };
+	if (!to) return; // nobody visible voted: the spectators' silence rule is the backstop
+	awayStats.handoffs++;
+	handoffState.lastHandoff = now;
+	console.info('[physics] this page is going away (' + why + '): handing the simulation to', to);
+	handOffTo(peer, mine, to);
+}
+
+function listenForAway() {
+	if (awayListening || typeof document === 'undefined' || typeof window === 'undefined') return;
+	awayListening = true;
+	document.addEventListener('visibilitychange', () => {
+		if (document.visibilityState === 'hidden') hostAway('hidden');
+	});
+	window.addEventListener('pagehide', () => hostAway('pagehide'));
+	document.addEventListener('freeze', () => hostAway('freeze'));
+}
+
+/** the stepper we watch has its link up and says nothing (its page is frozen or its frames stopped): to this peer
+ * it is gone, and the ordinary succession decides who runs the game. Its epoch stays behind: when it wakes, the
+ * successor's higher one makes it yield. host-away-cards: a PAUSED run is handed over paused (the successor starts it
+paused, as an away handoff does), so the room resumes it without the frozen page. @param {string} stepper */
+function deposeSilentStepper(stepper) {
+	const paused = get(remoteSimPaused) === true;
+	awayStats.silent++;
+	awayStats.last = { why: 'silent', stepper, at: Date.now(), epoch: stepperEpoch, paused };
+	console.info('[physics] the stepping peer is silent (' + stepper + '): its page is away');
+	if (queryWorld) queryOwnerLeft = true;
+	remoteSimulating.set(null);
+	remoteSimPaused.set(false);
+	stepperBeats = 0;
+	import('./moveSmoothing').then((m) => m.clearMoveSmoothing()).catch(() => {});
+	armSuccession(stepper, false, true, paused);
 }
 
 /** a spectator's frame time (initiator side) @param {any} data @param {string} fromPeer the connection's peer */
 export function applySimVote(data, fromPeer) {
+	// paused-handoff-edges (3): every page hears every vote (a broadcast): remember who starts a run handed over paused,
+	// paused (the successor rule prefers them for a paused run). A page never changes its build without a new link.
+	if (fromPeer) {
+		if (data?.takesPaused === true) pausedTakers.add(String(fromPeer));
+		else pausedTakers.delete(String(fromPeer));
+	}
 	if (!get(simulating)) return;
 	const frameMs = Number(data?.frameMs);
 	if (!fromPeer || !Number.isFinite(frameMs) || frameMs <= 0) return;
-	simVotes.set(fromPeer, { peerId: fromPeer, frameMs, at: Date.now() });
+	// host-away-followups: the device kind and the paused-run promise ride along (the away pick reads both; the kind was
+	// dropped here before, so "a desktop first" never applied)
+	simVotes.set(fromPeer, { peerId: fromPeer, frameMs, at: Date.now(), dev: readDev(data?.dev), takesPaused: data?.takesPaused === true });
 }
 
 /** the initiator picked us: remember it, and start on its stop (applySimulate)
@@ -2913,10 +3178,12 @@ export function applySimHandoff(data, fromPeer) {
 	/** @type {any} */
 	const peer = get(peers);
 	if (!peer?.peer?.id || data?.to !== peer.peer.id || !fromPeer) return;
-	if (get(simulating) || myKind() === 'agent') return;
+	if (get(simulating) || !peerFacts.mayBeAuthority()) return;
+	// a run is handed over by the peer that steps it: with no run on, or from another peer, the notice is nothing
+	if (get(remoteSimulating) !== fromPeer) return;
 	const velocities = data?.velocities && typeof data.velocities === 'object' ? data.velocities : {};
 	const before = data?.before && typeof data.before === 'object' ? data.before : {};
-	pendingHandoff = { from: fromPeer, at: Date.now(), velocities, before };
+	pendingHandoff = { from: fromPeer, at: Date.now(), velocities, before, paused: data?.paused === true };
 }
 
 function takeHandoff() {
@@ -2972,13 +3239,17 @@ export function physicsPeerDisconnected(peerId) {
 	}
 	simVotes.delete(peerId); // 78 F25: a peer that left cannot take the world
 	if (pendingHandoff?.from === peerId) pendingHandoff = null;
+	pausedTakers.delete(peerId);
 	if (get(remoteSimulating) === peerId) {
 		if (queryWorld) queryOwnerLeft = true; // mac-play-walls-guest: our player keeps the level's walls
+		// paused-handoff-edges (1): a run that was PAUSED when its stepper left moves paused, as the away and silent
+		// paths do (before, the leave path armed the succession without the flag and the successor ran it)
+		const paused = get(remoteSimPaused) === true;
 		remoteSimulating.set(null);
 		remoteSimPaused.set(false);
 		import('./moveSmoothing').then((m) => m.clearMoveSmoothing()).catch(() => {});
-		armSuccession(peerId); // mac-play-sim-successor: one remaining player takes the run over
-	}
+		armSuccession(peerId, false, false, paused); // mac-play-sim-successor: one remaining player takes the run over
+	} else if (arrivalWaits) void arriveInScene();
 	// B5: drop that peer's grab claim, or their crate stays theirs forever
 	bodies.forEach((entry) => {
 		if (entry.holdPeer === peerId) entry.holdPeer = null;
@@ -3041,12 +3312,23 @@ function successionVelocities() {
 
 /** the stepper `gone` left the room: decide (after a breath, so a burst of teardowns settles) who runs the game now
  * @param {string} gone */
-function armSuccession(gone, quiet = false) {
-	if (myKind() === 'agent') return; // an agent's page never steps; it adopts whoever does
+function armSuccession(gone, quiet = false, away = false, paused = false) {
+	if (!peerFacts.mayBeAuthority()) return; // an agent's page never steps; it adopts whoever does
 	if (succession) clearTimeout(succession.timer);
 	const seenAt = quiet ? Date.now() : Math.max(stepperSeenAt, runMoveAt) || Date.now();
-	succession = { from: gone, name: gone ? nameOf(gone) : '', seenAt, tries: 0, skip: [], timer: null };
+	succession = { from: gone, name: gone ? nameOf(gone) : '', seenAt, tries: 0, skip: [], timer: null, away, paused };
 	succession.timer = setTimeout(decideSuccession, SUCCESSION_SETTLE_MS);
+}
+
+function hasOpenPeers() {
+	/** @type {any} */
+	const peer = get(peers);
+	return [...(peer?.openedPeers ?? [])].length > 0;
+}
+
+/** phone-host-handoff: the epoch of the run this peer steps (peerHandler's handshake push carries it) */
+export function simEpoch() {
+	return myEpoch;
 }
 
 /** our own link to the signalling server is down (peerjs `disconnected`, or not open): we are the one offline */
@@ -3090,8 +3372,7 @@ function successionFacts(gone, skip = []) {
 	const open = [...(peer?.openedPeers ?? [])].map(String).filter((id) => !skip.includes(id));
 	const modes = /** @type {Record<string, string>} */ (get(peerPlayModes) ?? {});
 	const info = /** @type {any} */ (get(rolesInfo));
-	const agents = open.filter((id) => isAgentPeer(id));
-	if (me && myKind() === 'agent') agents.push(me);
+	const agents = peerFacts.agentsAmong(open, me);
 	return {
 		me,
 		peers: open,
@@ -3099,17 +3380,38 @@ function successionFacts(gone, skip = []) {
 		playing: (/** @type {string} */ id) => (id === me ? get(isLocked) === true : modes[id] === 'playing'),
 		agents,
 		roleOf: typeof info?.roleOf === 'function' ? (/** @type {string} */ id) => info.roleOf(id) : null,
-		selfOffline: signallingDown()
+		selfOffline: signallingDown(),
+		away: awaySuccessors(peer, me, open),
+		// paused-handoff-edges (3): a paused run prefers a page that keeps it paused (this one does)
+		paused: succession?.paused === true,
+		pausedTakers: [...pausedTakers, ...(me ? [me] : [])],
+		olderStarts: succession ? succession.away !== true : true
 	};
+}
+
+/** host-away-cards: the pages that are away (their last `linkaway` said hidden or frozen), this one too while it is
+ * hidden: the successor rule passes them over as the frame-time vote does (simSuccessor `away`)
+ * @param {any} peer @param {string | null} me @param {string[]} open @returns {string[]} */
+function awaySuccessors(peer, me, open) {
+	const ids = [...(peer?.awayPeers?.keys?.() ?? [])].map(String).filter((id) => open.includes(id));
+	if (me && pageHidden()) ids.push(me);
+	return ids;
 }
 
 function decideSuccession() {
 	const s = succession;
 	if (!s) return;
+	// half a scene is no world to step: decide once the load is done
+	if (loading()) {
+		void loadSettled().then(() => {
+			if (succession === s) decideSuccession();
+		});
+		return;
+	}
 	const facts = successionFacts(s.from, s.skip);
-	const { pick, why } = pickSuccessor(facts);
+	const { pick, why, resumes } = pickSuccessor(facts);
 	const verdict = takeOverVerdict({ simulating: get(simulating) === true, remote: get(remoteSimulating), me: facts.me, pick, why });
-	lastSuccession = { from: s.from, pick, why, verdict, tries: s.tries, at: Date.now() };
+	lastSuccession = { from: s.from, pick, why, verdict, tries: s.tries, at: Date.now(), paused: s.paused === true, resumes: resumes === true };
 	if (verdict === 'present' || verdict === 'none') {
 		succession = null;
 		return;
@@ -3131,8 +3433,50 @@ function decideSuccession() {
 	takeOver(s);
 }
 
+/** counts the scenes this page replaced: a start that was on its way when one went away starts nothing */
+let sceneRuns = 0;
+/** a take-over is starting its run */
+let takingOver = false;
+/**
+ * A scene is being replaced here: its run ends quietly (no settling moves, no undo step), and so does a run that is only on
+ * its way. A guest alone in one scene takes the run over there; before, a hop back to the host's scene could overtake that
+ * start, and the guest then stepped the HOST's scene and took its run away.
+ */
+export function endRunForScene() {
+	sceneRuns++;
+	arrivalWaits = false;
+	if (succession) clearTimeout(succession.timer);
+	succession = null;
+	if (get(simulating)) stopSimulation({ yielded: true });
+}
+/** we came into a scene somebody here may run, and have not heard who does */
+let arrivalWaits = false;
+/**
+ * This peer travelled into a scene; the load ended the run of the one it left. With somebody here who may run this one,
+ * their word decides. Alone, nobody else will ever start it, and a player still in Play stood there with no walls and no
+ * ground: it starts as pressing Play here starts it. Asked again when somebody leaves before that word came (their link can
+ * look open for seconds after their page is gone).
+ */
+export async function arriveInScene() {
+	const scene = sceneRuns;
+	const [{ sameRoomOrUnknown }, { simOnArrival }] = await Promise.all([import('./peerScenes'), import('./playMode')]);
+	if (scene !== sceneRuns) return;
+	arrivalWaits = false;
+	if (get(simulating) || get(remoteSimulating) || succession || takingOver) return;
+	const conns = /** @type {any} */ (get(peers))?.connections ?? {};
+	arrivalWaits = Object.keys(conns).some((id) => conns[id]?.open && sameRoomOrUnknown(id));
+	if (!arrivalWaits) simOnArrival();
+}
+// a load that ended starts the watch on the stepper afresh: what was not heard in another scene, or while the page was busy
+// loading, says nothing about the one that runs this scene
+sceneLoad.subscribe((job) => {
+	if (!job && get(remoteSimulating) && stepperBeatAt) stepperBeatAt = Date.now();
+});
+
 /** we are the pick: the run carries on here from the state the stream left us @param {NonNullable<typeof succession>} s */
 function takeOver(s) {
+	const scene = sceneRuns;
+	takingOver = true;
 	const velocities = successionVelocities();
 	runPoses.clear();
 	takeOverCount++;
@@ -3140,8 +3484,8 @@ function takeOver(s) {
 		.then((m) => m.clearMoveSmoothing())
 		.catch(() => {})
 		.then(async () => {
-			if (get(simulating) || get(remoteSimulating)) return false; // somebody got there first: adopt them
-			await startSimulation({ handoff: { from: s.from, velocities, before: {} } });
+			if (scene !== sceneRuns || get(simulating) || get(remoteSimulating)) return false; // another scene, or somebody got there first: adopt them
+			await startSimulation({ handoff: { from: s.from, velocities, before: {}, ...(s.paused ? { paused: true } : {}) } });
 			return get(simulating) === true;
 		})
 		.then((started) => {
@@ -3150,31 +3494,49 @@ function takeOver(s) {
 			if (!started) return;
 			takenOverAt = Date.now();
 			console.info('[physics] the stepping peer left (' + s.from + '): this peer runs the game now, ' + Object.keys(velocities).length + ' bodies in motion, gap ' + gapMs + ' ms');
-			if (s.from && gapMs > SUCCESSION_NOTICE_GAP_MS) showToast(`The game's host left. You now run it.`, undefined, PLAY_NOTICE_USERS);
+			if (s.from && gapMs > SUCCESSION_NOTICE_GAP_MS) showToast(`The game's host ${s.away ? 'is away' : 'left'}. You now run it.`, undefined, PLAY_NOTICE_USERS);
 			for (const ms of SUCCESSION_REANNOUNCE_MS)
 				setTimeout(() => {
 					/** @type {any} */
 					const peer = get(peers);
-					if (get(simulating) && peer?.peer?.id) peer.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: peer.peer.id, handoff: true });
+					if (get(simulating) && peer?.peer?.id) peer.send({ type: 'simulate', running: true, paused: get(simPaused), epoch: myEpoch, handoff: true });
 				}, ms);
 		})
-		.catch((error) => console.warn('taking the game over failed', error));
+		.catch((error) => console.warn('taking the game over failed', error))
+		.finally(() => (takingOver = false));
 }
 
 /** a peer's run start was adopted here: if the peer we watched before is gone (or we knew the stepper left),
  * this is the successor — say so to a player when the world stood still long enough to notice
- * @param {string} theirs @param {string | null} before @param {any} peer */
-function noteSuccessor(theirs, before, peer) {
+ * @param {string} theirs @param {string | null} before @param {any} peer
+ * @param {boolean} [theirsPaused] @param {boolean} [olderResumed] an older build started a paused run we held running */
+function noteSuccessor(theirs, before, peer, theirsPaused = false, olderResumed = false) {
 	const knewLeft = !!succession;
+	const away = succession?.away === true;
+	// paused-handoff-edges (3): an older build that takes a paused run over starts it RUNNING (it ignores the handoff's
+	// paused flag). It is only the pick when no page that keeps it paused can be: say so, whatever the gap
+	const resumed = succession?.paused === true && !theirsPaused;
 	const oldGone = !!before && !peer?.connections?.[before]?.open;
 	if (succession) clearTimeout(succession.timer);
 	succession = null;
 	const seenAt = Math.max(stepperSeenAt, runMoveAt);
 	stepperSeenAt = Date.now();
+	if (olderResumed) {
+		// the frozen case: no succession is pending here (a newer page held the run, paused) and the page we watched
+		// may still be in the room, so neither gate below would let the notice through
+		resumedByOlder++;
+		lastSuccession = { ...(lastSuccession ?? {}), adopted: theirs, resumed: true, displaced: before ?? peer?.peer?.id ?? null };
+		showToast(`The game was paused. ${nameOf(theirs)} now runs it on an older version of the app, so the game is running again.`, undefined, PLAY_NOTICE_USERS);
+		return;
+	}
 	if (!knewLeft && !oldGone) return;
 	const gapMs = seenAt ? Date.now() - seenAt : 0;
 	lastSuccession = { ...(lastSuccession ?? {}), adopted: theirs, gapMs };
-	if (gapMs > SUCCESSION_NOTICE_GAP_MS) showToast(`The game's host left. ${nameOf(theirs)} now runs it.`, undefined, PLAY_NOTICE_USERS);
+	if (resumed) {
+		resumedByOlder++;
+		lastSuccession = { ...lastSuccession, resumed: true };
+		showToast(`The game's host ${away ? 'is away' : 'left'} while the game was paused. ${nameOf(theirs)} now runs it on an older version of the app, so the game is running again.`, undefined, PLAY_NOTICE_USERS);
+	} else if (gapMs > SUCCESSION_NOTICE_GAP_MS) showToast(`The game's host ${away ? 'is away' : 'left'}. ${nameOf(theirs)} now runs it.`, undefined, PLAY_NOTICE_USERS);
 }
 
 /**
@@ -3195,7 +3557,7 @@ export function maybeTakeOverSimulation() {
 
 /** mac-play-sim-successor: what this peer knows about the last succession (debug / suites) */
 export function successionDebug() {
-	return { pending: succession ? { from: succession.from, tries: succession.tries, skip: [...succession.skip] } : null, last: lastSuccession, takeOvers: takeOverCount, takenOverAt, stepperSeenAt, runMoveAt, poses: runPoses.size, orphaned: !!orphanedRun, orphanYields, signallingDown: signallingDown(), signallingDownAgoMs: signallingDownAt ? Date.now() - signallingDownAt : null };
+	return { away: { ...awayStats, myEpoch, seenEpoch, stepperEpoch, stepperBeats, stepperBeatAt, resumeHoldUntil, hidden: pageHidden(), device: myDevice() }, pending: succession ? { from: succession.from, tries: succession.tries, skip: [...succession.skip] } : null, last: lastSuccession, takeOvers: takeOverCount, takenOverAt, resumedByOlder, pausedTakers: [...pausedTakers], stepperSeenAt, runMoveAt, poses: runPoses.size, orphaned: !!orphanedRun, orphanYields, signallingDown: signallingDown(), signallingDownAgoMs: signallingDownAt ? Date.now() - signallingDownAt : null };
 }
 
 /**
@@ -3216,6 +3578,10 @@ export function physicsRuntime() {
 	return world && RAPIER ? { world, RAPIER, steps: worldSteps } : null;
 }
 
+/** 197-walker-hidden: the stepping world keeps the collider of an object that was hidden or deleted mid-run; the
+ * player's own queries pass this (sim/playerSolid.js) so the player does not walk into what is not there */
+const stepSolid = playerSolidFilter((handle) => colliderOwner.get(handle));
+
 // ---- mac-play-walls-guest: THE PLAYER'S WORLD ON A PEER THAT DOES NOT STEP --------------------------------
 //
 // Only the stepping peer has `world`, so a guest's player had no walls (sim/queryWorld.js says why and what).
@@ -3233,8 +3599,8 @@ let queryAskedAt = 0;
 let queryOwnerLeft = false;
 let querySyncAt = 0;
 let queryScanAt = 0;
-/** @type {{graphs: any, revision: any, locked: any}} */
-let queryScanFor = { graphs: null, revision: null, locked: null };
+/** @type {{graphs: any, revision: any, locked: any, hidden: string}} */
+let queryScanFor = { graphs: null, revision: null, locked: null, hidden: '' };
 /** @type {ReturnType<typeof setInterval> | null} */
 let queryReaper = null;
 const QUERY_SCAN_MS = 250; // a fixed collider moved in the editor reaches the query world within this
@@ -3251,17 +3617,31 @@ function dropQueryWorld() {
 	queryWorld = null;
 }
 
-/** the rows: every top-level object as startSimulation builds it, minus what the player passes through */
-function queryRows(/** @type {any} */ group) {
+/** a block of settings, as its reader takes it @param {any} v */
+const isBlock = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+/** cloth or a rope (softbody/): walked through and drawn elsewhere, never a solid of its own @param {any} object */
+const isSoft = (object) => object.isMesh && !object.isSkinnedMesh && (isBlock(object.userData?.cloth) || isBlock(object.userData?.rope));
+
+/** the things a cloth can lie on, out of `objects`, each following its object (softbody/softRuntime.js)
+ * @param {any} group @param {any[]} objects */
+export function softRows(group, objects) {
+	return queryRows(group, objects);
+}
+
+/** the rows: every top-level object as startSimulation builds it, minus what the player passes through. `only`: just
+ * these, and all of them follow their object @param {any} group @param {any[]} [only] */
+function queryRows(group, only) {
 	const params = collectParams(group);
-	const locked = new Set(get(lockedObjects).map((l) => l[1]));
+	const locked = editedElsewhere();
 	/** @type {import('./sim/queryWorld.js').QueryRow[]} */
 	const rows = [];
-	group.children.forEach((/** @type {any} */ object) => {
+	(only ?? group.children).forEach((/** @type {any} */ object) => {
+		if (isSoft(object)) return;
 		const p = params[object.uuid];
 		if (p?.sensor || p?.group === 'water') return; // the walker sweeps EXCLUDE_SENSORS: nothing to stop it
+		if (object.visible === false) return; // 197-walker-hidden: a hidden object is not there for the player
 		const dynamic = !!p && p.mass != null && !p.forceStatic && !locked.has(object.uuid);
-		const moving = dynamic || isAnimatedTarget(object.uuid);
+		const moving = !!only || dynamic || isAnimatedTarget(object.uuid);
 		const pose = moving
 			? object.scale.toArray().map((/** @type {number} */ v) => Math.round(v * 1e4)).join(',')
 			: [...object.position.toArray(), ...object.quaternion.toArray(), ...object.scale.toArray()].map((v) => Math.round(v * 1e4)).join(',');
@@ -3318,12 +3698,12 @@ let queryScatterAsked = false;
  * the query world, built and brought up to date here at most once a frame. Null when no world exists anywhere.
  * The walker and the built-in flier ask through this; `ask: false` (a pack door's leaf) reads it without
  * creating or keeping it. @param {{ask?: boolean}} [opts]
- * @returns {{world: any, RAPIER: any, steps: number, query?: boolean} | null}
+ * @returns {{world: any, RAPIER: any, steps: number, query?: boolean, solid?: (collider: any) => boolean} | null}
  */
 export function playerWorldRuntime(opts = {}) {
 	if (world && RAPIER) {
 		if (queryWorld) dropQueryWorld();
-		return { world, RAPIER, steps: worldSteps };
+		return { world, RAPIER, steps: worldSteps, solid: stepSolid };
 	}
 	// the level's walls do not leave with a player: a world whose stepping peer LEFT the room stays up for our
 	// player until Play ends (its bodies hold their last replicated poses). A run that STOPPED takes it away, as
@@ -3360,9 +3740,11 @@ export function playerWorldRuntime(opts = {}) {
 		const revision = get(sceneRevision);
 		const locked = get(lockedObjects);
 		const f = queryScanFor;
-		if (!qw.steps || now - queryScanAt > QUERY_SCAN_MS || f.graphs !== graphs || f.revision !== revision || f.locked !== locked) {
+		// 197-walker-hidden: a hide or a show (a collected pickup, an opened gate) is a rescan THIS frame
+		const hidden = hiddenKey(group.children);
+		if (!qw.steps || now - queryScanAt > QUERY_SCAN_MS || f.graphs !== graphs || f.revision !== revision || f.locked !== locked || f.hidden !== hidden) {
 			queryScanAt = now;
-			queryScanFor = { graphs, revision, locked };
+			queryScanFor = { graphs, revision, locked, hidden };
 			const s0 = performance.now();
 			scanQueryWorld(group);
 			const sm = performance.now() - s0;

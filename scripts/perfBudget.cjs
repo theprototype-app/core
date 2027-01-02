@@ -22,6 +22,8 @@ const BUDGETS_FILE = path.join(__dirname, '..', 'perf', 'budgets.json');
 const METRICS = ['calls', 'triangles', 'lights', 'textureMB'];
 const ALLOW_KEYS = ['target', 'metric', 'max', 'measured', 'since', 'review', 'owner', 'note'];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** a pinned ref is a full commit SHA: a branch or tag name can be deleted or moved under the gate */
+const SHA = /^[0-9a-f]{40}$/;
 
 /** @param {string} [file] */
 function loadBudgets(file = BUDGETS_FILE) {
@@ -40,6 +42,10 @@ function validateBudgets(b) {
 		for (const [slug, over] of Object.entries(b?.[kind] ?? {})) {
 			for (const k of Object.keys(over ?? {})) if (!METRICS.includes(k) && k !== 'note') errors.push(`${kind}.${slug}.${k} is not a gated metric (${METRICS.join(', ')})`);
 		}
+	}
+	for (const dep of ['scenes', 'modules']) {
+		const ref = b?.[dep]?.ref;
+		if (ref !== undefined && !(typeof ref === 'string' && SHA.test(ref))) errors.push(`${dep}.ref must be a full 40-hex commit SHA, not a branch or tag name (got ${ref})`);
 	}
 	errors.push(...validateTargets(b?.targets));
 	const seen = new Set();

@@ -236,7 +236,7 @@ describe('refusals (a short reason, never a half-guess)', () => {
 		refuse('sideways', { kind: 'enum', options: [{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }] }, /"sideways" is not one of: Alpha, Beta/));
 	it('a section into a row whose name it does not carry', () => refuse('{"roughness":0.5,"metalness":1}', VEC, /section.*header/));
 	it('a section into a section with nothing in common', () => refuse('{"roughness":0.5,"metalness":1}', TRANSFORM, /Nothing in the clipboard matches Transform/));
-	it('an unnamed vector on a section header', () => refuse('1, 2, 3', TRANSFORM, /paste it on a row/));
+	it('an unnamed vector on a section header', () => refuse('1, 2, 3', TRANSFORM, /paste it on a row/i));
 	it('a matching key of the wrong shape refuses the whole section', () => refuse('{"position":[1,2],"scale":[1,1,1]}', TRANSFORM, /Position: Expected 3 values/));
 	it('a toggle from a number that is not 0/1', () => refuse('5', { kind: 'bool' }, /on\/off/));
 	it('a line that is not "name: value" in a multi-line paste', () => {

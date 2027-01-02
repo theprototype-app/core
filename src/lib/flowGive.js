@@ -12,7 +12,7 @@
 //   first given from), saved and replicated like any object field (additive; old builds keep it and
 //   ignore it). Any member can then update all the others.
 // - ONE undo step for the whole give, replayed through the `flowreplace` kind below. No new wire
-//   type: graphcreate / edgedelete / nodedelete / a whole-document `nodes`, and objectParameters.
+//   type: graphcreate / edgedelete / nodedelete / a whole-document `nodes`, and objectparams.
 
 import { get } from 'svelte/store';
 import { objectsGroup, lockedObjects, pokeScene } from '../stores/sceneStore';
@@ -20,7 +20,8 @@ import { peers, showToast } from '../stores/appStore';
 import { graphOf, graphExists, updateGraph, SCENE_GRAPH } from '../stores/flowStore';
 import { deleteObjectGraph } from './flowGraphs';
 import { serializeNode, serializeEdge } from './nodesHandler';
-import { registerHistoryKind, recordEntry, beginHistoryBatch, endHistoryBatch } from './history';
+import { recordEntry, beginHistoryBatch, endHistoryBatch } from './history';
+import { registerHistoryKind } from './historyKinds';
 import { withWireBatch } from './wireBatch';
 import { showConfirm } from './confirmDialog.js';
 
@@ -32,13 +33,13 @@ const isEmpty = (doc) => !doc || (!(doc.nodes ?? []).length && !(doc.edges ?? []
 const clone = (doc) => (doc ? { nodes: (doc.nodes ?? []).map((/** @type {any} */ n) => ({ ...n, data: { ...n.data } })), edges: (doc.edges ?? []).map((/** @type {any} */ e) => ({ ...e })) } : null);
 
 /** the root of the family `uuid` belongs to (itself when it never received a copy) @param {string} uuid */
-export function flowRootOf(uuid) {
+function flowRootOf(uuid) {
 	const from = objectOf(uuid)?.userData?.flowFrom;
 	return typeof from === 'string' && from && objectOf(from) ? from : uuid;
 }
 
 /** every object sharing `uuid`'s flow family (root + receivers), scene order @param {string} uuid @returns {string[]} */
-export function flowFamilyOf(uuid) {
+function flowFamilyOf(uuid) {
 	const root = flowRootOf(uuid);
 	/** @type {string[]} */
 	const out = [];
@@ -100,7 +101,7 @@ function flushReplaced(queue) {
 		const graphs = {};
 		for (const id of part) graphs[id] = queue.get(id);
 		// `nodes`/`edges` are the scene graph's slot in this message (the validator wants both arrays); empty = untouched
-		peer.send({ type: 'nodes', nodes: [], edges: [], graphs, replaceGraphs: part });
+		peer.send({ type: 'nodes', graphs, replaceGraphs: part, re: 0 });
 	}
 }
 
@@ -131,7 +132,7 @@ function writeFlowFrom(uuid, root) {
 	else delete object.userData.flowFrom;
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'objectParameters', parameter: 'flowFrom', uuid, flowFrom: root ?? null });
+	peer?.send({ type: 'objectparams', parameter: 'flowFrom', uuid, flowFrom: root ?? null });
 	pokeScene();
 }
 

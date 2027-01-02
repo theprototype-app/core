@@ -87,7 +87,7 @@ describe('screenshot compare / words', () => {
 		expect(last.tool).toBe('update_objects');
 		expect(last.objects).toHaveLength(1);
 		expect(last.objects[0]).toMatchObject({ uuid: a.uuid, name: 'A', before: { min: [-0.5, 0, -0.5], max: [0.5, 1, 0.5] }, after: { min: [1.5, 0, -0.5], max: [2.5, 1, 0.5] } });
-		const undo = beginChanged('undo_last', {}, { owner: 'agent' }, () => null);
+		const undo = beginChanged('history', { action: 'undo' }, { owner: 'agent' }, () => null);
 		a.position.x = 0;
 		a.updateMatrixWorld(true);
 		endChanged(undo, {}, { undone: [{ tool: 'update_objects' }] }, () => null);

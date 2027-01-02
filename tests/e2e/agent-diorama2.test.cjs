@@ -6,7 +6,7 @@
 //   3  one minimum size: an octahedron of 2 mm
 //   4  duplicate: a row of copies; mirror x in a group (world x negated, triangles re-wound)
 //   5  scatter source + avoid: real copies on a floor, none on the rock
-//   6  import_shape: OBJ with named parts (addressable), glTF JSON, a private / http address refused
+//   6  import_asset: OBJ with named parts (addressable), glTF JSON, a private / http address refused
 //   7  shaders: glsl with vector inputs + polarCoordinates / twirl / rotateUV compile on the host GPU
 //   8  set_post + screenshot {postEffects: true}: applied, or unavailable WITH the reason
 //   9  status: sceneBudget.top, no family-rewritten keys
@@ -17,12 +17,10 @@
 // Run: e2e-slot --dev <tree> 5971 -- node tests/e2e/agent-diorama2.test.cjs
 const path = require('path');
 const fs = require('fs');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
 const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { agentDir, sdk, call, json, bounded } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 const outDir = path.join(root, 'test-results/mcp-diorama2');
 fs.mkdirSync(outDir, { recursive: true });
@@ -73,8 +71,6 @@ async function startBridge(args, onChanged) {
 	await client.connect(transport);
 	return { client, transport };
 }
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 const short = (v) => JSON.stringify(v ?? null).slice(0, 260);
 const near = (a, b, eps = 0.01) => Array.isArray(a) && a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < eps);
 const b64 = (s) => Buffer.from(s).toString('base64');
@@ -84,13 +80,12 @@ setTimeout(() => {
 	console.error('SCRIPT FAILED: agent-diorama2 passed its ' + CAP_MS / 60000 + ' min cap');
 	process.exit(2);
 }, CAP_MS).unref();
-const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms).unref())]);
 
 /** the host's real prompt, a real click @param {any} page @param {RegExp} text @param {string} word */
 async function answer(page, text, word) {
 	const toast = page.locator('.tp-toast').filter({ hasText: text }).last();
 	await toast.waitFor({ timeout: 30000 });
-	await toast.getByRole('button', { name: word, exact: true }).click({ timeout: 30000 });
+	if (!(await h.pressArmed(toast.getByRole('button', { name: word, exact: true }), { timeout: 30000 }))) throw new Error('the "' + word + '" button took no press'); // a question's buttons wait, then take a real press
 }
 
 const CUBE = {
@@ -99,11 +94,11 @@ const CUBE = {
 };
 const EAR = { vertices: [[0.2, 0, 0], [0.6, 0, 0], [0.3, 0.5, 0.2]], faces: [[0, 1, 2]] };
 
-/** join a bridge to `page`'s session and wait until it is in @param {any} A */
-async function joinBridge(A) {
+/** join a bridge to `page`'s session and wait until it is in @param {any} A @param {string[]} [extra] more bridge flags */
+async function joinBridge(A, extra = []) {
 	let changed = 0;
 	const id = await A.page.evaluate(() => new Promise((r) => window.__tp.test.v1.peers.subscribe((p) => r(p?.peer?.id))()));
-	const B = await startBridge([BASE + '/#' + id], () => changed++);
+	const B = await startBridge([BASE + '/#' + id, ...extra], () => changed++);
 	await h.approveButton(A.page).click({ timeout: 120000 });
 	await h.eventually(async () => changed, (n) => n > 0, 'the host tools arrived (tools/list_changed)', 60000);
 	let st = null;
@@ -169,6 +164,14 @@ h.run(async () => {
 		const body = json(await call(B.client, 'create_mesh', { ...CUBE, name: 'Body', parentUuid: foxId }));
 		const bodyId = body.created?.[0]?.uuid;
 		await h.eventually(() => onHost(A.page, bodyId), (o) => o?.parent === foxId, '1. premise: the host has Body inside Fox', 20000);
+		// 1.92.2: a bridge started WITHOUT --share-imports keeps what the agent imports on its own device until the person
+		// answers in that tab (a headless page: nobody does), so the host's library never gets the file
+		const probe = json(await call(B.client, 'import_asset', { data: b64('o AskProbe\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n'), name: 'AskProbe', position: [-30, 0, -30] }));
+		h.check(!!probe.uuid && /^Waiting for the person/.test(String(probe.file?.sharing)), '1b. default bridge: an imported file waits for the person: ' + short(probe.file));
+		await h.eventually(() => onHost(A.page, probe.uuid), (o) => !!o, '1b. premise: the imported object itself reached the host', 20000);
+		await A.page.waitForTimeout(3000);
+		const probeLib = await A.page.evaluate((hash) => new Promise((r) => window.__tp.test.v1.explorer.explorerItems.subscribe((items) => r(items.some((i) => i.hash === hash)))()), probe.file?.hash);
+		h.check(!!probe.file?.hash && probeLib === false, '1b. ...and its file is NOT in the host\'s library without the person\'s answer');
 		await closeBridge(B);
 		await A.page.waitForTimeout(3000);
 		await A.page.evaluate(() => window.__tp.test.v1.autosave.saveNow());
@@ -177,7 +180,8 @@ h.run(async () => {
 		h.check(await h.answerRestore(A, 'restore', 60000), '1. the host was offered its session back and restored it');
 		await h.eventually(() => onHost(A.page, foxId), (o) => o?.isGroup === true && o.type === 'Group', '1. after the restore Fox is a Group again (was a plain Object3D)', 30000);
 		await h.eventually(() => onHost(A.page, bodyId), (o) => o?.parent === foxId, '1. Body is still inside Fox', 10000);
-		B = await joinBridge(A);
+		// the person running the bridge opts in: from here on what the agent imports is shared with the session
+		B = await joinBridge(A, ['--share-imports']);
 		const scene = json(await call(B.client, 'list_scene', {}));
 		const foxRow = scene.objects?.find((o) => o.uuid === foxId);
 		const bodyRow = scene.objects?.find((o) => o.uuid === bodyId);
@@ -230,9 +234,9 @@ h.run(async () => {
 		h.check(spots.length > 0 && spots.every((o) => o && o.world[0] >= 14.9 && o.world[0] <= 25.1 && o.world[2] >= -5.1 && o.world[2] <= 5.1), '5. every copy is on the floor');
 		h.check(spots.every((o) => !(Math.abs(o.world[0] - 20) < 1.95 && Math.abs(o.world[2]) < 1.95)), '5. none on the rock\'s footprint');
 
-		console.log('\n=== 6. import_shape ===');
+		console.log('\n=== 6. import_asset ===');
 		const obj = 'o Base\nv 0 0 0\nv 1 0 0\nv 1 0 1\nv 0 0 1\nf 1 2 3 4\no Lid\nv 0 0.5 0\nv 1 0.5 0\nv 1 0.5 1\nv 0 0.5 1\nf 5 6 7 8\n';
-		const chest = json(await call(B.client, 'import_shape', { data: b64(obj), name: 'Chest', position: [0, 0, -4] }));
+		const chest = json(await call(B.client, 'import_asset', { data: b64(obj), name: 'Chest', position: [0, 0, -4] }));
 		h.check(chest.format === 'obj' && !!chest.uuid, '6. an OBJ came in: ' + short({ format: chest.format, error: chest.error, file: chest.file }));
 		const lidPart = chest.parts?.find((p) => p.name === 'Lid');
 		h.check(!!lidPart && chest.parts.some((p) => p.name === 'Base'), '6. its named parts come back with uuids: ' + short(chest.parts?.map((p) => p.name)));
@@ -241,17 +245,18 @@ h.run(async () => {
 			json(await call(B.client, 'update_objects', { updates: [{ uuid: lidPart.uuid, position: [0, 0.3, 0] }] }));
 			await h.eventually(() => onHost(A.page, lidPart.uuid), (o) => o && near(o.pos, [0, 0.3, 0]), '6. the Lid part is addressable (moved by its uuid)', 20000);
 		}
-		const lib = await A.page.evaluate((hash) => new Promise((r) => window.__tp.test.v1.explorer.explorerItems.subscribe((items) => r(items.some((i) => i.hash === hash)))()), chest.file?.hash);
-		h.check(lib === true, '6. the file was copied into the library first: ' + short(chest.file));
+		h.check(/^Shared with the session/.test(String(chest.file?.sharing)), '6. with --share-imports the answer says the file is shared: ' + short(chest.file?.sharing));
+		const libHas = (hash) => A.page.evaluate((x) => new Promise((r) => window.__tp.test.v1.explorer.explorerItems.subscribe((items) => r(items.some((i) => i.hash === x)))()), hash);
+		await h.eventually(() => libHas(chest.file?.hash), (x) => x === true, '6. the file was copied into the library first, and reached the host (--share-imports): ' + short(chest.file), 20000);
 		const pos = Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer).toString('base64');
 		const gltf = { asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: 'Wing', mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }], accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] }], bufferViews: [{ buffer: 0, byteLength: 36 }], buffers: [{ byteLength: 36, uri: 'data:application/octet-stream;base64,' + pos }] };
-		const wing = json(await call(B.client, 'import_shape', { data: b64(JSON.stringify(gltf)), name: 'Glider', position: [2, 0, -4] }));
+		const wing = json(await call(B.client, 'import_asset', { data: b64(JSON.stringify(gltf)), name: 'Glider', position: [2, 0, -4] }));
 		h.check(wing.format === 'gltf' && wing.parts?.some((p) => p.name === 'Wing'), '6. a glTF JSON came in with its Wing: ' + short({ format: wing.format, error: wing.error, parts: wing.parts?.map((p) => p.name) }));
-		const priv = json(await call(B.client, 'import_shape', { url: 'https://192.168.1.5/a.glb' }));
+		const priv = json(await call(B.client, 'import_asset', { url: 'https://192.168.1.5/a.glb' })); // leakcheck: allow (test vector)
 		h.check(/private|local/.test(priv.error || ''), '6. a private address is refused: ' + short(priv.error));
-		const http = json(await call(B.client, 'import_shape', { url: 'http://example.com/a.glb' }));
+		const http = json(await call(B.client, 'import_asset', { url: 'http://example.com/a.glb' }));
 		h.check(/https/.test(http.error || ''), '6. http is refused: ' + short(http.error));
-		const ext = json(await call(B.client, 'import_shape', { data: b64(JSON.stringify({ ...gltf, buffers: [{ byteLength: 36, uri: 'https://example.com/a.bin' }] })) }));
+		const ext = json(await call(B.client, 'import_asset', { data: b64(JSON.stringify({ ...gltf, buffers: [{ byteLength: 36, uri: 'https://example.com/a.bin' }] })) }));
 		h.check(/self-contained/.test(ext.error || ''), '6. a file that points outside itself is refused: ' + short(ext.error));
 
 		console.log('\n=== 7. shaders ===');

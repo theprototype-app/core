@@ -273,7 +273,7 @@ h.run(async () => {
 
 	// ---- 9 ------------------------------------------------------------------------------------------
 	await A.page.locator('[data-card-id="' + mine.id + '"]').first().click();
-	await A.page.locator('[data-card-id="' + heldL.id + '"]').first().click({ modifiers: ['Control'] });
+	await A.page.locator('[data-card-id="' + heldL.id + '"]').first().click({ modifiers: ['ControlOrMeta'] });
 	await cardMenu(A, heldL.id);
 	const batch = await menuRows(A);
 	h.check(batch.includes('Download 2 files as .zip'), `two selected files offer one .zip (${JSON.stringify(batch.slice(0, 6))})`);

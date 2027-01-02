@@ -1,4 +1,6 @@
 import { embeddedOnlyManager, checkFbx, refusal, checkStl, checkGltf } from './loadGuard.js';
+import { objectToJSON } from './slotGroups.js'; // an edited shape keeps its points
+import { dropModuleStamps } from './moduleWorldItems.js'; // pp12: a model file never brings a module's stamp
 import { addProvenance } from '$lib/provenance';
 import { lockMessage } from './lockHeld';
 import { APP_VERSION } from '$lib/version';
@@ -17,19 +19,41 @@ import { get, writable } from 'svelte/store';
 import { scenePost } from '$lib/scenePost';
 import { objectsGroup, TControls, selectedObject, selectedObjects, pokeScene } from '../stores/sceneStore.js';
 import { sendObjects } from './commandsHandler.svelte';
-import { recordObjectPresence, recordEntry, registerHistoryKind } from '$lib/history';
+import { recordObjectPresence, recordEntry } from '$lib/history';
+import { registerHistoryKind } from '$lib/historyKinds';
 // 17-D2: the .mtl texture path reuses the app's own downscale-to-dataURL step.
 // STATIC on purpose — a lazy import of it from here never settled in dev, and
 // materialsHandler does not import fileHandler, so this closes no cycle.
 import { downscaleImage } from '$lib/materialsHandler';
 import { shaderDrivenCount, shaderDrivenSlotCount } from '$lib/shaderGraph';
 import { originOf, bakeOriginForExport } from '$lib/objectOrigin';
+import { cloneSkinned } from './skeletonShare.js'; // a copied character binds to its copied bones
 import { bakeAnimationsForExport } from '$lib/animationPreview';
-import { withLookAnimation, hasLookAnimation } from '$lib/gltfLookExport';
+// boot-diet-196: the look-animation writer (72 LK4) loads at the start of the first glTF export, before anything is
+// parked; a load that fails exports without it (the scene's own animation still goes)
+/** @type {typeof import('$lib/gltfLookExport') | null} */
+let lookExport = null;
+/** keys for helper bones, which only this app turns by itself @type {typeof import('$lib/rig/halfTracks.js') | null} */
+let halfTracks = null;
+function loadLookExport() {
+	if (lookExport) return Promise.resolve(lookExport);
+	return Promise.all([import('$lib/gltfLookExport'), import('$lib/rig/halfTracks.js')]).then(
+		([m, h]) => ((halfTracks = h), (lookExport = m)),
+		() => null
+	);
+}
+/** @template {import('three/addons/exporters/GLTFExporter.js').GLTFExporter} T @param {T} exporter @param {any[]} roots @param {any[]} [exportRoots] @returns {T} */
+function withLookAnimation(exporter, roots, exportRoots) {
+	return lookExport ? /** @type {T} */ (lookExport.withLookAnimation(exporter, roots, exportRoots)) : exporter;
+}
+/** a triangle soup written indexed, one picture on many materials stored once @template T @param {T} exporter @returns {T} */
+const withLeanFile = (exporter) => (lookExport ? lookExport.withSharedImages(lookExport.withIndexedSoups(exporter)) : exporter);
 import { createGltfLoader, registerAnimatedImport, recordAnimatedImport, sendAnimatedImport, stampGltfPrimitives } from '$lib/animatedImports';
 import { parseGltfSceneSafe, withTwins } from '$lib/ktx2Twins';
 import { environment } from './environment';
 import { parkAnimatedAtBase } from '$lib/flowRuntime';
+import { withHiddenNodes, withOwnMeshes, readHiddenNodes } from './gltfTruth.js';
+import { withParkedDrawings } from './parkHooks.js'; // a file export writes the letters of solid 3D text
 import { withConstraintsPosed } from '$lib/rig/constraintHub.js'; // 102 M7: GLTF "Bake constraints"
 import { stripEditOverlays } from '$lib/editOverlays';
 import { stampPackRef } from '$lib/packRefs';
@@ -46,6 +70,7 @@ import { reduceModel, plannedTriangles, retainOriginal, originalOf, textureCapFo
 import { shortCount } from './importBudget';
 import { localOnlyRoots, withoutLocalObjects, noteLocalObjectsExcluded } from './objectPermissions'; // fix-batch-2
 import { exportView } from './exportView.js'; // fix-autosave-stamp-2
+import { subdivExportPatches } from './subdivProp'; // fw-mesh-features: exports write the subdivided surface
 import { withoutScratchUserData } from './userDataKeys.js'; // fix-autosave-stamp: exports carry no scratch `__` keys
 
 //Access objects Store
@@ -140,6 +165,9 @@ export async function saveTpScene() {
 	a.download = `${saveFileBase(sceneName)}${preset === 'quest' ? '-quest' : ''}.tpscene`;
 	a.click();
 	window.URL.revokeObjectURL(url);
+	const [{ overShareLimitNote }, { MAX_ITEM_BYTES }] = await Promise.all([import('./sessionSize.js'), import('./explorer')]);
+	const note = overShareLimitNote(zip.byteLength, MAX_ITEM_BYTES);
+	if (note) showToast(note);
 }
 
 /** The selected objects (union of the primary selection + the multi-select set),
@@ -163,7 +191,12 @@ function selectedRoots() {
  * @param {any[]} roots @returns {any[] | null}
  */
 function bakedForExporter(roots) {
-	const perRoot = roots.map((root) => bakeAnimationsForExport(root));
+	const perRoot = roots.map((root) => {
+		const clips = bakeAnimationsForExport(root),
+			more = clips.length ? halfTracks : null,
+			helpers = more?.helpersIn([root]) ?? [];
+		return more && helpers.length ? clips.map((/** @type {any} */ c) => more.withHalfTracks(c, helpers)) : clips;
+	});
 	if (!perRoot.some((clips) => clips.length)) return null;
 	return roots.length === 1 ? perRoot[0] : perRoot;
 }
@@ -173,32 +206,75 @@ function bakedForExporter(roots) {
  * EXPORT VIEW (exportView.js). They used to be spliced out of the LIVE tree until the async parse
  * finished, so an autosave in that window lost them from the recovery snapshot and a delete in it was
  * undone by the put-back. `excluded` counts every draft in the scene, as the lift did.
- * @param {any[]} roots @returns {{roots: any[], excluded: number}}
+ * @param {any[]} roots @param {boolean} [keepLocal] @param {Map<any, any> | null} [lookPatch] gltf-bake-export
+ * @returns {{roots: any[], excluded: number}}
  */
-function draftsLeftOut(roots) {
-	const skip = localOnlyRoots();
-	if (!skip.length) return { roots, excluded: 0 };
-	return { roots: roots.map((root) => exportView(root, { skip })), excluded: skip.length };
+function draftsLeftOut(roots, keepLocal = false, lookPatch = null) {
+	const skip = keepLocal ? [] : localOnlyRoots();
+	// fw-mesh-features: a subdivided mesh exports its SURFACE (a GLTF is for other tools; a scene save keeps the cage)
+	/** @type {Map<any, any>} */
+	const patch = subdivExportPatches(roots);
+	// gltf-bake-export: a baked look's material copy (the subdivided surface keeps the same UVs)
+	// a subdivided surface wins over a baked light layout (its vertices are not the cage's): that mesh keeps it plain
+	if (lookPatch) for (const [node, own] of lookPatch) if (!(patch.get(node)?.geometry && own.geometry)) patch.set(node, { ...(patch.get(node) ?? {}), ...own });
+	if (!skip.length && !patch.size) return { roots, excluded: 0 };
+	return { roots: roots.map((root) => exportView(root, { skip, patch })), excluded: skip.length };
 }
+
+/** 102b-embed row 16: KHR_materials_variants lives in the LAZY materialVariants chunk (neither boot
+ * carries it); the first export loads it, then every export registers the plugin (it writes nothing
+ * for an object without looks). @type {any} */
+let variantsChunk = null;
+/** @returns {Promise<void> | null} null = loaded already */
+const variantsChunkFor = () => (variantsChunk ? null : import('$lib/materialVariants.js').then((m) => void (variantsChunk = m)));
+/** @template T @param {T} exporter @returns {T} */
+const withVariants = (exporter) => (variantsChunk ? variantsChunk.withVariants(exporter) : exporter);
 
 /** Run the GLTFExporter over a root (or array of roots) and download it.
  * @param {string} format @param {any} input
- * @param {{filename?: string, onlyVisible?: boolean, shaderNote?: boolean, excludeLocal?: boolean}=} opts (`excludeLocal`, fix-batch-2: a whole-scene export leaves local objects out)
+ * @param {{filename?: string, shaderNote?: boolean, excludeLocal?: boolean, bakeLooks?: boolean, lookPatch?: Map<any, any> | null}=} opts (`excludeLocal`, fix-batch-2: a whole-scene export leaves local objects out)
  *   21-H2 (all three default to the pre-existing behaviour, so every old call site is
- *   byte-identical): `filename` names the download, `onlyVisible` reaches GLTFExporter,
+ *   byte-identical): `filename` names the download,
  *   `shaderNote:false` suppresses the scene-wide shader warning for a tree that is not
  *   in the scene. */
 function exportGltf(format, input, opts = {}) {
+	const roots = (Array.isArray(input) ? input : [input]).filter(Boolean);
+	void loadLookExport()
+		.then(() => (opts.bakeLooks === false ? new Map() : lookPatchFor(roots)))
+		.then((lookPatch) => lookPatch && exportGltfNow(format, input, { ...opts, lookPatch }));
+}
+
+/**
+ * gltf-bake-export: "Bake looks into textures" (Save options, on by default). Shader looks and baked light become
+ * texture copies of the materials, for the export view only: the scene is never changed. Resolves the patch
+ * (empty when the option is off or nothing needs it), or null when the person cancelled: no file then.
+ * @param {any[]} roots @returns {Promise<Map<any, any> | null>}
+ */
+export function lookPatchFor(roots) {
+	const o = get(saveOptions);
+	if (!o.bakeLooks) return Promise.resolve(new Map());
+	return import('./gltfLookBake.js').then((m) => m.runLookBake(roots, { size: o.bakeLookSize }));
+}
+/** how many objects are hidden (one inside a hidden one is not counted again) @param {any[]} list @returns {number} */
+const hiddenIn = (list) => list.reduce((n, o) => n + (o?.visible === false ? 1 : hiddenIn(o?.children ?? [])), 0);
+/** exportGltf once the look writer had its chance to load @param {string} format @param {any} input @param {any} [opts] */
+function exportGltfNow(format, input, opts = {}) {
+	const waitVariants = variantsChunkFor(); // 102b-embed row 16
+	if (waitVariants) return void waitVariants.then(() => exportGltfNow(format, input, opts));
+	// the look writer could not load (offline, a file gone after an update): say what the file may lack
+	if (!lookExport) showToast('Note: look animation (material, light, field of view) could not be added to this file. Reload the app and export again to keep it.');
 	// SH4: glTF has no way to express a node-graph shader, so an exported object
 	// carries its BASE material (parkAnimatedAtBase parks ours) and the graph is left
 	// behind. Say so rather than letting the file look complete — the same honesty as
 	// the Quest preset leaving look animation out.
 	// `shaderDrivenCount` counts the SCENE's graphs, which says nothing about a detached
 	// tree, so the prefab path opts out rather than warning about somebody else's object.
-	const shaderDriven = opts.shaderNote === false ? 0 : shaderDrivenCount();
-	const shaderSlots = opts.shaderNote === false ? 0 : shaderDrivenSlotCount(); // 105-slot-shaders
+	// gltf-bake-export: with "Bake looks into textures" on, the bake's own summary names every shader left plain
+	const noShaderNote = opts.shaderNote === false || (opts.bakeLooks !== false && get(saveOptions).bakeLooks);
+	const shaderDriven = noShaderNote ? 0 : shaderDrivenCount();
+	const shaderSlots = noShaderNote ? 0 : shaderDrivenSlotCount(); // 105-slot-shaders
 	// fix-batch-2 (1.45.1): a WHOLE-SCENE export leaves local objects (drafts) out
-	const drafts = opts.excludeLocal ? draftsLeftOut(Array.isArray(input) ? input : [input]) : null;
+	const drafts = draftsLeftOut(Array.isArray(input) ? input : [input], !opts.excludeLocal, opts.lookPatch);
 	noteLocalObjectsExcluded(drafts?.excluded ?? 0);
 	// saves store animation BASE poses, not the current swing (88)
 	// 102 M7: "Bake constraints" keeps the constrained pose (everything else still parks)
@@ -207,26 +283,27 @@ function exportGltf(format, input, opts = {}) {
 	// geometry on the way out or the exported model pivots where it originally
 	// did. Bake on CLONES — never the live objects, which would cost them their
 	// parametric Geometry rows (meshgeo stamps faceEdited).
-	const roots = drafts ? drafts.roots : Array.isArray(input) ? input : [input];
+	const roots = drafts.roots;
 	let carriesOrigin = false;
 	for (const root of roots)
 		root?.traverse?.((/** @type {any} */ object) => {
 			if (originOf(object)) carriesOrigin = true;
 		});
 	const payload = carriesOrigin
-		? roots.map((root) => bakeOriginForExport(root.clone(true)))
+		? roots.map((root) => bakeOriginForExport(cloneSkinned(root)))
 		: drafts ? (Array.isArray(input) ? roots : roots[0]) : input;
 	// 17-E A7: authored keyframes are OUR channels, which nothing downstream
 	// understands — sample them into real KeyframeTracks so the movement leaves
 	// with the model. Baked from the LIVE roots (the origin clones have the pivot
 	// folded into their geometry already, and the bake reads the same origin).
 	const animations = bakedForExporter(roots);
+	// counted while the scene is parked: a layer or an isolation hides on this screen only
+	const hidden = String(format).toLowerCase() === 'gltf' ? hiddenIn(roots) : 0;
 	/** @type {any} */
-	const parseOptions = {};
+	const parseOptions = { onlyVisible: false }; // the writer leaves hidden objects out unless told otherwise
 	if (animations) parseOptions.animations = animations;
-	if (opts.onlyVisible === false) parseOptions.onlyVisible = false;
 	// 72 LK4: look animation + camera markers (KHR_animation_pointer)
-	const exporter = withLookAnimation(withoutScratchUserData(new GLTFExporter()), roots, carriesOrigin ? /** @type {any[]} */ (payload) : roots);
+	const exporter = withVariants(withLookAnimation(withoutScratchUserData(withParkedDrawings(withLeanFile(withHiddenNodes(withOwnMeshes(new GLTFExporter()))))), roots, carriesOrigin ? /** @type {any[]} */ (payload) : roots)); // 102b-embed row 16: + KHR_materials_variants
 	exporter.parse(
 		payload,
 		function (result) {
@@ -245,6 +322,8 @@ function exportGltf(format, input, opts = {}) {
 				opts.filename || `${saveFileBase(sceneName)}.${String(format).toLowerCase()}`;
 			a.click();
 			window.URL.revokeObjectURL(url);
+			if (hidden)
+				showToast(hidden === 1 ? '1 hidden object is in the file too, marked as hidden. Some apps show it.' : hidden + ' hidden objects are in the file too, marked as hidden. Some apps show them.');
 			// glTF cannot express a node-graph shader: the file carries each object's
 			// BASE material instead. Saying nothing would make the export look complete.
 			if (shaderSlots > 0)
@@ -253,13 +332,13 @@ function exportGltf(format, input, opts = {}) {
 					shaderDriven +
 						(shaderDriven === 1 ? ' shader was' : ' shaders were') +
 						' not exported (' + shaderSlots + ' on material slot' + (shaderSlots === 1 ? '' : 's') +
-						') — glTF has no node shaders, so each slot carries its plain material. Save a .tpscene to keep them.'
+						'). GlTF has no node shaders, so each slot carries its plain material. Save a .tpscene to keep them.'
 				);
 			else if (shaderDriven > 0)
 				showToast(
 					shaderDriven === 1
-						? 'One object’s shader graph was not exported — glTF has no node shaders, so it carries the plain material. Save a .tpscene to keep it.'
-						: shaderDriven + ' shader graphs were not exported — glTF has no node shaders, so objects carry their plain materials. Save a .tpscene to keep them.'
+						? 'One object’s shader graph was not exported. GlTF has no node shaders, so it carries the plain material. Save a .tpscene to keep it.'
+						: shaderDriven + ' shader graphs were not exported. GlTF has no node shaders, so objects carry their plain materials. Save a .tpscene to keep them.'
 				);
 		},
 		function (error) {
@@ -267,11 +346,8 @@ function exportGltf(format, input, opts = {}) {
 			console.log(error);
 		},
 		// THE TRAP: GLTFExporter takes its options as parse()'s FOURTH argument (the
-		// constructor takes none and silently discards them), and `onlyVisible` DEFAULTS
-		// TO TRUE — so anything hidden is missing from the file entirely.
-		// Stays `undefined` when nothing asked for an option, so the old call sites are
-		// byte-identical.
-		Object.keys(parseOptions).length ? parseOptions : undefined
+		// constructor takes none and silently discards them)
+		parseOptions
 	);
 }
 
@@ -288,17 +364,23 @@ function exportGltf(format, input, opts = {}) {
  * it, and dropping it silently is the documented GLTFExporter trap (options are parse()'s
  * FOURTH argument, and onlyVisible defaults to TRUE).
  * @param {any} roots one root or an array of them
- * @param {{binary?: boolean, excludeLocal?: boolean, dropLocal?: boolean, lookAnimation?: boolean, bakeConstraints?: boolean}} [opts] `excludeLocal` (fix-batch-2) = a
+ * @param {{binary?: boolean, excludeLocal?: boolean, dropLocal?: boolean, lookAnimation?: boolean, bakeConstraints?: boolean, lookPatch?: Map<any, any> | null}} [opts] `excludeLocal` (fix-batch-2) = a
  *   whole-scene export: local objects stay out; `lookAnimation: false` (72 LK4) = no pointer channels or cameras
  * @returns {Promise<ArrayBuffer|null>}
  */
 export function gltfBytesFor(roots, opts = {}) {
+	return loadLookExport().then(() => gltfBytesNow(roots, opts));
+}
+/** @param {any} roots @param {any} [opts] @returns {Promise<ArrayBuffer|null>} */
+function gltfBytesNow(roots, opts = {}) {
+	const waitVariants = variantsChunkFor(); // 102b-embed row 16
+	if (waitVariants) return waitVariants.then(() => gltfBytesNow(roots, opts));
 	let list = (Array.isArray(roots) ? roots : [roots]).filter(Boolean);
 	if (!list.length) return Promise.resolve(null);
 	// fix-batch-2 (1.45.1): the whole-scene export leaves local objects out (see exportGltf);
 	// `dropLocal` leaves them out without the note (saveAs says it once for the whole save)
-	if (opts.excludeLocal || opts.dropLocal) {
-		const drafts = draftsLeftOut(list);
+	{
+		const drafts = draftsLeftOut(list, !(opts.excludeLocal || opts.dropLocal), opts.lookPatch); // gltf-bake-export: lookPatchFor's copies
 		if (opts.excludeLocal) noteLocalObjectsExcluded(drafts.excluded);
 		list = drafts.roots;
 	}
@@ -310,7 +392,7 @@ export function gltfBytesFor(roots, opts = {}) {
 		root?.traverse?.((/** @type {any} */ object) => {
 			if (originOf(object)) carriesOrigin = true;
 		});
-	const payload = carriesOrigin ? list.map((root) => bakeOriginForExport(root.clone(true))) : list;
+	const payload = carriesOrigin ? list.map((root) => bakeOriginForExport(cloneSkinned(root))) : list;
 	const animations = bakedForExporter(list);
 	/** @type {any} */
 	const parseOptions = { onlyVisible: false, binary: !!opts.binary };
@@ -318,7 +400,7 @@ export function gltfBytesFor(roots, opts = {}) {
 	return new Promise((resolve) => {
 		try {
 			// 46: KTX2 twins ride along (KHR_texture_basisu beside the plain image)
-			const exporter = withoutScratchUserData(withTwins(new GLTFExporter()));
+			const exporter = withVariants(withoutScratchUserData(withTwins(withParkedDrawings(withLeanFile(withHiddenNodes(withOwnMeshes(new GLTFExporter()))))))); // 102b-embed row 16: + KHR_materials_variants
 			// 72 LK4: look animation + camera markers. The Quest preset's optimizer rewrites the file and
 			// cannot keep pointer channels, so it opts out and says so.
 			if (opts.lookAnimation !== false) withLookAnimation(exporter, list, /** @type {any[]} */ (payload));
@@ -358,8 +440,10 @@ export const lastExportReport = writable(null);
  * @param {any[]} roots @param {string} [filename] @param {boolean} [excludeLocal] fix-batch-2: a whole-scene export
  */
 export async function exportGltfQuest(roots, filename, excludeLocal = false) {
-	const bytes = await gltfBytesFor(roots, { binary: true, excludeLocal, lookAnimation: false });
-	if (hasLookAnimation(Array.isArray(roots) ? roots : [roots]))
+	const lookPatch = await lookPatchFor(Array.isArray(roots) ? roots : [roots]); // gltf-bake-export
+	if (!lookPatch) return null; // cancelled: said so
+	const bytes = await gltfBytesFor(roots, { binary: true, excludeLocal, lookAnimation: false, lookPatch });
+	if (lookExport?.hasLookAnimation(Array.isArray(roots) ? roots : [roots]))
 		showToast('Note: look animation (material, light, field of view) is left out of the Quest / web file. A plain GLB keeps it.');
 	if (!bytes) {
 		showToast('Could not export the selection.');
@@ -401,7 +485,7 @@ export async function exportGltfQuest(roots, filename, excludeLocal = false) {
  * which is never in the scene. The seam exists so the prefab path reuses this module's
  * whole ritual (parkAnimatedAtBase, the `userData.origin` bake on CLONES, the animation
  * bake) instead of growing a second copy of it that would drift.
- * `onlyVisible: false` because a prefab captured with a hidden child still contains it —
+ * `{ onlyVisible: false }` in the options because a prefab captured with a hidden child still contains it:
  * dropping it silently is the documented GLTFExporter trap.
  * @param {any} roots one root or an array of them @param {string=} filename
  * @returns {boolean} false when there was nothing to export
@@ -409,23 +493,55 @@ export async function exportGltfQuest(roots, filename, excludeLocal = false) {
 export function exportObjectsAsGltf(roots, filename) {
 	const list = (Array.isArray(roots) ? roots : [roots]).filter(Boolean);
 	if (!list.length) return false;
-	exportGltf('gltf', list, { filename, onlyVisible: false, shaderNote: false });
+	exportGltf('gltf', list, { filename, shaderNote: false, bakeLooks: false });
 	return true;
+}
+
+/**
+ * gaps-play-3: a file save that fails says so. With the browser storage stuck (an IndexedDB read or write
+ * timing out on a loaded machine) Save scene / project as file used to end in an "Unexpected error" toast
+ * and no download, which reads as nothing happening. Now: "Not saved" with the reason and Try again.
+ * Resolves true once the download was handed to the browser, false when it failed (and the toast said so).
+ * @param {string} format @param {() => Promise<any>} run @returns {Promise<boolean>}
+ */
+export async function fileSaveOrSay(format, run) {
+	try {
+		await run();
+		return true;
+	} catch (/** @type {any} */ error) {
+		console.warn('[save] ' + format + ' file not saved', error);
+		// a fixed set of reasons: the raw error (store names, paths) stays in the console, since toasts reach the AI's logs
+		const { isTooBigToWrite, TOO_BIG_TO_WRITE_TEXT } = await import('./sessionSize.js');
+		const tooBig = isTooBigToWrite(error);
+		const why = tooBig
+			? TOO_BIG_TO_WRITE_TEXT
+			: error?.timedOut
+			? "the browser's storage did not answer in time (the device may be busy)"
+			: error?.name === 'QuotaExceededError'
+				? "the browser's storage is full"
+				: 'something went wrong (the console has the details)';
+		showToast(
+			(format === 'tp' ? 'Project' : 'Scene') + ' not saved: ' + why + '. Nothing was downloaded.',
+			// trying again cannot help a scene that is too big
+			tooBig ? undefined : [{ label: 'Try again', action: () => void save(format) }],
+			{ play: true }
+		);
+		return false;
+	}
 }
 
 export function save(format) {
 	console.log('Saving...');
 	// 21-G8: TP saves the WHOLE PROJECT (fork 11) — the Explorer, the scene history,
 	// the manifest. downloadProject owes its own honesty toasts (incl. "no project yet").
-	if (format === 'tp')
-		return void import('./projectFile').then((m) => m.downloadProject());
-	if (format === 'tpscene') return void saveTpScene(); // B3: Scene bundle path
+	if (format === 'tp') return fileSaveOrSay('tp', () => import('./projectFile').then((m) => m.downloadProject()));
+	if (format === 'tpscene') return fileSaveOrSay('tpscene', saveTpScene); // B3: Scene bundle path
 	// L2: glTF has nowhere to put a screen-space post stack, so a GLTF export
 	// silently loses the scene's look. Say so rather than let someone discover it
 	// downstream — the same honesty as the Quest preset's note about look animation.
 	// .tpscene (above) and sessions carry it; only this path cannot.
 	if (get(scenePost).effects.length)
-		showToast('Note: the scene look (post-processing) is not part of a GLTF file — save a Scene (.tpscene) to keep it.');
+		showToast('Note: the scene look (post-processing) is not part of a GLTF file. Save a Scene (.tpscene) to keep it.');
 	// B1.2: GLTF exports the SELECTION (it used to export the whole scene). No
 	// selection -> warn + offer the whole scene. JSON keeps its whole-scene behavior.
 	if (String(format).toLowerCase() === 'gltf') {
@@ -449,7 +565,7 @@ export function save(format) {
 		return;
 	}
 	// JSON (legacy, whole scene)
-	exportGltf(format, sceneObjects, { excludeLocal: true });
+	exportGltf(format, sceneObjects, { excludeLocal: true, bakeLooks: false });
 }
 
 export async function loadFile(url, name) {
@@ -514,15 +630,16 @@ function addAnimatedImport(result, buffer, name, kind, position) {
 	// 33 P2: nothing autoplays any more (registerAnimatedImport); say what does play it
 	showToast(
 		root.userData.behavior
-			? 'Placed "' + root.name + '" — it opens with a click in Interact or Play'
+			? 'Placed "' + root.name + '". It opens with a click in Interact or Play'
 			: result.animations.length
-				? 'Animated model: ' + result.animations.length + ' clip(s) — play them from the Animation panel'
-				: 'Rigged character — Inspector ▸ Character ▸ Apply clip…, or drop an animation clip (.tpanim) on it'
+				? 'Animated model: ' + result.animations.length + ' clip(s): play them from the Animation panel'
+				: 'Rigged character: Inspector ▸ Character ▸ Animations…, or drop an animation clip (.tpanim) on it'
 	);
 }
 
 /** Shared tail for every import format: add to the scene, select, replicate.
- * @param {any} imported @param {string=} name @param {number[]=} position drop point (96) */
+ * @param {any} imported @param {string=} name @param {number[]=} position drop point (96)
+ * @returns {Promise<boolean>} settles when the object's meshes are on the wire too (wire/sendTrack.js) */
 export function addImported(imported, name, position) {
 	if (name) imported.name = name;
 	// position BEFORE the sync so peers receive the placed transform (96)
@@ -532,7 +649,8 @@ export function addImported(imported, name, position) {
 	pokeScene();
 	controls.attach(imported);
 	recordObjectPresence('create', imported);
-	sendObjects(/** @type {any} */ (null), imported);
+	// the root leaves now, its meshes a little later: `sent` settles when they are on the wire (wire/sendTrack.js)
+	const sent = sendObjects(/** @type {any} */ (null), imported);
 
 	selectedObject.set(sceneObjects.getObjectByProperty('uuid', imported.uuid));
 	// 15-K3: the selection SET drives the outline + Ctrl+D — keep it in sync
@@ -550,6 +668,7 @@ export function addImported(imported, name, position) {
 			}
 		});
 	}
+	return sent;
 }
 
 /**
@@ -557,7 +676,7 @@ export function addImported(imported, name, position) {
  * root (survives GLTF sync + .tpscene), then place + replicate + record undo via the
  * SAME addImported path a dropped .glb uses. Returns the placed object's uuid.
  * @param {ArrayBuffer} buffer
- * @param {{name?: string, position?: number[], provenance?: any}} [opts]
+ * @param {{name?: string, position?: number[], provenance?: any, stamp?: Record<string, any>}} [opts]
  * @returns {Promise<string>}
  */
 export function importGeneratedGlb(buffer, opts = {}) {
@@ -583,9 +702,11 @@ export function importGeneratedGlb(buffer, opts = {}) {
 							note: animated ? ANIMATED_NOTE : undefined
 						});
 						if (answer !== 'load' && answer !== 'reduce') {
-							reject(new Error('Import cancelled — the model is above this device\'s budget'));
+							reject(new Error('Import cancelled: the model is above this device\'s budget'));
 							return;
 						}
+						// a module-made model (api.placeModel): which module owns it and its own data rows
+						if (opts.stamp) root.userData = { ...(root.userData || {}), ...opts.stamp };
 						if (opts.provenance) {
 							root.userData = { ...(root.userData || {}), aiGen: opts.provenance };
 							// 57 M7: the shared provenance record beside the legacy aiGen stamp
@@ -602,7 +723,7 @@ export function importGeneratedGlb(buffer, opts = {}) {
 								reductionPlan(verdictFor(root))
 							);
 							if (placed) resolve(placed);
-							else reject(new Error('The reduction failed — nothing was imported'));
+							else reject(new Error('The reduction failed: nothing was imported'));
 							return;
 						}
 						if (result.animations?.length > 0 || hasSkin(root)) {
@@ -616,6 +737,34 @@ export function importGeneratedGlb(buffer, opts = {}) {
 					} catch (e) {
 						reject(e instanceof Error ? e : new Error(String(e)));
 					}
+				},
+				(/** @type {any} */ error) => reject(error instanceof Error ? error : new Error('GLB parse failed'))
+			);
+		} catch (e) {
+			reject(e instanceof Error ? e : new Error(String(e)));
+		}
+	});
+}
+
+/**
+ * A module's REBUILD of a model it placed (api.replaceModel): the same checks a generated .glb
+ * gets (size, embedded data only, no external URIs), parsed to a static tree. Animated or
+ * skinned bytes are refused (a rebuild swaps a mesh, it does not bring a rig).
+ * @param {ArrayBuffer} buffer @returns {Promise<any>} the parsed root
+ */
+export function parseGeneratedGlb(buffer) {
+	return new Promise((resolve, reject) => {
+		try {
+			if (!checkGltf(buffer, 'file', 'model', { uris: false })) {
+				reject(refusal('model'));
+				return;
+			}
+			createGltfLoader(embeddedOnlyManager('file', 'model')).parse(
+				buffer,
+				'',
+				(/** @type {any} */ result) => {
+					if (result.animations?.length > 0 || hasSkin(result.scene)) reject(new Error('a rebuilt model may not carry animations or a skin'));
+					else resolve(result.scene);
 				},
 				(/** @type {any} */ error) => reject(error instanceof Error ? error : new Error('GLB parse failed'))
 			);
@@ -713,7 +862,7 @@ async function applyObjMaterials(loader, objFile, extras) {
 		return { applied: true, dropped, maps };
 	} catch (error) {
 		console.error('Could not read the .mtl material library', error);
-		showToast('Could not read ' + (mtl?.name ?? '.mtl') + ' — importing the mesh without materials');
+		showToast('Could not read ' + (mtl?.name ?? '.mtl') + '. Importing the mesh without materials');
 		return none;
 	}
 }
@@ -781,7 +930,7 @@ export function importModelFiles(list) {
 		importFile(file, file.name.replace(MODEL_EXT, ''), undefined, undefined, companions)
 	);
 	if (!models.length && !splats.length && companions.length)
-		showToast('Select the model file too — a .mtl or texture cannot be imported on its own');
+		showToast('Select the model file too. A .mtl or texture cannot be imported on its own');
 	if (skipped.length) showToast('Unsupported: ' + skipped.join(', '));
 	return { models: models.length, companions: companions.length, skipped };
 }
@@ -813,9 +962,9 @@ export async function parseModelFile(file, extension, extras) {
 		// stamp BEFORE addImported — that call is what replicates the object
 		stampImportedTextures(object, maps);
 		if (!applied && hasMtlReference(text))
-			notes.push('This .obj references a .mtl — pick both files together to import its materials');
+			notes.push('This .obj references a .mtl. Pick both files together to import its materials');
 		else if (dropped)
-			notes.push(dropped + ' texture(s) named by the .mtl were not included — add the image files to see them');
+			notes.push(dropped + ' texture(s) named by the .mtl were not included. Add the image files to see them');
 		return { root: object, animated: null, notes };
 	}
 	if (extension === 'stl') {
@@ -856,6 +1005,8 @@ export async function parseModelFile(file, extension, extras) {
 	}
 	const result = await parseGltfSceneSafe(buffer);
 	stampGltfPrimitives(result); // 57 M6: a weight edit writes back into the right primitive
+	// 102b-embed row 16: KHR_materials_variants -> userData.variants (the lazy chunk, only for a file that has it)
+	if (result?.parser?.json?.extensions?.KHR_materials_variants) await (await import('$lib/materialVariants.js')).readGltfVariants(result);
 	// animated rigs keep their own pipeline (raw-bytes sync) — unplaced. 57 M1/M2: so does a rig
 	// without clips (a VRM, a Meshy / UniRig character): clips get assigned / applied to it later
 	const animated = result.animations?.length > 0 || hasSkin(result.scene) ? { result, buffer, kind: 'gltf' } : null;
@@ -903,10 +1054,11 @@ function optimizeCheckNeeded(parsed, opts) {
  * @param {any} file @param {string=} name @param {string=} ext - explicit extension when the blob has no name (Library)
  * @param {number[]=} position - world drop point (Explorer drag-out, 96)
  * @param {any[]=} extras - companion files picked/dropped alongside (.mtl + its textures)
- * @param {{reduce?: boolean | import('./importBudget').ReductionPlan, packRef?: import('./packRefs').PackRef | null, lod?: any, behavior?: any, quaternion?: number[] | null, scale?: number[] | null, stamp?: any, admit?: 'load', onVerdict?: (verdict: any) => void, noOptimize?: boolean, provenance?: any}} [opts]
+ * @param {{reduce?: boolean | import('./importBudget').ReductionPlan, packRef?: import('./packRefs').PackRef | null, lod?: any, behavior?: any, quaternion?: number[] | null, scale?: number[] | null, stamp?: any, admit?: 'load', onSent?: (sent: Promise<boolean>) => void, onVerdict?: (verdict: any) => void, noOptimize?: boolean, provenance?: any}} [opts]
  *   `provenance` (57 M7): a {tool, model, source, licence} step recorded on the placed root
- *   56 C9 (import_model): `scale` and `stamp` (userData merged onto the root, e.g. provenance) are set
+ *   56 C9 (the model import): `scale` and `stamp` (userData merged onto the root, e.g. provenance) are set
  *   BEFORE the add like `quaternion`; `admit: 'load'` skips the budget ASK and hands `onVerdict` the verdict.
+ *   `onSent`: handed the promise of the add's send (addImported): it settles when the meshes are on the wire.
  *   `quaternion` (39): the placed root's rotation — a drag-to-place drop turned with R / the wheel
  *   or aligned to a surface. Set BEFORE the add, so the create entry and the wire carry it.
  *   `behavior` (33 P2): the pack item's functional spec — a door, a lid, a fan
@@ -921,9 +1073,11 @@ export async function importFile(file, name, ext, position, extras, opts = {}) {
 	let parsed;
 	try {
 		parsed = await parseModelFile(file, extension, extras);
+		dropModuleStamps(parsed?.root);
+		dropModuleStamps(parsed?.animated?.result?.scene);
 	} catch (error) {
 		console.error('Error importing file:', error);
-		showToast('Could not import ' + (name ?? file.name ?? 'file') + ' — the file may be corrupt or an unsupported version');
+		showToast('Could not import ' + (name ?? file.name ?? 'file') + '. The file may be corrupt or an unsupported version');
 		return null;
 	}
 	const label = defaultImportName(extension, name);
@@ -944,7 +1098,7 @@ export async function importFile(file, name, ext, position, extras, opts = {}) {
 	// budget the verdict names, or an explicit plan). Phase 3 routes the dialog's own
 	// Reduce answer here. An animated rig is never reduced — it replicates as its original
 	// BYTES, and decimating the tree would leave peers reparsing the unreduced file.
-	// 56 C9: `admit: 'load'` = a caller with nobody at a dialog (an agent's import_model) — the
+	// 56 C9: `admit: 'load'` = a caller with nobody at a dialog (an agent's import) — the
 	// budget verdict goes back to it as a WARNING instead of an ask
 	if (opts.admit === 'load') {
 		try {
@@ -1006,13 +1160,17 @@ export async function importFile(file, name, ext, position, extras, opts = {}) {
 		}
 		if (parsed.animated)
 			addAnimatedImport(parsed.animated.result, parsed.animated.buffer, label, parsed.animated.kind, position);
-		else addImported(parsed.root, label, position);
+		else {
+			// added first, told after: inside `opts.onSent?.(...)` the add itself is skipped when nobody asks
+			const sent = addImported(parsed.root, label, position);
+			opts.onSent?.(sent);
+		}
 		for (const note of parsed.notes) showToast(note);
 		if (optimized) void import('./importOptimize.js').then((m) => m.announceOptimized(parsed.root.uuid, label ?? 'Model', optimized));
 		return parsed.root.uuid;
 	} catch (error) {
 		console.error('Error importing file:', error);
-		showToast('Could not import ' + (name ?? file.name ?? 'file') + ' — the file may be corrupt or an unsupported version');
+		showToast('Could not import ' + (name ?? file.name ?? 'file') + '. The file may be corrupt or an unsupported version');
 		return null;
 	}
 }
@@ -1078,7 +1236,7 @@ export function reductionSummary(name, report, stillOver) {
 		bits.push(report.skipped.length + ' mesh' + (report.skipped.length === 1 ? '' : 'es') + ' left as ' + (report.skipped.length === 1 ? 'it was' : 'they were') + ' (' + report.skipped[0].why + ')');
 	return (
 		'Reduced "' + name + '": ' + (bits.join('; ') || 'nothing needed reducing') +
-		(stillOver ? ' — still above what this device is recommended to hold.' : '.')
+		(stillOver ? ', still above what this device is recommended to hold.' : '.')
 	);
 }
 
@@ -1106,7 +1264,7 @@ async function placeReduced(parsed, source, label, position, plan) {
 	} catch (error) {
 		dismissToastById(progressId);
 		console.error('Could not reduce the model:', error);
-		showToast('Could not reduce "' + label + '" — nothing was imported. Import it again and choose Load anyway to keep the original.');
+		showToast('Could not reduce "' + label + '". Nothing was imported. Import it again and choose Load anyway to keep the original.');
 		disposeParsed(parsed.root);
 		return null;
 	}
@@ -1229,7 +1387,7 @@ registerHistoryKind('importswap', applyImportSwap);
 export async function restoreOriginalImport(uuid, opts = {}) {
 	const source = originalOf(uuid);
 	if (!source) {
-		showToast('The original file is no longer held — import it again to use it.');
+		showToast('The original file is no longer held. Import it again to use it.');
 		return false;
 	}
 	/** @type {any} */
@@ -1247,8 +1405,8 @@ export async function restoreOriginalImport(uuid, opts = {}) {
 	for (const note of parsed.notes) showToast(note);
 	showToast(
 		opts.label
-			? 'Placed the original "' + source.name + '" — Ctrl+Z to go back'
-			: 'Restored the original "' + source.name + '" — Ctrl+Z to go back to the reduced one'
+			? 'Placed the original "' + source.name + '". Ctrl+Z to go back'
+			: 'Restored the original "' + source.name + '". Ctrl+Z to go back to the reduced one'
 	);
 	return true;
 }
@@ -1266,7 +1424,7 @@ function swapInFresh(uuid, fresh, strip, label) {
 		return false;
 	}
 	if (!fresh) {
-		showToast('An animated model cannot be swapped in place — import it again instead.');
+		showToast('An animated model cannot be swapped in place. Import it again instead.');
 		return false;
 	}
 	// IDENTITY: the root keeps its uuid (flows, notes, joints and selection are keyed by
@@ -1362,11 +1520,13 @@ function disposeParsed(root) {
  * @param {any} payload the session payload that just applied
  */
 async function markOpenedUnsaved(payload) {
-	const { currentLevel, sceneSignature, armSaveIntoProject, payloadHoldsDrafts, liveSceneSignature } = await import('./levels');
+	const { currentLevel, sceneSignature, armSaveIntoProject, payloadNeedsLiveSignature, liveSceneSignature } = await import('./levels');
 	const name = String(payload?.name ?? '').trim() || 'Opened scene';
 	// 80a migration: an old file holding drafts is compared as a file sees the scene (drafts out)
-	const signature = payloadHoldsDrafts(payload) ? liveSceneSignature(name) : sceneSignature(payload);
-	currentLevel.set({ hash: '', name, unsaved: true, signature });
+	const signature = payloadNeedsLiveSignature(payload) ? liveSceneSignature(name) : sceneSignature(payload);
+	// strict "My files in a scene": a file opened from disk is marked, with the files it brought the bytes for
+	const { noteOpenedFile } = await import('./sceneRefTrust');
+	currentLevel.set({ hash: '', name, unsaved: true, signature, fromFile: noteOpenedFile() });
 	// loose-scenes fix: the offer itself lives in levels.js now, because travel to a
 	// scene file the project does not name reaches the identical state and the two
 	// copies of this prompt would drift
@@ -1399,6 +1559,19 @@ export async function openScenePayload(payload) {
 	return applied;
 }
 
+/** `openScenePayload` for a file a person opened: a failure is said, never an empty scene without a word.
+ * @param {any} payload @param {string} name the file's name */
+export async function openSceneOrSay(payload, name) {
+	try {
+		return await openScenePayload(payload);
+	} catch (error) {
+		console.error('Error loading scene:', error);
+		const { stoppedOpeningText } = await import('./sessionSize.js');
+		showToast(stoppedOpeningText(name, error));
+		return false;
+	}
+}
+
 export async function load(file) {
 try {
 	// B3: .tpscene bundles restore assets + packs, then apply the session (the
@@ -1407,9 +1580,19 @@ try {
 	// loose file, not a member of the project, until the user saves it in.
 	if (file.name?.toLowerCase().endsWith('.tpscene')) {
 		const { importSessionZip } = await import('./sessions');
-		const payload = await importSessionZip(await file.arrayBuffer());
+		/** @type {any} */
+		let payload;
+		try {
+			payload = await importSessionZip(await file.arrayBuffer());
+		} catch (error) {
+			// a refused or unreadable file used to end in the console only
+			console.error('Error loading scene:', error);
+			const { cannotOpenText } = await import('./sessionSize.js');
+			showToast(cannotOpenText(file.name, error));
+			return;
+		}
 		if (!payload) return; // V4: user declined a newer-format confirm — silent
-		await openScenePayload(payload);
+		await openSceneOrSay(payload, file.name);
 		return;
 	}
 	// 21-G8 fork 12: a .tp through the Sidebar's Load is OPEN — it REPLACES the
@@ -1431,7 +1614,7 @@ try {
 	});
 	const json = JSON.parse(reader.result);
 	if (!checkGltf(json, 'file', 'model', { uris: false })) throw refusal('model');
-	const loader = new GLTFLoader(embeddedOnlyManager('file', 'model'));
+	const loader = readHiddenNodes(new GLTFLoader(embeddedOnlyManager('file', 'model')));
 	const result = await new Promise((resolve, reject) => {
 		loader.parse(
 			json,
@@ -1470,7 +1653,7 @@ try {
 	objectsArray.forEach((child) => {
 		sceneObjects.add(child);
         //Send object to peers
-        peer.send({type: 'object', element: child.toJSON()})
+        peer.send({type: 'object', element: objectToJSON(child)})
 	});
 	//Trigger reactivity for UI list of objects
 	pokeScene();

@@ -1,4 +1,4 @@
-﻿// Phase 32: script nodes run + live-edit + error badges; custom defs replicate + late-join.
+﻿// Phase 32: script nodes run + live-edit + error badges; a custom node (a code node with controls) runs, is edited, late-joins.
 const h = require('./helpers.cjs');
 
 const objState = (page, uuid) =>
@@ -135,21 +135,30 @@ h.run(async () => {
 	await A.page.locator('#code-ws-close:visible, [data-dock-tab-close="code"]:visible').first().click();
 	await A.page.locator('p[title="Node editor (N)"]').click();
 
-	await A.page.evaluate(async () => {
-		const { saveNodeDef, defDefaults, findNodeDef } = await import('/src/lib/customNodes.js');
-		saveNodeDef({
-			id: 'def-wobble',
-			name: 'Wobble',
-			params: [{ key: 'speed', kind: 'range', min: 0, max: 10, step: 0.1 }],
-			code: 'object.rotation.y = base.rot[1] + time * (data.speed ?? 1);'
+	// NODE-06: a custom node is a code node that holds its own node({...}) text (its `controls` are
+	// the card's sliders); there is no shared definition list.
+	const flow = (page) =>
+		page.evaluate(() => {
+			let nodes, edges;
+			window.__tp.test.v1.flowNodes.subscribe((n) => (nodes = n))();
+			window.__tp.test.v1.flowEdges.subscribe((e) => (edges = e))();
+			const cn = nodes.find((n) => n.id === 'cn1');
+			return { type: cn?.type, code: cn?.data?.code ?? '', speed: cn?.data?.speed, edges: edges.map((e) => e.id).sort() };
 		});
-		const node = {
-			id: 'cn1',
-			type: 'customnode',
-			position: { x: 0, y: 150 },
-			data: { type: 'customnode', ...defDefaults(findNodeDef('def-wobble')), speed: 2 },
-			class: 'w-[150px]'
-		};
+	const spins = async (page) => {
+		const r1 = await objState(page, uuid);
+		await page.waitForTimeout(500);
+		const r2 = await objState(page, uuid);
+		return !!r1 && r1.ry !== r2.ry;
+	};
+	await A.page.evaluate(async () => {
+		const { customModuleText } = await import('/src/lib/nodes/library/convertStep.js');
+		const code = customModuleText({
+			name: 'Wobble',
+			params: [{ key: 'speed', kind: 'range', min: 0, max: 10, step: 0.1 }, { key: 'mode', kind: 'select', options: ['a', 'b'] }],
+			code: 'object.rotation.y = base.rot[1] + time * (data.speed ?? 1);\n'
+		});
+		const node = { id: 'cn1', type: 'script', position: { x: 0, y: 150 }, data: { type: 'script', label: 'Wobble', code, speed: 2 }, class: 'w-[150px]' };
 		const edge = { id: 'e2', source: 'cn1', target: 'sel1' };
 		window.__tp.test.v1.flowNodes.update((n) => [...n, node]);
 		window.__tp.test.v1.flowEdges.update((e) => [...e, edge]);
@@ -161,43 +170,69 @@ h.run(async () => {
 			})();
 		});
 	});
-	await A.page.waitForTimeout(3000);
+	await h.eventually(() => flow(B.page), (f) => f.type === 'script' && f.code.includes('controls:'), 'custom node reached B as a code node with its controls', 20000);
+	await h.eventually(() => spins(A.page), (v) => v === true, 'custom node executes on A (the module reads its controls from data)', 20000);
+	await h.eventually(() => spins(B.page), (v) => v === true, 'custom node executes on B', 20000);
+	const defsNow = await B.page.evaluate(() => { let d; window.__tp.test.v1.customNodeDefs.subscribe((x) => (d = x))(); return d.map((x) => x.id).filter((id) => !id.startsWith('mod-')); });
+	h.check(defsNow.length === 0, 'no definition travelled: B holds only what its own modules ship (' + defsNow.join(', ') + ')');
 
-	const bDef = await B.page.evaluate(
-		() => new Promise((r) => window.__tp.test.v1.customNodeDefs.subscribe((d) => r(d.find((x) => x.id === 'def-wobble')))())
-	);
-	h.check(!!bDef, 'custom def replicated to B');
-	const br1 = await objState(B.page, uuid);
-	await B.page.waitForTimeout(400);
-	const br2 = await objState(B.page, uuid);
-	h.check(br1 && br1.ry !== br2.ry, 'custom node executes on B');
+	// the card: one control per entry, a slider drag changes the motion on both peers
+	// the Node editor may be closed by now (the code workspace took its place above): open it when no card shows
+	if ((await A.page.locator('.svelte-flow__node').count()) === 0) {
+		await A.page.locator('p[title="Node editor (N)"]').click();
+		await A.page.locator('.svelte-flow__node').first().waitFor({ timeout: 20000 }).catch(() => {});
+	}
+	const card = A.page.locator('.svelte-flow__node[data-id="cn1"]');
+	console.log('   cards on A: ' + (await A.page.locator('.svelte-flow__node').evaluateAll((els) => els.map((e) => e.getAttribute('data-id')).join(', '))));
+	await card.locator('.script-control[data-control="speed"] input[type="range"]').waitFor({ timeout: 20000 }).catch(() => {});
+	h.check((await card.locator('.script-control[data-control="speed"] input[type="range"]').count()) === 1, 'the card shows the range control as a slider');
+	h.check((await card.locator('.script-control[data-control="mode"] select').count()) === 1, 'the card shows the select control');
+	const slide = (v) =>
+		card.locator('.script-control[data-control="speed"] input[type="range"]').evaluate((el, v) => {
+			el.value = String(v);
+			el.dispatchEvent(new Event('input', { bubbles: true }));
+		}, v);
+	await slide(0);
+	await h.eventually(() => flow(B.page), (f) => f.speed === 0, 'slider at 0 reached B\'s node', 15000);
+	await h.eventually(() => spins(B.page), (v) => v === false, 'at speed 0 the object stops turning on B', 15000);
+	h.check((await spins(A.page)) === false, '...and on A');
+	await slide(3);
+	await h.eventually(() => spins(B.page), (v) => v === true, 'at speed 3 it turns again on B', 15000);
 
+	// Edit controls: the designer edits THIS node; a new control shows on the card and reaches B
+	await card.locator('button.script-designer').click();
+	await A.page.getByText('Edit custom node').first().waitFor({ timeout: 20000 }).catch(() => {});
+	await h.eventually(() => A.page.locator('input[aria-label="Parameter key"]').count(), (n) => n === 2, 'the designer opens with the node\'s two controls', 20000);
+	await A.page.getByRole('button', { name: '+ add' }).click();
+	await A.page.locator('button.designer-save').click();
+	await h.eventually(() => flow(B.page), (f) => f.code.includes('param3'), 'the added control reached B in the node\'s code', 15000);
+	h.check((await card.locator('.script-control[data-control="param3"]').count()) === 1, 'the card shows the added control');
+	await h.eventually(() => spins(B.page), (v) => v === true, 'the node still runs after the designer\'s save', 15000);
+
+	// a wire into a control shows its value; a save that makes the control a select removes the wire everywhere
 	await A.page.evaluate(async () => {
-		const { saveNodeDef } = await import('/src/lib/customNodes.js');
-		saveNodeDef({
-			id: 'def-wobble',
-			name: 'Wobble2',
-			params: [{ key: 'speed', kind: 'range', min: 0, max: 10, step: 0.1 }],
-			code: 'object.rotation.y = base.rot[1];'
+		const edge = { id: 'e3', source: 'sc1', target: 'cn1', targetHandle: 'speed' };
+		window.__tp.test.v1.flowEdges.update((e) => [...e, edge]);
+		await new Promise((resolve) => {
+			window.__tp.test.v1.peers.subscribe((peer) => {
+				peer.send({ type: 'edgecreate', edge });
+				resolve();
+			})();
 		});
 	});
-	await A.page.waitForTimeout(2000);
-	const bDef2 = await B.page.evaluate(
-		() => new Promise((r) => window.__tp.test.v1.customNodeDefs.subscribe((d) => r(d.find((x) => x.id === 'def-wobble'))))
-	);
-	h.check(bDef2?.name === 'Wobble2', 'def edit replicated to B');
+	await h.eventually(() => card.locator('.script-control[data-control="speed"] .wired-value').count(), (n) => n === 1, 'a wired control shows the wire\'s value, not a slider', 15000);
+	await h.eventually(() => flow(B.page), (f) => f.edges.includes('e3'), 'premise: the wire is on B', 15000);
+	await card.locator('button.script-designer').click();
+	await h.eventually(() => A.page.locator('input[aria-label="Parameter key"]').count(), (n) => n === 3, 'the designer opens with three controls', 20000);
+	await A.page.locator('select[aria-label="Parameter type"]').first().selectOption('select');
+	await A.page.locator('button.designer-save').click();
+	await h.eventually(() => flow(A.page), (f) => !f.edges.includes('e3'), 'the wire into the control that is a select now is gone on A', 15000);
+	await h.eventually(() => flow(B.page), (f) => !f.edges.includes('e3') && f.edges.includes('e2'), '...and on B, the other wires stay', 15000);
 
 	const C = await h.setupPageQuiet(browser, 'C', [A, B]);
 	await h.connect(C, A);
-	// the defs arrive on the HANDSHAKE (C asks `getnodedefs`, A answers once its connection back
-	// to C is open) — read once right after connect it raced that answer on a loaded box. Wait
-	// for it, bounded: a joiner that never gets them still reads red.
-	await h.eventually(
-		() => C.page.evaluate(() => { let d; window.__tp.test.v1.customNodeDefs.subscribe((x) => (d = x))(); return !!d.find((x) => x.id === 'def-wobble'); }),
-		(v) => v === true,
-		'late joiner received custom defs',
-		30000
-	);
+	const fA = await flow(A.page);
+	await h.eventually(() => flow(C.page), (f) => f.type === 'script' && f.code === fA.code, 'late joiner holds the custom node with the same code', 30000);
 
 	await h.finish(browser);
 });

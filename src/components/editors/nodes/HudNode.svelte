@@ -111,7 +111,7 @@
 			<!-- The thing that would otherwise be filed as a bug. Screen visibility is
 			     deliberately per-peer: one player sits on the start menu while another
 			     plays, which is the whole point of a menu in a shared session. -->
-			<span class="hud-note">Shows on THIS peer only — each player has their own screen.</span>
+			<span class="hud-note">Shows on THIS peer only. Each player has their own screen.</span>
 		{:else}
 			<div class="flex flex-col">
 				<span>element</span>

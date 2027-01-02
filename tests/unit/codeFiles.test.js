@@ -92,7 +92,7 @@ describe('names', () => {
 		expect(nameProblem('..')).toMatch(/reserved/);
 		expect(nameProblem('x'.repeat(121))).toMatch(/at most/);
 		expect(nameProblem('.env')).toMatch(/keeps \.js \.md/);
-		expect(nameProblem('picture.png')).toMatch(/end the name/);
+		expect(nameProblem('picture.png')).toMatch(/end the name/i);
 		expect(nameProblem('.env', 'folder')).toBeNull();
 		expect(nameProblem('Folder.png', 'folder')).toBeNull();
 		expect(nameProblem('rules.js')).toBeNull();

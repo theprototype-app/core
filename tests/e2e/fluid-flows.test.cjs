@@ -127,7 +127,7 @@ h.run(async () => {
 		o.name = 'Leaf';
 		return true;
 	});
-	const made = await A.page.evaluate((u) => window.__tp.test.v1.aiTools.executeAiTool('create_flow_nodes', { graph: u, nodes: [{ type: 'flowfloat', data: { speed: 1, bob: 0 } }] }), leaf);
+	const made = await A.page.evaluate((u) => window.__tp.test.v1.aiTools.executeAiTool('create_flow_nodes', { graph: u, text: 'n1 = flowfloat {speed: 1, bob: 0}' }), leaf);
 	h.check(!made?.error, `a Float Along Flow node on the leaf (${JSON.stringify(made).slice(0, 120)})`);
 	await A.page.waitForTimeout(800);
 	const xs = async () => [await on(A.page, leaf, (o) => o.position.x), await on(B.page, leaf, (o) => o.position.x)];
@@ -156,7 +156,7 @@ h.run(async () => {
 		return true;
 	});
 	const motor = await A.page.evaluate(
-		(u) => window.__tp.test.v1.aiTools.executeAiTool('create_flow_nodes', { graph: u, nodes: [{ type: 'rotor', data: { axis: 'z', rpm: 20, spinUp: 0 } }] }),
+		(u) => window.__tp.test.v1.aiTools.executeAiTool('create_flow_nodes', { graph: u, text: 'n1 = rotor {axis: "z", rpm: 20, spinUp: 0}' }),
 		paddle
 	);
 	h.check(!motor?.error, `a Rotate / Motor node on the paddle (${JSON.stringify(motor).slice(0, 120)})`);

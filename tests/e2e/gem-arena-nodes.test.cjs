@@ -3,8 +3,11 @@
 // On Enter wiring:
 //   · each gem's own graph holds ONE Collect pickup node (F12 "Collect on touch", default on)
 //   · the scene graph: Score -> HUD text "Gems: {v}/3"; Score >= 3 -> Not -> Visibility (the gate)
-//   · Play on A starts the physics world for the all-static arena (F11) and A walks (1.64: the eye-height pin;
-//     the F11 default walker is off until its fix-batch card)
+//   · Play on A starts the physics world for the all-static arena (F11) and A walks with the DEFAULT WALKER (1.97:
+//     a new scene's play.walker; gravity and a capsule in the world A steps)
+// 197-walker-hidden: a collected gem is HIDDEN and the world keeps its collider for the run; the walker stood at the
+// far face of collected gem 1 (z -2.48) for the whole stall walk (1.96 int, the revert of the default walker). A
+// hidden object is not there for the player: A walks on through gem 1's place and the opened (hidden) gate's line.
 // Two peers: A walks over gem 1, B (fly Play) stands on gems 2 and 3. Both HUDs read "Gems: 3/3"
 // and the gate is gone on both.
 // mac-play-stop-walls (after B leaves Play): a 7 s main-thread stall while A walks keeps A inside the arena and A
@@ -68,8 +71,10 @@ h.run(async () => {
 			const N = (id, type, data, x = 0, y = 0) => ({ id, type, position: { x, y }, data: { label: id, ...data } });
 			s.flowGraphs.update((m) => {
 				const next = { ...m };
+				// 197-walker-hidden: `hide: true` is what every NEW Collect node carries ("Hide when collected", 2.0-n3b); a node
+				// without the key is a scene saved before it, which keeps the eye-height pin too (no play.walker)
 				gems.forEach((uuid, i) => {
-					next[uuid] = { nodes: [N('collect-' + i, 'kit-pickups-collect', { label: 'Collect pickup', score: 1, respawn: 0 })], edges: [] };
+					next[uuid] = { nodes: [N('collect-' + i, 'kit-pickups-collect', { label: 'Collect pickup', score: 1, respawn: 0, hide: true })], edges: [] };
 				});
 				next.scene = {
 					nodes: [
@@ -157,6 +162,15 @@ h.run(async () => {
 	// sampled at frame positions, card in the PR)
 	if (!a1.taken[ids.gems[0]]) console.log('INFO A walked to ' + JSON.stringify(await A.page.evaluate(() => { let c; window.__tp.test.v1.playerCam.subscribe((v) => (c = v))(); return c?.getWorldPosition(new c.position.constructor()).toArray().map((n) => +n.toFixed(2)); })));
 	h.check(a1.taken[ids.gems[0]] === a1.me, `gem 1 taken by A (${a1.taken[ids.gems[0]] ?? 'not taken'})`);
+	const walker = await A.page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		let ctrl, st, play;
+		s.charController.charControl.subscribe((v) => (ctrl = v))();
+		s.charController.walkerState.subscribe((v) => (st = v))();
+		s.scenePhysics.scenePlay.subscribe((v) => (play = v))();
+		return { walker: play?.walker ?? null, from: ctrl?.sourceNodeId ?? null, gravity: ctrl?.gravity ?? null, source: st?.source ?? null };
+	});
+	h.check(walker.walker === true && walker.from === 'default' && walker.gravity === true && walker.source === 'rapier', `premise: A walks with the default walker on the rapier tier (${JSON.stringify(walker)})`);
 	const walked = await eye(A.page);
 	h.check(inside(walked), `…and the gate stops it: A is inside the arena (${walked.x.toFixed(2)}, ${walked.z.toFixed(2)})`);
 	await h.eventually(() => state(B.page), (s) => s.hud === 'Gems: 1/3', 'B\'s HUD reads "Gems: 1/3"', 8000);
@@ -186,6 +200,14 @@ h.run(async () => {
 	// not a slow frame (nor a slow step).
 	const handoffs = (page) => page.evaluate(() => window.__tp.test.v1.physics.physicsPace().handoffs);
 	const h0 = await handoffs(A.page);
+	// 197-walker-hidden: gem 1 is collected (hidden for A) and A stands at it: A walks on, through its place
+	const atGem = await eye(A.page);
+	await A.page.keyboard.down('KeyW');
+	await A.page.waitForTimeout(700);
+	await A.page.keyboard.up('KeyW');
+	await A.page.waitForTimeout(150);
+	const pastGem = await eye(A.page);
+	h.check(atGem.z - pastGem.z > 0.5, `the collected (hidden) gem 1 does not stop the walker: A walked on ${(atGem.z - pastGem.z).toFixed(2)} m from z ${atGem.z.toFixed(2)}`);
 	const start = await eye(A.page);
 	h.check(inside(start), `premise: A starts the stall walk inside the arena (${start.x.toFixed(2)}, ${start.z.toFixed(2)})`);
 	await A.page.keyboard.down('KeyW');

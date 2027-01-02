@@ -8,7 +8,10 @@
 //   built by hand before K2 (faceEdit's broadcastMeshGeo, the meshgeo history replay,
 //   uvEditor's broadcastUvGeo, terrainSculpt's index conversion and its stroke preview): raw
 //   Float32 BYTES (binarypack recurses per element and blows the call stack on a big plain
-//   array), optional fields only when present, the same key order. No new message, no new field.
+//   array), optional fields only when present, the same key order. No new message. One field
+//   added since (111 deform-core-2): `normals`, the normals the sender wants KEPT (Apply of a
+//   deformation); absent = the receiver recomputes, as every mesh edit did, and an older peer
+//   ignores it and recomputes too.
 // - `compactMeshState`: what history KEEPS for one side of a `meshgeo` entry. Typed arrays
 //   (positions / uvs / colours Float32, the face partition packed as meshTopology's CSR Int32
 //   pair, the kernel's optional ID channels Int32), so `meshBudget.entryBytes` counts the bytes
@@ -20,6 +23,9 @@
 import { get } from 'svelte/store';
 import { peers } from '../stores/appStore';
 import { packFaces } from './meshTopology.js';
+import { lookupEditable } from './faceEditState';
+import { isViewer, canEditObject } from './objectPermissions';
+import { stampMeshCommit } from './meshGeoApply';
 
 /**
  * @typedef {{ faceCounts: ArrayBuffer, faceTris: ArrayBuffer }} FaceFields
@@ -29,6 +35,7 @@ import { packFaces } from './meshTopology.js';
  *   groups?: any[] | null,
  *   uvs?: ArrayLike<number> | null,
  *   colors?: ArrayLike<number> | null,
+ *   normals?: ArrayLike<number> | null,
  *   faces?: number[][] | null,
  *   faceCounts?: ArrayBuffer | ArrayBufferView,
  *   faceTris?: ArrayBuffer | ArrayBufferView,
@@ -37,14 +44,31 @@ import { packFaces } from './meshTopology.js';
  */
 
 /**
+ * DESIGN K-attr: the wire's `colors` is 3 per vertex; a 4-component (alpha) colour sends its RGB, so the peer gets
+ * the colour and keeps its own alpha rule. @param {ArrayLike<number>} colors @param {number} count vertices
+ * @returns {Float32Array}
+ */
+function wireColors(colors, count) {
+	if (colors.length !== count * 4) return new Float32Array(/** @type {any} */ (colors));
+	const out = new Float32Array(count * 3);
+	for (let i = 0; i < count; i++) {
+		out[i * 3] = colors[i * 4];
+		out[i * 3 + 1] = colors[i * 4 + 1];
+		out[i * 3 + 2] = colors[i * 4 + 2];
+	}
+	return out;
+}
+
+/**
  * The `meshgeo` wire message.
  * @param {string} uuid
  * @param {ArrayLike<number>} positions
- * @param {{ groups?: any[] | null, uvs?: ArrayLike<number> | null, colors?: ArrayLike<number> | null, faceFields?: Partial<FaceFields> | null }} [fields]
+ * @param {{ groups?: any[] | null, uvs?: ArrayLike<number> | null, colors?: ArrayLike<number> | null, normals?: ArrayLike<number> | null, faceFields?: Partial<FaceFields> | null }} [fields]
  *   `faceFields` = the CSR topology to send (absent = none); each sender decides where it comes from.
+ *   `normals` (3 per vertex, same count as positions) = keep these normals (absent = recompute).
  */
 export function meshGeoMessage(uuid, positions, fields = {}) {
-	const { groups, uvs, colors, faceFields } = fields;
+	const { groups, uvs, colors, normals, faceFields } = fields;
 	return {
 		type: 'meshgeo',
 		uuid: uuid,
@@ -53,7 +77,8 @@ export function meshGeoMessage(uuid, positions, fields = {}) {
 		// for the single-material case (an older peer simply ignores it)
 		...(groups?.length ? { groups } : {}),
 		...(uvs?.length ? { uvs: new Float32Array(/** @type {any} */ (uvs)).buffer } : {}),
-		...(colors?.length ? { colors: new Float32Array(/** @type {any} */ (colors)).buffer } : {}),
+		...(colors?.length ? { colors: wireColors(colors, positions.length / 3).buffer } : {}),
+		...(normals?.length ? { normals: new Float32Array(/** @type {any} */ (normals)).buffer } : {}),
 		...(faceFields ?? {})
 	};
 }
@@ -68,7 +93,12 @@ export function sendMeshGeo(uuid, positions, fields) {
 	/** @type {any} */
 	const peer = get(peers);
 	if (!peer) return false;
-	peer.send(meshGeoMessage(uuid, positions, fields));
+	const msg = meshGeoMessage(uuid, positions, fields);
+	// Q10 part 2: my commit is n + 1 over the state I hold. Never for an edit the peers drop anyway (a viewer's own
+	// copy, an object I may not edit): its stamp would tie with a real commit and keep my local mesh
+	const object = lookupEditable(uuid);
+	if (object && !isViewer() && canEditObject(object)) stampMeshCommit(msg, peer.peer?.id);
+	peer.send(msg);
 	return true;
 }
 
@@ -121,6 +151,7 @@ export function compactMeshState(state) {
 	const out = { ...state, positions: f32(state.positions) };
 	if (isNumbers(state.uvs)) out.uvs = f32(state.uvs);
 	if (isNumbers(state.colors)) out.colors = f32(state.colors);
+	if (isNumbers(state.normals)) out.normals = f32(state.normals);
 	if ('faces' in state) {
 		delete out.faces;
 		const packed = Array.isArray(state.faces) && state.faces.length ? packFaces(state.faces) : null;

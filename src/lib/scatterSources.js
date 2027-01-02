@@ -176,7 +176,7 @@ export async function sourceFromObject(uuid) {
 	const object = /** @type {any} */ (get(objectsGroup))?.getObjectByProperty?.('uuid', uuid);
 	if (!object) return null;
 	if (object.userData?.terrain) {
-		showToast('A terrain cannot be scattered — pick the model you want to scatter on it');
+		showToast('A terrain cannot be scattered. Pick the model you want to scatter on it');
 		return null;
 	}
 	let hasMesh = false;

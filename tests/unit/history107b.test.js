@@ -1,9 +1,10 @@
 // @ts-nocheck — scene fixtures built ad hoc (the checkJs rule for test fixtures)
-// Roadmap 107b H1 — history and changes: step stamps, the list in words, undo_last preview / history / press (the
+// Roadmap 107b H1 — history and changes: step stamps, the list in words, history preview / history / press (the
 // person's own Undo with its own first-use question), changes since, and undo steps for hand edits of the environment
 // and scene physics. Real history, real peerFacts, a recording peer; the environment module is a stand-in (it reaches
 // the renderer) that keeps the real seam's shape: told BEFORE each local write.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { get, writable } from 'svelte/store';
 
@@ -40,7 +41,7 @@ const words = await import('../../src/lib/historyWords.js');
 const { agentLog } = await import('../../src/lib/agentLog.js');
 const { notePeerActivity, dropPeerFacts } = await import('../../src/lib/peerFacts.js');
 const recorder = await import('../../src/lib/agentLogRecorder.js');
-const { assistTool, ASSIST_AI_TOOLS } = await import('../../src/lib/ai/assistTools.js');
+const { assistTool, ASSIST_AI_TOOLS, historyCall } = await import('../../src/lib/ai/assistTools.js');
 const { answerNewestAsk } = await import('../../src/lib/ai/personAsk.js');
 const grants = await import('../../src/lib/ai/showGrants.js');
 const physics = await import('../../src/lib/scenePhysics.js');
@@ -75,7 +76,7 @@ const move = (m, x) => {
 	m.position.x = x;
 	history.recordTransform({ uuid: m.uuid, before, after: { pos: m.position.toArray(), rot: [0, 0, 0], scale: [1, 1, 1] } });
 };
-const undoLast = (args, by = 'Claude') => assistTool('undo_last', args, { by });
+const undoLast = (args, by = 'Claude') => assistTool('history', args, { by });
 
 describe('every step says what, when and who', () => {
 	it('a step on the stack gets an id, a time and an author; a batch names its app', () => {
@@ -101,6 +102,21 @@ describe('every step says what, when and who', () => {
 		expect(history.authorOfLabel('Batch')).toBe('you');
 		expect(history.authorOfLabel(undefined)).toBe('you');
 	});
+});
+
+it('what the person did while a call waited is not the call\'s: its log line does not hold it', async () => {
+	recorder.startAgentRecorder({ name: 'Claude (connector)' });
+	const hand = box('Crate'), made = box('Vase');
+	const done = observer('build_with_code', { name: 'Vase' }, 'Claude', 'connector:g_1');
+	history.beginHistoryBatch();
+	move(hand, 5); // the program is still running
+	history.setAsidePersonSteps();
+	move(made, 1);
+	history.endHistoryBatch('Claude (connector): build_with_code', 'connector:g_1');
+	await done({ created: [{ uuid: made.uuid, name: 'Vase' }], uuid: made.uuid });
+	const [theirs, call] = get(history.undoStack);
+	expect(theirs.uuid).toBe(hand.uuid);
+	expect(recorder.heldSteps()).toEqual([call]);
 });
 
 describe('the list in words (pure)', () => {
@@ -150,7 +166,7 @@ describe('the list in words (pure)', () => {
 	});
 });
 
-describe('undo_last: preview, history and the person\'s own Undo / Redo', () => {
+describe('history: preview, history and the person\'s own Undo / Redo', () => {
 	beforeEach(() => {
 		recorder.stopAgentRecorder();
 		recorder.startAgentRecorder();
@@ -167,14 +183,14 @@ describe('undo_last: preview, history and the person\'s own Undo / Redo', () => 
 	it('preview says what it would take back and changes nothing', async () => {
 		const a = box('Crate');
 		await agentMove(a, 4);
-		const r = await undoLast({ preview: true });
+		const r = await undoLast({ action: 'undo', preview: true });
 		expect(r.preview).toBe(true);
 		expect(r.wouldUndo.length).toBe(1);
 		expect(a.position.x).toBe(4);
 		expect(get(history.undoStack).length).toBe(1);
 		// a preview over someone's newer edit says it would refuse, still changing nothing
 		notePeerActivity('ana', { type: 'move', uuid: a.uuid }, Date.now() + 5);
-		const r2 = await undoLast({ preview: true });
+		const r2 = await undoLast({ action: 'undo', preview: true });
 		expect(r2.wouldRefuse).toBe(true);
 		expect(r2.conflicts[0]).toMatchObject({ name: 'Crate', by: 'Ana' });
 		expect(a.position.x).toBe(4);
@@ -184,48 +200,75 @@ describe('undo_last: preview, history and the person\'s own Undo / Redo', () => 
 		const a = box('Crate');
 		move(a, 1);
 		await agentMove(a, 2);
-		const r = await undoLast({ history: true });
+		const r = await undoLast({ action: 'list' });
 		expect(r.undo.map((x) => x.by)).toEqual(['Claude (connector)', 'you']);
 		expect(r.undo[1].what).toBe('moved Crate');
 		expect(r.undoCount).toBe(2);
 		expect(r.redo).toEqual([]);
 	});
 
-	it('press asks the person first; This time lets it run; the next press does not ask', async () => {
+	it('Q10: a step refused with words (a peer changed that mesh since) is not reported as undone: the error carries the words', async () => {
+		const words = 'Undo skipped: someone else changed this mesh after your step';
+		history.registerHistoryKind('q10stale', (entry) => {
+			entry.refused = words;
+			return false;
+		});
+		const a = box('Crate');
+		move(a, 1);
+		history.recordEntry({ kind: 'q10stale', uuid: a.uuid, before: 0, after: 1 });
+		const ask = await undoLast({ action: 'undo', person: true });
+		expect(answerNewestAsk('This time')).toBe(true);
+		const r = await undoLast({ action: 'undo', person: true, confirmId: ask.confirmId });
+		expect(r.undone).toBeUndefined();
+		expect(r.error).toContain(words);
+		expect(r.stale).toBe(true);
+		expect(a.position.x).toBe(1); // the step under it was not touched
+		expect(get(history.undoStack).length).toBe(1);
+	});
+
+	it('press asks the person first; This time lets that one call run; the next press asks again', async () => {
 		const a = box('Crate');
 		move(a, 1);
 		move(a, 2);
-		const ask = await undoLast({ press: 'undo' });
+		const ask = await undoLast({ action: 'undo', person: true });
 		expect(ask.needsConfirm).toBe(true);
 		expect(a.position.x).toBe(2); // nothing before the press
 		expect(answerNewestAsk('This time')).toBe(true);
-		const r = await undoLast({ press: 'undo', confirmId: ask.confirmId });
+		const r = await undoLast({ action: 'undo', person: true, confirmId: ask.confirmId });
 		expect(r.undone.map((s) => s.what)).toEqual(['moved Crate']);
 		expect(a.position.x).toBe(1);
-		const again = await undoLast({ press: 'redo' });
-		expect(again.needsConfirm).toBeUndefined();
-		expect(again.redone.length).toBe(1);
+		// This time was that one call: the next press is a new question and changes nothing until answered
+		const again = await undoLast({ action: 'redo', person: true });
+		expect(again.needsConfirm).toBe(true);
+		expect(again.redone).toBeUndefined();
+		expect(a.position.x).toBe(1);
+		// the same answer cannot be spent twice: the answered question's id answers what it already did
+		const replay = await undoLast({ action: 'undo', person: true, confirmId: ask.confirmId });
+		expect(replay.alreadyApplied).toBe(true);
+		expect(a.position.x).toBe(1);
+		// nothing is held for the session, so the Privacy list has no row to revoke
+		expect(grants.showGrants().filter((g) => g.kind === 'undo')).toEqual([]);
+		expect(answerNewestAsk('This time')).toBe(true);
+		expect((await undoLast({ action: 'redo', person: true, confirmId: again.confirmId })).redone.length).toBe(1);
 		expect(a.position.x).toBe(2);
-		// the Privacy list shows it, with the question's words
-		expect(grants.showGrants()).toContainEqual({ kind: 'undo', what: 'press your Undo and Redo', answer: 'this time', app: 'Claude' });
 		// another app is asked for itself
-		expect((await undoLast({ press: 'undo' }, 'ChatGPT')).needsConfirm).toBe(true);
+		expect((await undoLast({ action: 'undo', person: true }, 'ChatGPT')).needsConfirm).toBe(true);
 	});
 
 	it('No stays a No for the session; Revoke asks again', async () => {
 		const a = box('Crate');
 		move(a, 1);
-		const ask = await undoLast({ press: 'undo' });
+		const ask = await undoLast({ action: 'undo', person: true });
 		answerNewestAsk('No');
-		expect((await undoLast({ press: 'undo', confirmId: ask.confirmId })).cancelled).toBe(true);
-		expect((await undoLast({ press: 'undo' })).denied).toBe(true);
+		expect((await undoLast({ action: 'undo', person: true, confirmId: ask.confirmId })).cancelled).toBe(true);
+		expect((await undoLast({ action: 'undo', person: true })).denied).toBe(true);
 		expect(a.position.x).toBe(1);
 		grants.sessionAnswers.clear();
 		grants.setAlways('undo', true, 'Claude');
-		expect((await undoLast({ press: 'undo' })).undone.length).toBe(1);
+		expect((await undoLast({ action: 'undo', person: true })).undone.length).toBe(1);
 		grants.revokeGrant('undo', 'Claude');
 		move(a, 5);
-		expect((await undoLast({ press: 'undo' })).needsConfirm).toBe(true);
+		expect((await undoLast({ action: 'undo', person: true })).needsConfirm).toBe(true);
 	});
 
 	it('107b-int-1 ROW: an "Allow everything" Always saved on 1.86.0 does not cover pressing the Undo; it is asked once', async () => {
@@ -239,19 +282,84 @@ describe('undo_last: preview, history and the person\'s own Undo / Redo', () => 
 		const a = box('Crate');
 		move(a, 1);
 		move(a, 2);
-		const ask = await undoLast({ press: 'undo' });
+		const ask = await undoLast({ action: 'undo', person: true });
 		expect(ask.needsConfirm).toBe(true);
 		expect(a.position.x).toBe(2);
 		expect(answerNewestAsk('Always')).toBe(true);
-		expect((await undoLast({ press: 'undo', confirmId: ask.confirmId })).undone.length).toBe(1);
+		expect((await undoLast({ action: 'undo', person: true, confirmId: ask.confirmId })).undone.length).toBe(1);
 		// the new kind joins the old grant; nothing of 1.86's is lost, and Settings ▸ Privacy lists all four with Revoke
 		expect(JSON.parse(safeStorage.getItem('show:grants'))).toEqual({ Claude: ['panel', 'camera', 'code', 'undo'] });
 		expect(grants.showGrants().filter((g) => g.app === 'Claude' && g.answer === 'always').map((g) => g.kind).sort()).toEqual(['camera', 'code', 'panel', 'undo']);
 		// asked once: the next press runs
-		expect((await undoLast({ press: 'redo' })).needsConfirm).toBeUndefined();
+		expect((await undoLast({ action: 'redo', person: true })).needsConfirm).toBeUndefined();
 		grants.revokeGrant('undo', 'Claude');
 		expect(JSON.parse(safeStorage.getItem('show:grants'))).toEqual({ Claude: ['panel', 'camera', 'code'] });
 		safeStorage.removeItem('show:grants');
+	});
+
+	it('a press that brings a storm back is asked each time and says so, whatever stands for Undo', async () => {
+		const storm = { intensity: 0.8, rate: 12, near: 200, far: 900 };
+		const plain = { preset: 'studio', exposure: 1, customPreset: null, lights: [], wind: null, rain: null };
+		expect(words.pressBringsStorm([{ kind: 'environment', before: { storm }, after: { storm: null } }], 'undo', null)).toBe(true);
+		expect(words.pressBringsStorm([{ kind: 'environment', before: { storm }, after: { storm: null } }], 'undo', storm)).toBe(false); // it runs already
+		expect(words.pressBringsStorm([{ kind: 'environment', before: { storm }, after: { storm: null } }], 'redo', null)).toBe(false);
+		expect(words.pressBringsStorm([{ kind: 'gesture', entries: [{ kind: 'transform' }, { kind: 'environment', before: { storm: null }, after: { storm } }] }], 'redo', null)).toBe(true);
+		expect(words.pressBringsStorm([{ kind: 'environment', before: { storm: { ...storm, intensity: 0 } }, after: {} }], 'undo', null)).toBe(false);
+		expect(words.pressBringsStorm([{ kind: 'transform', before: { storm } }], 'undo', null)).toBe(false);
+		grants.setAlways('undo', true, 'Claude');
+		// the person had a storm and took it away by hand
+		E.env.set({ ...plain, storm });
+		const before = setup.environmentNow();
+		E.env.set({ ...plain, storm: null });
+		setup.recordEnvironment(before);
+		const ask = await undoLast({ action: 'undo', person: true });
+		expect(ask.needsConfirm).toBe(true);
+		expect(ask.summary).toContain('bring back a storm with lightning');
+		expect(get(E.env).storm).toBe(null);
+		expect(answerNewestAsk('Always')).toBe(false); // not offered
+		expect(answerNewestAsk('This time')).toBe(true);
+		expect((await undoLast({ action: 'undo', person: true, confirmId: ask.confirmId })).undone.length).toBe(1);
+		expect(get(E.env).storm).toEqual(storm);
+		// taking it away again needs no question: the standing yes covers that
+		expect((await undoLast({ action: 'redo', person: true })).redone.length).toBe(1);
+		expect(get(E.env).storm).toBe(null);
+		// each time: the answer above was that one press, the next one that brings it back is a new question
+		const again = await undoLast({ action: 'undo', person: true });
+		expect(again.needsConfirm).toBe(true);
+		expect(again.confirmId).not.toBe(ask.confirmId);
+		expect(get(E.env).storm).toBe(null);
+		expect(answerNewestAsk('No')).toBe(true);
+		E.env.set({ preset: 'studio', exposure: 1, customPreset: null, lights: [] });
+	});
+
+	it('rain and wind count as the storm does; the AI\'s own undo of a call that removed one is refused with words', async () => {
+		const rain = { level: 0.8, puddles: 0.5 };
+		const wind = { strength: 8, direction: 0, gust: 0.2 };
+		const step = (before, after) => [{ kind: 'environment', before, after }];
+		expect(words.pressBrings(step({ rain }, { rain: null }), 'undo', {})).toEqual(['rain']);
+		expect(words.pressBrings(step({ rain }, { rain: null }), 'undo', { rain: { level: 0.8, puddles: 0 } })).toEqual([]); // it rains that hard already
+		expect(words.pressBrings(step({ wind }, { wind: null }), 'undo', { wind: null })).toEqual(['wind']);
+		expect(words.pressBrings(step({ wind: null, rain: { level: 0 } }, { wind, rain }), 'undo', {})).toEqual([]);
+		expect(words.pressBrings(step({}, { wind, rain, storm: { intensity: 1 } }), 'redo', {})).toEqual(['a storm with lightning', 'rain', 'wind']);
+		for (const odd of [true, 'on', 7, [1], { intensity: 'x' }, { intensity: NaN }]) expect(words.pressBrings(step({ storm: odd }, {}), 'undo', {})).toEqual([]);
+		expect(words.weatherRefusal(step({ rain }, {}), 'undo', {})).toMatch(/^not undone: that would bring back rain/);
+		expect(words.weatherRefusal(step({}, { rain }), 'undo', {})).toBe('');
+		// the three doors of the AI's own undo and redo ask it
+		const rec = readFileSync('src/lib/agentLogRecorder.js', 'utf8');
+		expect(rec.match(/weatherRefusal\(/g)).toHaveLength(2);
+		expect(readFileSync('src/lib/ai/assistTools.js', 'utf8')).toContain("weatherRefusal(steps, 'undo'");
+		// and a preview says so before the real call does
+		const asked = words.weatherRefusal(step({ rain }, {}), 'undo', {});
+		const { previewAnswer } = await import('../../src/lib/agentLogRecorder.js');
+		const would = previewAnswer([{ tool: 'set_sky', text: 'x' }], [], asked);
+		expect(would).toMatchObject({ preview: true, wouldRefuse: true });
+		expect(would.wouldUndo).toBeUndefined();
+		expect(would.note).toMatch(/^The real call would refuse: it would bring back rain, and the person is asked each time one is set\. Set it with the sky tool/);
+		expect(previewAnswer([{ tool: 'set_sky', text: 'x' }], [], '').wouldUndo).toHaveLength(1);
+		expect(rec.indexOf("weatherRefusal(lines")).toBeLessThan(rec.indexOf('if (opts.preview) return previewAnswer('));
+		expect(rec.indexOf("weatherRefusal(take")).toBeLessThan(rec.indexOf('if (opts.preview && weather)'));
+		const assist = readFileSync('src/lib/ai/assistTools.js', 'utf8');
+		expect(assist.indexOf("weatherRefusal(steps, 'undo'")).toBeLessThan(assist.indexOf('if (preview) {'));
 	});
 
 	it('undo back to here: every step down to that id, in order', async () => {
@@ -260,11 +368,11 @@ describe('undo_last: preview, history and the person\'s own Undo / Redo', () => 
 		move(a, 1);
 		move(a, 2);
 		move(a, 3);
-		const h = (await undoLast({ history: true })).undo;
-		const r = await undoLast({ press: 'undo', to: h[1].id });
+		const h = (await undoLast({ action: 'list' })).undo;
+		const r = await undoLast({ action: 'undo', person: true, to: h[1].id });
 		expect(r.undone.map((s) => s.id)).toEqual([h[0].id, h[1].id]);
 		expect(a.position.x).toBe(1);
-		expect((await undoLast({ press: 'undo', to: 'h99999' })).error).toMatch(/no step/);
+		expect((await undoLast({ action: 'undo', person: true, to: 'h99999' })).error).toMatch(/no step/);
 	});
 
 	it('THE PROOF ROW: an undo of your step after Ana changed the same object says so and does not overwrite her', async () => {
@@ -275,7 +383,7 @@ describe('undo_last: preview, history and the person\'s own Undo / Redo', () => 
 		await new Promise((r) => setTimeout(r, 2));
 		a.position.x = 7;
 		notePeerActivity('ana', { type: 'move', uuid: a.uuid });
-		const r = await undoLast({ press: 'undo' });
+		const r = await undoLast({ action: 'undo', person: true });
 		expect(r.refused).toBe(true);
 		expect(r.error).toMatch(/Crate \(Ana moved it\)/);
 		expect(r.error).toMatch(/Nothing was changed/);
@@ -420,9 +528,22 @@ describe('hand edits of the scene physics and the environment get an undo step',
 });
 
 describe('the listing', () => {
-	it('undo_last lists the new fields', () => {
-		const p = ASSIST_AI_TOOLS.find((t) => t.function.name === 'undo_last').function.parameters.properties;
-		expect(Object.keys(p)).toEqual(expect.arrayContaining(['preview', 'history', 'press', 'to']));
-		expect(p.press.enum).toEqual(['undo', 'redo']);
+	it('2.0 AGEN-25: a call needs an action; the old fields alone are refused and change nothing', async () => {
+		for (const old of [{}, { redo: true }, { history: true }, { press: 'undo' }, { checkpoint: 'cp' }, { restore: 'cp' }, { checkpoints: true }, { count: 1 }]) {
+			const r = await assistTool('history', old, { by: 'Claude' });
+			expect(r.error, JSON.stringify(old)).toMatch(/^action: undo, redo, list, checkpoint, restore or plan/);
+		}
+		expect(historyCall({ action: 'undo', redo: true, press: 'redo', checkpoint: 'x', history: true })).toEqual({});
+		expect(historyCall({ action: 'redo', person: true, to: 'h3', count: 2 })).toEqual({ press: 'redo', count: 2, to: 'h3' });
+		expect(historyCall({ action: 'list', checkpoints: true })).toEqual({ checkpoints: true });
+		expect(historyCall({ action: 'restore', name: 'cp', confirmId: 'c1', wait: 5 })).toEqual({ restore: 'cp', confirmId: 'c1', wait: 5 });
+		expect(historyCall({ action: 'checkpoint' })).toEqual({ checkpoint: '' });
+	});
+	it('history lists the new fields', () => {
+		const p = ASSIST_AI_TOOLS.find((t) => t.function.name === 'history').function.parameters.properties;
+		// 2.0 AGEN-25: one action field; the person's own Undo / Redo is person: true
+		expect(Object.keys(p)).toEqual(['action', 'count', 'preview', 'person', 'to', 'name', 'checkpoints', 'plan', 'confirmId', 'wait']);
+		expect(p.action.enum).toEqual(['undo', 'redo', 'list', 'checkpoint', 'restore', 'plan']);
+		expect(p.person.type).toBe('boolean');
 	});
 });

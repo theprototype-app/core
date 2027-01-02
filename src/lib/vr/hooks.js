@@ -1,5 +1,6 @@
+import { overlayPanel } from './vrPanelOverlay';
 // VR controls — the module VR hook registries (K1): nav suppressors, panel providers, trigger/grip/frame hooks, world-grab divert.
-// 34 R4 (A5): one concern of src/lib/vrControls.js, which re-exports the public names unchanged.
+// 34 R4 (A5): one concern of src/lib/vr/vrControls.js, which re-exports the public names unchanged.
 
 // ---- K1: module VR hooks — feature packs (the vrsleeve core module) plug
 // into the VR interaction loop without vrControls importing them (no cycles).
@@ -193,4 +194,34 @@ export function worldGestureDiverted() {
 			return false;
 		}
 	});
+}
+
+// play-diet-195: the walker's jump height for the VR HUD hints (vrHud, a boot module). locomotion.js (the VR
+// controls chunk, loaded when VR is entered) installs the real reading; before that there is no VR walker.
+let jumpHeightSource = () => 0;
+/** @param {() => number} fn */
+export function setVrJumpHeightSource(fn) {
+	jumpHeightSource = fn;
+}
+export function vrJumpHeightNow() {
+	return jumpHeightSource();
+}
+
+/** 31 K2: module-registered VR panels (api.vrPanel) @type {Set<any>} */
+export const overlayPanels = new Set();
+/**
+ * 31 K2: make a module's object a VR PANEL — drawn over the scene like core's panels, and
+ * a beam end. Returns the undo. @param {any} object @returns {() => void}
+ */
+export function registerOverlayPanel(object) {
+	if (!object) return () => {};
+	overlayPanels.add(object);
+	overlayPanel(object);
+	return () => {
+		overlayPanels.delete(object);
+	};
+}
+/** 34 R6: the registered module panels (the lifecycle contract checks a module's go with it) */
+export function overlayPanelsDebug() {
+	return [...overlayPanels];
 }

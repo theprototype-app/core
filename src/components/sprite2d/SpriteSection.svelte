@@ -190,7 +190,7 @@
 							class="ui-input sprite-clip-events min-w-0 flex-1"
 							aria-label="Clip events"
 							placeholder="2:footstep, 5:footstep"
-							title="frame:name pairs — the frame counts inside the clip; an Animation Marker node hears the name"
+							title="frame:name pairs: the frame counts inside the clip; an Animation Marker node hears the name"
 							value={eventsText(clip.events)}
 							onchange={(e) => setClip(i, { events: parseEventsText(e.currentTarget.value) })}
 						/>

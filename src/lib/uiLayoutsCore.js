@@ -219,24 +219,17 @@ export function normalizeLayout(raw) {
 	};
 }
 
-/** @param {any} text a stored list @returns {any[]} */
-export function parseLayouts(text) {
-	try {
-		const list = JSON.parse(text ?? '[]');
-		if (!Array.isArray(list)) return [];
-		/** @type {any[]} */
-		const out = [];
-		const seen = new Set();
-		for (const raw of list) {
-			const rec = normalizeLayout(raw);
-			if (!rec || seen.has(rec.id)) continue;
-			seen.add(rec.id);
-			out.push(rec);
-		}
-		return out.slice(0, MAX_LAYOUTS);
-	} catch {
-		return [];
-	}
+/** The rows a stored list may hold: whole records, each id once. A row that is right stays the same object; the length is
+ * the save's business (a merge of two tabs may hold a few more than MAX_LAYOUTS, and none of them is thrown away)
+ * @param {any[]} rows @returns {any[]} */
+export function cleanLayouts(rows) {
+	const seen = new Set();
+	return rows.flatMap((raw) => {
+		const rec = normalizeLayout(raw);
+		if (!rec || seen.has(rec.id)) return [];
+		seen.add(rec.id);
+		return [JSON.stringify(rec) === JSON.stringify(raw) ? raw : rec];
+	});
 }
 
 /**

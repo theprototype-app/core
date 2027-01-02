@@ -10,7 +10,7 @@
 const h = require('./helpers.cjs');
 
 const E = (/** @type {any} */ p, /** @type {Function} */ fn, /** @type {any} */ arg) => p.page.evaluate(fn, arg);
-const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep } = require('./helpers.cjs');
 /** visible? of each uuid on a page @param {any} p @param {string[]} uuids */
 const shown = (p, uuids) =>
 	E(

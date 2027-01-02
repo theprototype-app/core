@@ -24,7 +24,7 @@
 // A project with five scenes has no opinion about which one you want open, and
 // auto-loading one would replace the world someone is standing in.
 
-import { inflateSharedGeometries } from './sharedGeometry.js';
+import { openPayload } from './format/open.js';
 import { get } from 'svelte/store';
 import { showToast, explorerClose, armExplorerSceneSave } from '../stores/appStore';
 import { bottomDockActive } from './bottomDock';
@@ -34,10 +34,11 @@ import {
 	addItemFromBytes,
 	itemByHash,
 	itemBlob,
-	clearLibrary,
+	detachLibrary,
 	createFolder,
 	explorerFolders,
 	explorerItems,
+	hiddenItems,
 	folderSubtree,
 	allItems,
 	loadExplorer,
@@ -56,12 +57,15 @@ import {
 	manifestRestore,
 	keepableHashes,
 	latestSceneHash,
-	projectName
+	projectName,
+	setScenePrivateHere
 } from './projectManifest';
 import { ensureScenesFolder, currentLevel, travelToScene } from './levels';
 import { sceneAtRisk } from './sceneOpenGuard';
 import { sceneBytesForDoor as sceneBytesForDoorRaw } from './chat/tpchatDoor.js';
 import { safeStorage } from './safeStorage';
+import { vouchOpenedRecords, clearOpenedRecords } from './sessionProjectState';
+import { readSaveOptions } from './saveOptions';
 import { containerType } from './download/containerType.js';
 
 /** V4's gating pattern with its own int: a NEWER format ASKS before importing, an
@@ -120,6 +124,38 @@ function folderScope(folderId) {
 	// honest, and never the silent "whole project" a null fallback would produce
 	const name = get(explorerFolders).find((f) => f.id === id)?.name ?? '';
 	return { id, ids, name, hashes };
+}
+
+/**
+ * What a folder's own project file says about the shared library: the rows that live in the folder, re-rooted like
+ * the library rows, and the renames that lead to a scene the file carries. BUILT UP, not filtered down: the
+ * deletion log, the unshared list and any field this build does not know describe the whole project, so they stay out.
+ * @param {any} manifest @param {NonNullable<ReturnType<typeof folderScope>>} scope @param {string[]} claimed
+ */
+function folderManifest(manifest, scope, claimed) {
+	const local = new Map(allItems().map((/** @type {any} */ i) => [i.id, i]));
+	const up = (/** @type {string | null | undefined} */ id) => (id === scope.id ? null : (id ?? null));
+	// this library's own record says where a file is now; a shared row may still name the folder it left
+	const folderOf = (/** @type {any} */ row) => (local.has(row.id) ? local.get(row.id).folderId : row.folderId) ?? '';
+	const folders = (manifest.folders ?? [])
+		.filter((/** @type {any} */ f) => f.id !== scope.id && scope.ids.has(f.id))
+		.map((/** @type {any} */ f) => ({ ...f, parentId: up(f.parentId) }));
+	const items = (manifest.items ?? [])
+		.filter((/** @type {any} */ r) => scope.ids.has(folderOf(r)))
+		.map((/** @type {any} */ r) => ({ ...r, folderId: up(folderOf(r)) }));
+	/** @type {Record<string, any>} */
+	const renames = {};
+	for (const [from, r] of Object.entries(/** @type {Record<string, any>} */ (manifest.renames ?? {}))) {
+		let to = r?.to;
+		for (let hops = 0; manifest.renames[to] && hops < 50; hops++) to = manifest.renames[to].to;
+		if (claimed.includes(to)) renames[from] = r;
+	}
+	return {
+		changedAt: manifest.changedAt,
+		...(folders.length ? { folders } : {}),
+		...(items.length ? { items } : {}),
+		...(Object.keys(renames).length ? { renames } : {})
+	};
 }
 
 /** The stored bytes of a content hash, or null when this machine does not hold them.
@@ -200,13 +236,15 @@ function remapManifestHashes(manifest, remap) {
  * which every reader has handled since 21-G3, so trimming a history would throw away
  * pins and version names to solve a problem the format does not have.
  *
- * @param {{versions?: boolean, folderId?: string | null, chats?: 'all' | 'published'}} [opts] `versions` overrides
+ * @param {{versions?: boolean, folderId?: string | null, chats?: 'all' | 'published', deviceChats?: {total: number, chats: {id: string, title: string, text: string}[]}}} [opts] `versions` overrides
  *   the stored preference; `folderId` scopes the whole export to one folder's subtree; 56 C10 `chats`:
  *   absent = an outward door (scene files drop chats without "Include when publishing"), 'all' = the
  *   project's own save (a cloud room keeper)
+ *   chat-export-s2 `deviceChats`: the Assistant chats (History, kept on this device) this file carries as
+ *   chats/<id>.tpchat, with how many the device holds; absent = none (the cloud keeper never passes it)
  * @returns {Promise<{bytes: Uint8Array, scenes: number, assets: number, items: number,
  *   folder: string | null, skippedScenes: number, skippedAssets: number,
- *   omittedVersions: number, omittedScenes: number, privateChats: number}>}
+ *   omittedVersions: number, omittedScenes: number, privateChats: number, deviceChats: number, deviceChatsLeftOut: number}>}
  */
 export async function exportProject(opts = {}) {
 	const { zipSync, strToU8 } = await import('fflate');
@@ -313,7 +351,10 @@ export async function exportProject(opts = {}) {
 		let rowHash = hashRemap.get(item.hash) ?? item.hash;
 		if (!file) {
 			const found = await bytesOf(item.hash);
-			if (!found) continue; // an index row whose blob is gone — nothing to carry
+			if (!found) {
+				skippedAssets++; // a row whose bytes are gone: nothing to carry, but said
+				continue;
+			}
 			// 56 C10: a scene item outside the manifest (a loose .tpscene) passes the same door
 			const door = openDoor && item.kind === 'scene' ? await sceneBytesForDoor(found.bytes) : { bytes: found.bytes, hash: null, dropped: 0 };
 			if (door.hash) {
@@ -377,12 +418,25 @@ export async function exportProject(opts = {}) {
 	/** @type {any} */
 	const outManifest = remapManifestHashes(
 		{
-			...manifest,
+			...(scope ? folderManifest(manifest, scope, claimed) : manifest),
 			...(scope ? { name: scope.name, assets: assetHashes } : {}),
 			scenes: Object.fromEntries(claimed.map((name) => [name, gateEntry(manifest.scenes[name])]))
 		},
 		hashRemap
 	);
+
+	// chat-export-s2: Assistant chats picked in Save options travel as plain .tpchat files; project.json lists
+	// them and says how many this device holds that the file left out (a reader that ignores `chats` loses nothing)
+	const deviceChatTotal = opts.deviceChats?.total ?? 0;
+	/** @type {{id: string, title: string, file: string}[]} */
+	const chatRows = [];
+	for (const c of opts.deviceChats?.chats ?? []) {
+		const file = 'chats/' + String(c.id).replace(/[^A-Za-z0-9_-]/g, '_') + '.tpchat';
+		if (files[file]) continue;
+		files[file] = strToU8(c.text);
+		chatRows.push({ id: c.id, title: c.title, file });
+	}
+	const deviceChatsLeftOut = Math.max(0, deviceChatTotal - chatRows.length);
 
 	files['project.json'] = strToU8(
 		JSON.stringify({
@@ -399,13 +453,14 @@ export async function exportProject(opts = {}) {
 			assets,
 			folders,
 			items,
+			...(chatRows.length ? { chats: chatRows } : {}),
 			// what this file could NOT carry, so the other end can say so too.
 			// 21-I5: `omittedVersions` is the other kind — versions this file could carry
 			// and was told not to. Additive; a reader that does not know the key sees the
 			// pruned counts exactly as before.
 			// 21-I4: `omittedScenes` is the THIRD kind — project scenes that are simply
 			// not in this folder. Recorded so the file itself says it is a slice.
-			skipped: { scenes: skippedScenes, assets: skippedAssets, omittedVersions, omittedScenes }
+			skipped: { scenes: skippedScenes, assets: skippedAssets, omittedVersions, omittedScenes, ...(deviceChatTotal ? { deviceChats: deviceChatsLeftOut } : {}) }
 		})
 	);
 	return {
@@ -418,7 +473,9 @@ export async function exportProject(opts = {}) {
 		skippedAssets,
 		omittedVersions,
 		omittedScenes,
-		privateChats
+		privateChats,
+		deviceChats: chatRows.length,
+		deviceChatsLeftOut
 	};
 }
 
@@ -643,20 +700,23 @@ export async function downloadProject(opts = {}) {
 		// a folder with no files and no subfolders would write a zip of nothing
 		if (!scope.hashes.size && scope.ids.size <= 1) {
 			showToast(
-				'"' + (scope.name || 'That folder') + '" is empty — there is nothing to export yet.'
+				'"' + (scope.name || 'That folder') + '" is empty. There is nothing to export yet.'
 			);
 			return null;
 		}
 	} else {
 		const hasLibrary = get(explorerItems).length > 0 || get(explorerFolders).length > 0;
 		if (!manifestInUse() && !hasLibrary) {
-			showToast('There is nothing here yet — save a scene and this becomes a project.', [
+			showToast('There is nothing here yet. Save a scene and this becomes a project.', [
 				{ label: 'Save a scene', action: () => void startSceneSaveBootstrap() }
 			]);
 			return null;
 		}
 	}
-	const result = await exportProject({ folderId: opts.folderId ?? null });
+	// chat-export-s2: Save options > A project (.tp) includes > Assistant and agent chats (OFF by default)
+	const { tpChats, tpChatIds } = readSaveOptions();
+	const deviceChats = await import('./chat/chatSaves.js').then((m) => m.deviceChatsForProject(tpChats, tpChatIds)).catch(() => undefined);
+	const result = await exportProject({ folderId: opts.folderId ?? null, ...(deviceChats ? { deviceChats } : {}) });
 	// zipSync's Uint8Array is typed over ArrayBufferLike; BlobPart wants ArrayBuffer
 	const blob = new Blob([/** @type {BlobPart} */ (result.bytes)], { type: containerType('.tp') });
 	const a = document.createElement('a');
@@ -697,7 +757,10 @@ export async function downloadProject(opts = {}) {
 			// 56 C10: the fourth fact — chats are private unless switched to "Include when publishing"
 			(result.privateChats
 				? ' — ' + plural(result.privateChats, 'private AI chat') + ' left out'
-				: '')
+				: '') +
+			// chat-export-s2: Assistant chats kept on this device — carried only when Save options says so
+			(result.deviceChats ? ' — ' + plural(result.deviceChats, 'Assistant chat') + ' included' : '') +
+			(result.deviceChatsLeftOut ? ' — ' + plural(result.deviceChatsLeftOut, 'Assistant chat') + ' left out' : '')
 	);
 	return result;
 }
@@ -734,7 +797,7 @@ async function readProjectFile(buffer) {
 	}
 	const raw = entries['project.json'];
 	if (!raw) {
-		showToast('That .tp file has no project.json — it is not a project export.');
+		showToast('That .tp file has no project.json. It is not a project export.');
 		return null;
 	}
 	/** @type {any} */
@@ -986,7 +1049,7 @@ export async function openProject(buffer) {
 	const ok = await showConfirm({
 		title: 'Open project' + (name ? ': ' + name : ''),
 		message:
-			'This replaces your current project — the Explorer library, its folders and the scene history. ' +
+			'This replaces your current project: the Explorer library, its folders and the scene history. ' +
 			(lastScene
 				? 'It opens "' + lastScene + '", the scene you had open.' + (sceneAtRisk() ? ' Unsaved changes to the scene on screen are lost.' : '') + ' Continue?'
 				: 'The scene on screen stays, but it no longer belongs to a saved project scene until you save it. Continue?'),
@@ -995,13 +1058,29 @@ export async function openProject(buffer) {
 	if (!ok) return null;
 
 	await loadExplorer();
-	await clearLibrary();
+	// the old library leaves the stores but keeps its bytes until the new one is in: a restore
+	// that throws puts it back rather than leaving the person with an empty Explorer
+	const old = await detachLibrary();
+	const before = new Set([...get(explorerItems), ...get(hiddenItems), ...get(explorerFolders)].map((r) => String(r.id)));
 	// 21-H1 (locked answer 6): a v1 file carries no folder tree, and its scenes land at
 	// the library ROOT rather than in a `Scenes` folder we invent for them. A v2 file's
 	// own tree places its items itself, exactly as before.
 	// OPEN wiped the library first, so nothing here can be a duplicate — and its manifest
 	// becomes OURS, so its scene files are project-minted, never imported strangers
-	const counts = await restoreProjectContents(doc, entries, null, null);
+	/** @type {Awaited<ReturnType<typeof restoreProjectContents>>} */
+	let counts;
+	try {
+		counts = await restoreProjectContents(doc, entries, null, null);
+	} catch (error) {
+		console.error('Open project failed', error);
+		await old.rollback();
+		showToast('Could not open that project. Your Explorer is as it was.');
+		return null;
+	}
+	await old.commit();
+	// sharing placement checks: only what this open creates is vouched for (a record that was here already, and
+	// matched by bytes, is not this file's to adopt)
+	clearOpenedRecords();
 	// R22-R1: the file's shared index is keyed by the FOLDER IDS the file was written
 	// with, and the restore above minted fresh ones (ids are local identity — a .tp must
 	// never collide with the library it lands in). Carrying them unremapped would adopt
@@ -1010,19 +1089,65 @@ export async function openProject(buffer) {
 	// name — `manifestRestore` marks them, because it is the seam that can see what the
 	// document holds. Without it the outbound scope would keep a joiner's freshly-opened
 	// project to itself, which is the opposite of what "brings the room along" promises.
+	// the file's own shared index names the records just restored: this device's to adopt (sharing placement checks)
+	vouchOpenedRecords([...counts.remap.values(), ...counts.itemRemap.values()].filter((id) => !before.has(String(id))));
 	manifestRestore(remapSharedIndex(doc.manifest, counts.remap, counts.itemRemap), true);
 	// the open scene belongs to no scene of THIS project — a named currentLevel would
 	// let travel-away publish the old world into the new project's history
-	currentLevel.set(null);
+	// (a PRIVATE scene stays private while it stays on screen: only its tie to the old project's file goes)
+	const at = get(currentLevel);
 	const names = Object.keys(normalizeManifest(doc.manifest).scenes);
+	// a scene of this project may have its name: a save must not land in that one's history
+	let kept = String(at?.name ?? '');
+	while (names.includes(kept)) kept += ' (private)';
+	if (at?.private === true && kept !== at.name) {
+		setScenePrivateHere(at.name, false); // that name is the new project's own scene now
+		setScenePrivateHere(kept, true);
+	}
+	currentLevel.set(at?.private === true ? { hash: '', name: kept, unsaved: true, private: true } : null);
 	const reopened = !!lastScene && !!(await travelToScene(lastScene));
 	showToast(
 		'Project opened' + (name ? ': ' + name : '') + ' — ' + names.length + ' scene' +
 			(names.length === 1 ? '' : 's') + ', ' + (counts.items || counts.scenes + counts.assets) +
 			' library item' + ((counts.items || counts.scenes + counts.assets) === 1 ? '' : 's') +
-			(reopened ? '. Back in "' + lastScene + '".' : '. Nothing was loaded — travel to a scene when you are ready.')
+			(reopened ? '. Back in "' + lastScene + '".' : '. Nothing was loaded. Travel to a scene when you are ready.')
 	);
 	return counts;
+}
+
+/**
+ * Sessions > Open project: a saved entry replaces the scene AND the library. The library leaves only once the load
+ * really goes ahead (every question answered, the backup written), and a load that stops or fails after that puts
+ * it and the project back as they were.
+ * @param {string} id @param {string} name @returns {Promise<boolean>} true = the project is open
+ */
+export async function openSavedProject(id, name) {
+	await loadExplorer();
+	// dynamic, as in exportProjectFromSession
+	const { requestLoadSession } = await import('./sessions');
+	/** @type {Awaited<ReturnType<typeof detachLibrary>> | null} */
+	let old = null;
+	const before = get(projectManifest);
+	let applied = false;
+	try {
+		applied = await requestLoadSession(id, {
+			beforeApply: async (/** @type {any} */ payload) => {
+				old = await detachLibrary();
+				// not replicated: the room was just left. The scenes come with their versions (absent in an older entry)
+				manifestRestore(normalizeManifest({ name, scenes: payload?.library?.scenes ?? {} }), false);
+			}
+		});
+	} catch (error) {
+		console.error('Open project failed', error);
+		showToast('Could not open that project.' + (old ? ' Your Explorer is as it was.' : ''));
+	}
+	const taken = /** @type {Awaited<ReturnType<typeof detachLibrary>> | null} */ (old);
+	if (applied) await taken?.commit();
+	else if (taken) {
+		await taken.rollback();
+		manifestRestore(before, false);
+	}
+	return applied;
 }
 
 /** The file's last-open scene, when the file still holds that scene. @param {any} doc @returns {string | null} */
@@ -1159,7 +1284,7 @@ export async function importProjectAsSession(buffer, opts = {}) {
 		try {
 			const inner = unzipSync(sceneBytes);
 			const json = inner['session.json'];
-			if (json) payload = inflateSharedGeometries(JSON.parse(strFromU8(json)));
+			if (json) payload = openPayload(strFromU8(json)); // the one scene door (a text that is not a scene throws: caught below)
 		} catch {
 			payload = null;
 		}
@@ -1214,7 +1339,7 @@ export async function importProjectAsSession(buffer, opts = {}) {
 	const saved = await importSessionPayload(payload);
 	if (saved)
 		showToast(
-			'"' + saved.name + '" is in Sessions now — a project with ' + items.length + ' file' +
+			'"' + saved.name + '" is in Sessions now: a project with ' + items.length + ' file' +
 				(items.length === 1 ? '' : 's') + '. Your library and manifest are untouched.'
 		);
 	return saved;

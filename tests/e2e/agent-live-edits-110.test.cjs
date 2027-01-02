@@ -7,7 +7,7 @@
 //      mesh at the end shape at once, the bar, the canvas moving between two moments
 //   2  "pause" from the AI holds the picture; the person's Slower / Play / Skip on the bar; the bar leaves when done
 //   3  step mode: nothing moves until a Step (the AI's word, then the person's button)
-//   4  undo_last in the middle of a play: the play ends and the mesh is back (one undo step for the whole call)
+//   4  history in the middle of a play: the play ends and the mesh is back (one undo step for the whole call)
 //   5  the agent package: edit_mesh lists play + falloff; the scout's request is one call; the host has the end shape
 //   4b 1.92 int (#820 L3, device-lab-192): a capture taken MID-PLAY in the person's tab (the scene thumbnail
 //      sessions.viewportThumbnail, and the AI screenshot through the connector) draws the END shape, never the tween:
@@ -16,23 +16,19 @@
 //   5b the same for the agent package's screenshot (the play runs in the agent's page, the picture is taken there)
 // Run: e2e-slot --dev <tree> <port> -- node tests/e2e/agent-live-edits-110.test.cjs
 const path = require('path');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { startBridge, json, bounded } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 const short = (v) => JSON.stringify(v ?? null).slice(0, 260);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep } = require('./helpers.cjs');
 
 const CAP_MS = 15 * 60 * 1000;
 setTimeout(() => {
 	console.error('SCRIPT FAILED: agent-live-edits-110 passed its ' + CAP_MS / 60000 + ' min cap');
 	process.exit(2);
 }, CAP_MS).unref();
-const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms).unref())]);
 
 /** a mesh's bounds as the page holds it (the REAL geometry: what saves, syncs and undoes) @param {any} page @param {string} uuid */
 const mesh = (page, uuid) =>
@@ -111,18 +107,7 @@ const roomThumb = (page) =>
 /** a fixed free camera on the head, so the start, mid-play and end pictures share one framing */
 const SHOT_CAM = { position: [1.4, 1.5, 2.6], target: [0, 1, 0.5] };
 
-async function startBridge(args, onChanged) {
-	const { Client } = await sdk('client/index.js');
-	const { StdioClientTransport } = await sdk('client/stdio.js');
-	const { ToolListChangedNotificationSchema } = await sdk('types.js');
-	const transport = new StdioClientTransport({ command: process.execPath, args: [path.join(agentDir, 'src/cli.js'), 'mcp', ...args, '--verbose'], env: { ...process.env }, stderr: 'pipe' });
-	const client = new Client({ name: 'claude-code', version: 'e2e' });
-	client.setNotificationHandler(ToolListChangedNotificationSchema, () => onChanged && onChanged());
-	await client.connect(transport);
-	return { client, transport };
-}
 const mcpCall = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 
 /** the scout's nose: the front vertices of a 0.8 m head, pulled out softly, then pinched softly (two steps) */
 // the box reaches past where the nose ends up, so a later call picks the (moved) tip again
@@ -218,13 +203,13 @@ h.run(async () => {
 	await page.locator('#edit-play-step').click();
 	await h.eventually(() => bar(page), (b) => b === null || /done/.test(b.words), '3. the person\'s Step plays the last one: done', 8000);
 
-	console.log('\n=== 4. undo_last in the middle of a play ===');
+	console.log('\n=== 4. history in the middle of a play ===');
 	const mid0 = await mesh(page, headId);
 	const r4 = await call('edit_mesh', { object: headId, play: { seconds: 30 }, select: NOSE, ops: noseOps(0.2) });
 	h.check(r4?.play?.state === 'playing', '4. a 30 s play starts');
 	await sleep(800);
-	const u = await call('undo_last', {});
-	h.check(!u?.error, '4. undo_last answers (' + short(u).slice(0, 120) + ')');
+	const u = await call('history', { action: 'undo' });
+	h.check(!u?.error, '4. history answers (' + short(u).slice(0, 120) + ')');
 	await h.eventually(() => bar(page), (b) => b === null, '4. the play ends at the undo (the bar leaves)', 8000);
 	const back = await mesh(page, headId);
 	h.check(JSON.stringify(back) === JSON.stringify(mid0), '4. ONE undo step took the whole played call back (' + short(back) + ' = ' + short(mid0) + ')');

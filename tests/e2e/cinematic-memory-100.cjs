@@ -116,7 +116,7 @@ async function gpuBytes(pid) {
 
 const view = (page, on) =>
 	page.evaluate(async (on) => {
-		const m = window.__stores.cinematicState;
+		const m = window.__tp.test.v1.cinematicState;
 		const r = await m.setCinematic(on);
 		return { ok: !!r, mode: (() => { let s; m.cinematicState.subscribe((v) => (s = v))(); return s.mode; })() };
 	}, on);
@@ -126,7 +126,7 @@ async function trip(page) {
 	const a = await view(page, true);
 	if (!a.ok || a.mode !== 'on') throw new Error('the view did not come on: ' + JSON.stringify(a));
 	await page.waitForTimeout(DWELL);
-	const labels = await page.evaluate(async () => (await window.__stores.cinematicState.cinematicView()).cinematicDebug?.()?.labels?.quads ?? null).catch(() => null);
+	const labels = await page.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicDebug?.()?.labels?.quads ?? null).catch(() => null);
 	const b = await view(page, false);
 	if (b.mode !== 'off') throw new Error('the view did not go off: ' + JSON.stringify(b));
 	await page.waitForTimeout(DWELL);
@@ -155,13 +155,13 @@ async function trip(page) {
 	let rc = 0;
 	try {
 		await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
-		await page.waitForFunction(() => !!window.__stores?.cinematicState && !!window.__stores?.sceneTemplates, null, { timeout: 180000 });
+		await page.waitForFunction(() => !!window.__tp?.test.v1?.cinematicState && !!window.__tp?.test.v1?.sceneTemplates, null, { timeout: 180000 });
 		await page.waitForTimeout(3000);
-		const offered = await page.evaluate(() => window.__stores.cinematicState.probeCinematic());
+		const offered = await page.evaluate(() => window.__tp.test.v1.cinematicState.probeCinematic());
 		result.offered = offered;
-		if (!offered) throw new Error('the view is not offered here: ' + (await page.evaluate(() => { let s; window.__stores.cinematicState.cinematicState.subscribe((v) => (s = v))(); return s.why; })));
+		if (!offered) throw new Error('the view is not offered here: ' + (await page.evaluate(() => { let s; window.__tp.test.v1.cinematicState.cinematicState.subscribe((v) => (s = v))(); return s.why; })));
 		const ok = await page.evaluate(async (slug) => {
-			const st = window.__stores;
+			const st = window.__tp?.test.v1;
 			st.sceneSwitch?.modulesOnOpen?.set('keep');
 			await st.sceneTemplates.loadTemplatesIndex(true);
 			// templates, examples and games (stars-room is a game, aquarium an example: 100-cover-fx)
@@ -176,7 +176,7 @@ async function trip(page) {
 		if (LABELS) {
 			// C2-1: troika text in the scene (a flat sign + a note pin's number), so every trip makes and frees quads
 			const made = await page.evaluate(async () => {
-				const st = window.__stores;
+				const st = window.__tp?.test.v1;
 				let g;
 				st.objectsGroup.subscribe((v) => (g = v))();
 				const before = new Set(g.children.map((o) => o.uuid));
@@ -224,7 +224,7 @@ async function trip(page) {
 			await gc(cdp);
 			result.snapB = await snapshot(cdp, path.join(OUT, `B-${DEVICE}-${SCENE}.heapsnapshot`));
 		}
-		result.debug = await page.evaluate(async () => (await window.__stores.cinematicState.cinematicView()).cinematicDebug?.() ?? null).catch(() => null);
+		result.debug = await page.evaluate(async () => (await window.__tp.test.v1.cinematicState.cinematicView()).cinematicDebug?.() ?? null).catch(() => null);
 		const pct = (a, b) => (a == null || b == null || !a ? null : +(((b - a) / a) * 100).toFixed(2));
 		const rows = result.trip;
 		// the 5 % gate: the last ten trips when TRIPS >= 20 (rows[n-11] -> rows[n-1]), else the whole run

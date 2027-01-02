@@ -1,5 +1,7 @@
 import { writable, get } from 'svelte/store';
 import { safeStorage } from './safeStorage';
+import { localList } from './localList.js';
+import { cleanTokenValue, cleanThemeTokens, cleanThemeList } from './themeTokenValues';
 
 // UI themes (phase 89): a theme is a token block on :root[data-theme] (see
 // styles/theme.css) — strictly LOCAL chrome, never replicated. 'light' also
@@ -137,31 +139,32 @@ export const THEME_TOKENS = [
 	...REDESIGN_TOKENS
 ];
 
-function loadCustomThemes() {
-	if (typeof localStorage === 'undefined') return [];
-	try {
-		const raw = safeStorage.getItem('customThemes');
-		const parsed = raw ? JSON.parse(raw) : [];
-		return Array.isArray(parsed) ? parsed : [];
-	} catch {
-		return [];
-	}
+/** the saved list is data too (a settings file can write it): only values of the token's type come back
+ * (themeTokenValues.js), and the cleaned list is what gets saved. A row that is right stays the same object
+ * @param {any[]} rows */
+function cleanThemes(rows) {
+	const { list, dropped } = cleanThemeList(rows, THEME_TOKENS);
+	if (dropped) console.warn(`[themes] ${dropped} saved theme value${dropped === 1 ? '' : 's'} left out: not a colour`);
+	const was = new Map(rows.map((r) => [r.id, r]));
+	return list.map((t) => (JSON.stringify(t) === JSON.stringify(was.get(t.id)) ? was.get(t.id) : t));
 }
 
-/** @type {import('svelte/store').Writable<any>} */
-export const customThemes = writable(loadCustomThemes());
+/** One list for every tab (localList.js). A theme another tab removed cannot stay on here */
+export const customThemes = /** @type {ReturnType<typeof localList<any>>} */ (localList({
+	key: 'customThemes',
+	clean: cleanThemes,
+	onRemote: () => {
+		const id = get(theme);
+		if (!id.startsWith('custom-') || get(customThemes).some((t) => t.id === id)) return;
+		const chosen = safeStorage.getItem('theme'); // what that tab turned to
+		theme.set(chosen && chosen !== id ? chosen : 'dark');
+	}
+}));
 
 // must be initialized BEFORE the theme subscriber so a persisted custom id resolves on load
 export const theme = writable(
 	typeof localStorage !== 'undefined' ? safeStorage.getItem('theme') ?? 'dark' : 'dark'
 );
-
-customThemes.subscribe((value) => {
-	if (typeof localStorage === 'undefined') return;
-	try {
-		safeStorage.setItem('customThemes', JSON.stringify(value));
-	} catch {}
-});
 
 /** Apply a theme id — built-in (CSS block) or custom (inline token overrides). @param {string} id */
 function applyTheme(id) {
@@ -174,18 +177,20 @@ function applyTheme(id) {
 		root.dataset.theme = id; // non-dark/non-light -> inherits the exotic remaps
 		root.classList.toggle('dark', true);
 		for (const [token, value] of Object.entries(custom.tokens ?? {})) {
-			if (THEME_TOKENS.includes(token)) root.style.setProperty(token, /** @type {string} */ (value));
+			const v = THEME_TOKENS.includes(token) ? cleanTokenValue(token, value) : null;
+			if (v !== null) root.style.setProperty(token, v);
 		}
 	} else {
 		root.dataset.theme = id;
 		root.classList.toggle('dark', id !== 'light');
 	}
-	try {
-		safeStorage.setItem('theme', id);
-	} catch {}
 }
 
-theme.subscribe(applyTheme);
+theme.subscribe((id) => {
+	applyTheme(id);
+	// only a choice made HERE is stored: another tab's change of the list below must not write this tab's theme over its
+	if (typeof document !== 'undefined' && safeStorage.getItem('theme') !== id) safeStorage.setItem('theme', id);
+});
 // re-apply when the active custom theme's tokens change (edit/import overwrite)
 customThemes.subscribe(() => applyTheme(get(theme)));
 
@@ -230,29 +235,27 @@ export function exportActiveTheme() {
 
 /**
  * Validate + register a parsed theme object. Returns the new id or null on
- * failure. @param {any} data @returns {string | null}
+ * failure. A value that is not of its token's type (a colour) is left out; report.dropped
+ * names those tokens. @param {any} data @param {{dropped?: string[]}} [report] @returns {string | null}
  */
-export function registerCustomTheme(data) {
+export function registerCustomTheme(data, report) {
 	if (!data || typeof data !== 'object' || typeof data.name !== 'string' || typeof data.tokens !== 'object')
 		return null;
 	// keep only known tokens; a file with none is junk
-	/** @type {Record<string,string>} */
-	const tokens = {};
-	for (const [key, value] of Object.entries(data.tokens)) {
-		if (THEME_TOKENS.includes(key) && typeof value === 'string') tokens[key] = value;
-	}
+	const { tokens, dropped } = cleanThemeTokens(data.tokens, THEME_TOKENS);
+	if (report) report.dropped = dropped;
 	if (Object.keys(tokens).length === 0) return null;
-	const id = 'custom-' + Date.now();
+	const id = 'custom-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6); // two tabs may add at the same moment
 	customThemes.update((list) => [...list, { id, name: data.name.slice(0, 60), tokens }]);
 	theme.set(id); // apply immediately
 	return id;
 }
 
-/** Read a .theme.json File and register it. @param {File} file @returns {Promise<string|null>} */
-export async function importThemeFile(file) {
+/** Read a .theme.json File and register it. @param {File} file @param {{dropped?: string[]}} [report] @returns {Promise<string|null>} */
+export async function importThemeFile(file, report) {
 	try {
 		const text = await file.text();
-		return registerCustomTheme(JSON.parse(text));
+		return registerCustomTheme(JSON.parse(text), report);
 	} catch {
 		return null;
 	}

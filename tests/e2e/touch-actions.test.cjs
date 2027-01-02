@@ -48,7 +48,7 @@ const PHONE = { hasTouch: true, isMobile: true, deviceScaleFactor: 2.7, viewport
 const N6_FOLDED = { hasTouch: true, isMobile: true, deviceScaleFactor: 3, viewport: { width: 380, height: 792 } };
 const N6_UNFOLDED = { hasTouch: true, isMobile: true, deviceScaleFactor: 3, viewport: { width: 749, height: 747 } };
 
-const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep: nap } = require('./helpers.cjs');
 const g = (page, expr) => page.evaluate(expr);
 const locked = (page) => page.evaluate(() => new Promise((r) => window.__tp.test.v1.isLocked.subscribe((v) => r(v))()));
 const rig = (page) =>
@@ -118,7 +118,9 @@ h.run(async () => {
 	const spec0 = await g(page, () => { let v; window.__tp.test.v1.touchSpec.touchSpec.subscribe((x) => (v = x))(); return { stick: v.stick, preset: v.preset, ids: v.actions.map((a) => a.id) }; });
 	h.check(spec0.preset === 'fly' && spec0.ids.join() === 'up,down' && spec0.stick, `a blank scene with Flying allowed flies: stick + Up/Down (${JSON.stringify(spec0)})`);
 	const up = await rectOf(page, '#touch-btn-up');
-	h.check(!!up && up.r <= 390 && up.b <= 844 && up.l >= 0, `the Up button is on screen (${up && [Math.round(up.x), Math.round(up.y)]})`);
+	// the page's own viewport, not the phone constants: a WebKit/iPad run (or a changed PHONE) has another size
+	const vp = await g(page, () => ({ w: window.innerWidth, h: window.innerHeight }));
+	h.check(!!up && up.r <= vp.w && up.b <= vp.h && up.l >= 0 && up.y >= 0, `the Up button is on screen (${up && [Math.round(up.x), Math.round(up.y)]} in ${vp.w}x${vp.h})`);
 	// let the spawn settle, and measure the drift with nothing pressed (the premise)
 	await page.waitForTimeout(1200);
 	const rest0 = await rig(page);
@@ -320,7 +322,10 @@ h.run(async () => {
 	await page.locator('#ps-play:visible, #play-button:visible').first().click(); // 38 R9: the phone shell's Play below 640px
 	await h.eventually(() => locked(page), (v) => v === true, 'play with Never');
 	await page.waitForTimeout(400);
-	h.check(!(await rectOf(page, '#touch-actions')) && !(await rectOf(page, '#play-exit')), 'Never hides the buttons and the overlay, even on a phone');
+	// play-hud-options (owner, 6 Dec): Never (now "Hidden") hides the buttons and the overlay; the X is its own row and
+	// stays, or a phone in Play has no on-screen way out (this check used to assert the X went too, which was the bug)
+	h.check(!(await rectOf(page, '#touch-actions')) && !(await rectOf(page, '#touch-play')), 'Hidden hides the buttons and the overlay, even on a phone');
+	h.check(!!(await rectOf(page, '#play-exit')), 'and the X stays (its own setting)');
 	await page.evaluate(() => window.__tp.test.v1.touchActions.setTouchPrefs({ visibility: 'auto' }));
 	await h.eventually(() => rectOf(page, '#touch-actions'), (r) => !!r, 'Auto brings them back', 3000);
 	await h.leavePlay(A);

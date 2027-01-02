@@ -417,7 +417,7 @@
 								role="tab"
 								aria-selected={on}
 								class="tab-note tp-dtab select-none {on ? 'dt-on' : 'dt-off'} {dragKey === tab.key ? 'dt-dragging opacity-40' : ''}"
-								title="{tab.title} — split side by side; drag to reorder, onto a pane to swap it in"
+								title="{tab.title}: split side by side; drag to reorder, onto a pane to swap it in"
 								use:tabDrag={{ key: tab.key }}
 								use:ownMenu={(/** @type {MouseEvent} */ e) => openTabMenu(e, pairFocus(pair))}
 								onclick={(/** @type {MouseEvent} */ e) => pairClick(e, pair)}
@@ -451,7 +451,7 @@
 							class="tab-note tp-dtab select-none {$bottomDockActive === tab.key ? 'dt-on' : 'dt-off'} {dragKey === tab.key
 								? 'dt-dragging opacity-40'
 								: ''}"
-							title="{tab.title} — drag to reorder, or out of the strip to undock"
+							title="{tab.title}: drag to reorder, or out of the strip to undock"
 							use:tabDrag={{ key: tab.key }}
 							use:ownMenu={(/** @type {MouseEvent} */ e) => openTabMenu(e, tab.key)}
 							onclick={() => tabClick(tab.key)}

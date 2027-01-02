@@ -4,7 +4,8 @@ import { showToast } from '../stores/appStore';
 import { globalCamera, globalRenderer, gizmoSuppressed, lockedObjects } from '../stores/sceneStore';
 import { viewportHasKeys } from './keyScope'; // 36 U11
 import { safeStorage } from './safeStorage';
-import { findSnapCandidate, activeSnapCandidate } from './snapEngine';
+// play-boot-room: the snap engine boots with the editor only (editorToolsHold.js); the measure tool is an editor mode
+import { snapTool } from './editorToolsHold';
 import { sceneHits } from './scenePick';
 import { selectObject } from './objectActions';
 import { canEditObject } from './objectPermissions';
@@ -88,7 +89,7 @@ export function startMeasure() {
 	if (get(measureMode)) return;
 	measureMode.set(true);
 	measurement.set(null);
-	showToast('Measure: click points — ✓ or Enter keeps the measurement, Backspace removes the last point, Esc cancels');
+	showToast('Measure: click points. ✓ or Enter keeps the measurement, Backspace removes the last point, Esc cancels');
 	// CAPTURE phase: a key this tool answers (Backspace, Delete, Enter, Tab) must not ALSO reach
 	// the shortcut registry, which would delete the selection or enter Edit Mesh
 	window.addEventListener('keydown', onKeydown, true);
@@ -111,7 +112,7 @@ export function stopMeasure(opts = {}) {
 	measureMode.set(false);
 	measurement.set(null);
 	measureHover.set(null);
-	activeSnapCandidate.set(null);
+	snapTool()?.activeSnapCandidate.set(null);
 	window.removeEventListener('keydown', onKeydown, true);
 }
 
@@ -185,11 +186,13 @@ export function resolveMeasurePoint(raycaster, clientPx, opts = {}) {
 		_raycaster.setFromCamera(_ndc, /** @type {any} */ (camera));
 		raycaster = _raycaster;
 	}
-	if (get(measureSnap) && camera && ndc) {
+	const snap = snapTool();
+	if (snap && get(measureSnap) && camera && ndc) {
+		const { activeSnapCandidate } = snap;
 		const radiusPx = opts.touch ? RADIUS_TOUCH : RADIUS_MOUSE;
 		const before = get(activeSnapCandidate);
 		/** @type {any} the scored candidate (scoreCandidates' JSDoc names only the fields it reads) */
-		const candidate = findSnapCandidate(camera, ndc, [], { targets: { ...MEASURE_TARGETS, radiusPx }, bias: MEASURE_BIAS });
+		const candidate = snap.findSnapCandidate(camera, ndc, [], { targets: { ...MEASURE_TARGETS, radiusPx }, bias: MEASURE_BIAS });
 		// the search publishes its marker; a click resolves silently and leaves the hover's
 		if (opts.publish === false && get(activeSnapCandidate) !== before) activeSnapCandidate.set(before);
 		if (candidate?.point) return { point: candidate.point.toArray(), snap: candidate.type };
@@ -240,7 +243,8 @@ export function measureHoverAt(clientPx, onCanvas) {
 	if (!get(measureMode)) return;
 	if (!onCanvas) {
 		if (get(measureHover)) measureHover.set(null);
-		if (get(activeSnapCandidate)) activeSnapCandidate.set(null);
+		const candidate = snapTool()?.activeSnapCandidate;
+		if (candidate && get(candidate)) candidate.set(null);
 		return;
 	}
 	const now = performance.now();
@@ -262,8 +266,8 @@ function keepChain(points, closing = false) {
 	if (item)
 		showToast(
 			closing
-				? 'Measurement kept — it is in the object list; select it and press Tab to edit its points'
-				: 'Measurement kept — click to start the next one'
+				? 'Measurement kept. It is in the object list; select it and press Tab to edit its points'
+				: 'Measurement kept. Click to start the next one'
 		);
 	return item;
 }
@@ -383,7 +387,7 @@ export function removeEditPoint() {
 	if (!editing || !object) return false;
 	const points = object.userData.measure.points;
 	if (points.length <= 2) {
-		showToast('A measurement keeps at least two points — delete the item to remove it');
+		showToast('A measurement keeps at least two points. Delete the item to remove it');
 		return false;
 	}
 	const index = editing.active >= 0 ? editing.active : points.length - 1;

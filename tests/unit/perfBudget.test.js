@@ -187,3 +187,27 @@ describe('targets (the editor budget chip)', () => {
 		expect(withTargets.ok).toBe(false);
 	});
 });
+
+describe('pinned refs — a commit, never a branch', () => {
+	const fs = require('node:fs');
+	const path = require('node:path');
+	const sha = '62858c6d477ef4515eb6020998510b1bd1571c1e';
+	it('the committed budgets pin scenes and modules by a full SHA', () => {
+		const b = loadBudgets();
+		expect(b.scenes.ref).toMatch(/^[0-9a-f]{40}$/);
+		expect(b.modules.ref).toMatch(/^[0-9a-f]{40}$/);
+	});
+	it('refuses a branch name, a tag name and a short SHA', () => {
+		for (const ref of ['preview-1-26-r37', 'perf-base-1-26', sha.slice(0, 8), sha.toUpperCase(), 7]) {
+			expect(validateBudgets({ ...base(), scenes: { repo: 'x/scenes', ref } }).join('\n')).toMatch(/scenes\.ref must be a full 40-hex commit SHA/);
+			expect(validateBudgets({ ...base(), modules: { repo: 'x/modules', ref } }).join('\n')).toMatch(/modules\.ref must be a full 40-hex commit SHA/);
+		}
+		expect(validateBudgets({ ...base(), scenes: { repo: 'x/scenes', ref: sha }, modules: { repo: 'x/modules', ref: sha } })).toEqual([]);
+	});
+	it("perf-games.cjs' own fallback is a SHA too", () => {
+		const src = fs.readFileSync(path.join(__dirname, '../../scripts/perf-games.cjs'), 'utf8');
+		const m = /const SCENES_REF_FALLBACK = '([^']+)'/.exec(src);
+		expect(m?.[1]).toMatch(/^[0-9a-f]{40}$/);
+		expect(src).toMatch(/BUDGETS\?\.scenes\?\.ref \|\| SCENES_REF_FALLBACK/);
+	});
+});

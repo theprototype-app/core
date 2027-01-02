@@ -26,8 +26,10 @@ import { sessionNow } from '../sessionClock';
 import { readStored, writeStored } from '../gameStorage';
 import { gameState, setGameState, commitGameState } from '../gameState';
 import { pickAuthority } from './authority.js';
+import { gameIdentity } from '../gameIdentity';
+import { currentGameId } from '../gameSettings';
 import { rolesInfo } from '../cloudHooks';
-import { isAgentPeer, myKind } from '../inviteStore';
+import { peerFacts } from '../inviteStore';
 import { createKit, KIT_DOC, KIT_REQ } from './core.js';
 import { KIT_PIECES } from './index.js';
 import { kitNodeType } from './spec.js';
@@ -74,12 +76,7 @@ const initiator = () => {
 };
 
 /** 55: the AI agents among us and the peers we see — never the authority while a person is here */
-const agentIds = () => {
-	const ids = openPeers().filter((id) => isAgentPeer(id));
-	const self = me();
-	if (self && myKind() === 'agent') ids.push(self);
-	return ids;
-};
+const agentIds = () => peerFacts.agentsAmong(openPeers(), me());
 
 /** 55 (1.48.1): who wrote the kit document last — the same answer on every peer holding it */
 const incumbent = () => {
@@ -96,9 +93,20 @@ const roleOfPeer = () => {
 	return typeof info?.roleOf === 'function' ? (/** @type {string} */ id) => info.roleOf(id) : null;
 };
 
+/** host-away-followups: the pages that are away (hidden or frozen: their last `linkaway` said so), this one too while
+ * it is hidden — they stand aside as the authority (kit/authority.js) */
+const awayIds = () => {
+	const p = /** @type {any} */ (get(peers));
+	const open = new Set(openPeers());
+	const ids = [...(p?.awayPeers?.keys?.() ?? [])].map(String).filter((id) => open.has(id));
+	const self = me();
+	if (self && typeof document !== 'undefined' && document.visibilityState === 'hidden') ids.push(self);
+	return ids;
+};
+
 /** the facts this peer decides the authority from (the debug hook reads them too) */
 export function kitAuthorityFacts() {
-	return { me: me(), peers: openPeers(), host: null, initiator: initiator(), incumbent: incumbent(), agents: agentIds(), roleOf: roleOfPeer() };
+	return { me: me(), peers: openPeers(), host: null, initiator: initiator(), incumbent: incumbent(), agents: agentIds(), roleOf: roleOfPeer(), away: awayIds() };
 }
 
 /** who decides, as this peer sees it */
@@ -125,6 +133,8 @@ const host = {
 		const row = (/** @type {any[]} */ (get(userdata)) ?? []).find((r) => r?.[0] === id);
 		return (row && typeof row[1] === 'string' && row[1]) || id;
 	},
+	// two games with no name of their own must not share one best score
+	gameKey: () => get(gameIdentity)?.gameId || currentGameId(),
 	storage: {
 		get: (key, fallback = null) => readStored('tp:kit:' + key, fallback),
 		set: (key, value) => writeStored('tp:kit:' + key, value) !== null
@@ -162,7 +172,7 @@ const host = {
 /** THE kit of this app */
 export const kit = createKit(host, KIT_PIECES);
 
-/** 61-nav: is THIS peer the kit authority? (api.isAuthority — a module stepping a shared simulation) */
+/** 61-nav: is THIS peer the kit authority? (a module stepping a shared simulation) */
 export function kitIsAuthority() {
 	return host.isAuthority();
 }
@@ -182,6 +192,7 @@ export function kitPayload() {
 export function tickKit() {
 	kit.tick();
 	touchPickups();
+	touchRace();
 	for (const fn of tickHooks) fn();
 }
 
@@ -222,6 +233,37 @@ function touchPickups() {
 	}, undefined, path);
 }
 
+/** gaps G2: kit.race's TOUCH — this player reaching their NEXT gate passes it, and their Play press
+ * starts their clock. Same cadence and the same "only while this peer plays" rule as the pickups. */
+let lastRaceTouch = 0;
+let racePlaying = false;
+const raceTouchPath = walkReader();
+function touchRace() {
+	const race = kit.impls.race?.extra;
+	if (!race || !race.ids().length) {
+		racePlaying = false;
+		return void raceTouchPath();
+	}
+	const now = sessionNow();
+	if (now - lastRaceTouch < 100) return;
+	lastRaceTouch = now;
+	const path = raceTouchPath();
+	const playing = gameFeelActive();
+	if (playing && !racePlaying) race.enter();
+	racePlaying = playing;
+	if (!playing) return;
+	/** @type {any} */
+	const camera = get(globalCamera);
+	/** @type {any} */
+	const group = get(objectsGroup);
+	if (!camera?.getWorldPosition || !group) return;
+	camera.getWorldPosition(_eye);
+	race.touchCheck([_eye.x, _eye.y, _eye.z], (/** @type {string} */ id) => {
+		const object = group.getObjectByProperty('uuid', id);
+		return object ? object.getWorldPosition(_at).toArray() : null;
+	}, undefined, path);
+}
+
 /** play-viewer-plays: where a REGISTERED pickup is in THIS peer's world and how near a body must be;
  * null for an id that is not registered here or has no object @param {string} id
  * @returns {{pos: number[], radius: number} | null} */
@@ -255,6 +297,11 @@ export function kitCheckGrab(req) {
  * bounds}`, null = the kit sets none */
 export function kitPlayRules() {
 	return kit.impls.rules?.extra?.current?.() ?? { reach: null, jump: null, bounds: null };
+}
+
+/** roadmap 112: the kit's start slice `{rule, teams, team, start}` (spawnPick reads it over the scene's play.starts) */
+export function kitStarts() {
+	return kit.impls.starts?.extra?.current?.() ?? { rule: null, teams: null, team: {}, start: {} };
 }
 
 /** the entities runtime of THE kit (null until an entity piece is made) — the lifecycle contract */

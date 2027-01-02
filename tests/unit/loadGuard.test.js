@@ -403,6 +403,36 @@ describe('glTF', () => {
 		expect(gltfJsonOf(broken)).toBe(null);
 	});
 
+	/** one mesh of `primitives` parts, `points` each, whose `count` shape keys all read the same accessor @param {any} target */
+	const shaped = (points, count, target = { POSITION: 0 }, primitives = 1) => ({
+		asset: { version: '2.0' },
+		accessors: [{ type: 'VEC3', componentType: 5126, count: points }],
+		meshes: [{ primitives: Array.from({ length: primitives }, () => ({ attributes: { POSITION: 0 }, targets: Array.from({ length: count }, () => target) })) }]
+	});
+
+	it('counts shape keys by points and by how many there are', () => {
+		expect(guardGltfElement(shaped(100_000, 4000))).toEqual({ ok: false, reason: 'size' });
+		expect(guardGltfElement(glb(shaped(100_000, 4000)))).toEqual({ ok: false, reason: 'size' });
+		// one target with normals or colours widens the table of all of them; each part has its own table
+		expect(guardGltfElement(shaped(100_000, 60)).ok).toBe(true);
+		expect(guardGltfElement(shaped(100_000, 60, { POSITION: 0, NORMAL: 0 })).ok).toBe(false);
+		expect(guardGltfElement(shaped(100_000, 60, { COLOR_0: 0 })).ok).toBe(false);
+		expect(guardGltfElement(shaped(100_000, 60, { POSITION: 0 }, 2)).ok).toBe(false);
+	});
+
+	it('lets characters with a full face through', () => {
+		expect(guardGltfElement(shaped(30_000, 52, { POSITION: 0, NORMAL: 0 })).ok).toBe(true);
+		expect(guardGltfElement(shaped(5_000, 57, { POSITION: 0, NORMAL: 0 }, 8)).ok).toBe(true); // one face in eight parts over the same points
+	});
+
+	it('targets that hold nothing are counted without trouble, and lists must be lists', () => {
+		expect(guardGltfElement(shaped(100, 8, {}))).toEqual({ ok: true });
+		expect(guardGltfElement(shaped(100, 8, { POSITION: 99 })).ok).toBe(true);
+		for (const targets of [{ length: 1e9 }, 'x', [null]]) expect(guardGltfElement({ meshes: [{ primitives: [{ attributes: {}, targets }] }] })).toEqual({ ok: false, reason: 'shape' });
+		for (const meshes of ['x', [null], [{ primitives: 3 }], [{ primitives: [null] }]]) expect(guardGltfElement({ meshes }).ok).toBe(false);
+		expect(guardGltfElement({ meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }] }).ok).toBe(true);
+	});
+
 	it('refuses more embedded data than the cap', () => {
 		const huge = { images: [{ uri: 'data:image/png;base64,' }], buffers: [] };
 		huge.images[0].uri = { length: MAX_GLTF_DATA_CHARS + 1, startsWith: () => true };

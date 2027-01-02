@@ -20,7 +20,7 @@
 const h = require('./helpers.cjs');
 
 const store = (name) => `(() => { let v; window.__tp.test.v1.${name}.subscribe((x) => (v = x))(); return v; })()`;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { sleep } = require('./helpers.cjs');
 
 /** @param {import('playwright').Page} page */
 async function touchApi(page) {

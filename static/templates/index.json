@@ -4,30 +4,16 @@
 		{
 			"slug": "level-blockout",
 			"title": "Level blockout",
-			"description": "Greybox kit: floor, ramp to a platform, steps, walls and cover blocks",
+			"description": "A greybox course you can walk: a ramp and steps up to a platform, three markers to find and a goal at the top",
 			"author": "theprototype",
 			"license": "CC0-1.0",
 			"tags": [
 				"greybox",
 				"level design"
 			],
-			"bytes": 3279,
+			"bytes": 8582,
 			"scene": "/templates/level-blockout/scene.tpscene",
 			"thumb": "/templates/level-blockout/thumb.webp"
-		},
-		{
-			"slug": "physics-playground",
-			"title": "Physics playground",
-			"description": "Static floor and ramp, a dynamic cube pyramid, dominos and a bouncy ball — press P to simulate",
-			"author": "theprototype",
-			"license": "CC0-1.0",
-			"tags": [
-				"physics",
-				"sandbox"
-			],
-			"bytes": 3542,
-			"scene": "/templates/physics-playground/scene.tpscene",
-			"thumb": "/templates/physics-playground/thumb.webp"
 		},
 		{
 			"slug": "architecture-shell",
@@ -61,7 +47,7 @@
 		{
 			"slug": "starter-recipes",
 			"title": "Doors, a bell and a guard",
-			"description": "The starter recipes at work: click a door, walk up to the other, ring the bell, and keep away from the guard",
+			"description": "The starter recipes at work, and a small key hunt: ring the bell, find three keys before the time runs out, and keep away from the guard",
 			"author": "theprototype",
 			"license": "CC0-1.0",
 			"tags": [
@@ -69,7 +55,7 @@
 				"recipes",
 				"nodes"
 			],
-			"bytes": 15351,
+			"bytes": 21049,
 			"scene": "/templates/starter-recipes/scene.tpscene",
 			"thumb": "/templates/starter-recipes/thumb.webp"
 		}

@@ -38,7 +38,7 @@
 			await navigator.clipboard.writeText(result.code);
 			showToast('Code copied');
 		} catch {
-			showToast('Could not reach the clipboard — select the text and copy it');
+			showToast('Could not reach the clipboard. Select the text and copy it');
 		}
 	}
 </script>

@@ -12,9 +12,13 @@
 //   · T10 — tools() is the assistant's own list with FULL JSON schemas, plus the agent-only tools.
 //   · the agent's own exec never wakes its own waitForEdit.
 
-import { TP_AGENT_VERSION } from './contract.js';
+import { TP_AGENT_VERSION, isPhotoShot, screenshotWrites } from './contract.js';
+import { takeProfileGap, NOT_IN_PROFILE } from './toolFamilies.js';
+import { listedTools } from './toolListing.js';
 import { DATA_NOTE } from '../connector/peopleCore.js';
 import { AGENT_OFFER_KINDS, PERSON_ONLY_OFFER } from './offerKinds.js';
+import { coerceArgs, textProblems, hasText, wrongInputHelp } from '../connector/argsSchema.js'; // 113 row 1: one reading for every tool
+import { answerAlways, TOOL_TIME_LIMIT_MS } from '../ai/toolAnswer.js';
 
 /** Tools that change nothing in the shared scene, so a viewer may run them. */
 export const READ_ONLY_TOOLS = new Set(['list_scene', 'describe_node_types', 'what_can_you_do', 'list_materials', 'get_material', 'describe_shader_nodes', 'get_post', 'list_hud', 'get_environment', 'search_assets', 'inspect_runtime', 'validate_scene', 'logs', 'probe', 'list_sequences', 'list_clips', 'uv_islands', 'check_shapes', 'shader_glsl']);
@@ -32,6 +36,9 @@ export const NOTICE_COUNT = 10;
 /** 55 (agent-mcp): a host tool called while the scene is still arriving waits for it this long, at most — an
  * agent that acts right after joining (a joint on the host's object) otherwise runs on an empty scene */
 export const LOAD_WAIT_MS = 15 * 1000;
+/** tool-always-answers: a call's tool answers within this long or the call answers "took too long" (the in-tab
+ * executeAiTool's own limit, plus a margin so its answer, which names the tool, is the one that comes back) */
+export const CALL_LIMIT_MS = TOOL_TIME_LIMIT_MS + 5000;
 
 /** The words an agent reads when its edit is refused. @param {string|null} peerId */
 export function viewerRefusal(peerId) {
@@ -48,9 +55,9 @@ export function viewerRefusal(peerId) {
  * @param {string|null} host @param {boolean} waiting
  */
 export function notJoinedRefusal(host, waiting) {
-	if (waiting) return 'This tab is still waiting for a host to let it in — wait for status().joined, then try again.';
-	if (!host) return 'This agent is not in a session yet — join with an invite link first (status().joined is false).';
-	return 'This agent is not connected to the host right now (status().joined is false), so an edit would not reach the session. It reconnects on its own — wait for status().joined.';
+	if (waiting) return 'This tab is still waiting for a host to let it in: wait for status().joined, then try again.';
+	if (!host) return 'This agent is not in a session yet: join with an invite link first (status().joined is false).';
+	return 'This agent is not connected to the host right now (status().joined is false), so an edit would not reach the session. It reconnects on its own: wait for status().joined.';
 }
 
 /**
@@ -62,7 +69,7 @@ export function hostAwayRefusal(away) {
 	return (
 		who + ' (the host) left and nobody else is in the session, so this agent is paused: an edit would reach nobody. ' +
 		(away.expired
-			? 'It waited and they did not come back — leave(), or join again with a new invite.'
+			? 'It waited and they did not come back: leave(), or join again with a new invite.'
 			: 'It waits for them until ' + new Date(away.until).toISOString().slice(11, 16) + ' UTC and rejoins when they let it back in; check status().hostAway.')
 	);
 }
@@ -76,7 +83,7 @@ export function leftBehindRefusal(hostScene, following) {
 	const where = hostScene ? '"' + hostScene + '"' : 'another scene';
 	return (
 		'The host is now in ' + where + ', and this agent is still in the scene they left, so an edit here would not reach them. ' +
-		(following ? 'Following them there now — check status().withHost and try again in a few seconds.' : 'Wait for status().withHost (the host can bring you along with Go to), or ask them which scene to build in.')
+		(following ? 'Following them there now: check status().withHost and try again in a few seconds.' : 'Wait for status().withHost (the host can bring you along with Go to), or ask them which scene to build in.')
 	);
 }
 
@@ -106,16 +113,24 @@ export function toolName(tool) {
  * @property {(name: string, args: any) => {name: string}} [resolveName] repairToolCall
  * @property {() => string} systemPrompt
  * @property {(cap: number) => any} summarize summarizeScene
- * @property {() => void} beginBatch
- * @property {(label: string, call?: AgentCall) => void} endBatch
+ * @property {() => any} beginBatch what it opened, handed back to endBatch
+ * @property {(call: AgentCall | undefined, tool: string, fn: () => Promise<any>) => Promise<any>} [turn] two-writers: run one
+ *   editing call as this caller's turn in a tab another writer also writes to (the person's Assistant); the answer
+ *   is fn's, or a "busy" refusal when the other writer's call did not end in time (fn then never ran)
+ * @property {() => any} [writers] two-writers: status.writers (nothing when no call runs or waits)
+ * @property {(label: string, call?: AgentCall, opened?: any) => ({left: number, dropped: number} | undefined | void)} endBatch the answer
+ *   (mesh-undo-agents) is set when the commit pushed this caller's own oldest steps off the full undo history
  * @property {() => string|null} peerId
  * @property {() => string|null} role 'admin'|'editor'|'viewer' or null (no roles in this build)
  * @property {() => boolean} [rolesSettled] false while a roles plugin still waits for the host's map (absent = settled)
  * @property {() => string|null} host
  * @property {() => {node: string, message: string}[]} [scriptErrors] mcp-fix: Script nodes that are failing now
  * @property {() => {name: string, where: string, message: string}[]} [behaviourErrors] 1.2: the scene's failing behaviours
+ * @property {() => {line: string, failed: string[]} | null} [loadingLine] the loading line shown now (play/loadHold.js loadView), or null
  * @property {() => any} [sceneBudget] 1.6.0 (mcp-shapes): the compact scene budget status carries
  * @property {() => any[]} [recentLogs] (roadmap 85, R3) the newest errors / warnings / toasts status carries as `logs`
+ * @property {() => boolean} [simulating] (fw-mcp-enhance M6) the physics simulation is running, here or on the peer that runs it
+ * @property {() => {kind: string, calls: number, lastCallAgo: number}[]} [agents] (M6) who called tools on this page, how long ago (seconds)
  * @property {() => {arrived: number, total: number} | null} [loading] 1.2: a scene still arriving (null = none)
  * @property {() => {host: string, since: number, until: number, expired: boolean} | null} [hostAway] 1.2: the host left
  *   and no person is here: paused (null = a host is here)
@@ -131,18 +146,22 @@ export function toolName(tool) {
  * @property {(cb: () => void) => () => void} onSceneChange
  * @property {(since: number, call?: AgentCall) => Array<{by: string, what: string, object?: string, uuid?: string, at: number}>} [changesSince] (107b H1)
  *   who changed what since a moment (other people, and the person at this tab), newest first, this agent's own left out
- * @property {(cb: (ping: any) => void) => () => void} [onPing] mcp-diorama2 (19): a person's NEW ping (as where_are_users
+ * @property {(cb: (ping: any) => void) => () => void} [onPing] mcp-diorama2 (19): a person's NEW ping (as status {users: true}
  *   reads one) — wait_for_edit wakes on it, because "build here" starts with a ping and changes nothing
  * @property {(opts: any, call?: AgentCall) => Promise<string|null>} screenshot `call`: whose shot it is (110: a reference image's picture asks per app)
  * @property {() => any} [lastShot] what the last screenshot used
+ * @property {(answer: any) => void} [shotAnswer] leaves a shot's answer with no picture (a refusal) where lastShot is read
  * @property {() => Promise<void>} leave
- * @property {Record<string, {schema: any, run: (args: any, call?: AgentCall) => Promise<any>|any}>} [extraTools]
- *   agent-only tools (run locally, never batched — they change no shared scene state)
- * @property {(name: string, isEdit: boolean) => any} [gate] 56: the chat inbox's say on a call — null runs
+ * @property {Record<string, {schema: any, edit?: boolean, run: (args: any, call?: AgentCall) => Promise<any>|any}>} [extraTools]
+ *   agent-only tools (run locally, never batched — they change no shared scene state). `edit: true` marks one that
+ *   writes (keeps a scene, presses an offer's button, installs): the gate sees it as an edit, so a viewer's request and
+ *   a Stop refuse it. The page's OWN role is not asked (a viewer agent still accepts the role it is offered)
+ * @property {(name: string, isEdit: boolean, args?: any) => any} [gate] 56: the chat inbox's say on a call — null runs
  *   it, anything else is the answer (a Stopped request → `cancelled`; a viewer's request → refused edits)
  * @property {() => number} [now]
  * @property {(fn: () => void, ms: number) => any} [setTimer]
  * @property {(t: any) => void} [clearTimer]
+ * @property {number} [callLimitMs] tool-always-answers: how long one call's tool may run (default CALL_LIMIT_MS)
  */
 
 /**
@@ -277,44 +296,84 @@ export function createAgentCore(deps) {
 		});
 	}
 
+	/** the session's say on a call that is not a read: a viewer, a host who is away, not joined (null = it may run) */
+	function roleRefusal() {
+		if (!canEdit()) return { error: viewerRefusal(deps.peerId()), refused: true, role: 'viewer' };
+		const away = deps.hostAway?.() ?? null;
+		if (away) return { error: hostAwayRefusal(away), refused: true, hostAway: away };
+		// 55 (41's round 5): status().joined and what an edit does must agree — an edit while not joined
+		// either reaches nobody or reaches a session that thinks the agent is gone
+		if (!isJoined()) return { error: notJoinedRefusal(deps.host(), deps.waiting()), refused: true, joined: false };
+		return null;
+	}
+
+	/** ...and the room's: the host moved to another scene and this one stayed behind (null = it may run) */
+	function roomRefusal() {
+		const room = deps.room?.() ?? null;
+		return room && !room.withHost ? { error: leftBehindRefusal(room.hostScene, room.following), refused: true, withHost: false } : null;
+	}
+
+	/**
+	 * screenshot's photo mode is not a read (contract.screenshotWrites): it passes what run() asks of every call that
+	 * is not one, in the same order (the owner's gate, the role, the host, the room), as the old photo tool did.
+	 * @param {any} opts @returns {Promise<any>} the refusal, or null = it may run
+	 */
+	async function photoRefusal(opts) {
+		const held = await deps.gate?.('screenshot', true, opts);
+		return held || roleRefusal() || roomRefusal();
+	}
+
 	/** @param {string} name @param {any} args @param {AgentCall} [call] */
 	async function run(name, args, call) {
 		const real = resolved(name, args);
-		const held = deps.gate?.(real, !extra[real] && !READ_ONLY_TOOLS.has(real));
+		// team-demo-fixes: the gate may wait (a destructive call in another agent's request asks this agent's owner)
+		const held = await deps.gate?.(real, extra[real] ? extra[real].edit === true : !READ_ONLY_TOOLS.has(real), args);
 		if (held) return held;
-		if (extra[real]) {
-			try {
-				return await extra[real].run(args ?? {}, call);
-			} catch (e) {
-				return { error: e instanceof Error ? e.message : String(e) };
-			}
-		}
-		if (!READ_ONLY_TOOLS.has(real) && !canEdit()) return { error: viewerRefusal(deps.peerId()), refused: true, role: 'viewer' };
-		const away = deps.hostAway?.() ?? null;
-		if (!READ_ONLY_TOOLS.has(real) && away) return { error: hostAwayRefusal(away), refused: true, hostAway: away };
-		// 55 (41's round 5): status().joined and what an edit does must agree — an edit while not joined
-		// either reaches nobody or reaches a session that thinks the agent is gone
-		if (!READ_ONLY_TOOLS.has(real) && !isJoined())
-			return { error: notJoinedRefusal(deps.host(), deps.waiting()), refused: true, joined: false };
+		// tool-always-answers: a throw, an error with no words or a tool that never settles still answers (and the queue
+		// behind this call moves on); the gate above may wait for a person and is not timed
+		const guard = (/** @type {() => any} */ fn) => answerAlways(real, fn, { ms: deps.callLimitMs ?? CALL_LIMIT_MS, setTimer, clearTimer });
+		if (extra[real]) return guard(() => extra[real].run(args ?? {}, call));
+		const no = READ_ONLY_TOOLS.has(real) ? null : roleRefusal();
+		if (no) return no;
 		await sceneArrived();
-		const room = deps.room?.() ?? null;
-		if (!READ_ONLY_TOOLS.has(real) && room && !room.withHost)
-			return { error: leftBehindRefusal(room.hostScene, room.following), refused: true, withHost: false };
+		const left = READ_ONLY_TOOLS.has(real) ? null : roomRefusal();
+		if (left) return left;
 		const readOnly = READ_ONLY_TOOLS.has(real);
-		// 85 R6: undo_last takes steps back and makes none, and an open batch would keep the line of the
+		// 85 R6: history takes steps back and makes none, and an open batch would keep the line of the
 		// call just before it from settling (agentLogRecorder waits for "no batch open")
-		const batched = !readOnly && real !== 'undo_last';
+		// LIB-06: offering a node for My nodes edits no scene (it waits for the person's card), so it holds no turn or batch
+		const mineOnly = real === 'update_flow_nodes' && (args?.save_to_my_nodes !== undefined || args?.remove_from_my_nodes !== undefined);
+		const batched = !readOnly && real !== 'history' && !mineOnly;
+		// two-writers: an editing call is one turn (the other writer's call ends first; history too: it moves steps)
+		if (!readOnly && !mineOnly && deps.turn) return deps.turn(call, real, () => work(name, args, call, real, readOnly, batched));
+		return work(name, args, call, real, readOnly, batched);
+	}
+
+	/** the call itself: its batch, its answer, its self-edit window
+	 * @param {string} name @param {any} args @param {AgentCall | undefined} call @param {string} real @param {boolean} readOnly @param {boolean} batched */
+	async function work(name, args, call, real, readOnly, batched) {
+		// tool-always-answers (#979): the same guard as run()'s (two-writers moved the call here)
+		const guard = (/** @type {() => any} */ fn) => answerAlways(real, fn, { ms: deps.callLimitMs ?? CALL_LIMIT_MS, setTimer, clearTimer });
 		if (!readOnly) selfEditing++;
-		if (batched) deps.beginBatch();
+		const opened = batched ? deps.beginBatch() : undefined;
+		/** @type {any} */
+		let answer;
 		try {
-			return await deps.runTool(String(name ?? ''), args ?? {}, call);
+			// tool-always-answers (#979) + mesh-undo-agents: the guarded answer is kept for the undo note below
+			answer = await guard(() => deps.runTool(String(name ?? ''), args ?? {}, call));
+			return answer;
 		} catch (e) {
-			return { error: e instanceof Error ? e.message : String(e) };
+			answer = { error: e instanceof Error ? e.message : String(e) };
+			return answer;
 		} finally {
 			if (!readOnly) {
 				if (batched) {
 					try {
-						deps.endBatch('Agent: ' + real, call);
+						// mesh-undo-agents: the undo history is full and this call's step pushed the caller's own oldest
+						// ones off: the answer says so (how many of its steps history can still take back)
+						const full = deps.endBatch('Agent: ' + real, call, opened);
+						if (full && answer && typeof answer === 'object' && !Array.isArray(answer) && answer.undo === undefined)
+							answer.undo = { left: full.left, dropped: full.dropped, note: 'undo history full: your oldest step' + (full.dropped === 1 ? ' was' : 's were') + ' dropped' };
 					} catch {}
 				}
 				// the scene-change signal can land a beat after the call (a store poke, a debounced
@@ -327,10 +386,16 @@ export function createAgentCore(deps) {
 		}
 	}
 
-	function tools() {
+	/**
+	 * 2.0 AGEN-03: `tools()` is every tool with its full text and schema (what calls are checked against and what
+	 * what_can_you_do answers); `tools({listing: true})` is the list an agent is SENT: the short text and, for a
+	 * heavy tool, shorter field texts (toolListing.js).
+	 * @param {{listing?: boolean}} [opts]
+	 */
+	function tools(opts) {
 		const list = (deps.getTools() ?? []).filter((t) => !extra[toolName(t)]);
 		for (const [name, spec] of Object.entries(extra)) list.push({ type: 'function', function: { name, ...spec.schema } });
-		return list;
+		return opts?.listing ? listedTools(list) : list;
 	}
 
 	/** 1.2: the host-away state, or null @returns {any} */
@@ -348,7 +413,15 @@ export function createAgentCore(deps) {
 		try {
 			now = deps.loading?.() ?? null;
 		} catch {}
-		return now ? { loading: true, objects: { arrived: now.arrived, total: now.total } } : { loading: false };
+		// the loading line a person sees, in the same words, and the objects that never came
+		/** @type {any} */
+		let view = null;
+		try {
+			view = deps.loadingLine?.() ?? null;
+		} catch {}
+		const said = view?.line ? { loadingLine: String(view.line) } : {};
+		const failed = Array.isArray(view?.failed) && view.failed.length ? { notLoaded: view.failed.slice(0, 10).map(String) } : {};
+		return now ? { loading: true, objects: { arrived: now.arrived, total: now.total }, ...said, ...failed } : { loading: false, ...said, ...failed };
 	}
 
 	/** mcp-fix: `{scriptErrors}` when a Script node is failing, else nothing */
@@ -376,6 +449,16 @@ export function createAgentCore(deps) {
 		try {
 			const rows = deps.recentLogs?.() ?? [];
 			return rows.length ? { logs: rows.slice(-5) } : {};
+		} catch {
+			return {};
+		}
+	}
+
+	/** M6: one optional status fact from the page, left out when the page has none or it is empty @param {'simulating' | 'agents'} key */
+	function extraFact(key) {
+		try {
+			const v = deps[key]?.();
+			return v === undefined || v === null || (Array.isArray(v) && !v.length) ? {} : { [key]: v };
 		} catch {
 			return {};
 		}
@@ -428,6 +511,11 @@ export function createAgentCore(deps) {
 			...scriptErrors(),
 			...sceneBudget(),
 			...recentLogs(),
+			// fw-mcp-enhance M6: is the physics simulation running (here or on the peer that runs it), and who called
+			// tools on this page how long ago (a stalled agent = an old last call)
+			...(deps.writers?.() ? { writers: deps.writers() } : {}),
+			...extraFact('simulating'),
+			...extraFact('agents'),
 			notices: notices.slice()
 		};
 	}
@@ -501,13 +589,58 @@ export function createAgentCore(deps) {
 		});
 	}
 
+	/** a unique object name's uuid, for the example of a call that put a name where a uuid belongs @param {string} name */
+	function uuidOfName(name) {
+		const objects = deps.summarize(1000)?.objects;
+		const hits = Array.isArray(objects) ? objects.filter((/** @type {any} */ o) => o?.name === name && typeof o?.uuid === 'string') : [];
+		return hits.length === 1 ? hits[0].uuid : null;
+	}
+
+	/**
+	 * 1.96 (clearer wrong-input answers): a call that FAILED and whose arguments do not have the shape the tool's schema
+	 * asks for is answered with `expected` (the shape of each offending field) and `example` (one call that passes the
+	 * schema, the caller's own values kept where they fit). Nothing new is refused: a call the tool takes as it is runs as
+	 * before. A refusal that is not about the arguments (viewer, not joined, a held confirm) and an answer that already
+	 * carries its own `expected` / `example` are left as they are.
+	 * @param {any} r the answer @param {string} name @param {any} args
+	 */
+	function withShapeHelp(r, name, args) {
+		if (!r || typeof r !== 'object' || Array.isArray(r) || typeof r.error !== 'string') return r;
+		if (r.refused || r.needsConfirm || r.confirmId !== undefined || r.expected !== undefined || r.example !== undefined) return r;
+		try {
+			const real = resolved(name, args);
+			const schema = tools().find((t) => toolName(t) === real)?.function?.parameters;
+			if (!schema) return r;
+			const help = wrongInputHelp(real, schema, args ?? {}, { uuidOf: uuidOfName });
+			return help ? { ...r, expected: help.expected, example: help.example } : r;
+		} catch {
+			return r;
+		}
+	}
+
 	const agent = {
 		version: TP_AGENT_VERSION,
 		tools,
 		systemPrompt: () => deps.systemPrompt(),
 		/** @param {string} name @param {any} [args] @param {AgentCall} [call] this call's own context (its app), kept for its whole run */
 		exec(name, args, call) {
-			const job = queue.then(() => run(name, args, call));
+			// 113 row 1: a call from the agent package reaches the page with no schema check of its own; "20" / "true"
+			// are read here exactly as the connector's check reads them (argsSchema.js), and the answer names them
+			// ("yes" for a switch, "20px" for a number are refused with the accepted form, as the connector refuses them)
+			/** @type {string[]} */
+			let coerced = [];
+			const schema = hasText(args) ? tools().find((t) => toolName(t) === String(name ?? ''))?.function?.parameters : null;
+			if (schema) {
+				({ value: args, coerced } = coerceArgs(schema, args));
+				const wrong = textProblems(schema, args);
+				if (wrong.length) return Promise.resolve(withShapeHelp({ error: 'Invalid arguments for ' + String(name) + ': nothing ran. ' + wrong.join('; ') }, name, args));
+			}
+			// result-hints-profile: a hint this call built that names a tool outside the caller's listing says so once
+			const job = queue
+				.then(() => (takeProfileGap(), run(name, args, call)))
+				.then((r) => withShapeHelp(r, name, args))
+				.then((r) => (coerced.length && r && typeof r === 'object' && !Array.isArray(r) ? { ...r, coerced } : r))
+				.then((r) => (takeProfileGap() && r && typeof r === 'object' && !Array.isArray(r) ? { ...r, notInProfile: NOT_IN_PROFILE } : r));
 			queue = job.catch(() => {});
 			return job;
 		},
@@ -515,8 +648,16 @@ export function createAgentCore(deps) {
 		status,
 		waitForEdit,
 		screenshot: (/** @type {any} */ opts = {}, /** @type {AgentCall | undefined} */ call = undefined) => {
-			if (deps.inVR()) return Promise.resolve(null);
-			return deps.screenshot(opts ?? {}, call).catch(() => null);
+			// 2.0 (AGEN-15): a photo is not this headset's frame (a PC in the session renders it), so VR does not stop it
+			if (deps.inVR() && !isPhotoShot(opts)) return Promise.resolve(null);
+			if (!screenshotWrites(opts)) return deps.screenshot(opts ?? {}, call).catch(() => null);
+			return photoRefusal(opts)
+				.then((no) => {
+					if (!no) return deps.screenshot(opts ?? {}, call);
+					deps.shotAnswer?.(no);
+					return null;
+				})
+				.catch(() => null);
 		},
 		lastShot: () => deps.lastShot?.() ?? null,
 		pendingOffers: () => offers.list(),

@@ -37,13 +37,17 @@
 // shared, project-level counterpart and are untouched by this.
 import { writable, get } from 'svelte/store';
 import { idbGet, idbPut, idbDelete, idbKeys } from './idb';
+import { openPayload } from './format/open.js'; // 2.0: a stored payload is read through the one door
 import { safeStorage } from './safeStorage';
 import { log } from './diagnostics';
-import { objectsGroup } from '../stores/sceneStore';
 import { showToast, showInfoToast, checkpointSaveOpen, settingsOpen, settingsSection } from '../stores/appStore';
 import { autosaveStatus } from './autosave';
 import { buildSessionPayload, requestLoadPayload } from './sessions';
-import { currentLevel, sceneSignature } from './levels';
+import { sharePictures } from './sharedPictures.js'; // a leaf
+import { sceneHasWork, addPicture } from './sessionFormat.js';
+import { holdsAnyWork } from './sceneCapture.js';
+import { currentLevel, sceneSignature, keptPrivate } from './levels';
+import { markKeptPrivate, privateSceneNow } from './privateHold.js'; // a leaf
 import { sceneFileName } from './gameSettings';
 import { loading as sceneLoading } from './sceneLoader';
 // the pure half (vitest: tests/unit/checkpointsCore)
@@ -62,7 +66,7 @@ export const DEFAULT_INTERVAL_MIN = 10;
 /**
  * @typedef {{
  *   id: string, name: string, note: string, createdAt: number, count: number, bytes: number,
- *   thumbnail: string | null, pinned: boolean, auto: boolean, scene: string, sig: string
+ *   thumbnail: string | null, pinned: boolean, auto: boolean, scene: string, sig: string, private?: boolean
  * }} CheckpointMeta
  */
 
@@ -115,6 +119,7 @@ function metaOf(payload, extra = {}) {
 		count: Number(payload?.count) || 0,
 		bytes: Number(cp.bytes) || 0,
 		thumbnail: payload?.thumbnail ?? null,
+		...(payload?.keptPrivate !== undefined ? { private: true } : {}),
 		pinned: !!cp.pinned,
 		auto: !!cp.auto,
 		scene: String(cp.scene ?? ''),
@@ -175,12 +180,6 @@ function currentSceneName() {
 	return get(currentLevel)?.name || sceneFileName() || '';
 }
 
-/** Is there anything worth keeping? An empty scene with no graph is not a checkpoint. @param {any} p */
-function hasContent(p) {
-	if ((p?.objects?.length ?? 0) > 0) return true;
-	return Object.values(p?.graphs ?? {}).some((/** @type {any} */ g) => (g?.nodes?.length ?? 0) > 0);
-}
-
 let saving = false;
 /** TEST SEAM: a byte cap below the smallest setting, so eviction runs on a few small scenes */
 /** @type {number | null} */
@@ -204,31 +203,36 @@ export async function saveCheckpoint(opts = {}) {
 		const name = String(opts.name ?? '').trim() || (auto ? 'Autosave' : 'Checkpoint ' + new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }));
 		/** @type {any} */
 		const payload = buildSessionPayload(scene || name);
-		if (!payload || !hasContent(payload)) {
-			if (!quiet) showToast('Nothing to checkpoint yet — the scene is empty');
+		if (!payload || !holdsAnyWork(payload)) {
+			if (!quiet) showToast('Nothing to checkpoint yet. The scene is empty');
 			return null;
 		}
 		const sig = fingerprint(sceneSignature(payload));
 		const rows = get(checkpoints);
+		// a row cut before the scene was private is no copy of the private one: it would open for everybody
+		const secret = privateSceneNow() !== null;
 		if (backup) {
-			const same = rows.find((r) => r.sig === sig);
+			const same = rows.find((r) => r.sig === sig && !!r.private === secret);
 			if (same) return same;
-		} else if (auto && rows[0]?.sig === sig) return null; // nothing changed since the newest row
-		const bytes = JSON.stringify(payload).length;
+		} else if (auto && rows[0]?.sig === sig && !!rows[0].private === secret) return null; // nothing changed since the newest row
+		markKeptPrivate(payload); // after the signature: it is no part of the content
+		await addPicture(payload, { small: auto });
+		const kept = sharePictures(payload); // a repeated picture is stored, and counted, once (sharedPictures.js)
+		const bytes = JSON.stringify(kept).length;
 		const capBytes = capOverride ?? get(checkpointCapMb) * 1024 * 1024;
 		if (bytes > capBytes) {
 			if (!quiet) showToast('This scene is larger than the checkpoint storage limit (' + get(checkpointCapMb) + ' MB, Settings ▸ Scene)');
 			return null;
 		}
 		const id = String(payload.id);
-		payload.checkpoint = { id, name, note: String(opts.note ?? '').trim(), auto, pinned, scene, sig, bytes };
-		const meta = metaOf(payload);
+		kept.checkpoint = { id, name, note: String(opts.note ?? '').trim(), auto, pinned, scene, sig, bytes };
+		const meta = metaOf(kept);
 		const plan = planEviction([meta, ...rows], capBytes, MAX_CHECKPOINTS, id);
 		if (!plan.fits) {
-			if (!quiet) showToast('Checkpoint storage is full of pinned checkpoints — unpin or delete some in the timeline');
+			if (!quiet) showToast('Checkpoint storage is full of pinned checkpoints. Unpin or delete some in the timeline');
 			return null;
 		}
-		await idbPut(KEY + id, payload);
+		await idbPut(KEY + id, kept);
 		for (const gone of plan.evict) await idbDelete(KEY + gone).catch(() => {});
 		await writeIndex([meta, ...rows.filter((r) => !plan.evict.includes(r.id))]);
 		if (!quiet)
@@ -292,7 +296,7 @@ export async function deleteCheckpoint(id) {
 
 /** the stored payload (the compare view reads nothing else from it) @param {string} id */
 export function checkpointPayload(id) {
-	return idbGet(KEY + id);
+	return idbGet(KEY + id).then(openPayload);
 }
 
 /* ------------------------------------------------------------- the restore ---- */
@@ -310,13 +314,13 @@ export function checkpointPayload(id) {
 export async function restoreCheckpoint(id) {
 	await ensureLoaded();
 	const row = get(checkpoints).find((r) => r.id === id);
-	const payload = await idbGet(KEY + id);
+	const payload = openPayload(await idbGet(KEY + id));
 	if (!row || !payload) {
 		if (row) await writeIndex(get(checkpoints).filter((r) => r.id !== id));
 		showToast('That checkpoint is gone from this device');
 		return 'missing';
 	}
-	const hadContent = (get(objectsGroup)?.children.length ?? 0) > 0;
+	const hadContent = sceneHasWork();
 	/** @type {CheckpointMeta | null} */
 	const kept = hadContent
 		? await saveCheckpoint({ name: 'Before restoring “' + row.name + '”', auto: true, quiet: true, backup: true })
@@ -325,6 +329,8 @@ export async function restoreCheckpoint(id) {
 	try {
 		// the load's name is the SCENE's name (the game identity rides on it), never the row's
 		const load = { ...payload, name: row.scene || payload.name };
+		// a row cut before the scene was private (or by an older app) says nothing: what the scene is NOW decides
+		if (load.keptPrivate === undefined && row.scene && keptPrivate(row.scene)) load.keptPrivate = row.scene;
 		// 141.2: a scene with content whose checkpoint was NOT written (over the storage limit,
 		// full of pinned rows) falls back to the load's own "Backup before" session, and that
 		// load stops before the clear when its backup cannot be written either
@@ -407,8 +413,21 @@ async function largeSkip() {
 	return true;
 }
 
+/** an automatic row is waiting for a quiet moment */
+let autoWaiting = false;
+
 async function maybeAuto() {
 	idleHandle = null;
+	if (autoWaiting || !autoDue()) return;
+	// the row and its picture are cut while the person's hands are still (at most a few seconds later): the short stop
+	// never falls into a drag or an orbit
+	autoWaiting = true;
+	try {
+		await (await import('./render/cover.js')).whenQuiet();
+	} catch {
+	} finally {
+		autoWaiting = false;
+	}
 	if (!autoDue()) return;
 	try {
 		const physics = await import('./physics');
@@ -428,6 +447,8 @@ export function startCheckpoints() {
 	started = true;
 	lastAutoAt = Date.now(); // the first automatic row is one interval into the session
 	void loadCheckpoints();
+	// the watch on the person's hands starts now, not at the first automatic row: a button held at that moment is known
+	whenIdle(() => void import('./render/cover.js').then((m) => m.watchQuiet(), () => {}));
 	// Ctrl+Shift+S — "Save" with a name; rebindable in Settings ▸ Shortcuts. A dynamic import:
 	// shortcuts sits in history's import family, and this module is a consumer of it, not a member
 	void import('./shortcuts').then(({ registerShortcut }) =>
@@ -452,6 +473,8 @@ export const checkpointsDebug = {
 	resetAutoClock: (/** @type {number} */ at = 0) => (lastAutoAt = at),
 	capBytes: (/** @type {number | null} */ bytes) => (capOverride = bytes),
 	maybeAuto,
+	/** how the last wait for a quiet moment went (quietMoment.js) */
+	quiet: async () => ({ ...(await import('./render/cover.js')).quietDebug }),
 	resetLargeNotice: () => (largeNoticeShown = false),
 	planEviction,
 	reload: loadCheckpoints

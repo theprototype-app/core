@@ -45,6 +45,13 @@ export const HIGH_MAX_PIXELS = 2560 * 1440;
 /** a frame p95 above this for DROP_AFTER_MS steps the quality down (a 30 fps floor) */
 export const FRAME_BUDGET_MS = 1000 / 30;
 export const DROP_AFTER_MS = 2000;
+/** a scene that opens and programs that are being made say nothing of how it runs: nor do the first pictures after them, for this long */
+export const OPENING_MS = 3000;
+/** is this picture one of an opening view: the scene loads, programs are being made, or the card still builds what its first picture needs
+ * @param {boolean} loads @param {number} making @param {number} good pictures the card has finished */
+export const isOpening = (loads, making, good) => loads || making > 0 || !good;
+/** one picture longer than this is a stop, not slow running */
+export const STOP_MS = 500;
 
 /**
  * The choices for a view of `pixels` drawn pixels (CSS size x device pixel ratio).
@@ -76,7 +83,7 @@ export function quantile(xs, q) {
 /**
  * The dynamic step down. Feed it every drawn frame; it answers true ONCE when the frame p95 of the
  * last second has stayed over budget for DROP_AFTER_MS, then starts over (the next step gets its own
- * 2 s). Frames over a second (a tab in the background, a compile) are not frames.
+ * 2 s). Frames over STOP_MS (a tab in the background, a compile) are not frames, nor are those of an opening scene.
  * @param {{ budgetMs?: number, afterMs?: number, windowMs?: number }} [o]
  */
 export function createDropWatch(o = {}) {
@@ -86,10 +93,21 @@ export function createDropWatch(o = {}) {
 	/** @type {{ t: number, ms: number }[]} */
 	let frames = [];
 	let overSince = -1;
+	let stopped = false; // a stop has started the watch over, and no full window was fine since
 	return {
-		/** @param {number} frameMs @param {number} now @returns {boolean} drop one step now */
-		feed(frameMs, now) {
-			if (!(frameMs > 0) || frameMs > 1000) return false;
+		/** @param {number} frameMs @param {number} now @param {boolean} [opening] the scene loads, programs are made, or did just now
+		 * @returns {boolean} drop one step now */
+		feed(frameMs, now, opening = false) {
+			if (opening) return this.reset(), false;
+			// A stop (programs being made) starts the watch over, so the pictures around it are not added up to 2 s. Only once until the
+			// pictures have been fine again: a slow computer that also stops every other second must still step down, so later stops are
+			// only taken out of the clock.
+			if (frameMs > STOP_MS) {
+				if (!stopped) this.reset(), (stopped = true);
+				else if (overSince >= 0) overSince += frameMs;
+				return false;
+			}
+			if (!(frameMs > 0)) return false;
 			frames.push({ t: now, ms: frameMs });
 			while (frames.length && frames[0].t < now - windowMs) frames.shift();
 			// judge a full window only
@@ -97,17 +115,20 @@ export function createDropWatch(o = {}) {
 			const p95 = quantile(frames.map((f) => f.ms), 0.95);
 			if (p95 <= budget) {
 				overSince = -1;
+				stopped = false;
 				return false;
 			}
 			if (overSince < 0) overSince = now;
 			if (now - overSince < after) return false;
 			overSince = -1;
+			stopped = false;
 			frames = [];
 			return true;
 		},
 		reset() {
 			frames = [];
 			overSince = -1;
+			stopped = false;
 		},
 		p95() {
 			return quantile(frames.map((f) => f.ms), 0.95);
@@ -185,7 +206,7 @@ export function notShownText(kinds) {
 }
 
 /** the vertex deformers fxCover.js has a TSL twin for (vertexDeform.js kinds) */
-export const DEFORM_COVERED = Object.freeze(['jiggle', 'bodywave', 'windsway', 'waterflow']);
+export const DEFORM_COVERED = Object.freeze(['jiggle', 'bodywave', 'windsway', 'waterflow', 'lattice', 'scatterwind', 'wet', 'hair']); // 111 deform: lattice
 
 /**
  * Which effect the Cinematic view draws itself (fxCover.js), from the object and its CURRENT material:
@@ -195,10 +216,14 @@ export const DEFORM_COVERED = Object.freeze(['jiggle', 'bodywave', 'windsway', '
  *                  at ONE pixel, so before C2-2 a burst showed as specks and was listed nowhere
  *   bubbles        the water runtime's bubble mesh (standalone userData.bubbles and water-volume bubbles)
  *   drops          a pour / spill drop pool (pourDrops.js: THREE.Points + a GLSL sphere sprite over CPU buffers; C2-3)
+ *   rain           a layer of the falling rain (weather/rainFall.js: streaks or splashes)
  *   deform         a mesh whose material is a vertexDeform clone and every deformer on it is a covered kind
+ *   strands        long hair (hair/hairStrands.js): nodes on its own material (hairCover.js)
+ *   fringe         its soft edge: draws nothing here, the strands have whole tips in this view
+ *   fur            fur and grass (fur/furRuntime.js): the same (furCover.js)
  * null for everything else (a stand-in or the renderer's own conversion, as before).
  * @param {any} o @param {any} m @param {(o: any) => string[]} [deformKinds] the deformer kinds on a mesh
- * @returns {'particles' | 'particleStrip' | 'burst' | 'bubbles' | 'drops' | 'deform' | null}
+ * @returns {'particles' | 'particleStrip' | 'burst' | 'bubbles' | 'drops' | 'rain' | 'deform' | 'strands' | 'fringe' | 'fur' | null}
  */
 export function fxCoverKind(o, m, deformKinds) {
 	if (!o || !m || m.isNodeMaterial || Array.isArray(o.material)) return null;
@@ -211,6 +236,10 @@ export function fxCoverKind(o, m, deformKinds) {
 	if (o.isPoints && m.isPointsMaterial && /^effects-burst-/.test(name) && o.geometry?.getAttribute?.('color')) return 'burst';
 	if (o.isMesh && m.isShaderMaterial && m.name === 'water-bubbles' && o.geometry?.isInstancedBufferGeometry) return 'bubbles';
 	if (o.isPoints && m.isShaderMaterial && /^(pour|spill)-drops$/.test(name) && m.uniforms?.uSize && m.uniforms?.uScale && o.geometry?.getAttribute?.('aFade')) return 'drops';
+	if (o.isMesh && m.isShaderMaterial && /^rain-(streaks|splashes)$/.test(name) && m.uniforms?.uLight && o.geometry?.getAttribute?.('seed')) return 'rain';
+	if (o.isMesh && name === 'hair-strands' && o.strandUniforms) return 'strands';
+	if (o.isMesh && name === 'hair-fringe') return 'fringe';
+	if (o.isMesh && (name === 'fur-coat' || name === 'fur-shells') && o.furUniforms) return 'fur';
 	if (o.isMesh && deformKinds) {
 		const kinds = deformKinds(o);
 		if (kinds.length && kinds.every((k) => DEFORM_COVERED.includes(k))) return 'deform';
@@ -379,4 +408,97 @@ export function createCostMeter(o = {}) {
  */
 export function badCanvasError(msg) {
 	return /\[Invalid Texture(View)?\]/.test(msg) && /CreateView|colorAttachments/.test(msg);
+}
+
+/**
+ * The reflections' blurred target has 5 levels and a side under 16 pixels cannot hold them: the card refused it
+ * ("mip level count (5) exceeds the maximum (1) for its size 1x1") and with it every picture of the view.
+ */
+export const SSR_MIN_SIDE = 16;
+
+/** how long the first picture is waited for, counted only while the view can draw (ms) */
+export const FIRST_PICTURE_MS = 15000;
+export const NO_PICTURE = 'its first picture did not come.';
+export const BAD_PICTURES = 'the graphics card refuses its pictures.';
+/** refused pictures for this long: the picture's targets are made again, once (ms) */
+export const REMAKE_MS = 2000;
+/** still refused this long after: the view gives the standard one back (ms) */
+export const GIVE_UP_MS = 6000;
+
+/** one look at the wait takes off at most this: a first draw that blocks the page for long is not "no picture" (ms) */
+export const LOOK_MAX_MS = 250;
+
+/**
+ * The wait for the first picture, counted look by look. `held` = the view cannot draw, or its targets are being made
+ * again: not counted. `checking` = the card has a picture and has not answered yet: the wait does not end on it.
+ * @param {number} ms @param {number} at the time it starts
+ * @returns {(o: { now: number, held?: boolean, checking?: boolean }) => boolean} true = the time is over
+ */
+export function firstWait(ms, at) {
+	let left = ms;
+	let last = at;
+	return (o) => {
+		if (!o.held) left -= Math.min(LOOK_MAX_MS, o.now - last);
+		last = o.now;
+		return left <= 0 && !o.held && !o.checking;
+	};
+}
+
+/** pictures refused for this long while new targets are still being made: the view gives up (ms) */
+export const REBUILD_MAX_MS = 60000;
+
+/**
+ * The end of a rebuild that never ends, counted look by look like firstWait. Counted while the view can draw and has no
+ * good picture: a start, or a shown view whose last picture was refused. A good picture starts it anew, however slow the rebuild is.
+ * @param {number} at the time it starts
+ * @returns {(o: { now: number, held?: boolean, shown: boolean, refused: boolean }) => string} the reason to go off, '' = go on
+ */
+export function rebuildWait(at) {
+	let left = REBUILD_MAX_MS;
+	let last = at;
+	return (o) => {
+		if (o.shown && !o.refused) left = REBUILD_MAX_MS;
+		else if (!o.held) left -= Math.min(LOOK_MAX_MS, o.now - last);
+		last = o.now;
+		return left > 0 || o.held ? '' : o.shown ? BAD_PICTURES : NO_PICTURE;
+	};
+}
+
+/**
+ * What the view does about its pictures, asked once for each picture the card answered. Refused (an error came while
+ * it was drawn): nothing at first (one error is not a black view), then its targets are made again at the size the
+ * view has now, then, if the view is shown, it goes off with its reason. A start that is not shown yet is ended by
+ * its own wait. Counted from the first refused picture in a row, never from the last good one: in a hidden tab
+ * nothing is drawn, and that pause is no fault. After a remake it is counted anew once the remake is finished.
+ */
+export function pictureWatch() {
+	let since = -1; // the first refused picture in a row
+	let remade = false;
+	let making = false;
+	let refused = false; // the last answer
+	return {
+		/** @param {{ now: number, ok: boolean, shown: boolean, busy?: boolean }} o busy = a new pipeline is being made already @returns {'' | 'remake' | 'off'} */
+		answer(o) {
+			refused = !o.ok;
+			if (o.ok) {
+				since = -1;
+				remade = false;
+				return '';
+			}
+			if (making || o.busy) return '';
+			if (since < 0) since = o.now;
+			const bad = o.now - since;
+			if (remade) return o.shown && bad > GIVE_UP_MS ? 'off' : '';
+			if (bad <= REMAKE_MS) return '';
+			remade = making = true;
+			return 'remake';
+		},
+		/** the remake is finished @param {number} now */
+		made(now) {
+			making = false;
+			since = now;
+		},
+		making: () => making,
+		refused: () => refused
+	};
 }

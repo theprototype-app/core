@@ -219,7 +219,7 @@ h.run(async () => {
 	const tipRest = still.frames?.at(-1)?.tip;
 	const stillSpread = max((still.frames ?? []).map((f) => dist(f.tip, tipRest)));
 	h.check(!!tipRest && stillSpread < 0.005, `2. a still fox: the tail hangs still (tip moves ${r2(stillSpread * 1000)} mm against the hips)`);
-	const flow = await ex('create_flow_nodes', { graph: fox, nodes: [{ ref: 'path', type: 'followpath', data: { points: walkLoop(), speed: WALK_SPEED * 4, closed: true, smooth: true, align: true, pitch: false, bank: 0 } }] });
+	const flow = await ex('create_flow_nodes', { graph: fox, text: `path = followpath {points: ${JSON.stringify(walkLoop())}, speed: ${JSON.stringify(WALK_SPEED * 4)}, closed: true, smooth: true, align: true, pitch: false, bank: 0}` });
 	h.check(!flow?.error && !flow?.partial, '2. a Follow Path carries the fox: ' + short(flow, 160));
 	await A.page.waitForTimeout(1500);
 	const swings = {};
@@ -251,8 +251,15 @@ h.run(async () => {
 	await tap(A.page, fox);
 	await tap(B.page, fox);
 	await tap(C.page, fox);
-	const sc = await sample(C.page, fox, ball, 4000, axes.aim);
-	const sa = await sample(A.page, fox, ball, 2000, axes.aim);
+	// one shared window for the two pages: only the tab in front draws, so they take turns in half-second slices (the
+	// first frame of a slice is the catch-up frame after coming to the front, not a pose anyone watched)
+	const sc = { frames: [] };
+	const sa = { frames: [] };
+	for (let slice = 0; slice < 6; slice++)
+		for (const [out, page] of [[sc, C.page], [sa, A.page]]) {
+			const s = await sample(page, fox, ball, 600, axes.aim);
+			out.frames.push(...(s.frames ?? []).slice(1));
+		}
 	const fc = sc.frames ?? [];
 	const fa = sa.frames ?? [];
 	const cSpread = max(fc.map((x) => dist(x.tip, tipRest)));

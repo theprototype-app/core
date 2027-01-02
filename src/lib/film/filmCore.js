@@ -508,7 +508,7 @@ export function motionOptions(ctx) {
 			label: 'Phone tilt',
 			desc: 'Look around by turning the phone',
 			available: ctx.gyro !== false,
-			reason: ctx.gyro === false ? 'No motion sensor on this device — drag to look instead' : ''
+			reason: ctx.gyro === false ? 'No motion sensor on this device. Drag to look instead' : ''
 		},
 		{ key: 'touch', label: 'Touch', desc: 'Drag the picture to look, the stick to move', available: true, reason: '' }
 	];
@@ -516,11 +516,11 @@ export function motionOptions(ctx) {
 		out.push({
 			key: 'walk',
 			label: 'Walk',
-			desc: 'AR: the phone tracks your steps — walk to move the camera',
+			desc: 'AR: the phone tracks your steps. Walk to move the camera',
 			available: ctx.ar === 'ready',
 			reason: ctx.ar === 'ready' ? '' : 'Checking for AR…'
 		});
-	out.push({ key: 'tripod', label: 'Tripod', desc: 'Position locked — pan and tilt only', available: true, reason: '' });
+	out.push({ key: 'tripod', label: 'Tripod', desc: 'Position locked: pan and tilt only', available: true, reason: '' });
 	if (ctx.keyboard) out.push({ key: 'keys', label: 'Keyboard + mouse', desc: 'W A S D to move, drag to look', available: true, reason: '' });
 	return out;
 }

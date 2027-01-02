@@ -170,7 +170,7 @@
 
 		{#if view === 'ask'}
 			<p class="welcome-lead">
-				Build 3D games in your browser — alone or together. Sessions are
+				Build 3D games in your browser, alone or together. Sessions are
 				<strong>peer&#8209;to&#8209;peer</strong>: share your link and friends join you, no account needed.
 			</p>
 			<h3 id="welcome-question" class="welcome-q">What do you want to do?</h3>
@@ -229,7 +229,7 @@
 				</div>
 			{:else}
 				<p id="welcome-no-ai" class="welcome-sub">
-					Describe it uses the AI assistant, and it needs an AI provider first — your own key or a
+					Describe it uses the AI assistant, and it needs an AI provider first: your own key or a
 					local model.
 				</p>
 				<div class="welcome-row">
@@ -272,8 +272,8 @@
 			{:else}
 				<p id="welcome-list-empty" class="welcome-sub">
 					{view === 'template'
-						? "The templates couldn't be reached — check your connection."
-						: 'Games are online content — reconnect to browse them.'}
+						? "The templates couldn't be reached. Check your connection."
+						: 'Games are online content. Reconnect to browse them.'}
 				</p>
 			{/if}
 			<p class="welcome-quiet">

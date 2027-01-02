@@ -116,9 +116,10 @@ h.run(async () => {
 	const paletteLabels = await A.page.evaluate(() =>
 		[...document.querySelectorAll('aside [draggable="true"]')].map((el) => el.textContent?.trim())
 	);
+	// LIB-03: the palette search is ranked and also reads descriptions, so the name match comes FIRST
 	h.check(
-		paletteLabels.length === 1 && paletteLabels[0] === 'Slider',
-		`palette filter works (${paletteLabels.join(',')})`
+		paletteLabels.length >= 1 && paletteLabels[0] === 'Slider',
+		`palette filter works: Slider first (${paletteLabels.join(',')})`
 	);
 
 	// A right-click near the bottom edge keeps the menu fully on screen. NOTE: the

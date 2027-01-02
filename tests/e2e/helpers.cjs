@@ -2,7 +2,7 @@
 // framework) driving two/three real browser contexts through the public
 // PeerJS cloud — see README.md for the recipe and gotchas.
 
-const { chromium } = require('playwright');
+const { chromium, webkit } = require('playwright');
 
 const URL = process.env.APP_URL || 'https://theprototype.app:5173/';
 /** 49 J2: a cloud plugin URL loaded into every page (a dev server run as a cloud build) */
@@ -73,7 +73,9 @@ async function collectCoverage(page) {
 
 /** wrap `owner.close` so a context / browser closed by the suite itself still hands its pages' coverage in @param {any} owner @param {() => any[]} pages */
 function collectBeforeClose(owner, pages) {
-	if (owner.__coverageWrapped) return;
+	// a stand-in browser (play-replay's clocked(): only newContext) has no close to wrap; its pages hand their
+	// coverage in when their own context closes
+	if (owner.__coverageWrapped || typeof owner.close !== 'function') return;
 	owner.__coverageWrapped = true;
 	const close = owner.close.bind(owner);
 	owner.close = async (/** @type {any[]} */ ...args) => {
@@ -100,8 +102,10 @@ if (COVERAGE) {
 }
 
 /** @param {boolean} ok @param {string} label */
-function check(ok, label) {
-	console.log((ok ? 'PASS ' : 'FAIL ') + label);
+/** A row. `detail` (the measured value) is printed on a FAIL only, so a PASS label stays the same text run to run.
+ * @param {any} ok @param {string} label @param {any} [detail] */
+function check(ok, label, detail) {
+	console.log((ok ? 'PASS ' : 'FAIL ') + label + (!ok && detail !== undefined && detail !== '' ? ' :: ' + String(detail).slice(0, 400) : ''));
 	if (!ok) failures++;
 }
 
@@ -120,6 +124,15 @@ function toast(page, text) {
  * @param {import('playwright').Page} page @param {string|RegExp} text */
 async function toastShown(page, text) {
 	return toast(page, text).first().isVisible().catch(() => false);
+}
+
+/** Outside Play a Travel node asks first ("The game wants to go to ..."): press Go on that card, as a person would
+ * (a real pointer press on the button). `scene` narrows it to one scene's card.
+ * @param {import('playwright').Page} page @param {string} [scene] @param {number} [ms] */
+async function travelGo(page, scene = '', ms = 15000) {
+	const card = toast(page, scene ? 'The game wants to go to "' + scene + '".' : 'The game wants to go to "').first();
+	await card.waitFor({ state: 'visible', timeout: ms });
+	await card.locator('button', { hasText: /^Go$/ }).click();
 }
 
 // Headless Chromium renders WebGL through SwiftShader by default, which makes the
@@ -253,6 +266,116 @@ function approveButton(scope) {
 	return scope.getByRole('button', { name: APPROVE_LABEL }).first();
 }
 
+// ARMED BUTTONS (src/lib/askArm.js): the buttons of a question another party can time (an AI app's question, a join
+// request, a peer's offer) answer only after they have been in view for a moment, and only to a REAL press. The app
+// marks them: data-armed="wait", then "ready". A page-script `el.click()`, a dispatched click and a forced click on
+// such a button do nothing in the app, and setupPage turns one into a page error that finish() prints as a FAIL row
+// naming the button. Press them with these.
+/** Press an armed button for real once it is ready. Also fine for a plain button. A pointer press first; when the
+ * pointer cannot reach it (a card that never settles for Playwright's probe, the render-paused overlay of a headless
+ * tab over it), the keyboard: focus and Enter, which is a real press too. @param {any} locator the button
+ * @param {{timeout?: number}} [opts] @returns {Promise<boolean>} false when it was not there, never became ready, or took no press */
+async function pressArmed(locator, { timeout = 15000 } = {}) {
+	const b = locator.first();
+	const page = b.page();
+	const end = Date.now() + timeout;
+	const t0 = Date.now();
+	let keys = false;
+	/** the distinct states on the way, each with when (s) it was first seen: a red row's reasons, in the log @type {string[]} */
+	const trail = [];
+	const seen = (/** @type {string} */ w) => {
+		if (trail[trail.length - 1]?.replace(/^\S+ /, '') !== w && trail.length < 14) trail.push(((Date.now() - t0) / 1000).toFixed(1) + 's ' + w);
+	};
+	for (;;) {
+		const left = end - Date.now();
+		if (left <= 0) {
+			console.log('[pressArmed] no press on ' + b + ': ' + trail.join(' -> '));
+			return false;
+		}
+		try {
+			await b.waitFor({ state: 'visible', timeout: left });
+			// THIS button, not whatever the locator finds after the press (another card's button with the same label).
+			// No short limits on these reads: a loaded host answers a page call in a second or more
+			const el = await b.elementHandle({ timeout: Math.max(1, end - Date.now()) });
+			const state = await el.evaluate((/** @type {any} */ n) => {
+				if (!n.isConnected) return 'gone';
+				if (n.dataset.armed === 'wait' || n.disabled) return 'waiting: ' + n.dataset.armed + (n.disabled ? ', off' : '') + (document.visibilityState === 'visible' ? '' : ', hidden tab');
+				n.__armPress = 0;
+				n.__armTook = null;
+				n.addEventListener('click', (/** @type {any} */ e) => (n.__armPress = e.isTrusted ? 1 : -1), { once: true, capture: true });
+				// judged right after the app's own handler (it runs at the root, before window): a refused press has set
+				// the button waiting again by then. Later the card's leaving slide does the same to a button that answered
+				window.addEventListener('click', () => (n.__armTook = n.dataset.armed !== 'wait'), { once: true });
+				// something lies over it (the render-paused overlay of a headless tab): the pointer cannot reach it, keys can
+				n.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+				const r = n.getBoundingClientRect();
+				const at = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+				const top = document.elementFromPoint(at.x, at.y);
+				return top && top !== n && !n.contains(top) ? 'covered' : at;
+			});
+			if (state === 'covered') keys = true;
+			else if (typeof state === 'string') {
+				seen(state);
+				await sleep(100);
+				continue;
+			}
+			let note = '';
+			if (keys) {
+				await el.focus();
+				note = (await el.evaluate((/** @type {any} */ n) => document.activeElement === n)) ? 'it had the focus' : 'it did not take the focus';
+				await page.keyboard.press('Enter');
+			} else if (typeof state === 'object') {
+				// the mouse itself at the button's middle: as real as a locator click, without that click's wait for a
+				// still frame (a loaded or frame-starved page never gives one). The app's own place check judges a late move
+				note = 'mouse at ' + Math.round(state.x) + ',' + Math.round(state.y);
+				await page.mouse.click(state.x, state.y);
+			}
+			await sleep(60);
+			// taken = a real press reached the button and the app did not refuse it. A press on a button that slid just
+			// before it (a row above came or went) is refused: the button waits again where it now is.
+			const got = await el.evaluate((/** @type {any} */ n) => ({ press: n.__armPress, taken: n.__armTook ?? (!n.isConnected || n.dataset.armed !== 'wait') })).catch(() => ({ press: 1, taken: true }));
+			if (got.press === 1 && got.taken) return true;
+			seen(got.press !== 1 ? 'the ' + (keys ? 'key' : 'pointer') + ' press did not reach it (' + got.press + (note ? '; ' + note : '') + ')' : 'the app refused the press (the button had moved)');
+			if (got.press !== 1) keys = !keys;
+		} catch (e) {
+			seen('not visible, or gone: ' + String(/** @type {any} */ (e)?.message ?? e).split('\n')[0].replace(/\d+ms/, 'Nms').slice(0, 120));
+			await sleep(100);
+		}
+	}
+}
+/** The button with exactly this label (string) or matching it (RegExp), in the newest toast carrying `toast` when given,
+ * else the last such button on the page (toast, bell list, drawer, dialog). @param {any} page @param {string|RegExp} label
+ * @param {{toast?: string|RegExp, within?: string}} [opts] `within`: a selector the button must match */
+function armedButton(page, label, { toast: text, within = 'button' } = {}) {
+	const name = label instanceof RegExp ? label : new RegExp('^\\s*' + String(label).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$');
+	const scope = text === undefined ? page : page.locator('.tp-toast', { hasText: text }).filter({ has: page.locator(within, { hasText: name }) }).last();
+	return scope.locator(within, { hasText: name }).last();
+}
+/** pressArmed(armedButton(...)) @param {any} page @param {string|RegExp} label @param {{toast?: string|RegExp, within?: string, timeout?: number}} [opts] */
+const pressArmedLabel = (page, label, opts = {}) => pressArmed(armedButton(page, label, opts), opts);
+/** setupPage's tripwire: a press an armed button cannot take is a page error (see ARMED BUTTONS) */
+const ARMED_TRIPWIRE = () => {
+	const say = (/** @type {any} */ b, /** @type {string} */ how) =>
+		setTimeout(() => {
+			throw new Error('E2E armed button "' + String(b.textContent ?? '').trim().slice(0, 40) + '" got a ' + how + ': it answers only a real press, use h.pressArmed');
+		});
+	const click = HTMLElement.prototype.click;
+	HTMLElement.prototype.click = function () {
+		// an enabled one is reported by the listener below; a waiting one is disabled and would fire nothing
+		if (this.dataset?.armed && /** @type {any} */ (this).disabled) say(this, 'page-script click while it waits');
+		return click.call(this);
+	};
+	document.addEventListener(
+		'click',
+		(e) => {
+			const b = /** @type {any} */ (e.target)?.closest?.('[data-armed]');
+			if (b && !e.isTrusted) say(b, 'click from page script');
+		},
+		true
+	);
+};
+const ARMED_PRESS_ERROR = /^E2E armed button /;
+
 /** @param {any=} options e.g. {args: ['--use-fake-device-for-media-stream']} */
 function launch(options = {}) {
 	// background pages must keep full-rate rAF — synced-clock phase checks
@@ -263,6 +386,9 @@ function launch(options = {}) {
 		'--disable-backgrounding-occluded-windows'
 	];
 	const { args = [], ...rest } = options;
+	// E2E_BROWSER=webkit (lane webkit-smoke): the same suite on Playwright's WebKit, the closest stand-in for iOS
+	// Safari. The Chromium switches mean nothing there and WebKit refuses unknown ones, so none are passed.
+	if (process.env.E2E_BROWSER === 'webkit') return webkit.launch({ headless: true, ...rest });
 	return chromium.launch({ headless: true, args: launchArgs([...noThrottle, ...args], process.env.E2E_CHROMIUM_EXTRA_ARGS), ...rest });
 }
 
@@ -289,12 +415,18 @@ function launchArgs(args, extra) {
 async function setupPage(browser, name, options = {}) {
 	// E2E_BLOCK_SW=1: a deployed (PROD) build registers /sw.js, and page.route() never sees a request a service
 	// worker forwards — suites that mock a server by route (vr-ai-panel, vr-ai-voice) need it blocked there (36-int-124)
-	const sw = process.env.E2E_BLOCK_SW === '1' ? { serviceWorkers: /** @type {'block'} */ ('block') } : {};
+	// E2E_BROWSER=webkit: the same, always. Playwright's WebKit does not route a request the page's service worker
+	// re-issues, so a route.fulfill'd cross-origin fetch (cdn.example.test) reaches the real network, fails DNS, and the
+	// page sees "FetchEvent.respondWith received an error: Load failed" (the app reports it as CORS); Chromium routes it (lane webkit-cors-check)
+	const sw = process.env.E2E_BLOCK_SW === '1' || process.env.E2E_BROWSER === 'webkit' ? { serviceWorkers: /** @type {'block'} */ ('block') } : {};
 	const ctx = await browser.newContext({ ignoreHTTPSErrors: true, ...sw, ...(options.context ?? {}) });
 	// CI only: the slow-runner allowance (see CI_DEFAULT_TIMEOUT_MS) — an explicit timeout in a suite still wins
 	if (BATTERY_CI) ctx.setDefaultTimeout(CI_DEFAULT_TIMEOUT_MS);
+	await ctx.addInitScript(ARMED_TRIPWIRE);
 	await ctx.addInitScript((peerConfig) => {
 		localStorage.setItem('debugStores', 'true');
+		// 20-release-findings: a report made by a test is filed as env dev (errorReports.js TEST_RUN_KEY), so triage drops it
+		localStorage.setItem('tp.testRun', 'true');
 		localStorage.setItem('hasSeenDisclaimer', 'true');
 		// RW: a fresh profile is a "first visit", which opens the welcome overlay over
 		// the whole UI. The whats-new suite clears this flag to test that path.
@@ -323,6 +455,10 @@ async function setupPage(browser, name, options = {}) {
 	// (O2's auto-rollback) must not read them. Proofs against Pages builds switch reporting off (a suite's own choice wins)
 	if (process.env.E2E_NO_ERROR_REPORTS === '1')
 		await ctx.addInitScript(() => localStorage.getItem('errorReports:send') ?? localStorage.setItem('errorReports:send', 'false'));
+	// plan 99 K7: a tool that would offer an official module (the boolean: Mesh booleans) asks nothing on a test page
+	// and goes on with what is loaded; a suite about the offer itself passes options.officialOffers
+	if (!options.officialOffers)
+		await ctx.addInitScript(() => localStorage.getItem('tp:officialModulesAuto') ?? localStorage.setItem('tp:officialModulesAuto', 'never'));
 	// options.audio installs the destination TAP before any app code runs, so
 	// everything the app plays can be measured. Opt-in on purpose: it inserts a
 	// gain node in front of ctx.destination, and `spatial-voice` asserts on the
@@ -411,7 +547,8 @@ async function setupPage(browser, name, options = {}) {
 	// onMount, so a hash assigned to a live page arrives long after the decision.
 	// Absent means an unchanged URL, so every existing caller is untouched.
 	// options.url (fix-late-joiners): a page of ANOTHER build (a release next to the branch: the wire both ways) (105-slots: the release before this one, for a two-tree run)
-	await page.goto((options.url ?? URL) + (options.hash ?? ''), { waitUntil: 'domcontentloaded', timeout: 60000 });
+	const bootStart = Date.now();
+	await page.goto((options.url ?? URL) + (options.hash ?? ''), { waitUntil: 'domcontentloaded', timeout: Math.max(60000, BOOT_CAP_MS) });
 	await page.waitForTimeout(4000);
 	// 43-tests: a THIRD page in one browser boots in ~50 s on a loaded e2e box (two pages already
 	// rendering software GL starve it: logs/p1-probe6.log — no error, no crash, just slow), so the
@@ -419,7 +556,8 @@ async function setupPage(browser, name, options = {}) {
 	// This waits for the same state; it only stops calling a slow boot a dead one. The options are
 	// the THIRD argument: passed second (as this line did) they are the page-function's `arg`, and
 	// Playwright's default 30 s applied whatever the number said.
-	await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, null, { timeout: 90000 });
+	// freshreload-wait: the same boot wait as freshReload (waitForBoot), at least the 90 s above
+	await waitForBoot(page, name + ' setup', { since: bootStart, atLeast: Math.max(90000, options.atLeast ?? 0) });
 	if (CLOUD_PLUGIN)
 		await page
 			.waitForFunction(() => window.__tp.test.v1.cloudHooks?.hasCapabilityProvider?.(), null, { timeout: 30000 })
@@ -546,6 +684,17 @@ async function connect(from, to, settleMs = 9000) {
 		page.evaluate((peerId) => new Promise((r) => window.__tp.test.v1.peers.subscribe((p) => r(!!p?.connections?.[peerId]?.open))()), id).catch(() => false);
 	const until = Date.now() + 45000;
 	while (Date.now() < until && !((await openTo(from.page, to.id)) && (await openTo(to.page, from.id)))) await from.page.waitForTimeout(250);
+	// 2.3.2 (#1189): the host's FIRST guest brings a kept toast "<G> joined. Turn this into a project so only its files
+	// are shared?" that covers the bottom of the UI. Answer Not now (today's sharing, the same as no answer) unless the
+	// suite tests the question itself (set `keepProjectAsk = true` on the host's page object: session-project suites)
+	if (!to.keepProjectAsk) {
+		const notNow = to.page.locator('.tp-toast', { hasText: 'Turn this into a project' }).locator('button', { hasText: 'Not now' }).first();
+		for (const t = Date.now() + 3000; Date.now() < t; await to.page.waitForTimeout(250))
+			if (await notNow.isVisible().catch(() => false)) {
+				await notNow.click({ timeout: 5000 }).catch(() => {});
+				break;
+			}
+	}
 }
 
 /**
@@ -612,6 +761,9 @@ const BATTERY_CI = process.env.BATTERY_CI === '1';
 }
 /** Playwright's default action / wait / navigation timeout on a CI page (locally Playwright's own 30 s). */
 const CI_DEFAULT_TIMEOUT_MS = 90000;
+// freshreload-wait: the boot cap of setupPage / freshReload / waitForBoot (see waitForBoot)
+const REMOTE_SLOT = !!(process.env.E2E_SLOT_REMOTE || process.env.PW_REMOTE_WS);
+const BOOT_CAP_MS = Number(process.env.E2E_BOOT_CAP_MS) || Math.max(REMOTE_SLOT ? 120000 : 30000, BATTERY_CI ? CI_DEFAULT_TIMEOUT_MS : 0);
 const LOCAL_DEFAULT_TIMEOUT_MS = 30000;
 /** `eventually`'s timeout multiplier on CI. */
 const CI_WAIT_SCALE = 3;
@@ -948,17 +1100,52 @@ function projectPoint(page, world) {
  * it first, then `freshReload`, then assert component-rendered UI. Session-only
  * stores must be set AFTER the reload.
  */
-async function freshReload(peer) {
+async function freshReload(peer, options = {}) {
+	const since = Date.now();
+	const cap = Math.max(options.atLeast ?? 0, BOOT_CAP_MS);
+	// the reload's own DOMContentLoaded waits for the dev server's module graph too, so it shares the boot cap
+	const reload = () => peer.page.reload({ waitUntil: 'domcontentloaded', timeout: cap });
 	try {
-		await peer.page.reload({ waitUntil: 'domcontentloaded' });
+		await reload();
 	} catch (e) {
 		// phone-polish Android Back: closing a menu/sheet spends its history marker with history.back(), and a reload
 		// issued before that popstate lands is aborted by it (net::ERR_ABORTED) — settle, then reload once more
 		if (!/ERR_ABORTED|frame was detached/.test(String(e?.message ?? e))) throw e;
 		await peer.page.waitForTimeout(500);
-		await peer.page.reload({ waitUntil: 'domcontentloaded' });
+		await reload();
 	}
-	await peer.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, { timeout: 30000 });
+	return waitForBoot(peer.page, options.label ?? 'reload', { since, atLeast: cap, ready: options.ready });
+}
+
+/**
+ * freshreload-wait (6 Dec): a dev-server boot through a remote 4090 slot took 22-59 s on 1.92.1 and 1.92.2 (over
+ * 30 s in 4 of 10 reloads), so a fixed 30 s wait made every reload suite a coin flip there. The cap is now per
+ * slot kind: BOOT_CAP_MS is 120 s on a remote slot (e2e-slot sets E2E_SLOT_REMOTE), the 30 s it always was locally,
+ * and never below the CI default in the battery; E2E_BOOT_CAP_MS overrides it. The wait is for the STATE (the
+ * debug hook republished), polled every 250 ms, so a fast boot returns at once; every boot logs its time
+ * (`[helpers] boot <label>: x s`, grep "[helpers] boot") so the margin is in every log. A miss throws Playwright's
+ * TimeoutError with the cap and the slot kind in front of its message.
+ * `atLeast` is a suite's own floor (a three-page suite that boots slowly everywhere): it lengthens the cap, never
+ * shortens it. `ready` replaces the default marker (a suite that also needs e.g. `flowRuntime`); `since` is when the
+ * navigation started, for the logged time and the cap. freshReload takes the same `atLeast` / `ready` and a `label`.
+ * @param {any} page @param {string} label
+ * @param {{since?: number, atLeast?: number, ready?: () => any}} [options]
+ * @returns {Promise<number>} the boot time in ms
+ */
+async function waitForBoot(page, label, { since = Date.now(), atLeast = 0, ready } = {}) {
+	const cap = Math.max(atLeast, BOOT_CAP_MS);
+	const marker = ready ?? (() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK);
+	const left = Math.max(5000, cap - (Date.now() - since));
+	try {
+		await page.waitForFunction(marker, null, { timeout: left, polling: 250 });
+	} catch (e) {
+		if (e && typeof e === 'object' && /Timeout/.test(String(e.message)))
+			e.message = `boot ${label}: no debug hook after ${((Date.now() - since) / 1000).toFixed(1)} s (cap ${cap / 1000} s, ${REMOTE_SLOT ? 'remote' : 'local'} slot): ` + e.message;
+		throw e;
+	}
+	const ms = Date.now() - since;
+	console.log(`[helpers] boot ${label}: ${(ms / 1000).toFixed(1)} s (cap ${cap / 1000} s, ${REMOTE_SLOT ? 'remote' : 'local'})`);
+	return ms;
 }
 
 /**
@@ -991,7 +1178,8 @@ async function answerRestore(peer, choice = 'dismiss', timeout = 10000) {
 						get.onsuccess = () => {
 							const v = get.result;
 							db.close();
-							resolve(!!v && (!!v.scene || !!v.nodes?.length));
+							// the app's own rule (autosave.js checkRestore): 2.0 writes `graphs` only; an older snapshot holds top-level `nodes`
+							resolve(!!v && (!!v.scene || !!v.nodes?.length || Object.values(v.graphs ?? {}).some((g) => g?.nodes?.length)));
 						};
 						get.onerror = () => (db.close(), resolve(false));
 					};
@@ -1214,7 +1402,7 @@ const FATAL_ERROR = /each_key_duplicate|effect_update_depth_exceeded|store\.set 
  * @param {any} peer
  */
 async function closePeer(peer) {
-	const fatal = (peer.page.__errors ?? []).filter((/** @type {string} */ m) => FATAL_ERROR.test(m));
+	const fatal = (peer.page.__errors ?? []).filter((/** @type {string} */ m) => FATAL_ERROR.test(m) || ARMED_PRESS_ERROR.test(m));
 	for (const message of fatal) check(false, 'the page threw a render error: ' + message.split('\n')[0]);
 	await peer.ctx.close();
 }
@@ -1288,6 +1476,33 @@ function sectionNotRun(what, tier, why = '') {
 	sectionsNotRun++;
 }
 
+/**
+ * Is the served app the build beside this tree? A suite that reads chunk names from the LOCAL manifest proves nothing
+ * (or passes vacuously) against another build: a PC slot's own, a preview, the live site. Compares _app/version.json.
+ * @returns {Promise<boolean>} */
+async function servedIsLocalBuild(root, url = URL) {
+	const fs = require('fs');
+	const path = require('path');
+	root ??= path.resolve(__dirname, '../..');
+	const file = path.join(root, 'build/_app/version.json');
+	if (!fs.existsSync(file)) return false;
+	const local = JSON.parse(fs.readFileSync(file, 'utf8')).version;
+	const get = url.startsWith('https') ? require('https') : require('http');
+	return new Promise((resolve) => {
+		get.get(new (require('url').URL)('_app/version.json', url), { rejectUnauthorized: false }, (res) => {
+			let body = '';
+			res.on('data', (d) => (body += d));
+			res.on('end', () => {
+				try {
+					resolve(JSON.parse(body).version === local);
+				} catch {
+					resolve(false);
+				}
+			});
+		}).on('error', () => resolve(false));
+	});
+}
+
 /** Close up and exit with the right code. */
 async function finish(browser) {
 	// collect before the browser goes away
@@ -1296,7 +1511,7 @@ async function finish(browser) {
 	for (const ctx of browser.contexts?.() ?? []) {
 		for (const page of ctx.pages?.() ?? []) {
 			for (const message of page.__errors ?? []) {
-				if (FATAL_ERROR.test(message)) fatal.push(message);
+				if (FATAL_ERROR.test(message) || ARMED_PRESS_ERROR.test(message)) fatal.push(message);
 			}
 		}
 	}
@@ -1306,6 +1521,23 @@ async function finish(browser) {
 	const notRun = sectionsNotRun ? `; sections not run: ${sectionsNotRun}` : '';
 	console.log((failures === 0 ? 'ALL PASS' : failures + ' FAILURES') + notRun);
 	process.exit(failures === 0 ? 0 : tierRed ? 2 : 1);
+}
+
+/**
+ * End ONE section of a family suite (TEST-13): the render-error check finish() makes, then the section's pages
+ * are closed so the next section starts on a fresh page of the SAME browser (one launch per family, not per old suite).
+ * @param {any} browser @param {string} [name] the old suite's name, printed in the failure label
+ */
+async function finishSection(browser, name = '') {
+	const tag = name ? ` (${name})` : '';
+	for (const ctx of browser.contexts?.() ?? []) {
+		for (const page of ctx.pages?.() ?? []) {
+			for (const message of page.__errors ?? []) {
+				if (FATAL_ERROR.test(message) || ARMED_PRESS_ERROR.test(message)) check(false, 'the page threw a render error: ' + message.split('\n')[0] + tag);
+			}
+		}
+		await ctx.close().catch(() => {});
+	}
 }
 
 // fix-e2e-exit-codes (claude:9 ruling 29 Nov 2026 (d)): ~50 suites ended with a bare browser.close(), so a
@@ -1865,4 +2097,57 @@ async function paneHandleClick(page, sel, opts = {}) {
 	await page.locator('[role=menu] [role=menuitem]', { hasText: /^\s*Hide\b/ }).first().click();
 }
 
-module.exports = { t, URL, toast, toastShown, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, answerRestore, closePeer, finish, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode, fixtureMissing, sectionNotRun, evidenceOnly, SECTION_TIERS, RUN_TIERS };
+/** wait `ms` in the runner (20-test-tidy: 33 suites carried this line as `sleep` or `nap`) @param {number} ms */
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** run `fn` in the page (20-test-tidy: 34 suites carried this line as `S`) @param {any} page @param {any} fn @param {any} [arg] */
+const pageEval = (page, fn, arg) => page.evaluate(fn, arg);
+
+/**
+ * List a stand-in OFFICIAL module on a test page, so a suite's fake gallery module passes the app's
+ * official-module check (src/lib/moduleIntegrity.js). Works on the dev server only: a built app
+ * trusts its own table alone, so a suite on a build installs real modules.
+ * `files` = what the suite's route serves for the module folder, manifest.json included
+ * (name -> string | Buffer), byte for byte. Call it again when the served files change.
+ * Lists on the page now and on every later load of it. Given a browser CONTEXT instead, lists on
+ * every page it opens from then on.
+ * @param {import('playwright').Page | import('playwright').BrowserContext} page
+ * @param {string} id
+ * @param {Record<string, string | Uint8Array>} files
+ * @param {{path?: string}} [opts] the folder in the modules repo (default `modules/<id>`)
+ */
+/**
+ * Whether the page's app is a dev server, where h.listOfficialModule's stand-in listing counts. A built app
+ * (serve-build, preview, the live site) hashes its modules into chunks and trusts its own table alone, so a
+ * section that installs a stand-in official module is not run there: h.sectionNotRun(what, 'dev', why).
+ * @param {import('playwright').Page} page
+ * @returns {Promise<boolean>}
+ */
+async function devOfficialListing(page) {
+	return page.evaluate(async () => {
+		try {
+			const r = await fetch('/src/lib/moduleIntegrity.js', { cache: 'no-store' });
+			return r.ok && /javascript/.test(r.headers.get('content-type') || '');
+		} catch {
+			return false;
+		}
+	});
+}
+
+async function listOfficialModule(page, id, files, opts = {}) {
+	const { moduleDigest } = require('../../scripts/module-integrity.cjs');
+	const { manifest, sha256 } = moduleDigest((/** @type {string} */ name) => {
+		if (files[name] == null) throw new Error('listOfficialModule: ' + id + ' has no ' + name);
+		return Buffer.from(/** @type {any} */ (files[name]));
+	});
+	const entry = { name: String(manifest.name), version: String(manifest.version), path: opts.path ?? 'modules/' + id, sha256 };
+	const set = (/** @type {[string, any]} */ [key, value]) => {
+		const w = /** @type {any} */ (window);
+		w.__TP_DEV_OFFICIAL__ = { ...(w.__TP_DEV_OFFICIAL__ ?? {}), [key]: value };
+	};
+	await page.addInitScript(set, [id, entry]);
+	if (typeof (/** @type {any} */ (page).evaluate) === 'function') await /** @type {any} */ (page).evaluate(set, [id, entry]);
+	return entry;
+}
+
+module.exports = { pressArmed, armedButton, pressArmedLabel, servedIsLocalBuild, finishSection, t, sleep, pageEval, URL, toast, toastShown, travelGo, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, waitForBoot, BOOT_CAP_MS, answerRestore, closePeer, finish, run, installModule, moduleZipPath, listOfficialModule, devOfficialListing, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode, fixtureMissing, sectionNotRun, evidenceOnly, SECTION_TIERS, RUN_TIERS };

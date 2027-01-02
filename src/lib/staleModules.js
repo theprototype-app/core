@@ -55,7 +55,7 @@ export async function updateStaleModule(id) {
 	try {
 		await loadModuleGallery();
 		const found = get(galleryModules).find((/** @type {any} */ item) => item.id === id);
-		if (found) return !!(await installUrl(galleryInstallUrl(found)));
+		if (found) return !!(await installUrl(galleryInstallUrl(found), { official: true, id }));
 		const record = get(userModules).find((/** @type {any} */ r) => r.id === id);
 		if (!record) return false;
 		await updateUserModule(record);

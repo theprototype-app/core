@@ -24,7 +24,7 @@ const THEME = process.env.THEME || 'dark';
 
 const DESK = { viewport: { width: 1440, height: 900 } };
 const FOLDED = { viewport: { width: 390, height: 896 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2.9 };
-const S = (page, fn, arg) => page.evaluate(fn, arg);
+const { pageEval: S } = require('./helpers.cjs');
 const read = (page, path) =>
 	S(page, (path) => {
 		const [mod, name] = path.split('.');

@@ -39,10 +39,10 @@ const GATE_MS = 1;
 	});
 	const page = await ctx.newPage();
 	await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
-	await page.waitForFunction(() => window.__stores && !!window.__stores.flowRuntime && !!window.__stores.moduleSDK, null, { timeout: 120000 });
+	await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.flowRuntime && !!window.__tp.test.v1.moduleSDK, null, { timeout: 120000 });
 	await page.waitForTimeout(3000);
 	const boxes = await page.evaluate(async (count) => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		for (let i = 0; i < count; i++) s.commandsHandler.sceneCommand('/create box');
 		await new Promise((r) => setTimeout(r, 3000));
 		let group;
@@ -60,7 +60,7 @@ const GATE_MS = 1;
 		for (const scenario of scenarios) {
 			const ms = await page.evaluate(
 				async ({ scenario, ticks, boxes }) => {
-					const s = window.__stores;
+					const s = window.__tp?.test.v1;
 					const fr = s.flowRuntime;
 					const nodes = [];
 					const edges = [];
@@ -115,7 +115,7 @@ const GATE_MS = 1;
 	}
 	const spun = await page.evaluate((u) => {
 		let g;
-		window.__stores.objectsGroup.subscribe((v) => (g = v))();
+		window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
 		return u.filter((x) => Math.abs(g.getObjectByProperty('uuid', x)?.rotation?.y ?? 0) > 1e-6).length;
 	}, boxes);
 	result.spunByLastScenario = spun;

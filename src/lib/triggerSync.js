@@ -32,6 +32,8 @@ import { peers } from '../stores/appStore';
 import { flowTriggers, allNodes } from '../stores/flowStore';
 import { instanceBaseId } from './copyRegistry.js';
 import { markTriggerHistory } from './flowRuntime';
+import { retryUntilOpen } from './netBackoff.js';
+import { sendToPeer } from './wire/send.js';
 
 // ---- outbound -------------------------------------------------------------------
 
@@ -83,10 +85,10 @@ export function sendTriggers(peerId, tries = 0) {
 	const conn = peer?.peer?.connections?.[peerId]?.[0] ?? peer?.connections?.[peerId];
 	if (!conn) return;
 	if (!conn.open) {
-		if (tries < 40) setTimeout(() => sendTriggers(peerId, tries + 1), 250);
+		retryUntilOpen(tries, 40, 250, (n) => sendTriggers(peerId, n));
 		return;
 	}
-	conn.send(triggerLogPayload());
+	sendToPeer(conn, triggerLogPayload());
 }
 
 // ---- inbound --------------------------------------------------------------------

@@ -8,6 +8,7 @@
 import { get } from 'svelte/store';
 import { objectsGroup, globalScene } from '../../stores/sceneStore';
 import { flowGraphs } from '../../stores/flowStore';
+import { embedPages } from '../embedHook.js';
 
 /** node types that make a scene a GAME for the spawn and touch rules (beside a game shell) */
 const GAME_NODE_TYPES = new Set([
@@ -59,7 +60,8 @@ export async function gatherSceneFacts(opts = {}) {
 		modules: [],
 		touch: null,
 		scripts: [],
-		layers: []
+		layers: [],
+		embed: embedPages()
 	};
 
 	// objects: texture sizes and layers, one walk

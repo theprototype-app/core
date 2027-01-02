@@ -16,7 +16,7 @@
 
 import { get } from 'svelte/store';
 import { tours, activeTour } from '../tours/index.js';
-import { safeStorage } from '../safeStorage';
+import { allowedUnderTest } from '../debugFlags';
 import { coarsePointer } from '../inputDevice';
 import { isLocked } from '../../stores/sceneStore';
 import { showToast, templatesModalOpen } from '../../stores/appStore.js';
@@ -36,8 +36,7 @@ import { funnelEvent, offerFunnelNote } from './funnel.js';
 
 /** may the quest start by itself on this page? (not under test unless the suite asks) */
 function allowed() {
-	if (!safeStorage.getItem('debugStores')) return true;
-	return safeStorage.getItem('toursUnderTest') === 'true';
+	return allowedUnderTest('toursUnderTest');
 }
 
 /** the quest owed for after the first game ends (the Play answer) @type {{entry: any} | null} */

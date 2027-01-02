@@ -12,7 +12,7 @@
 // push/pull, nothing new travels. The cap is a VISIBLE LENGTH, refused before recording
 // starts - a limit the user sees while recording beats a refusal afterwards.
 import { writable, get } from 'svelte/store';
-import { addItemFromBytes } from './explorer';
+import { addItemFromBytes, kindOf } from './explorer';
 import { sendAsset, MAX_SHARED_BYTES } from './assetShare';
 import { showToast } from '../stores/appStore';
 
@@ -179,4 +179,24 @@ export function micCaptureDebug() {
 		tracks: (rawStream?.getAudioTracks() ?? []).map((t) => ({ enabled: t.enabled, state: t.readyState, settings: t.getSettings?.() ?? null })),
 		recording: get(recording)
 	};
+}
+
+/**
+ * `api.audio.importSample` (sdk/audio.js documents it): an audio file a module made takes the way a recorded take
+ * does. Here because this file is off the boot path.
+ * @param {ArrayBuffer | ArrayBufferView | Blob} bytes @param {string} name
+ */
+export async function importSample(bytes, name) {
+	const clean = String(name ?? '').trim();
+	if (kindOf(clean) !== 'audio') throw new Error('importSample: "' + clean + '" is not an audio file name');
+	/** @type {ArrayBuffer | null} */
+	let buffer = null;
+	if (typeof Blob !== 'undefined' && bytes instanceof Blob) buffer = await bytes.arrayBuffer();
+	else if (bytes instanceof ArrayBuffer) buffer = bytes;
+	else if (ArrayBuffer.isView(bytes)) buffer = /** @type {ArrayBuffer} */ (bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+	if (!buffer || !buffer.byteLength) throw new Error('importSample: no bytes');
+	if (buffer.byteLength > MAX_SHARED_BYTES) throw new Error('importSample: over the ' + Math.round(MAX_SHARED_BYTES / 1048576) + ' MB sharing limit');
+	const item = await addItemFromBytes(buffer, clean, null, { imported: true });
+	sendAsset(item.hash);
+	return { hash: item.hash, name: item.name };
 }

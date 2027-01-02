@@ -82,10 +82,10 @@ h.run(async () => {
 	const t = Date.now();
 	const sceneRow = (p, id) => inPage(p, `let m; s.peerScenes.peerScenes.subscribe((v) => (m = v))(); return m[arg] ? JSON.parse(JSON.stringify(m[arg])) : null;`, id);
 	const gScene = await sceneRow(H, G.id);
-	await raw(G, H.id, { type: 'sent', sender: K.id, message: 'probe-forged', id: K.id + '-probe', at: t });
+	await raw(G, H.id, { type: 'chat', sender: K.id, message: 'probe-forged', id: K.id + '-probe', at: t });
 	await raw(G, H.id, { type: 'peervars', peerId: K.id, vars: { probe: 999 }, at: t + 1e12 });
 	await raw(G, H.id, { type: 'atscene', peerId: K.id, scene: 'Probe elsewhere', hash: '', at: t + 1e12 });
-	await raw(G, H.id, { type: 'sent', sender: G.id, message: 'probe-own', id: G.id + '-probe', at: t });
+	await raw(G, H.id, { type: 'chat', sender: G.id, message: 'probe-own', id: G.id + '-probe', at: t });
 	const line = (p, text) => inPage(p, `const m = read('messages').find((m) => m.text === arg); return m ? m.sender : null;`, text);
 	h.check(await until(H, async () => (await line(H, 'probe-own')) === G.id, 15000), 'a guest can still chat as itself');
 	const forgedBy = await line(H, 'probe-forged');

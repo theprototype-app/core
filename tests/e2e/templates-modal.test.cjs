@@ -303,7 +303,7 @@ h.run(async () => {
 	h.check(viewerResult === false, 'viewer loadRemoteScene is gated');
 	h.check(
 		// 53-reader: the polite live region repeats the toast's words — the toast card is the one on screen
-		await A.page.locator('.tp-toast-text', { hasText: 'View-only — ask an editor to load a scene.' }).first().isVisible(),
+		await A.page.locator('.tp-toast-text', { hasText: 'View-only. Ask an editor to load a scene.' }).first().isVisible(),
 		'viewer sees the read-only toast'
 	);
 	await A.page.evaluate(() => window.__tp.test.v1.cloudHooks.rolesInfo.set(null));
@@ -324,8 +324,8 @@ h.run(async () => {
 		'bundled entries resolve to app-origin URLs'
 	);
 	h.check(
-		['level-blockout', 'physics-playground', 'architecture-shell'].every((s) => fallback.slugs.includes(s)),
-		`the three seed templates are bundled (${fallback.slugs.join(',')})`
+		['level-blockout', 'architecture-shell'].every((s) => fallback.slugs.includes(s)),
+		`the seed templates are bundled (${fallback.slugs.join(',')})`
 	);
 
 	// -- 10: a REAL bundled seed loads end-to-end (app-origin fetch, no mocks)

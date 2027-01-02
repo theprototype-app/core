@@ -12,7 +12,8 @@ import { writable } from 'svelte/store';
 /** @typedef {{kind: 'keyboard' | 'pad' | 'touch', family: string}} ActiveInput */
 
 /** @type {ActiveInput} */
-let current = { kind: 'keyboard', family: 'generic' };
+// a phone starts on touch, so nothing drawn for a keyboard (the HUD's focus ring) shows before the first tap
+let current = { kind: typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches ? 'touch' : 'keyboard', family: 'generic' };
 /** @type {import('svelte/store').Writable<ActiveInput>} */
 export const activeInput = writable(current);
 

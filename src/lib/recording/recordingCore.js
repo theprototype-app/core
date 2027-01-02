@@ -1,82 +1,17 @@
 // 36-share (B13) — the recorder's PURE half (imports nothing): the options and their clamps, the
 // camera paths (turntable orbit, flythrough through the saved camera views), the output size and
 // crop, the bitrate, the container. recorder.js is the browser half (canvas, MediaRecorder,
-// Explorer); everything here is a number in, a number out, so a unit suite pins it.
+// Explorer); everything here is a number in, a number out, so a unit suite pins it. The options and their
+// clamps live in recordingPrefs.js (boot-diet-196: the half a page boots), re-exported here.
 
 /** @typedef {[number, number, number]} Vec3 */
 
-/** output sizes. `viewport` = whatever the canvas is (even dimensions, long side ≤ 3840) */
-export const RESOLUTIONS = Object.freeze([
-	{ id: 'viewport', label: 'Viewport size', w: 0, h: 0 },
-	{ id: 'vertical', label: 'Phone 9:16 (1080 × 1920)', w: 1080, h: 1920 },
-	{ id: 'square', label: 'Square (1080 × 1080)', w: 1080, h: 1080 },
-	{ id: '720p', label: 'HD (1280 × 720)', w: 1280, h: 720 },
-	{ id: '1080p', label: 'Full HD (1920 × 1080)', w: 1920, h: 1080 },
-	{ id: '4k', label: '4K UHD (3840 × 2160)', w: 3840, h: 2160 },
-	// 65 M4: small sizes for GIF / WebP loops, where every pixel is bytes
-	{ id: '480p', label: 'Small (854 × 480)', w: 854, h: 480 },
-	{ id: 'square480', label: 'Small square (480 × 480)', w: 480, h: 480 }
-]);
-export const FPS_CHOICES = Object.freeze([12, 15, 24, 25, 30, 50, 60]);
-/** 65 M4 (ships in 68 V9): what the file is */
-export const EXPORT_FORMATS = Object.freeze(['mp4', 'webm', 'gif', 'webp', 'png']);
-/** bits per pixel per frame — × w × h × fps = the encoder's target bitrate */
-export const QUALITY_BPP = Object.freeze({ low: 0.05, medium: 0.1, high: 0.2 });
-export const MIN_DURATION = 1;
-export const MAX_DURATION = 60;
+export { RESOLUTIONS, FPS_CHOICES, EXPORT_FORMATS, QUALITY_BPP, MIN_DURATION, MAX_DURATION, DEFAULT_RECORDING_PREFS, coerceRecordingPrefs } from './recordingPrefs.js';
+import { RESOLUTIONS, QUALITY_BPP } from './recordingPrefs.js';
+/** @typedef {import('./recordingPrefs.js').RecordingPrefs} RecordingPrefs */
+
 const MIN_BITRATE = 500_000;
 const MAX_BITRATE = 25_000_000;
-
-/** @typedef {{mode: 'turntable'|'flythrough'|'timeline', target: 'selection'|'scene', resolution: string, fps: number,
- *   duration: number, quality: 'low'|'medium'|'high', revolutions: number, direction: 'cw'|'ccw',
- *   frame: boolean, hideHelpers: boolean, format: string, sequence: string, transparent: boolean, sound: boolean}} RecordingPrefs
- * (102b-sound: `sound` = put the scene's own sound in an MP4 / WebM — music and sound effects, never voices or a mic) */
-
-/** @type {RecordingPrefs} */
-export const DEFAULT_RECORDING_PREFS = Object.freeze({
-	mode: 'turntable',
-	target: 'selection',
-	resolution: '720p',
-	fps: 30,
-	duration: 8,
-	quality: 'medium',
-	revolutions: 1,
-	direction: 'ccw',
-	frame: true,
-	hideHelpers: true,
-	// 65 M4
-	format: 'mp4',
-	sequence: '',
-	transparent: false,
-	// 102b-sound
-	sound: true
-});
-
-/** Typed, clamped prefs from whatever was stored (unknown keys dropped). @param {any} raw @returns {RecordingPrefs} */
-export function coerceRecordingPrefs(raw) {
-	const r = raw && typeof raw === 'object' ? raw : {};
-	const d = DEFAULT_RECORDING_PREFS;
-	/** @param {any} v @param {boolean} def */
-	const bool = (v, def) => (typeof v === 'boolean' ? v : def);
-	const num = Number(r.duration);
-	const revs = Number(r.revolutions);
-	return {
-		mode: r.mode === 'flythrough' || r.mode === 'timeline' ? r.mode : 'turntable',
-		target: r.target === 'scene' ? 'scene' : 'selection',
-		resolution: RESOLUTIONS.some((x) => x.id === r.resolution) ? r.resolution : d.resolution,
-		fps: FPS_CHOICES.includes(Number(r.fps)) ? Number(r.fps) : d.fps,
-		duration: Number.isFinite(num) ? Math.min(MAX_DURATION, Math.max(MIN_DURATION, Math.round(num * 10) / 10)) : d.duration,
-		quality: r.quality in QUALITY_BPP ? r.quality : d.quality,
-		revolutions: Number.isFinite(revs) ? Math.min(4, Math.max(0.25, Math.round(revs * 4) / 4)) : d.revolutions,
-		direction: r.direction === 'cw' ? 'cw' : 'ccw',
-		frame: bool(r.frame, d.frame),
-		hideHelpers: bool(r.hideHelpers, d.hideHelpers),
-		format: EXPORT_FORMATS.includes(r.format) ? r.format : d.format,
-		sequence: typeof r.sequence === 'string' ? r.sequence.slice(0, 200) : d.sequence,
-		transparent: bool(r.transparent, d.transparent),
-		sound: bool(r.sound, d.sound)
-	};
-}
 
 /** @param {number} n round to an even integer ≥ 2 (video encoders want even dimensions) */
 const even = (n) => Math.max(2, Math.round(n / 2) * 2);
@@ -179,6 +114,16 @@ export function recordingFileName(mode, when, ext) {
 	const label = mode === 'flythrough' ? 'Flythrough' : mode === 'timeline' ? 'Timeline' : 'Turntable';
 	return `${label} ${stamp}.${ext || 'webm'}`;
 }
+
+/** a name somebody chose for the file, without a folder or an ending; '' = none @param {any} raw */
+export const filmName = (raw) =>
+	(typeof raw === 'string' ? raw : '')
+		.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ')
+		.replace(/\.(mp4|webm|gif|webp|png|zip)\s*$/i, '')
+		.replace(/\s+/g, ' ')
+		.replace(/^[. ]+/, '')
+		.slice(0, 80)
+		.trim();
 
 /* ------------------------------------------------------------------ turntable ---- */
 
@@ -314,4 +259,42 @@ export function sphereOfBoxes(boxes) {
 	/** @type {Vec3} */
 	const center = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
 	return { center, radius: Math.max(0.25, Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2) };
+}
+
+/** no picture loop for this long (while the page is shown): the take stops by its OWN timer (ms) */
+export const NO_PICTURES_MS = 20000;
+/** a take whose length is over by this much and that the picture loop did not end: its own timer ends it (ms) */
+export const OVER_MS = 2000;
+/** one tick of the timer counts at most this: a page blocked by a long compile is not a view that draws nothing (ms) */
+export const TICK_MAX_MS = 1000;
+export const NO_PICTURES = 'the view draws no pictures.';
+
+/**
+ * What a take's own timer does. The picture loop counts the take's length and ends it, so a view that draws nothing
+ * (a Cinematic start that died) left a take at "preparing" for ever. `quiet` = ms since the loop last ran, counted
+ * only while the page is shown; `elapsed` = ms since the filming began.
+ * @param {{ phase: string, quiet: number, elapsed?: number, durationMs?: number, frames?: number }} o
+ * @returns {'' | 'stop' | 'finish'} stop = with words, nothing saved; finish = save what was filmed
+ */
+export function takeWatch(o) {
+	if (o.phase !== 'preparing' && o.phase !== 'recording') return '';
+	const filmed = o.phase === 'recording' && (o.frames ?? 0) > 0;
+	if (o.quiet > NO_PICTURES_MS) return filmed ? 'finish' : 'stop';
+	return filmed && (o.elapsed ?? 0) >= (o.durationMs ?? Infinity) + OVER_MS ? 'finish' : '';
+}
+
+/**
+ * The timer itself: looks every half second, counts quiet time only while the page is shown.
+ * @param {() => void} look gets nothing; reads `quiet()` @returns {{ ran: () => void, quiet: () => number, stop: () => void }}
+ */
+export function takeTimer(look) {
+	let quiet = 0;
+	let last = performance.now();
+	const id = setInterval(() => {
+		const t = performance.now();
+		if (typeof document === 'undefined' || document.visibilityState !== 'hidden') quiet += Math.min(TICK_MAX_MS, t - last);
+		last = t;
+		look();
+	}, 500);
+	return { ran: () => void (quiet = 0), quiet: () => quiet, stop: () => clearInterval(id) };
 }

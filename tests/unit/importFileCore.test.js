@@ -1,4 +1,4 @@
-// 66 S4b — import_file's pure half: the type comes from the BYTES, the caps hold before anything is
+// 66 S4b — import_asset's pure half: the type comes from the BYTES, the caps hold before anything is
 // stored, image metadata goes, chunked uploads assemble (and refuse a bad split), viewers are refused.
 // Fixtures: a real Pixling 0.3.1 sheet + spec (tests/e2e/fixtures/pixling) and 56's GLB.
 import { describe, it, expect } from 'vitest';
@@ -20,12 +20,15 @@ import {
 	facingOf,
 	importRefusal,
 	addChunk,
+	takesAnyFile,
+	MAX_OPEN_UPLOADS,
 	parseJsonBytes,
 	MAX_IMAGE_BYTES,
 	MAX_JSON_BYTES,
 	MAX_CHUNKS,
 	CHUNK_TTL_MS,
-	DEFAULT_FOLDER
+	DEFAULT_FOLDER,
+	importRoute
 } from '../../src/lib/ai/importFileCore.js';
 import { metadataOf, toBase64 } from '../../src/lib/chat/attachCore.js';
 import { createAgentCore, viewerRefusal } from '../../src/lib/agent/agentCore.js';
@@ -115,10 +118,25 @@ describe('sniffFile: the type is the BYTES', () => {
 		expect(sniffFile(new TextEncoder().encode('{"a": 1,'))).toMatchObject({ error: expect.stringMatching(/does not parse/) });
 		expect(parseJsonBytes(new Uint8Array([0x7b, 0xff, 0x7d])).ok).toBe(false); // not UTF-8
 	});
-	it('a GLB with .tpanim extras (or a VRM Animation) is a clip; a plain GLB is a model → import_model', () => {
+	it('a GLB with .tpanim extras (or a VRM Animation) is a clip; a plain GLB is a model', () => {
 		expect(sniffFile(glbWith((j) => (j.extras = { theprototype: { format: 1, kind: 'clip' } })))).toMatchObject({ kind: 'tpanim', ext: '.tpanim' });
 		expect(sniffFile(glbWith((j) => ((j.extensionsUsed = ['VRMC_vrm_animation']), (j.animations = [{ channels: [], samplers: [] }]))))).toMatchObject({ kind: 'tpanim' });
-		expect(sniffFile(glb)).toMatchObject({ error: expect.stringMatching(/import_model/) });
+		expect(sniffFile(glb)).toMatchObject({ error: expect.stringMatching(/GLB model/) });
+	});
+	it('2.0 AGEN-17 importRoute: a model goes to the model importer, everything else to the file importer', () => {
+		const text = (/** @type {string} */ t) => new TextEncoder().encode(t);
+		expect(importRoute(glb)).toBe('model');
+		expect(importRoute(glbWith((j) => (j.extras = { theprototype: { format: 1, kind: 'clip' } })))).toBe('file');
+		expect(importRoute(text('{"asset": {"version": "2.0"}, "scenes": []}'))).toBe('model');
+		expect(importRoute(text('{"asset": {"version": "1.0"}}'))).toBe('model'); // the model importer says why not
+		expect(importRoute(text('{"walk": [1, 2, 3]}'))).toBe('file');
+		expect(importRoute(text('[1, 2]'))).toBe('file');
+		expect(importRoute(text('{ not json'))).toBe('file');
+		expect(importRoute(text('# cube\no Box\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n'))).toBe('model');
+		expect(importRoute(text('v for vendetta, f for fun'))).toBe('file');
+		expect(importRoute(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]))).toBe('file');
+		expect(importRoute(new Uint8Array([0, 1, 0, 0, 0, 12, 0, 0x80]))).toBe('file'); // a font
+		expect(importRoute(new Uint8Array(0))).toBe('file');
 	});
 	it('COUNTERFACTUAL: the name plays no part — a JPEG is refused whatever it is called, a GIF too', () => {
 		const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1, 1, 0]);
@@ -242,6 +260,22 @@ describe('chunked uploads', () => {
 		expect(store.size).toBe(0);
 		expect(addChunk(store, { id: 'k2', index: 0, total: 2 }, parts[0], 1000)).toEqual({ done: false, received: 1, total: 2 });
 	});
+	it('keeps at most MAX_OPEN_UPLOADS unfinished uploads: a new one drops the one that waited longest', () => {
+		const store = new Map();
+		const part = Buffer.from([1, 2, 3]).toString('base64');
+		for (let i = 0; i < MAX_OPEN_UPLOADS; i++) expect(addChunk(store, { id: 'u' + i, index: 0, total: 2 }, part, 1000 + i)).toEqual({ done: false, received: 1, total: 2 });
+		expect(store.size).toBe(MAX_OPEN_UPLOADS);
+		// u0 gets a part again, so u1 is now the one that waited longest
+		addChunk(store, { id: 'u0', index: 0, total: 2 }, part, 2000);
+		expect(addChunk(store, { id: 'new', index: 0, total: 2 }, part, 3000)).toEqual({ done: false, received: 1, total: 2 });
+		expect(store.size).toBe(MAX_OPEN_UPLOADS);
+		expect([...store.keys()].sort()).toEqual(['new', 'u0', 'u2', 'u3']);
+		// the dropped upload starts over (its first part is gone); a kept one still finishes
+		expect(addChunk(store, { id: 'u2', index: 1, total: 2 }, part, 3001)).toEqual({ done: true, data: part + part });
+		// many ids never grow the store
+		for (let i = 0; i < 200; i++) addChunk(store, { id: 'flood' + i, index: 0, total: 64 }, part, 4000 + i);
+		expect(store.size).toBe(MAX_OPEN_UPLOADS);
+	});
 	it('refuses a split that is not on a base64 block, a bad header, too many parts, an over-cap upload', () => {
 		const store = new Map();
 		addChunk(store, { id: 'x', index: 0, total: 2 }, b64.slice(0, 5), 0);
@@ -269,7 +303,7 @@ describe('roles: only editors\' agents import', () => {
 		expect(importRefusal('viewer')).toMatch(/viewer/);
 		for (const role of ['editor', 'admin', null, undefined]) expect(importRefusal(role)).toBeNull();
 	});
-	it('COUNTERFACTUAL: tpAgent.exec("import_file") on a viewer page is refused before the tool runs', async () => {
+	it('COUNTERFACTUAL: tpAgent.exec("import_asset") on a viewer page is refused before the tool runs', async () => {
 		/** @type {any[]} */
 		const ran = [];
 		const deps = /** @type {any} */ ({
@@ -289,11 +323,33 @@ describe('roles: only editors\' agents import', () => {
 			onSceneChange: () => () => {}
 		});
 		const { agent } = createAgentCore(deps);
-		const res = await agent.exec('import_file', { data: toBase64(sheet), spec });
+		const res = await agent.exec('import_asset', { data: toBase64(sheet), spec });
 		expect(res).toMatchObject({ refused: true, role: 'viewer', error: viewerRefusal('v1ewr') });
 		expect(ran).toEqual([]);
 		deps.role = () => 'editor';
-		await agent.exec('import_file', { data: 'AAAA' });
-		expect(ran).toEqual(['import_file']);
+		await agent.exec('import_asset', { data: 'AAAA' });
+		expect(ran).toEqual(['import_asset']);
+	});
+});
+
+describe('takesAnyFile: who may import a file that is not a model (2.0 AGEN-17)', () => {
+	it('only a call that says it is a local agent page; no options, a connector call and every other caller get models only', () => {
+		expect(takesAnyFile({ agentPage: true })).toBe(true);
+		expect(takesAnyFile({ agentPage: true, physics: true })).toBe(true);
+		for (const opts of [undefined, null, {}, { personTab: true }, { person: true }, { by: 'Claude', owner: 'connector:g1', personTab: true }, { agentPage: 'true' }, { agentPage: 1 }, 'agentPage', true])
+			expect(takesAnyFile(opts), JSON.stringify(opts)).toBe(false);
+	});
+	it('the page agent sets the flag for an agent page only, and a connector call never carries it', () => {
+		const src = readFileSync(new URL('../../src/lib/agent/tpAgent.js', import.meta.url), 'utf8');
+		// the agent page's own options: the flag, unless this tab is a connector's
+		expect(src).toContain("...(extra.connector ? {} : { agentPage: true })");
+		// a connector call's options are built on their own, without it
+		const optsFor = /const optsFor = \(call\) => \(extra\.connector \? (\{[^}]*\})/.exec(src)?.[1] ?? '';
+		expect(optsFor).toContain('personTab: true');
+		expect(optsFor).not.toContain('agentPage');
+		// the importer asks the pure rule, and nothing else decides
+		const imp = readFileSync(new URL('../../src/lib/ai/importShape.js', import.meta.url), 'utf8');
+		expect(imp).toContain('if (!takesAnyFile(opts)) return { error:');
+		expect(imp).not.toMatch(/opts\?\.personTab/);
 	});
 });

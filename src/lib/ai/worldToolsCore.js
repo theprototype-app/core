@@ -34,6 +34,28 @@ export const TEXTURE_PATTERNS = Object.freeze({
 	noise: 'soft noise'
 });
 
+/** gaps-kits: PHOTO textures that work offline: six CC0 albedo maps from Poly Haven (polyhaven.com, CC0 1.0), one
+ * 512 px tile each in ONE bundled atlas (static/textures/cc0-set-v1.webp, 3 x 2; a new set is a new file name).
+ * `tile` = the atlas cell, row-major; `id` = the Poly Haven asset it was resized from. */
+export const PHOTO_ATLAS = '/textures/cc0-set-v1.webp';
+export const PHOTO_TILE = 512;
+export const PHOTO_TEXTURES = Object.freeze({
+	cobbles: { tile: 0, id: 'cobblestone_01', words: 'cobblestone paving (photo)' },
+	plaster: { tile: 1, id: 'painted_plaster_wall', words: 'smooth painted plaster (photo)' },
+	thatch: { tile: 2, id: 'thatch_roof_angled', words: 'straw thatch roof (photo)' },
+	'old-planks': { tile: 3, id: 'brown_planks_03', words: 'weathered wooden planks (photo)' },
+	'cast-concrete': { tile: 4, id: 'concrete', words: 'board-formed concrete (photo)' },
+	'floor-tiles': { tile: 5, id: 'brown_floor_tiles', words: 'terracotta floor tiles (photo)' }
+});
+/** a photo texture's name and atlas crop, or null @param {any} pattern @returns {{name: string, id: string, x: number, y: number, size: number} | null} */
+export function photoTexture(pattern) {
+	const name = String((typeof pattern === 'string' ? pattern : pattern?.name) ?? '').trim().toLowerCase();
+	const row = /** @type {Record<string, {tile: number, id: string}>} */ (PHOTO_TEXTURES)[name];
+	if (!row) return null;
+	return { name, id: row.id, x: (row.tile % 3) * PHOTO_TILE, y: Math.floor(row.tile / 3) * PHOTO_TILE, size: PHOTO_TILE };
+}
+const ALL_PATTERN_NAMES = () => [...Object.keys(TEXTURE_PATTERNS), ...Object.keys(PHOTO_TEXTURES)].join(', ');
+
 /** each pattern's default colours (dark first) */
 const PATTERN_COLORS = /** @type {Record<string, string[]>} */ ({
 	wood: ['#6b4423', '#9c6b3f'],
@@ -86,9 +108,9 @@ const clampNum = (v, d, lo, hi) => (typeof v === 'number' && Number.isFinite(v) 
  */
 export function patternCanvas(pattern) {
 	const spec = typeof pattern === 'string' ? { name: pattern } : pattern && typeof pattern === 'object' && !Array.isArray(pattern) ? pattern : null;
-	if (!spec) return { error: 'pattern: a name (' + Object.keys(TEXTURE_PATTERNS).join(', ') + ') or {name, colors, scale, seed, size}' };
+	if (!spec) return { error: 'pattern: a name (' + ALL_PATTERN_NAMES() + ') or {name, colors, scale, seed, size}' };
 	const name = String(spec.name ?? '').trim().toLowerCase();
-	if (!(name in TEXTURE_PATTERNS)) return { error: 'pattern: unknown "' + name.slice(0, 30) + '" — one of ' + Object.keys(TEXTURE_PATTERNS).join(', ') };
+	if (!(name in TEXTURE_PATTERNS)) return { error: 'pattern: unknown "' + name.slice(0, 30) + '" — one of ' + ALL_PATTERN_NAMES() };
 	const base = PATTERN_COLORS[name];
 	if (spec.colors !== undefined && (!Array.isArray(spec.colors) || spec.colors.length > base.length || !spec.colors.every((/** @type {any} */ c) => typeof c === 'string' && /^#?[0-9a-f]{6}$/i.test(c.trim()))))
 		return { error: 'pattern.colors: up to ' + base.length + ' hex colours for ' + name + ' (dark first), e.g. ["' + base.join('", "') + '"]' };
@@ -230,18 +252,44 @@ export function catmullClark(mesh, levels) {
 	return catmullClarkArrays(mesh, levels, MeshKernel);
 }
 
-/** how many vertices / faces a subdivision makes, BEFORE doing it (the cap is checked first) @param {{vertices: any[], faces: number[][]}} m @param {number} levels */
+/** how many vertices / faces a subdivision makes, BEFORE doing it (the cap is checked first). BUG-B3: exact for open
+ * meshes too: the edges are counted from the faces (a border edge has one face), then each level makes
+ * e' = 2e + corners, v' = v + e + f, f' = corners, corners' = 4 * corners. Faces of fewer than 3 corners and repeated
+ * indices count as given (the check before this one refuses them). @param {{vertices: any[], faces: number[][]}} m @param {number} levels */
 export function subdivisionSize(m, levels) {
 	let v = m.vertices.length;
-	let corners = m.faces.reduce((s, f) => s + f.length, 0);
+	let corners = 0;
+	const seen = new Set();
+	for (const face of m.faces) {
+		corners += face.length;
+		for (let i = 0; i < face.length; i++) {
+			const a = face[i], b = face[(i + 1) % face.length];
+			seen.add(a < b ? a + ',' + b : b + ',' + a);
+		}
+	}
+	let e = seen.size;
 	let f = m.faces.length;
 	for (let l = 0; l < levels; l++) {
-		const e = corners / 2; // a closed mesh; an open one has a little more — an upper bound either way is fine
-		v = v + Math.ceil(e) + f;
+		v = v + e + f;
+		e = 2 * e + corners;
 		f = corners;
 		corners = f * 4;
 	}
 	return { vertices: v, faces: f };
+}
+
+/** fw-mesh-tools (DESIGN 8.3): the triangles edit_mesh `subdivide_smooth` leaves, BEFORE it runs: the picked
+ * polygons (each given by its triangle count; n triangles = n + 2 corners) become corners * 4^(levels-1) quads of two
+ * triangles each; the rest of the mesh stays. @param {number} total triangles now @param {number[]} picked triangles
+ * per picked polygon @param {number} levels @returns {number} */
+export function smoothSubdivideTriangles(total, picked, levels) {
+	let pickedTris = 0;
+	let corners = 0;
+	for (const n of picked) {
+		pickedTris += n;
+		corners += n + 2;
+	}
+	return total - pickedTris + 2 * corners * 4 ** Math.max(0, levels - 1);
 }
 
 // ---------------------------------------------------------------- W1 asset search
@@ -258,7 +306,8 @@ export function queryWords(q) {
 }
 
 /**
- * How well a row matches: every word must appear in its name or tags (a word in the name counts more), else 0.
+ * How well a row matches: each word found in its name or tags adds to the score (a word in the name counts more), and a
+ * row with more of the words always comes before one with fewer; none = 0.
  * An empty query lists everything at 1. @param {{name: string, tags?: string[]}} row @param {string[]} words
  */
 export function scoreAsset(row, words) {
@@ -266,25 +315,29 @@ export function scoreAsset(row, words) {
 	const name = String(row.name ?? '').toLowerCase();
 	const tags = (row.tags ?? []).map((t) => String(t).toLowerCase()).join(' ');
 	let score = 0;
+	let hits = 0;
 	for (const w of words) {
+		const was = score;
 		if (name === w) score += 6;
 		else if (new RegExp('\\b' + w).test(name)) score += 4;
 		else if (name.includes(w)) score += 2;
 		else if (tags.includes(w)) score += 1;
-		else return 0;
+		if (score > was) hits++;
 	}
-	return score;
+	// the best score of one word is 6: a word more outweighs any of them
+	return hits && score + hits * 100;
 }
 
 /**
  * An asset id of search_assets → its parts: `lib:<hash>`, `pack:<pack>/<item>`, `prefab:<id>`, `cc0:<source>/<id>`.
- * @param {any} id @returns {{source: 'lib'|'pack'|'prefab'|'cc0', ref: string, item?: string} | {error: string}}
+ * `kit:<Name>` (gaps-kits) = a built-in prop kit (KIT_ROWS).
+ * @param {any} id @returns {{source: 'lib'|'pack'|'prefab'|'cc0'|'kit', ref: string, item?: string} | {error: string}}
  */
 export function parseAssetId(id) {
 	const s = typeof id === 'string' ? id.trim() : '';
-	const m = /^(lib|pack|prefab|cc0):(.{1,300})$/.exec(s);
-	if (!m) return { error: 'asset: an id from search_assets ("lib:…", "pack:…/…", "prefab:…", "cc0:…")' };
-	const source = /** @type {'lib'|'pack'|'prefab'|'cc0'} */ (m[1]);
+	const m = /^(lib|pack|prefab|cc0|kit):(.{1,300})$/.exec(s);
+	if (!m) return { error: 'asset: an id from search_assets ("lib:…", "pack:…/…", "prefab:…", "cc0:…", "kit:…")' };
+	const source = /** @type {'lib'|'pack'|'prefab'|'cc0'|'kit'} */ (m[1]);
 	if (source === 'pack' || source === 'cc0') {
 		const at = m[2].indexOf('/');
 		if (at < 1 || at === m[2].length - 1) return { error: 'asset: "' + source + ':<' + (source === 'pack' ? 'pack' : 'source') + '>/<item>"' };
@@ -301,7 +354,7 @@ export const MAX_SCULPT_OPS = 64;
 /**
  * terrain's `ops`: each {op, at: [x, z] (terrain-local metres, the centre is 0, 0), radius, strength, layer (paint),
  * passes}. Raise / lower move by `height` metres at the centre when given (else strength), smooth / flatten pull
- * toward their neighbours / the centre's height.
+ * toward their neighbours / the centre's height; a flatten with `level` (world metres, or "first") pulls to that.
  * @param {any} ops @param {number} size the terrain's edge length (metres) @returns {{ops: any[]} | {error: string}}
  */
 export function parseSculptOps(ops, size) {
@@ -327,6 +380,13 @@ export function parseSculptOps(ops, size) {
 				if (typeof o.height !== 'number' || !Number.isFinite(o.height) || o.height <= 0 || o.height > 100) return { error: at + '.height: metres at the centre, above 0 and at most 100' };
 				op.height = o.height;
 			}
+		} else if (o.op === 'flatten' && o.level !== undefined) {
+			// gaps-tools-2: an absolute level (WORLD metres), or "first" = the first flatten pad's height in this call,
+			// so a corridor of pads is one height (a plain flatten settles each pad at its own ground height)
+			if (o.level !== 'first' && (typeof o.level !== 'number' || !Number.isFinite(o.level) || Math.abs(o.level) > 1000)) return { error: at + '.level: the world height in metres to flatten to, or "first" (the first flatten pad\'s height)' };
+			op.level = o.level;
+			// the pad's centre reaches the level in one pass unless a strength is given
+			if (o.strength === undefined) op.strength = 1;
 		} else if (o.op === 'paint') {
 			const layer = o.layer;
 			if (!Number.isInteger(layer) || layer < 0 || layer > 3) return { error: at + '.layer: the paint layer 0-3 (terrain layers)' };
@@ -347,7 +407,7 @@ export function stepsForHeight(height, strength) {
 // ---------------------------------------------------------------- W3 scatter rules
 
 /**
- * scatter's arguments → one 51 seeded set ({gen, seed, source(s), tint, sink}). `asset` is a primitive name, a
+ * scatter's arguments → one 51 seeded set ({gen, seed, source(s), tint, sink, wind}). `asset` is a primitive name, a
  * `lib:<hash>` model or a `pack:` id resolved by the caller into a source; `rules` holds the masks.
  * @param {any} args @param {any[]} sources resolved 51 sources (1..8) @returns {{set: any} | {error: string}}
  */
@@ -405,6 +465,10 @@ export function scatterSetOf(args, sources) {
 	if (args.sink !== undefined) {
 		if (typeof args.sink !== 'number' || args.sink < -2 || args.sink > 5) return { error: 'sink: metres -2..5 pushed into the ground' };
 		set.sink = args.sink;
+	}
+	if (args.wind !== undefined) {
+		if (typeof args.wind !== 'number' || args.wind < 0 || args.wind > 1) return { error: 'wind: 0-1, how much it leans in the scene wind' };
+		set.wind = args.wind;
 	}
 	if (args.collider !== undefined) {
 		if (!['none', 'box', 'sphere', 'hull'].includes(args.collider)) return { error: 'collider: none, box, sphere or hull' };
@@ -554,3 +618,31 @@ export function heightSplat(positions, b, res, layers) {
 	}
 	return bytes;
 }
+
+/**
+ * A generated pattern or noise MULTIPLIES the material's colour, so on a brown or grey object it comes out near
+ * black: with no colour of the call's own (and no preset to set one), the colour becomes white.
+ * @param {any} args set_material's args as sent @returns {boolean}
+ */
+export function patternNeedsWhite(args) {
+	if (!args || args.color !== undefined || args.preset !== undefined || args.params?.color !== undefined) return false;
+	const albedo = args.maps?.albedo;
+	return args.pattern !== undefined || args.noise !== undefined || !!(albedo && typeof albedo === 'object' && (albedo.pattern !== undefined || albedo.noise !== undefined));
+}
+
+/** gaps-kits: the built-in PROP KITS search_assets lists (source "kits", id kit:<Name>) and place_asset builds through
+ * create_objects' own kind (ai/archKinds.js), so they need no download and work offline. Tags = the words people use. */
+export const KIT_ROWS = Object.freeze(
+	[
+		['Room', 'room house walls door window interior building'],
+		['Mannequin', 'mannequin npc character person figure human villager crew hat'],
+		['Beaker', 'beaker lab glass glassware science chemistry liquid'],
+		['Flask', 'flask round lab glass glassware science chemistry potion liquid'],
+		['TestTube', 'test tube lab glass glassware science chemistry'],
+		['MeasuringCylinder', 'measuring cylinder lab glass glassware science'],
+		['TubeRack', 'test tube rack lab glassware science'],
+		['Burner', 'bunsen burner lab science flame'],
+		['Cyclorama', 'cyclorama studio sweep backdrop cove infinity photo product'],
+		['NeonTube', 'neon tube sign light glow tube']
+	].map(([name, tags]) => ({ id: 'kit:' + name, name, kind: 'model', source: 'kits', licence: 'built in', tags: tags.split(' ') }))
+);

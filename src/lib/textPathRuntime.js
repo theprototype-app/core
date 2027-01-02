@@ -21,7 +21,7 @@ import { applyTextProxyLook, textPlaceholderGeometry } from './textPathObject.js
 import { textPathPolylineOf, textPathSourceKey } from './textPathSources.js';
 import { layoutInPlace, blockAlign, anchorParts } from './text3dCore.js';
 import { bundledFlatUrl, bundledSolidUrl, fontAssetUrl, fontAssetHere, resolveFontAsset, onFontLanded, shareFontAsset } from './textFonts.js';
-import { registerParkHook } from './parkHooks.js';
+import { registerParkHook, noteParkedDrawing } from './parkHooks.js';
 import { coarsePointer } from './inputDevice.js';
 import { isVRMode } from '../stores/sceneStore';
 import { showToast } from '../stores/appStore';
@@ -106,7 +106,7 @@ function fontUrlFor(rec, solid) {
 		if (fontAssetHere(rec.fontAsset)) return null;
 		if (!noticed.has(rec.fontAsset)) {
 			noticed.add(rec.fontAsset);
-			showToast(`The font “${rec.fontName || 'Font'}” is not on this device yet — showing Noto Sans until it arrives.`);
+			showToast(`The font “${rec.fontName || 'Font'}” is not on this device yet. Showing Noto Sans until it arrives.`);
 		}
 		return solid ? bundledSolidUrl('sans') : null;
 	}
@@ -324,7 +324,10 @@ function layout(e) {
 
 /** @type {Promise<any> | null} */
 let buildMod = null;
-const builder = () => (buildMod ??= import('./text3dBuild.js'));
+/** the builder once loaded (an entry with a solid has it): reclaimSolid runs inside a frame */
+/** @type {any} */
+let buildNow = null;
+const builder = () => (buildMod ??= import('./text3dBuild.js').then((m) => (buildNow = m)));
 
 /**
  * 64-text TX1: an EXTRUDED text's carrier shows the solid letters.
@@ -377,6 +380,28 @@ function ensureSolid(e, recChanged = false) {
 		});
 }
 
+/**
+ * text-bake-undo-race: the carrier of an extruded text no longer shows its solid — Bake then Undo
+ * landed before this frame (the writer's undo, or a peer's own bake and then the undo message): the
+ * record is back but the carrier still holds the BAKED COPY and its cloned materials, and ensureSolid
+ * sees the same key and builds nothing. The solid goes back on, now; the copy (nobody's mesh any more:
+ * a redo bakes a fresh one) is disposed. A parked carrier (an autosave export) is the park's to restore.
+ * @param {Entry} e
+ */
+function reclaimSolid(e) {
+	const c = e.carrier;
+	if (!e.solidGeo || c.geometry === e.solidGeo || c.geometry === parkGeo) return;
+	const geo = c.geometry;
+	const mat = c.material;
+	c.geometry = e.solidGeo;
+	if (e.solidMats) c.material = e.solidMats;
+	c.castShadow = true;
+	c.receiveShadow = true;
+	if (geo && !buildNow?.ownsGeometry(geo)) geo.dispose?.();
+	if (!mat || mat === c.material || mat === parkMat) return;
+	for (const m of Array.isArray(mat) ? mat : [mat]) if (!e.solidMats?.includes(m)) m.dispose?.();
+}
+
 /** back from extruded to flat: the carrier is the invisible hit proxy again @param {Entry} e */
 function leaveSolid(e) {
 	if (!e.solidGeo) return;
@@ -404,7 +429,9 @@ registerParkHook(() => {
 		const mat = c.material;
 		const parkedGeo = (c.geometry = parkGeometry());
 		const parkedMat = (c.material = parkMaterial());
+		noteParkedDrawing(c, { geometry: geo, material: mat }); // a file export writes the letters (withParkedDrawings)
 		undo.push(() => {
+			noteParkedDrawing(c, null);
 			// fix-bake: an autosave export holds the park across its async encode — a carrier BAKED in
 			// between (a redo, a peer's bake) has its own mesh now; putting the solid back would hand the
 			// baked object the runtime's build (released later) in place of its copy
@@ -532,7 +559,7 @@ export function tickTextPaths(root) {
 				if (!newerNoticed && isNewerTextRecord(e.recRef)) {
 					// TX4: drawn with what this build knows; the newer fields stay in the record
 					newerNoticed = true;
-					showToast('A text in this scene was made with a newer version of theprototype.app — it may look different here. Reload to update.');
+					showToast('A text in this scene was made with a newer version of theprototype.app. It may look different here. Reload to update.');
 				}
 				if (e.rec.fontAsset) shareFontAsset(e.rec.fontAsset);
 				if (e.rec.mode === 'extruded') ensureSolid(e, true);
@@ -549,6 +576,7 @@ export function tickTextPaths(root) {
 			}
 			if (e.rec.mode === 'extruded') {
 				e.text.visible = false;
+				reclaimSolid(e); // text-bake-undo-race: a Bake undone before this frame left its copy on the carrier
 				// the font may land, the device may enter VR (a lower cap): ensureSolid is cheap when nothing changed
 				if (!e.building) ensureSolid(e);
 				return;

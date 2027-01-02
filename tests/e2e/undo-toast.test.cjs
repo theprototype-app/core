@@ -107,7 +107,7 @@ h.run(async () => {
 	h.check((await uuids(pa)).length === 0, '1.2 and A is empty');
 	await h.eventually(() => undoCard().isVisible(), (v) => v, '1.3 a toast offers Undo');
 	const text = await undoCard().textContent();
-	h.check(/3 objects cleared/.test(text) && /Still here:.*sky/.test(text), `1.4 it says what went and what stayed (${text?.replace(/\s+/g, ' ').trim()})`);
+	h.check(/3 objects and 1 note cleared/.test(text) && /Still here:.*sky/.test(text), `1.4 it says what went and what stayed (${text?.replace(/\s+/g, ' ').trim()})`);
 	// what is at the Undo button's centre (a modal still open, an inert ancestor, a cover)
 	const probe = await pa.evaluate(() => {
 		const btns = [...document.querySelectorAll('.tp-toast--undo:not([inert]) .tp-toast-action')].filter((b) => b.textContent.trim() === 'Undo');
@@ -177,7 +177,7 @@ h.run(async () => {
 	// ---- 4. remove a module, then Undo (record back, running again) ----------------------
 	const mod = zipSync({
 		'manifest.json': strToU8(JSON.stringify({ id: 'r25-probe', name: 'R25 Probe', version: '1.0.0', entry: 'module.js' })),
-		'module.js': strToU8('export default { id: "r25-probe", name: "R25 Probe", version: "1.0.0", register(api) {} };\n')
+		'module.js': strToU8('export default { id: "r25-probe", name: "R25 Probe", version: "1.0.0", sdk: 2, register(api) {} };\n')
 	});
 	await pa.evaluate(async (bytes) => window.__tp.test.v1.userModules.installZip(new File([new Uint8Array(bytes)], 'r25-probe.zip')), Array.from(mod));
 	const modState = () =>
@@ -192,11 +192,15 @@ h.run(async () => {
 	await h.eventually(() => undoCard().textContent(), (t) => /R25 Probe" removed/.test(t ?? ''), '4.3 a toast offers Undo');
 	await pressUndo();
 	await h.eventually(modState, (m) => m.stored && m.loaded, '4.4 Undo: installed and running again');
-	const persisted = await pa.evaluate(async () => {
-		const { idbGet } = await import('/src/lib/idb.js');
-		return ((await idbGet('user-modules-v1')) ?? []).some((m) => m.id === 'r25-probe');
-	});
-	h.check(persisted, '4.5 and stored, so it survives a reload');
+	// 4.5 reads IndexedDB through a /src module: a dev server only
+	if (!(await h.devOfficialListing(pa))) h.sectionNotRun('4.5 the module is still stored', 'dev', 'this app serves no /src modules (a built or live site); run on a dev server');
+	else {
+		const persisted = await pa.evaluate(async () => {
+			const { idbGet } = await import('/src/lib/idb.js');
+			return ((await idbGet('user-modules-v1')) ?? []).some((m) => m.id === 'r25-probe');
+		});
+		h.check(persisted, '4.5 and stored, so it survives a reload');
+	}
 	await pa.evaluate(() => window.__tp.test.v1.userModules.removeUserModule('r25-probe'));
 	await pa.evaluate(() => window.__tp.test.v1.undoToast.withdrawUndo('remove-module'));
 
@@ -241,7 +245,7 @@ h.run(async () => {
 	const hist = await pa.evaluate(() => {
 		let v;
 		window.__tp.test.v1.notifications.subscribe((x) => (v = x))();
-		return v.filter((n) => /objects cleared/.test(n.text)).map((n) => n.kind);
+		return v.filter((n) => /objects (and 1 note )?cleared/.test(n.text)).map((n) => n.kind);
 	});
 	h.check(hist.length >= 1 && !hist.includes('action'), `6.5 the notification history keeps the text, not a stale Undo (${hist.join(',')})`);
 

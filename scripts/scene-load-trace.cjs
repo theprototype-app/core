@@ -50,7 +50,7 @@ const PROBE = () => {
 
 const settled = (page, marker) =>
 	page.evaluate((marker) => {
-		const s = window.__stores;
+		const s = window.__tp?.test.v1;
 		/** @type {any} */ let g;
 		s.objectsGroup.subscribe((v) => (g = v))();
 		/** @type {any} */ let pending;
@@ -189,7 +189,7 @@ h.run(async () => {
 			const page = A.page;
 			await page.evaluate(PROBE);
 			await page.evaluate((n) => {
-				const s = window.__stores;
+				const s = window.__tp?.test.v1;
 				/** @type {any} */ let g;
 				s.objectsGroup.subscribe((v) => (g = v))();
 				for (let i = 0; i < n; i++) {
@@ -204,7 +204,7 @@ h.run(async () => {
 			}, n);
 			await page.waitForTimeout(2000);
 			const cdp = await page.context().newCDPSession(page);
-			results.push({ slug, ...(await measure(page, cdp, slug + ' open', () => page.evaluate(() => void window.__stores.sessions.applySession(/** @type {any} */ (window).__many, { backup: false })), 'box-0')) });
+			results.push({ slug, ...(await measure(page, cdp, slug + ' open', () => page.evaluate(() => void window.__tp.test.v1.sessions.applySession(/** @type {any} */ (window).__many, { backup: false })), 'box-0')) });
 			await A.ctx.close();
 			continue;
 		}
@@ -242,7 +242,7 @@ h.run(async () => {
 		});
 		await page.evaluate(PROBE);
 		const cdp = await page.context().newCDPSession(page);
-		const sceneUrl = await page.evaluate((p) => window.__stores.sceneTemplates.resolveUrl(p, window.__stores.sceneTemplates.SCENES_BASE), entry.scene);
+		const sceneUrl = await page.evaluate((p) => window.__tp.test.v1.sceneTemplates.resolveUrl(p, window.__tp.test.v1.sceneTemplates.SCENES_BASE), entry.scene);
 		const marker = MARKERS[slug];
 		if (PHASES.includes('open'))
 			results.push({
@@ -250,26 +250,26 @@ h.run(async () => {
 				...(await measure(page, cdp, slug + ' open', () =>
 					page.evaluate((url) => {
 						// not awaited: the probe measures the page while it works
-						void window.__stores.sceneTemplates.loadRemoteScene({ slug: 'x', title: 'x', sceneUrl: url });
+						void window.__tp.test.v1.sceneTemplates.loadRemoteScene({ slug: 'x', title: 'x', sceneUrl: url });
 					}, sceneUrl), marker))
 			});
 		if (PHASES.includes('restore')) {
 			if (!PHASES.includes('open')) {
-				await page.evaluate((url) => window.__stores.sceneTemplates.loadRemoteScene({ slug: 'x', title: 'x', sceneUrl: url }), sceneUrl);
+				await page.evaluate((url) => window.__tp.test.v1.sceneTemplates.loadRemoteScene({ slug: 'x', title: 'x', sceneUrl: url }), sceneUrl);
 				await h.eventually(() => settled(page, marker), (r) => r?.ok, slug + ' loaded for the restore', 120000);
 			}
 			await page.waitForTimeout(1500);
-			await page.evaluate(() => window.__stores.autosave.saveNow());
+			await page.evaluate(() => window.__tp.test.v1.autosave.saveNow());
 			const snap = await page.evaluate(async () => {
-				const s = await window.__stores.idb.idbGet('latest');
+				const s = await window.__tp.test.v1.idb.idbGet('latest');
 				return { bytes: s?.scene?.byteLength ?? (s?.scene ? JSON.stringify(s.scene).length : 0), objects: s?.objects };
 			});
 			console.log('autosave snapshot', JSON.stringify(snap));
 			await page.reload({ waitUntil: 'domcontentloaded' });
-			await page.waitForFunction(() => window.__stores && !!window.__stores.moduleSDK, { timeout: 60000 });
+			await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, { timeout: 60000 });
 			await page.evaluate(PROBE);
 			await h.eventually(
-				() => page.evaluate(() => { let v; window.__stores.autosave.restoreAvailable.subscribe((x) => (v = x))(); return !!v; }),
+				() => page.evaluate(() => { let v; window.__tp.test.v1.autosave.restoreAvailable.subscribe((x) => (v = x))(); return !!v; }),
 				(v) => v,
 				slug + ' the Restore offer is up after the reload',
 				30000
@@ -278,7 +278,7 @@ h.run(async () => {
 			results.push({
 				slug,
 				snapshot: snap,
-				...(await measure(page, cdp2, slug + ' restore', () => page.evaluate(() => void window.__stores.autosave.restoreSnapshot()), marker))
+				...(await measure(page, cdp2, slug + ' restore', () => page.evaluate(() => void window.__tp.test.v1.autosave.restoreSnapshot()), marker))
 			});
 		}
 		await A.ctx.close();

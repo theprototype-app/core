@@ -12,7 +12,7 @@ import { explorerItems, itemByHash } from './explorer';
 
 // 102 M3: the ONE write path for decals — placing one (a carrier CHILD of the object it was
 // put on: the create message + one presence undo step) and changing its record (one `props`
-// undo entry + one `objectParameters 'decal'` message, the setTextPathFor shape). The clipped
+// undo entry + one `objectparams 'decal'` message, the setTextPathFor shape). The clipped
 // surface never travels: every peer builds it from the record and the target (decalRuntime).
 
 /** the size of a fresh decal (metres: width, height, depth) */
@@ -142,7 +142,7 @@ export function setDecalFor(uuid, patch) {
 	recordEntry({ kind: 'props', uuid, before: { decal: before }, after: { decal: next } });
 	/** @type {any} */
 	const peer = get(peers);
-	peer?.send({ type: 'objectParameters', parameter: 'decal', uuid, decal: next });
+	peer?.send({ type: 'objectparams', parameter: 'decal', uuid, decal: next });
 	pokeScene();
 	return next;
 }
@@ -239,7 +239,7 @@ export function createDecalFromSpec(spec) {
 		const items = /** @type {any[]} */ (get(explorerItems) ?? []);
 		const want = image.toLowerCase();
 		const hit = items.find((it) => String(it?.name ?? '').toLowerCase() === want) ?? items.find((it) => String(it?.name ?? '').toLowerCase().replace(/\.[a-z0-9]+$/, '') === want);
-		if (!hit?.hash) return { error: 'image: no library image named "' + spec.image + '" (pass a hash, or upload one with import_file)' };
+		if (!hit?.hash) return { error: 'image: no library image named "' + spec.image + '" (pass a hash, or upload one with assets {action: "image"})' };
 		image = hit.hash;
 	}
 	const raw = spec.size;

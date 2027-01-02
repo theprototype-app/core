@@ -30,11 +30,7 @@
 	import { mountedVolumes, mountVolume } from '$lib/mountedVolumes';
 	// R22 round 13 (user's verdict on the flagged fork): a project Open REPLACES - the
 	// Explorer becomes exactly the opened project, the contract openProject already
-	// keeps for a .tp from disk. clearLibrary is the same wipe that path uses, and the
-	// manifest is reset WITH it, because a manifest naming scenes whose files were just
-	// wiped is the dead-pointer shape the 21-G3 header forbids.
-	import { clearLibrary } from '$lib/explorer';
-	import { manifestRestore, normalizeManifest } from '$lib/projectManifest';
+	// keeps for a .tp from disk (projectFile.openSavedProject, loaded on the press).
 	import {
 		sessions,
 		loadSessions,
@@ -224,7 +220,7 @@
 			message:
 				'This frees about ' +
 				fmtBytes(bytes) +
-				'. Saved entries live on this machine only, so nobody else is affected — and there is no bin for them.',
+				'. Saved entries live on this machine only, so nobody else is affected, and there is no bin for them.',
 			confirmLabel: list.length === 1 ? 'Delete' : 'Delete ' + list.length
 		});
 		if (!ok) return;
@@ -314,7 +310,7 @@
 					? ' Unsaved changes to the scene on screen are lost too - Cancel and press Save project here first to keep them.'
 					: '') +
 				(room
-					? ' You will leave the session first — ' +
+					? ' You will leave the session first. ' +
 						room +
 						' connected peer' +
 						(room === 1 ? '' : 's') +
@@ -328,16 +324,13 @@
 			try {
 				peer.leaveSession?.();
 			} catch {}
-			showToast('Left the session — opening "' + meta.name + '"');
+			showToast('Left the session. Opening "' + meta.name + '"');
 		}
 		// the record is read BEFORE the wipe: a missing entry must abort while the
 		// library is still intact, or a dead row costs the user their files
 		if (!(await getSession(meta.id))) return showToast('That saved entry is no longer here');
-		await clearLibrary();
-		// replicate: false - the room was just left, and a fresh manifest named after
-		// the opened project is what the replace MEANS
-		manifestRestore(normalizeManifest({ name: String(meta.name ?? '') }), false);
-		const applied = await requestLoadSession(meta.id);
+		const { openSavedProject } = await import('$lib/projectFile');
+		const applied = await openSavedProject(meta.id, String(meta.name ?? ''));
 		if (applied) await markOpenedFromSessions(meta);
 	}
 
@@ -368,6 +361,7 @@
 	 */
 	async function markOpenedFromSessions(meta) {
 		const payload = await getSession(meta.id);
+		if (typeof payload?.keptPrivate === 'string') return; // opened private: the load named it (levels.openKeptPrivate)
 		const name = String(meta.name ?? '').trim() || 'Opened scene';
 		currentLevel.set({
 			hash: '',
@@ -467,7 +461,7 @@
 	async function openFile(file) {
 		if (!picker) return;
 		if (file.kind !== 'scene')
-			return showToast('"' + file.name + '" is ' + file.kind + ' — objects come from scene files');
+			return showToast('"' + file.name + '" is ' + file.kind + '. Objects come from scene files');
 		const inner = await sessionFilePayload(picker.payload, file);
 		if (!inner) return showToast('"' + file.name + '" could not be read');
 		picker = { ...picker, file, entries: inner.entries, innerPayload: inner.payload, checked: new Set() };
@@ -553,13 +547,13 @@
 			// row name the file after the entry, and one surface gets one rule
 			if (out.skippedItems)
 				showToast(
-					'Project downloaded — ' + out.skippedItems + ' library file' +
+					'Project downloaded. ' + out.skippedItems + ' library file' +
 						(out.skippedItems === 1 ? '' : 's') +
 						' had no stored bytes and could not be carried.'
 				);
 			return;
 		}
-		const bytes = await exportSessionZip(payload);
+		const bytes = await exportSessionZip(payload, { assets: true, packs: false, flow: true, saved: true });
 		saveBlob(
 			new Blob([/** @type {BlobPart} */ (bytes)], { type: containerType('.tpscene') }),
 			safe + '.tpscene'
@@ -614,8 +608,9 @@
 				// the name INSIDE wins; the filename is the fallback (see above)
 				if (payload && !payload.name) await renameSession(payload.id, stem);
 			} else await importSession(await file.text());
-		} catch {
-			showToast('Not a valid session or project file');
+		} catch (/** @type {any} */ error) {
+			const { cannotOpenText, isTooBigToWrite } = await import('$lib/sessionSize.js');
+			showToast(error?.expandsPastMb || isTooBigToWrite(error) ? cannotOpenText(file.name, error) : 'Not a valid session or project file');
 		}
 		event.target.value = '';
 	}
@@ -672,7 +667,7 @@
 				<Button icon="save" variant="outline"
 					id="session-save-project"
 					size="sm"
-					title="The scene AND every file in the Explorer — folders, records and their bytes"
+					title="The scene AND every file in the Explorer: folders, records and their bytes"
 					onclick={() => beginSave(true)}
 					>Save current project</Button
 				>
@@ -832,7 +827,7 @@
 								class="ss-btn session-load inline-flex items-center gap-1"
 								title={meta.hasLibrary
 									? "Open this project: the scene comes back and so do its files, and you leave the session first"
-									: 'Open this scene — it replaces the scene on screen (peers must accept)'}
+									: 'Open this scene: it replaces the scene on screen (peers must accept)'}
 								onclick={() => void openEntry(meta)}
 								><Icon name="folder-open" size={16} aria-hidden="true" />Open</button
 							>
@@ -841,7 +836,7 @@
 									class="ss-btn session-mount inline-flex items-center gap-1"
 									disabled={mountedIds.has(meta.id)}
 									title={mountedIds.has(meta.id)
-										? 'Already mounted — it is above Library in the Explorer'
+										? 'Already mounted. It is above Library in the Explorer'
 										: "Add this project's files to the Explorer as a root of its own, above Library. The scene on screen is not touched."}
 									onclick={() => void mountVolume(meta.id)}
 									><Icon name="hard-drive" size={16} aria-hidden="true" />{mountedIds.has(meta.id)
@@ -867,19 +862,19 @@
 							{#if meta.hasLibrary}
 								<button
 									class="ss-btn session-download-project"
-									title="Download as .tp — the whole project: this scene plus its library files and folders, in the format this app opens as a project"
+									title="Download as .tp: the whole project, this scene plus its library files and folders, in the format this app opens as a project"
 									onclick={() => downloadSession(meta, 'project')}>.tp</button
 								>
 							{:else}
 								<button
 									class="ss-btn session-download-scene"
-									title="Download as .tpscene — the scene bundle this app can open again, with the assets it uses"
+									title="Download as .tpscene: the scene bundle this app can open again, with the assets it uses"
 									onclick={() => downloadSession(meta)}>.tpscene</button
 								>
 							{/if}
 							<button
 								class="ss-btn session-download-json"
-								title="Download as JSON — readable, and what a bug report can carry"
+								title="Download as JSON: readable, and what a bug report can carry"
 								onclick={() => downloadSession(meta, 'json')}>.json</button
 							>
 							<button
@@ -950,31 +945,31 @@
 								{:else}
 									<span
 										class="session-badge rounded-sm border border-border-strong px-1 py-px font-semibold text-text-2"
-										title="The scene only — the Explorer's files are not in this entry"
+										title="The scene only. The Explorer's files are not in this entry"
 										>Scene</span
 									>
 								{/if}
-								<span class="session-size text-text-faint" title="Approximate — idb's own overhead is not measurable from here"
+								<span class="session-size text-text-faint" title="Approximate: idb's own overhead is not measurable from here"
 									>{fmtBytes(meta.bytes)}</span
 								>
 							</p>
 							<div class="flex flex-wrap gap-1">
 								<button class="ss-btn session-load inline-flex items-center gap-1"
-									title={meta.hasLibrary ? "Open this project: the scene comes back and so do its files, and you leave the session first" : 'Open this scene — it replaces the scene on screen (peers must accept)'}
+									title={meta.hasLibrary ? "Open this project: the scene comes back and so do its files, and you leave the session first" : 'Open this scene: it replaces the scene on screen (peers must accept)'}
 									onclick={() => void openEntry(meta)}><Icon name="folder-open" size={16} aria-hidden="true" />Open</button>
 								{#if meta.hasLibrary}
 									<button class="ss-btn session-mount inline-flex items-center gap-1" disabled={mountedIds.has(meta.id)}
-										title={mountedIds.has(meta.id) ? 'Already mounted — it is above Library in the Explorer' : "Add this project's files to the Explorer as a root of its own, above Library. The scene on screen is not touched."}
+										title={mountedIds.has(meta.id) ? 'Already mounted. It is above Library in the Explorer' : "Add this project's files to the Explorer as a root of its own, above Library. The scene on screen is not touched."}
 										onclick={() => void mountVolume(meta.id)}><Icon name="hard-drive" size={16} aria-hidden="true" />{mountedIds.has(meta.id) ? 'Mounted' : 'Mount'}</button>
 								{/if}
 								<button class="ss-btn session-import inline-flex items-center gap-1" title={meta.hasLibrary ? "Browse this entry's files, and pick objects out of any scene in it" : 'Pick objects from this scene to add to the one on screen'}
 									onclick={() => openPicker(meta)}><Icon name="import" size={16} aria-hidden="true" />{meta.hasLibrary ? 'Import files…' : 'Import objects…'}</button>
 								{#if meta.hasLibrary}
-									<button class="ss-btn session-download-project inline-flex items-center gap-1" title="Download as .tp — the whole project: this scene plus its library files and folders, in the format this app opens as a project" onclick={() => downloadSession(meta, 'project')}><Icon name="download" size={16} aria-hidden="true" />.tp</button>
+									<button class="ss-btn session-download-project inline-flex items-center gap-1" title="Download as .tp: the whole project, this scene plus its library files and folders, in the format this app opens as a project" onclick={() => downloadSession(meta, 'project')}><Icon name="download" size={16} aria-hidden="true" />.tp</button>
 								{:else}
-									<button class="ss-btn session-download-scene inline-flex items-center gap-1" title="Download as .tpscene — the scene bundle this app can open again, with the assets it uses" onclick={() => downloadSession(meta)}><Icon name="download" size={16} aria-hidden="true" />.tpscene</button>
+									<button class="ss-btn session-download-scene inline-flex items-center gap-1" title="Download as .tpscene: the scene bundle this app can open again, with the assets it uses" onclick={() => downloadSession(meta)}><Icon name="download" size={16} aria-hidden="true" />.tpscene</button>
 								{/if}
-								<button class="ss-btn session-download-json inline-flex items-center gap-1" title="Download as JSON — readable, and what a bug report can carry" onclick={() => downloadSession(meta, 'json')}><Icon name="download" size={16} aria-hidden="true" />.json</button>
+								<button class="ss-btn session-download-json inline-flex items-center gap-1" title="Download as JSON: readable, and what a bug report can carry" onclick={() => downloadSession(meta, 'json')}><Icon name="download" size={16} aria-hidden="true" />.json</button>
 								<button class="ss-btn inline-flex items-center ss-del" title="Delete" aria-label="Delete"
 									onclick={() => confirmDelete([meta])}><Icon name="x" size={16} aria-hidden="true" /></button>
 							</div>
@@ -1171,7 +1166,7 @@
 					{/if}
 					{#if !picker.tree.length}
 						<p class="p-1 text-xs italic text-text-muted">
-							This entry has no library files — it is a scene on its own.
+							This entry has no library files. It is a scene on its own.
 						</p>
 					{/if}
 				</div>

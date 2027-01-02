@@ -5,35 +5,15 @@
 // THE DECISION (2026-10-24): an agent has NO BODY. It is an icon and a name over the thing it
 // is editing, fading while it is idle — not an avatar, so nothing here reads a pose.
 
+import { wireSet } from './wire/registry.js';
+
 /** Message types whose `uuid` IS the object being edited. Creation counts: the new object is
  * where the agent is working. Streams that are not authoring (hit, throw) are left out. */
-const UUID_EDITS = new Set([
-	'create',
-	'light',
-	'name',
-	'move',
-	'delete',
-	'color',
-	'map',
-	'materials',
-	'geometry',
-	'verts',
-	'meshgeo',
-	'objectParameters',
-	'animdata',
-	'objectfile',
-	'group',
-	'lock',
-	'uvpaint',
-	'meshpaint',
-	'splineedit',
-	'graphcreate', // an object graph's id is its owner's uuid
-	'graphdelete'
-]);
+const UUID_EDITS = wireSet('presence', 'uuid'); // an object graph's id is its owner's uuid (graphcreate, graphdelete)
 
 /** Flow messages: an OBJECT graph's id is its owner's uuid, so the marker stands on the owner;
  * the scene graph names no place and only counts as activity. */
-const FLOW_EDITS = new Set(['nodecreate', 'nodemove', 'nodedata', 'nodedelete', 'edgecreate', 'edgedelete']);
+const FLOW_EDITS = wireSet('presence', 'flow');
 
 /**
  * Which object (or graph) a message is editing.

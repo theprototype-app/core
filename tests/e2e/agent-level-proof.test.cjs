@@ -10,18 +10,15 @@
 //   6  a campfire with particles and a crackle (an https sound copied into the library)
 //   7  a lathed vase, a tube rail along a path, an extruded sign
 //   8  four gems with collect chains; validate_scene has no error; playtest collects every gem (the host sees it)
-//   9  undo_last reverts the last call; the host's A8 log has a line per writing call
+//   9  history reverts the last call; the host's A8 log has a line per writing call
 //  10  a viewer is refused (and may still read)
 // Not here (85-away moved to roadmap 90): the host-leaves / draft / accept-half flow.
 // Run: e2e-slot --dev <tree> 5870 -- node tests/e2e/agent-level-proof.test.cjs
 // PROOF_SOUND_URL overrides the crackle (default: a CC0 sound from the packs CDN; real network).
 const path = require('path');
-const { pathToFileURL } = require('url');
 const h = require('./helpers.cjs');
 
-const root = path.resolve(__dirname, '../..');
-const agentDir = path.join(root, 'tools/agent');
-const sdk = (f) => import(pathToFileURL(path.join(agentDir, 'node_modules/@modelcontextprotocol/sdk/dist/esm', f)).href);
+const { startBridge, call, json, bounded } = require('./lib/agentBridge.cjs');
 const BASE = h.URL.replace(/\/+$/, '');
 const SOUND_URL = process.env.PROOF_SOUND_URL || 'https://cdn.jsdelivr.net/gh/theprototype-app/packs@format-1/audio-essentials/assets/chop.ogg';
 const WRITERS = ['terrain', 'scatter', 'water', 'set_sky', 'set_light', 'set_material', 'create_shader', 'create_hud', 'place_spawn', 'set_play_camera', 'create_particles', 'place_sound', 'create_lathe', 'create_tube', 'extrude_shape', 'create_objects', 'create_flow_nodes'];
@@ -64,26 +61,9 @@ const playOnHost = async (page) => {
 async function answer(page, text, word) {
 	const toast = page.locator('.tp-toast').filter({ hasText: text }).last();
 	await toast.waitFor({ timeout: 30000 });
-	await toast.getByRole('button', { name: word, exact: true }).click({ timeout: 30000 });
+	if (!(await h.pressArmed(toast.getByRole('button', { name: word, exact: true }), { timeout: 30000 }))) throw new Error('the "' + word + '" button took no press'); // a question's buttons wait, then take a real press
 }
 
-async function startBridge(args, onChanged) {
-	const { Client } = await sdk('client/index.js');
-	const { StdioClientTransport } = await sdk('client/stdio.js');
-	const { ToolListChangedNotificationSchema } = await sdk('types.js');
-	const transport = new StdioClientTransport({
-		command: process.execPath,
-		args: [path.join(agentDir, 'src/cli.js'), 'mcp', ...args, '--verbose'],
-		env: { ...process.env },
-		stderr: 'pipe'
-	});
-	const client = new Client({ name: 'claude-code', version: 'e2e' });
-	client.setNotificationHandler(ToolListChangedNotificationSchema, () => onChanged && onChanged());
-	await client.connect(transport);
-	return { client, transport };
-}
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
-const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 const short = (v) => JSON.stringify(v ?? null).slice(0, 240);
 const uuidOf = (r) => r?.created?.[0]?.uuid ?? r?.created?.[0]?.id ?? r?.updated?.[0]?.uuid ?? null;
 
@@ -92,7 +72,6 @@ setTimeout(() => {
 	console.error('SCRIPT FAILED: agent-level-proof passed its ' + CAP_MS / 60000 + ' min cap');
 	process.exit(2);
 }, CAP_MS).unref();
-const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms).unref())]);
 
 h.run(async () => {
 	const browser = await h.launch();
@@ -221,8 +200,7 @@ h.run(async () => {
 			const f = json(
 				await call(B.client, 'create_flow_nodes', {
 					graph: id[g],
-					nodes: [{ ref: 'c', type: 'onclick' }, { ref: 'l', type: 'latch' }, { ref: 'n', type: 'gate', data: { op: 'not' } }, { ref: 'v', type: 'visibility' }],
-					edges: [{ from: 'c', to: 'l', toHandle: 'set' }, { from: 'l', to: 'n', toHandle: 'a' }, { from: 'n', to: 'v', toHandle: 'on' }]
+					text: 'c = onclick\nl = latch\nn = gate {op: "not"}\nv = visibility\nc -> l.set\nl -> n.a\nn -> v.on'
 				})
 			);
 			h.check(!f.error && !f.partial, '8. ' + g + ' collect chain: ' + short(f.errors ?? f.error));
@@ -237,13 +215,13 @@ h.run(async () => {
 		h.check(GEMS.every((g) => firedOn.includes(g)), '8. each gem\'s On Click fired: ' + short(firedOn));
 		for (const g of GEMS) await h.eventually(() => onHost(A.page, id[g]), (o) => o && o.visible === false, '8. the host sees ' + g + ' collected', 20000);
 
-		console.log('\n=== 9. undo_last + the A8 log ===');
+		console.log('\n=== 9. history + the A8 log ===');
 		const tower = json(await call(B.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Cylinder', name: 'Tower', params: [1, 1, 6], position: [8, 5, -8] }] }));
 		id.tower = uuidOf(tower);
 		await h.eventually(() => onHost(A.page, id.tower), (o) => !!o, '9. premise: the host has the tower', 20000);
-		const u = json(await call(B.client, 'undo_last', {}));
-		h.check(!u.error, '9. undo_last: ' + short(u));
-		await h.eventually(() => onHost(A.page, id.tower), (o) => o === null, '9. undo_last took the tower away on the host', 20000);
+		const u = json(await call(B.client, 'history', { action: 'undo' }));
+		h.check(!u.error, '9. history: ' + short(u));
+		await h.eventually(() => onHost(A.page, id.tower), (o) => o === null, '9. history took the tower away on the host', 20000);
 		h.check((await onHost(A.page, id.sign)) !== null, '9. …and only the tower (the sign stays)');
 		await h.eventually(() => read(A.page, 'agentLog.agentLog'), (l) => WRITERS.every((tl) => (l || []).some((e) => e.tool === tl && e.ok !== false)), '9. the host\'s A8 log has a line for each writing tool', 30000);
 		const log = await read(A.page, 'agentLog.agentLog');

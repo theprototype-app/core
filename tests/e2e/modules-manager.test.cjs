@@ -14,6 +14,8 @@ h.run(async () => {
 	await A.page.evaluate(() => window.__tp.test.v1.closeMenu.set(false));
 	await A.page.waitForTimeout(500);
 	await A.page.locator('#open-modules-manager').click();
+	// the manager is loaded on its first use: wait for its first card, not for a time
+	await A.page.locator('#module-card-pong').waitFor({ timeout: 10000 }).catch(() => {});
 	await A.page.waitForTimeout(500);
 	h.check(await A.page.locator('#module-card-pong').isVisible(), 'manager opens with module cards');
 
@@ -83,9 +85,8 @@ h.run(async () => {
 	);
 	h.check(primitiveGone, 'its primitive is gone with it');
 
-	await A.page.reload({ waitUntil: 'domcontentloaded' });
+	await h.freshReload(A);
 	await A.page.waitForTimeout(4000);
-	await A.page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, { timeout: 30000 });
 	await h.answerRestore(A);
 	let ids = await loadedIds(A.page);
 	h.check(!ids.includes('button') && ids.includes('hello'), `button gone after reload (${ids.join(',')})`);

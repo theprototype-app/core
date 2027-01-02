@@ -11,6 +11,9 @@ import { lockedObjects } from '../stores/sceneStore';
 import { peers, userdata } from '../stores/appStore';
 import { sessionNow } from './sessionClock';
 import { holderOf, LOCK_ROWS_PER_PEER, LOCK_RACE_MS } from './lockTrust';
+import { agentPinned, isAgentPinned, unpinAgentLocks, agentsField } from './agentLocks.js';
+// e2e seam (debugHooks lockHeld): which agent in a peer's tab holds a lock, as other tabs see it (113-consent row 6)
+export { remoteAgentOf } from './agentLocks.js';
 
 /** @type {import('svelte/store').Writable<Map<string, number>>} uuid -> when we took it */
 export const myLocks = writable(new Map());
@@ -41,6 +44,8 @@ export function claimLocks(uuids) {
 	/** @type {Map<string, number>} */
 	const next = new Map();
 	const now = sessionNow();
+	// 113-consent row 6: an agent's locks in this tab stay in the set whatever the person selects
+	for (const u of agentPinned()) if (!next.has(u)) next.set(u, before.get(u) ?? now);
 	for (const u of uuids) if (typeof u === 'string' && u && !next.has(u)) next.set(u, before.get(u) ?? now);
 	myLocks.set(next);
 	for (const u of next.keys()) if (!before.has(u)) touchMyLock(u);
@@ -52,10 +57,13 @@ export function claimLocks(uuids) {
 export function dropMyLocks(uuids) {
 	const before = get(myLocks);
 	if (!uuids) {
+		unpinAgentLocks(null); // 113-consent row 6: letting go of everything (left the session) ends the agents' locks too
 		if (before.size) myLocks.set(new Map());
 		lastTouch.clear();
 		return;
 	}
+	// 113-consent row 6: an agent's lock is let go only by its own paths (agentLocks.unpinAgentLocks first)
+	uuids = uuids.filter((u) => !isAgentPinned(u));
 	if (!uuids.some((u) => before.has(u))) return;
 	const next = new Map(before);
 	for (const u of uuids) (next.delete(u), lastTouch.delete(u));
@@ -69,9 +77,13 @@ export function dropMyLocks(uuids) {
  */
 export function lockMessage(uuids, peerId = selfId() ?? '') {
 	// a selection bigger than one lock set holds its last LOCK_ROWS_PER_PEER objects (receivers refuse a bigger set)
-	const clean = uuids.filter((u) => typeof u === 'string' && u).slice(-LOCK_ROWS_PER_PEER);
+	// 113-consent row 6: an agent's locks in this tab ride every set (first, so the primary stays the caller's last)
+	const asked = uuids.filter((u) => typeof u === 'string' && u);
+	const clean = [...agentPinned().filter((u) => !asked.includes(u)), ...asked].slice(-LOCK_ROWS_PER_PEER);
 	const ats = claimLocks(clean);
-	return { type: 'lock', uuid: clean[clean.length - 1], uuids: [...get(myLocks).keys()], ats, peerId };
+	const held = [...get(myLocks).keys()];
+	const agents = agentsField(held);
+	return { type: 'lock', uuid: clean[clean.length - 1], uuids: held, ats, peerId, ...(agents ? { agents } : {}) };
 }
 
 /** our claim on `uuid` in the shape the lock rules take @param {string} uuid @returns {{self: string, at: number} | null} */
@@ -98,6 +110,9 @@ export function heldByOther(uuid) {
 	const h = holderNow(uuid);
 	return !!h && h !== selfId();
 }
+
+/** the ones of `uuids` we have claimed (what a selection that is put back may claim again) @param {string[]} uuids @returns {string[]} */
+export const heldOf = (uuids) => uuids.filter((u) => get(myLocks).has(u));
 
 /** Do we hold `uuid` (our claim wins)? @param {string} uuid */
 export function heldByMe(uuid) {
@@ -185,6 +200,21 @@ export function noteHeard(peerId, now = sessionNow()) {
 	trim(heardAt);
 }
 
+/** peer -> when it was last heard before the link now open, and when that link's first message came (taken by a
+ * heal that follows soon, so heal messages heard before this page's heal handshake do not hide the drop)
+ * @type {Map<string, {heard: number, at: number}>} */
+const heardBeforeLink = new Map();
+
+/** The first message over a new link from `peerId`, before it is noted as heard @param {string} peerId @param {number} [now] */
+export function noteLinkOpened(peerId, now = sessionNow()) {
+	heardBeforeLink.delete(peerId);
+	const floor = healFloor.get(peerId);
+	if (floor && now <= floor.until) return; // this page's heal ran first: it is dated already
+	const heard = heardAt.get(peerId);
+	if (heard !== undefined) heardBeforeLink.set(peerId, { heard, at: now });
+	trim(heardBeforeLink);
+}
+
 /** The link to `peerId` came back (a heal handshake) @param {string} peerId @param {number} [now] */
 export function noteLinkHealed(peerId, now = sessionNow()) {
 	const cur = healFloor.get(peerId);
@@ -193,14 +223,28 @@ export function noteLinkHealed(peerId, now = sessionNow()) {
 		cur.until = now + LOCK_HEAL_FLOOR_MS;
 		return;
 	}
+	const link = heardBeforeLink.get(peerId);
+	heardBeforeLink.delete(peerId);
+	// only a link that opened a moment ago (an older one's moment is another drop's)
+	const before = link && now - link.at <= LOCK_HEAL_BACKDATE_MS ? link.heard : undefined;
 	healFloor.delete(peerId);
-	healFloor.set(peerId, { heard: heardAt.get(peerId) ?? null, until: now + LOCK_HEAL_FLOOR_MS });
+	healFloor.set(peerId, { heard: before ?? heardAt.get(peerId) ?? null, until: now + LOCK_HEAL_FLOOR_MS });
 	trim(healFloor);
+}
+
+/**
+ * The link to `peerId` came back a moment ago: when this page last heard it before the drop, else null.
+ * @param {string} peerId @param {number} [now] session clock @returns {number | null}
+ */
+export function heardBeforeHeal(peerId, now = sessionNow()) {
+	const s = healFloor.get(peerId);
+	return s && now <= s.until && typeof s.heard === 'number' ? s.heard : null;
 }
 
 /** The peer is gone for good @param {string} peerId */
 export function forgetLink(peerId) {
 	heardAt.delete(peerId);
+	heardBeforeLink.delete(peerId);
 	healFloor.delete(peerId);
 }
 
@@ -213,3 +257,10 @@ export function raceFloor(peerId, now) {
 	if (!s || now > s.until) return now - LOCK_RACE_MS;
 	return Math.max(s.heard ?? -Infinity, now - LOCK_HEAL_BACKDATE_MS) - LOCK_RACE_MS;
 }
+
+/**
+ * plan 90 A2: the busy markers' entry points for the wire and the select ask, filled when busyMarkers.js loads (an
+ * editor module), so /play never carries it: unset = no markers on this page (a busy message is dropped)
+ * @type {{apply?: (from: string, data: any) => void, sendTo?: (conn: any) => void, gone?: (peer: string) => void, ask?: (uuid: string) => ({who: string, text: string, yes: string, no: string} | null), allow?: (uuid: string) => void, debug?: () => any, menu?: (uuid: string) => any[]}}
+ */
+export const busyHooks = {};

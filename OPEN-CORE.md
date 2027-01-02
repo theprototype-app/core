@@ -81,6 +81,7 @@ export function register(api) {
   api.camera.pose() / setPose(p) / bookmarks() / recall(id)
   api.startPlay() / api.stopPlay()
   api.setCommunityProvider(p)      // swap the Templates ▸ Community source (null restores GitHub)
+  api.setLibraryProvider(p)        // the community library of kits (null = no library)
   api.setProblemReporter(r)        // 37 R20: where "Report a problem" sends ({submit, account}) — typeof-probed
 
   api.toast(message)
@@ -286,6 +287,8 @@ static|embed>`. Core never talks to a server about it.
 | `removePeer(peerId, {block})` | 71 TR7: the Users menu's remove / remove-and-block, for a plugin enforcing its own list. The same permission rule applies (host or admin): returns false with a toast otherwise. Additive, probe with typeof |
 | `setRoomAccess(p \| null)` | 71 AS3: the room-access fixes the block toast offers when the host blocks a GUEST (a session block holds a peer id; a guest comes back with a new one). `p = {isGuest(peerId) → boolean \| null, requireApproval() → void\|Promise, signedInOnly() → void\|Promise, state() → {gated?, signedInOnly?}}`, every member optional. Core always offers its own "Require approval to join" (this session: every automatic join, invite links included, becomes the approval card) and also calls `requireApproval()`; "Signed-in people only" shows only when `signedInOnly` exists; `isGuest() === false` keeps the plain toast (the account block list holds). Null = the OSS toast. Additive, probe with typeof |
 | `setConnectorProvider(p)` | 86 B1/B5: the Claude connector's account half — `{pair({resume}) → {wsUrl, pairingToken, replaces?, connections?}, connections() → {connections, tab?}, revoke(id), revokeAll(), account() → {signedIn, name?}}` (`pair` rejects `{code:'signin'}` signed out); core draws Connect Claude, the connected indicator and Settings ▸ Account ▸ Connected apps only while one is installed and runs every relayed call through tpAgent; null removes it |
+| `setMyNodesProvider(p)` | LIB-04: the person's My nodes in their account: `{list() → [{lib, version, code}], save({lib, version, name, code, hash}) → {ok} or {ok: false, error}, remove?(lib)}`. `save` adds one new version and never overwrites one. Core re-reads and re-hashes every row, keeps only `mine/` ids, and shows My nodes in the palette, Save to My nodes on a scene's own code node, and the AI's read and prepared save only while one is installed; null on sign-out removes them. A scene keeps its own copy of each node it uses |
+| `setLibraryProvider(p)` | Plan 116: the community library (kits by other people): `{search({q, kind, sort, page}) → {items, more?}, get(itemId) → card or null, versions(itemId) → [version], fetchBundle(versionId) → bytes, publish?, report?, mine?, canPublish?}`. `null` takes it away: core alone has no library. Core re-checks every row it reads; a connected AI gets capped plain fields only, after a question of its own, and never a bundle. |
 | `mountConnectorSignIn(fn)` | 86-fix N1, FW-AI (76): any function = the connector is built in and nobody is signed in. Core draws "Sign in to connect" in the AI window (welcome card, or the header when a provider is set up) and it opens the profile pop-up, where `mountProfile`'s section signs in; `fn` itself is not rendered. Once signed in, install the provider and pass null |
 | `mountSettingsSection(key, fn)` → boolean | profile-notify (1.64): fill a Settings section; only `'account'` so far — Settings ▸ Account, a page in its own "Account" group that exists only while a plugin has mounted into it or a connector provider is installed (the OSS Settings has none). The plugin's groups come first (Email, Sign-in methods, Devices — uir-account moved the last two out of the profile menu); core's Connected apps follow. Draw cards as `section.sec-card-wrap` with an `[data-section-label]` title and rows as `.setting-row` with an `.sr-name`, so Settings search finds them. A non-function removes it; an unknown key returns false. Probe with `typeof` |
 | `openSettings(section, anchor?)` → boolean | uir-account: open Settings on a page — a deep-link key (`'account'`, `'interface'`…; `'connectedapps'` is an alias of Account) — and, with `anchor`, scroll to the element with that id once it renders (it may arrive after an await; up to 4 s) and flash it. A malformed key or id returns false and opens nothing. Probe with `typeof` |
@@ -300,6 +303,37 @@ heart), `mine` (boolean, the viewer's own scene), `notice` (one line on the card
 Promise<{liked, likeCount} | null>` puts a heart on every card (`[data-card-heart]`).
 A play link's frame may carry `&src=play|embed&b=v<n>` (read once with `embed=1`;
 `playMode.embedSource` / `embedBuild`) — the badge inside counts them.
+
+#### 116: the `.tpkit` format (community library kits)
+
+A kit is one zip, read only by `src/lib/community/bundleCore.js` (MIT, no imports from the app, so the
+community Worker vendors the same file and a check compares the copies byte for byte). Face:
+`readBundle(bytes)` (the only zip reader), `buildBundle(draft)`, `validateBundle(files)`, `bundleDigest(files)`
+(async), `scanBundle(files)` and `summarize(manifest)`; `BUNDLE_FORMAT = 1`.
+
+```
+bundle.json            manifest: format 1, item, owner, kind (node | system | scene), name, slug, version,
+                       summary, tags, license (CC0-1.0 | CC-BY-4.0 | MIT), credits, appVersion,
+                       contents, needs.modules (official ids only), needs.bundles = [], modules = []
+README.md              optional, markdown subset, at most 20,000 chars
+part.json              kind system: the object subtree in scene format
+session.json           kind scene: as a session zip has it
+nodes/<name>@<ver>.js  each code node, node({...}) text
+panels/<id>.json       each scene panel {id, spec, script}; values are never packed
+assets/<sha256>.<ext>  png jpg webp ktx2 glb ogg mp3 wav; assets/index.json as in a session zip
+```
+
+- At most 25 MB, 400 entries, 60 MB unpacked. No zip64, encryption, duplicate or case-twin names, directory
+  entries or names outside the patterns above; inflate stops at each entry's cap.
+- **Digest** `sha256-<base64url>` over the sorted lines `path\nsha256(bytes)\n` (the module-integrity scheme):
+  a re-zipped copy has the same digest, one changed byte changes it. A published version never changes.
+- **No network, no page code**: every file a kit uses is an `assets/<hash>` in the same zip; no module code,
+  HTML, svg, fonts or scripts outside `nodes/`. `modules` must be empty in format 1.
+- **Pack allow-list** (`PACK_FIELDS`): only listed fields travel; panel values, the panels-are-mine list,
+  peers, chat, notes, AI chats, grants, invites, undo history, scene versions and device preferences never do.
+- Node ids in a kit are `by-<handle>-<itemId>/<name>` (see [NODES.md](NODES.md#library-ids)); `by-` is reserved.
+- Kit code is always foreign on the receiving device: it runs in the QuickJS guest with the community
+  verdicts of `src/lib/sandbox/capabilities.js` and its own memory and time budget, whatever its origin tag says.
 
 #### 76 FW3: search and sorts on the Community tab — additive, no bump
 
@@ -316,6 +350,61 @@ optional provider members widen it on Community:
 Absent = absent: a provider that declares neither is called `list({force})` exactly as before
 and is never re-listed for a query. While a re-list runs the grid stays up and
 `#community-searching` says "Searching…"; an empty answer to a query reads "No scenes match".
+
+#### 116: the community library, `setLibraryProvider(provider | null)` (additive, no bump)
+
+A **kit** is one published thing or a set that works together: a `node`, a `system` (objects, code nodes, panels,
+assets) or a whole `scene`, as a `.tpkit` file (bundle format 1, `src/lib/community/bundleCore.js`). Core has no
+library of its own: without a provider there are no kind chips, no palette group and no listing view. With one,
+Templates > Community shows the chips **Scenes / Systems / Nodes** (`#community-kinds [data-kind]`), the node
+palette gets a **Community** group (`#palette-community`) that opens the same browser on Nodes, and a card opens
+the kit's **listing view** (`#kit-listing`).
+
+```js
+api.setLibraryProvider({
+  // REQUIRED, all four, or the provider reads as null.
+  search: async ({ q, kind, sort, page }) => ({ items: [row], more: false }),
+      // q: lower-case, <= 60 chars ('' = browse); kind: 'node' | 'system' | 'scene'; sort: 'recent' | 'featured';
+      // page: from 1. Throw for the error state (Retry asks again).
+  get: async (itemId) => listing,          // or null when it is not there (or not visible to this person)
+  versions: async (itemId) => [version],   // every version the person may see; core sorts by number
+  fetchBundle: async (versionId) => bytes, // Uint8Array of the .tpkit. ONLY the install path calls it.
+  // OPTIONAL
+  report: async (itemId, reason, text) => ({ ok: true }),   // or { ok: false, error: 'plain words' }
+  pictureHosts: ['cdn.example'],           // the hosts its pictures come from: core then shows pictures from these only
+  publish, mine, canPublish                // the plugin's own Publish panel uses these; core does not call them
+})
+```
+
+| shape | fields core reads |
+|---|---|
+| `row` | `id`, `kind`, `title` (80), `summary` (200), `handle`, `tags` (6), `thumb` (https), `license`, `version` (the newest, x.y.z), `featured`, `official` |
+| `listing` | a row, plus `joined` (the author's date), `shots` (up to 6, https), `hold` (true = under review: it can be read, not added) |
+| `version` | `id`, `version` (x.y.z), `created`, `license`, `changes` (500), `readme` (20,000), `manifest` (the kit's `bundle.json`), `yanked` |
+
+What core does with them, so a provider (or anyone who can write a row) gains nothing by lying:
+
+- **Every field is shown as text.** Strings are capped and have bidi and zero-width control characters removed;
+  ids, kinds, licences and version numbers (x.y.z, no leading zeros) must match fixed patterns or the row is
+  dropped; a name needs a letter or digit; tags, pictures, rows and versions are shown once each. A row of another
+  kind is never shown under a chip. `get` must answer with the id that was asked for.
+- **Pictures** are used only when `new URL()` reads the address as `https:` with no sign-in part, the default port
+  and a dotted public host name (never a literal or local address). With `pictureHosts` only those hosts are shown;
+  without it, any such host except the page's own. Pictures are requested with no referrer.
+- **`official` is the provider's word.** Core cannot check it, so a provider must derive it on its server (from who
+  owns the listing), never from what a publisher sent.
+- **The readme is never HTML.** `libraryReadme.js` parses a small dialect (headings, paragraphs, lists, code, bold,
+  italic, links) to tokens and builds DOM nodes with `createElement` / `textContent`. A link is kept only when
+  `new URL()` reads it as `https:`; it opens in a new tab with `rel="nofollow ugc noopener"` and is followed by its
+  host. No pictures, no other schemes. The vectors are in `tests/unit/fixtures/readme-vectors.json`.
+- **The browser never adds anything.** Add to scene / Add to My nodes / Open hand two values to the install path
+  (`communityInstall.js`): the listing id and the version (its number and its record id), fixed at the press. That path fetches the record and the bytes itself,
+  checks them against the published digest, and shows its own card, which the person answers every time. A build
+  without the install path can read the library and says "Adding kits is not available in this build."
+- **Report** sends the listing id, one reason id (`spam`, `nsfw`, `stolen`, `illegal`, `malicious`, `other`) and
+  optional plain text (500).
+
+`openLibraryBrowser({ kind?, item? })` (appStore) opens the browser on a kind or on one listing; it only shows.
 
 #### 37 R20: "Report a problem" — `setProblemReporter(reporter | null)` — additive, no bump
 
@@ -451,7 +540,14 @@ and is **1**; a peer that sends no `proto` speaks 1 (every build up to 1.65).
   shaders" while one is connected and the scene holds a slot shader), `ck` (1.89, 108 clip-keys: an authored
   clip on a model root may key its nodes with `@<node>/` channels; a peer without it keeps the clip and does not
   pose it, and Edit as keys tells the person "People on older versions will not see this motion until you save
-  it as a clip file"). Read a flag from `peerCaps`; absent =
+  it as a clip file"), `af` (1.96, agentchat-via-host: the page knows the host's forwarded agent message,
+  `agentchat` with `relayTo` / `relayed`; the host forwards only between two pages that announced it, and an agent
+  page offers the host path only when its host did. A request the host cannot pass on is answered to its sender with
+  `{type: 'agentchat', id, refused: 'unreachable'}`, one word for every cause), `lat` (111 deform: an object may carry a lattice deformation in `userData.lattice`, edited
+  through `objectparams` with `parameter: 'lattice' | 'latticePt' | 'latticeForm'`; a peer without it keeps the
+  block an object arrived with, saves it back untouched, draws the plain mesh and hears none of those edits, so
+  Apply, which bakes the shape into the mesh and removes the block, is refused in words while one is linked).
+  Read a flag from `peerCaps`; absent =
   the peer does not have it.
 - **Inbound limits (F4):** each peer has a per-second budget of messages and bytes and an `object`
   size cap ([src/lib/wireBudget.js](src/lib/wireBudget.js) `LIMITS`, set at >= 4x the measured

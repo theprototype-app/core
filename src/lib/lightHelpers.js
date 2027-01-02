@@ -28,23 +28,6 @@ lightHelperLength.subscribe((value) => {
 const forward = new THREE.Vector3();
 const worldQuat = new THREE.Quaternion();
 
-/**
- * 24-E1: the ONE-TIME migration of the old spot model. A spot used to persist an aim
- * point (`userData.spotTarget`) enforced per frame; under the rotation model the same
- * numbers become a `lookAt` once and the key goes. Runs on every peer for every spot
- * that still carries it (sessions, prefabs, `.tpscene` files, an older peer's object
- * sync) — the rotation is derived from the same numbers everywhere, so no format bump
- * and no message. @param {any} light @returns {boolean} migrated
- */
-export function migrateSpotTarget(light) {
-	if (!light?.isSpotLight || !Array.isArray(light.userData?.spotTarget)) return false;
-	const point = new THREE.Vector3().fromArray(light.userData.spotTarget.map(Number));
-	delete light.userData.spotTarget;
-	light.updateMatrixWorld?.(true);
-	light.lookAt(point);
-	light.updateMatrixWorld?.(true);
-	return true;
-}
 /** the proxies group, registered for Scene raycasts */
 /** @type {import('svelte/store').Writable<any>} */
 export const lightProxiesGroup = writable(null);
@@ -102,7 +85,6 @@ function sync() {
 	});
 
 	lights.forEach((light) => {
-		migrateSpotTarget(light); // 24-E1: an old spot aims by rotation from here on
 		// a RectArea light that arrived by ANY path (a session, a peer, a restore) renders
 		// black on Standard/Physical materials until this has run once
 		if (light.isRectAreaLight) ensureRectAreaUniforms(light);
@@ -135,9 +117,22 @@ function sync() {
 export function updateLightHelpers() {
 	if (entries.size === 0) return;
 	const scene = get(globalScene);
+	const group = get(objectsGroup);
 	const length = get(lightHelperLength);
+	let stale = false;
 	entries.forEach((entry) => {
 		const light = entry.light;
+		// 1.93 B8 (owner: "light helper drawn on the floor under the table, far from its light; later at the
+		// lamp"): a helper follows the light OBJECT it was built for, and is rebuilt only by the debounced sweep
+		// after a scene poke. A light replaced or taken out of the scene in between (a re-sent lamp, a restore)
+		// leaves the helper drawing a detached object whose world matrix is stale, identity (the floor at the
+		// origin) when it never rendered. Such a helper hides at once and the sweep runs now.
+		if (group && !underGroup(light, group)) {
+			if (entry.helper) entry.helper.visible = false;
+			entry.proxy.visible = false;
+			stale = true;
+			return;
+		}
 		// 24-E1: DIRECTION FROM ROTATION. A directional/spot light shines from its
 		// position toward `light.target`, a detached Object3D nobody moved — every
 		// directional light pointed at the world origin and rotating it changed nothing
@@ -147,7 +142,6 @@ export function updateLightHelpers() {
 		// camera (it reads `target.matrixWorld`) follows. Runs whether or not helpers
 		// are visible: shadows need it either way.
 		if (light.isDirectionalLight || light.isSpotLight) {
-			if (light.userData.spotTarget) migrateSpotTarget(light);
 			if (!light.target.parent && scene) scene.add(light.target);
 			light.getWorldPosition(tempVector);
 			light.getWorldQuaternion(worldQuat);
@@ -160,6 +154,27 @@ export function updateLightHelpers() {
 		entry.proxy.position.copy(tempVector);
 		entry.helper?.update?.();
 	});
+	if (stale && !resyncQueued) {
+		resyncQueued = true;
+		clearTimeout(syncTimer);
+		syncTimer = setTimeout(() => {
+			resyncQueued = false;
+			sync();
+		}, 0);
+	}
+}
+
+let resyncQueued = false;
+
+/** is `object` still inside `group` (1.93 B8) @param {any} object @param {any} group */
+function underGroup(object, group) {
+	for (let o = object?.parent, n = 0; o && n < 64; o = o.parent, n++) if (o === group) return true;
+	return false;
+}
+
+/** test seam (1.93 B8): the helper entry for a light uuid @param {string} uuid */
+export function lightHelperEntry(uuid) {
+	return entries.get(uuid) ?? null;
 }
 
 /** @type {any} */ let syncTimer = null;

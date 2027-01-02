@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Lazy from '../shared/Lazy.svelte';
 	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import Icon from '../ui/Icon.svelte';
 	import { roving, SEG_ROW } from '$lib/keyboardNav'; // mac-keyboard-path-2: a tp-seg pill row is one tab stop
@@ -955,7 +956,7 @@
 						class="tp-seg-btn"
 						aria-pressed={editing}
 						disabled={!editable}
-						title={editable ? 'Edit image — crop, rotate, resize, adjust' : 'Only an image in your Library can be edited'}
+						title={editable ? 'Edit image: crop, rotate, resize, adjust' : 'Only an image in your Library can be edited'}
 						aria-label="Edit"
 						onclick={() => void setMode('edit')}><Icon name="square-pen" size={16} aria-hidden="true" /><span class="pv-mode-label" class:pv-gone={compactMode}>Edit</span></button
 					>
@@ -968,8 +969,8 @@
 					class="ui-button-quiet {pinned ? 'pv-cog-on' : ''}"
 					aria-pressed={pinned}
 					title={pinned
-						? 'Unpin — stop following the Explorer selection'
-						: 'Pin to dock — this preview follows the file selected in the Explorer'}
+						? 'Unpin: stop following the Explorer selection'
+						: 'Pin to dock: this preview follows the file selected in the Explorer'}
 					aria-label={pinned ? 'Unpin preview' : 'Pin preview to dock'}
 					onclick={togglePin}><Icon name="pin" size={16} aria-hidden="true" /></button
 				>
@@ -1017,7 +1018,7 @@
 						disabled={!opacityApplies}
 						title={opacityApplies
 							? 'How strongly the picture is drawn'
-							: 'Only for something you can see through — a picture or a model'}
+							: 'Only for something you can see through: a picture or a model'}
 						value={Math.round(winOpacity * 100)}
 						oninput={(e) =>
 							(winOpacity = clampPreviewOpacity(
@@ -1038,7 +1039,7 @@
 				</label>
 				{#if !opacityApplies}
 					<p class="pv-note">
-						Fading is for a window you are using as a reference over the scene — a picture or
+						Fading is for a window you are using as a reference over the scene: a picture or
 						a model. There is nothing to see through here.
 					</p>
 				{/if}
@@ -1143,7 +1144,7 @@
 			{:else if face === 'text'}
 				<!-- uir-preview: read-only text; the code editor stays the Explorer's double-click -->
 				<pre id="preview-text" class="pv-text" tabindex="-1" use:minimalScroll>{text}</pre>
-				{#if textMore}<span class="pv-hint">Showing the first 256 KB — open it to see the rest.</span>{/if}
+				{#if textMore}<span class="pv-hint">Showing the first 256 KB. Open it to see the rest.</span>{/if}
 			{:else if face === 'image'}
 				<img
 					src={target.url}
@@ -1170,9 +1171,11 @@
 				<div class="pv-audio">
 					{#if soundEditOpen && editHash}
 						<div class="pv-audio-edit" use:minimalScroll>
-							{#await import('./SoundEditPanel.svelte') then m}
+							<Lazy load={() => import('./SoundEditPanel.svelte')}>
+								{#snippet children(m)}
 								<m.default bind:this={soundEdit} itemId={target.itemId} hash={editHash} playhead={() => player?.currentTime?.() ?? 0} onpreview={(url: string) => (soundEditUrl = url)} />
-							{/await}
+								{/snippet}
+							</Lazy>
 						</div>
 					{:else}
 						<div class="pv-audio-art">

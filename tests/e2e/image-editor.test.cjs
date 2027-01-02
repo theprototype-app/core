@@ -166,7 +166,7 @@ h.run(async () => {
 	h.check(!/too large/i.test(toasts), 'no "too large" refusal');
 	h.check(!!t1.url && t1.hasMap, 'the photo became the texture');
 	const d1 = await dims(A, t1.url);
-	h.check(d1[0] === 1024 && d1[1] === 853, `it was shrunk to fit 1024 px, aspect kept (${d1.join('×')})`);
+	h.check(d1[0] === 2048 && d1[1] === 1707, `it was shrunk to fit 2048 px (the desktop cap since 2.3.0), aspect kept (${d1.join('×')})`);
 	h.check(!t1.source, 'a file picked from disk carries no library link');
 	await until(async () => !!(await texOf(B, box1)).url, 10000);
 	h.check(!!(await texOf(B, box1)).url, 'the peer received the texture too');
@@ -327,8 +327,8 @@ h.run(async () => {
 		return it && { name: it.name, kind: it.kind };
 	}, linked.source);
 	h.check(!!linked.source && made?.kind === 'image', `the texture went into the library and is linked (${made?.name})`);
-	await until(async () => /1024 × 853/.test((await sizeText(A)) ?? ''), 8000);
-	h.check(/1024 × 853/.test((await sizeText(A)) ?? ''), 'and the editor opened on it');
+	await until(async () => /2048 × 1707/.test((await sizeText(A)) ?? ''), 8000);
+	h.check(/2048 × 1707/.test((await sizeText(A)) ?? ''), 'and the editor opened on it');
 	await until(async () => (await texOf(B, box1)).source === linked.source, 10000);
 	h.check((await texOf(B, box1)).source === linked.source, 'the peer learned the link');
 

@@ -68,6 +68,7 @@ export const NOISE_ROW_DEFAULTS = Object.freeze({
 	roughnessMap: Object.freeze({ kind: 'perlin', scale: 6, octaves: 5, roughness: 0.55, colors: ['#4d4d4d', '#e6e6e6'] }),
 	metalnessMap: Object.freeze({ kind: 'worley', scale: 6, octaves: 2, colors: ['#000000', '#ffffff'] }),
 	aoMap: Object.freeze({ kind: 'worley', scale: 6, octaves: 3, colors: ['#7a7a7a', '#ffffff'], invert: true }),
+	bumpMap: Object.freeze({ kind: 'perlin', scale: 8, octaves: 5, colors: ['#000000', '#ffffff'] }),
 	emissiveMap: Object.freeze({ kind: 'simplex', scale: 4, octaves: 3, contrast: 40, colors: ['#000000', '#ffffff'] })
 });
 

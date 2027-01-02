@@ -1,6 +1,8 @@
+import { elect, presentIds } from '../elect.js';
+
 // 34 R2 (T3) — WHO DECIDES a kit change: ONE authority peer (proposal §4.4, fork F2).
 //
-// A pure LEAF (imports nothing), so every peer — and every fake peer in the logic sim
+// A pure LEAF (it imports only the `elect` leaf), so every peer, and every fake peer in the logic sim
 // (tests/unit/sim) — answers the question from the same facts with the same function. Two
 // peers must never both believe they are the authority for long, and when the authority
 // leaves, the next one must be obvious to everybody without a message:
@@ -26,47 +28,49 @@
 // the cloud roles every peer drops a viewer's kit / behaviour / simulation messages at the capability gate, so a viewer
 // that won the smallest-id tier decided for nobody and the round stalled. `roleOf` reads the roles map every peer
 // holds (the same answer everywhere): viewers leave the eligible set, then an ADMIN (the host, or whoever the host
-// handed the room to) is tier 0. No roles (open source, no plugin) = no viewers = the rule as it was.
+// handed the room to) is tier 0, after the physics initiator (201-football-live: the authority follows the run). No roles (open source, no plugin) = no viewers = the rule as it was.
+
+// host-away-followups: A PAGE THAT IS AWAY STANDS ASIDE. A phone whose player switched apps keeps its links up but its
+// page is hidden (no frames, so no kit tick) or frozen: as the authority it decided for nobody and the round stood still.
+// `away` = the ids whose last `linkaway` said hidden (every peer hears the same broadcast; a page counts itself while it
+// is hidden). They leave the eligible set for the admin, incumbent and smallest-id tiers, as agents do (a room where
+// everyone is away keeps the rule as it was). The physics INITIATOR tier is not judged here: a stepper that goes away
+// hands its run over itself (simAway), and the authority follows the run.
 
 /**
  * @param {{me?: string | null, peers?: (string | null | undefined)[], host?: string | null,
  *   initiator?: string | null, incumbent?: string | null, agents?: (string | null | undefined)[],
- *   roleOf?: ((id: string) => string | null | undefined) | null}} facts
+ *   roleOf?: ((id: string) => string | null | undefined) | null, away?: (string | null | undefined)[]}} facts
  *   `me` this peer's id · `peers` the ids it is connected to · `host` the session host as this
  *   peer knows it · `initiator` the peer stepping the physics (this peer's id when it is)
  *   · `incumbent` the peer that wrote the kit document last ('' / null before any write)
  *   · `agents` the AI agents' ids among them (this peer's own too when it is one)
+ *   · `away` the ids whose page is hidden or frozen (this peer's own too while it is)
  * @returns {string | null} the authority's id (null only when nobody has an id: then `me` decides)
  */
 export function pickAuthority(facts) {
-	const me = facts?.me ? String(facts.me) : null;
-	const present = new Set((facts?.peers ?? []).filter(Boolean).map(String));
-	if (me) present.add(me);
-	const agents = new Set((facts?.agents ?? []).filter(Boolean).map(String));
-	const people = [...present].filter((id) => !agents.has(id));
-	let eligible = new Set(people.length ? people : present);
 	const roleOf = typeof facts?.roleOf === 'function' ? facts.roleOf : null;
-	if (roleOf) {
-		const role = (/** @type {string} */ id) => {
-			try {
-				return roleOf(id) ?? null;
-			} catch {
-				return null;
-			}
-		};
-		const editors = [...eligible].filter((id) => role(id) !== 'viewer');
-		if (editors.length) eligible = new Set(editors);
-		const admins = [...eligible].filter((id) => role(id) === 'admin').sort();
-		if (admins.length) return admins[0];
-	}
-	const host = facts?.host ? String(facts.host) : null;
-	if (host && eligible.has(host)) return host;
-	const initiator = facts?.initiator ? String(facts.initiator) : null;
-	if (initiator && eligible.has(initiator)) return initiator;
-	const incumbent = facts?.incumbent ? String(facts.incumbent) : null;
-	if (incumbent && eligible.has(incumbent)) return incumbent;
-	const ids = [...eligible].sort();
-	return ids[0] ?? null;
+	const role = (/** @type {string} */ id) => {
+		try {
+			return roleOf ? roleOf(id) ?? null : null;
+		} catch {
+			return null;
+		}
+	};
+	/** @type {import('../elect.js').Narrow[]} */
+	const narrow = [{ drop: facts?.agents }];
+	if (roleOf) narrow.push({ keep: (id) => role(id) !== 'viewer' });
+	// 201-football-live: the peer stepping the physics decides BEFORE the admin. A module's own authority is
+	// `api.physics.isInitiator()` while a run is live, so an admin tier above it split the room in two: the
+	// behaviour ran on the admin, the module refused its call there (not the stepper), and no goal ever counted.
+	// It is judged before the away step (a stepper that goes away hands its run over itself).
+	const beforeAway = narrow.length;
+	narrow.push({ drop: facts?.away });
+	/** @type {import('../elect.js').Tier[]} */
+	const tiers = [{ id: facts?.initiator, stage: beforeAway }];
+	if (roleOf) tiers.push({ when: (id) => role(id) === 'admin' });
+	tiers.push({ id: facts?.host }, { id: facts?.incumbent });
+	return elect({ pool: presentIds({ me: facts?.me, peers: facts?.peers }), narrow, tiers }).pick;
 }
 
 /** Is `facts.me` the authority? A peer with no id is (it is alone). @param {Parameters<typeof pickAuthority>[0]} facts */

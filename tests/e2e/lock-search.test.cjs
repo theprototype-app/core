@@ -30,6 +30,9 @@ h.run(async () => {
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1440, height: 900 } } });
 	const page = A.page;
 	const inventory = require('./fixtures/lock/settings-inventory.json');
+	// 2.0 TEMP-19: the game modules load with their scene now; the lock is about what exists once they are in
+	// (Race brings 3 shortcuts and their Settings rows), so load them all first
+	await page.evaluate(() => window.__tp.test.v1.gameModules.ensureAllGameModules());
 
 	// ---- Settings search -------------------------------------------------------------------
 	await page.evaluate(() => window.__tp.test.v1.settingsOpen.set(true));
@@ -86,6 +89,8 @@ h.run(async () => {
 		await page.locator('#inspector-search').waitFor({ state: 'visible', timeout: 10000 });
 		await page.evaluate(() => window.__tp.test.v1.inspectorFilter.set(''));
 		await page.waitForTimeout(400);
+		// Deform, Cloth and Breakable come in one lazy file (inspector/shapeSections.js): on a busy machine it is later than any fixed wait
+		if (name === 'object') await page.locator('#inspector .ui-section-label', { hasText: 'Breakable' }).first().waitFor({ state: 'visible', timeout: 30000 });
 		const all = await sectionsShown();
 		const qs = [...new Set([...all.map((s) => s.toLowerCase()), 'position', 'rotation', 'scale', 'color', 'colour', 'shadow', 'physics', 'material', 'intensity', 'fog', 'grid', 'camera', 'water', 'lod', 'render', 'light', 'sky', 'environment', 'origin', 'snap',
 			// 78 PL17: most Configure Scene sections start CLOSED, so their sub-sections are no longer visible labels at an

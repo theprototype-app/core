@@ -150,7 +150,7 @@ export function setMeshPivotFromSelection(mode) {
 		return false;
 	}
 	const ok = setMeshPivotWorld(anchor.object, anchor.point);
-	if (ok) showToast('Pivot set — rotate and scale now turn about it');
+	if (ok) showToast('Pivot set. Rotate and scale now turn about it');
 	return ok;
 }
 
@@ -166,7 +166,7 @@ export function startMeshPivotPick() {
 	meshPivotPicking.set(true);
 	showInfoToast(
 		PICK_TOAST_ID,
-		'Click a point on the mesh to place the pivot — a nearby vertex wins (Esc cancels)',
+		'Click a point on the mesh to place the pivot. A nearby vertex wins (Esc cancels)',
 		[],
 		() => meshPivotPicking.set(false) // its own X leaves the mode too
 	);
@@ -265,7 +265,7 @@ export function meshPivotClick(object, raycaster, clientPx) {
 		}
 	}
 	const ok = setMeshPivotWorld(object, world);
-	if (ok) showToast(`Pivot placed (${kind}) — rotate and scale turn about it`);
+	if (ok) showToast(`Pivot placed (${kind}). Rotate and scale turn about it`);
 	return ok;
 }
 
@@ -328,14 +328,14 @@ export function startMeshPivotMove() {
 	notifyPivotChanged(); // re-seat in whichever element mode is open
 	showInfoToast(
 		MOVE_TOAST_ID,
-		'Drag the gizmo to place the pivot — nothing else moves (Esc leaves)',
+		'Drag the gizmo to place the pivot. Nothing else moves (Esc leaves)',
 		[],
 		() => cancelMeshPivotMove() // its own X leaves the mode too
 	);
 	// the gizmo IS the control here, so say so when there is none rather than
 	// leaving the button looking dead (no selection / gizmo switched off / VR)
 	if (!gizmoSeated())
-		showToast('Move pivot: no gizmo is seated — select something in the mesh first');
+		showToast('Move pivot: no gizmo is seated. Select something in the mesh first');
 	return true;
 }
 
@@ -368,7 +368,7 @@ export function toggleMeshPivotMove() {
 export function commitMeshPivotDrag(object, worldPos) {
 	setMeshPivotPreview(null); // the stored pivot takes over from the live preview
 	const ok = setMeshPivotWorld(object, worldPos);
-	if (ok) showToast('Pivot moved — rotate and scale turn about it');
+	if (ok) showToast('Pivot moved. Rotate and scale turn about it');
 	return ok;
 }
 

@@ -276,6 +276,68 @@ h.run(async () => {
 	h.check((await damping()) === false, 'damping switched off: still off after a headset start that failed');
 	await look(true, false);
 
+	// ONE PANEL ON THE MENU HAND: Settings open, then another one from the ring, with the real menu button and the real trigger.
+	// Settings stayed open under it, in the very same place.
+	await iwer.enter(page);
+	await g(() => {
+		const s = window.__tp.test.v1;
+		const get = (/** @type {any} */ st) => { let v; st.subscribe((/** @type {any} */ x) => (v = x))(); return v; };
+		s.commandsHandler.sceneCommand('/create Box 1 1 1');
+		s.objectActions.selectObject(get(s.objectsGroup).children.at(-1).uuid);
+		s.vrMenuHand.set('right');
+	});
+	await iwer.pose(page, 'head', HEAD);
+	await iwer.pose(page, 'right', [0.2, 1.25, -0.35]);
+	await iwer.pose(page, 'left', [-0.2, 1.25, -0.35]);
+	await settle();
+	const OPEN = ['vrMenuOpen', 'vrSettingsPanelOpen', 'vrPropsPanelOpen', 'vrObjectsPanelOpen', 'vrChatPanelOpen', 'vrPaletteOpen', 'vrSnapMenuOpen'];
+	const openNow = () => g((/** @type {string[]} */ all) => all.filter((k) => { let v; window.__tp.test.v1[k].subscribe((/** @type {any} */ x) => (v = x))(); return v; }).join(), OPEN);
+	/** the left ray on a sector, then a whole trigger press */
+	const take = async (/** @type {string} */ id) => {
+		for (let n = 0; n < 12; n++) {
+			const on = await g((/** @type {string} */ id) => {
+				const s = window.__tp.test.v1, V = s.THREE;
+				const get = (/** @type {any} */ st) => { let v; st.subscribe((/** @type {any} */ x) => (v = x))(); return v; };
+				if (get(s.vrControls.vrHovered) === id) return true;
+				const ring = get(s.globalScene).getObjectByName('vr-quick-menu'), part = ring?.getObjectByName('vrmenu-' + id);
+				if (!part) return false;
+				part.geometry.computeBoundingBox();
+				const at = part.localToWorld(part.geometry.boundingBox.getCenter(new V.Vector3()));
+				const from = at.clone().addScaledVector(new V.Vector3(0, 0, 1).applyQuaternion(ring.getWorldQuaternion(new V.Quaternion())), 0.3);
+				const q = new V.Quaternion().setFromRotationMatrix(new V.Matrix4().lookAt(from, at, new V.Vector3(0, 1, 0)));
+				const r = get(s.globalRenderer), c = window.__iwer.device.controllers.left;
+				const mine = r.xr.getController([0, 1].find((i) => r.xr.getController(i).userData.handedness === 'left'));
+				from.sub(mine.getWorldPosition(new V.Vector3())).add(new V.Vector3(c.position.x, c.position.y, c.position.z));
+				c.position.set(from.x, from.y, from.z);
+				c.quaternion.set(q.x, q.y, q.z, q.w);
+				return false;
+			}, id);
+			if (on) break;
+			await iwer.frames(page, 5);
+		}
+		await iwer.tap(page, 'left', 'trigger');
+		await settle(300);
+	};
+	for (const [name, store, ...path] of [
+		['Properties', 'vrPropsPanelOpen', 'nav:object', 'obj:props'],
+		['Color', 'vrPaletteOpen', 'nav:object', 'obj:color'],
+		['Objects', 'vrObjectsPanelOpen', 'objects'],
+		['Chat', 'vrChatPanelOpen', 'chat']
+	]) {
+		await g((/** @type {string[]} */ all) => { all.forEach((k) => window.__tp.test.v1[k].set(false)); window.__tp.test.v1.vrRadialMenu.resetRings(); }, OPEN);
+		await settle(200);
+		await iwer.tap(page, 'right', 'b-button');
+		await settle(300);
+		await take('nav:settings');
+		await take('settings');
+		const first = await openNow();
+		await iwer.tap(page, 'right', 'b-button');
+		await settle(300);
+		for (const id of path) await take(id);
+		const then = await openNow();
+		h.check(first === 'vrSettingsPanelOpen' && then === store, `${name} opened from the ring while Settings is open takes its place (${first}, then ${then})`);
+	}
+
 	h.check(h.pageErrors(A).length === 0, `no page errors (${h.pageErrors(A).slice(0, 3).join(' | ')})`);
 	await h.finish(browser);
 });

@@ -1,0 +1,1 @@
+- **VR Settings makes room.** Opening Properties, Color, Objects or Chat in a headset while VR Settings is open closes Settings. Both used to stand in the same place.

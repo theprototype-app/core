@@ -11,6 +11,7 @@ import {
 	bindingConflicts,
 	followMenuHand,
 	setBinding,
+	CONTROLS_FOR,
 	resetBindings,
 	mirrorBindings,
 	setLeftHanded,
@@ -143,6 +144,9 @@ describe('the menu hand (vrMenuHand) and the menu binding are one fact', () => {
 	});
 });
 
+/** the controls each kind of action may take, read loosely: the rows below try every one @type {Record<string, any[]>} */
+const ALL_CONTROLS = /** @type {any} */ (CONTROLS_FOR);
+
 describe('left-handed + reset', () => {
 	it('mirror flips every remappable hand, keeps the controls, and the toggle reads it', () => {
 		expect(isLeftHanded()).toBe(false);
@@ -167,6 +171,54 @@ describe('left-handed + reset', () => {
 		setLeftHanded(false);
 		expect(get(vrBindings)).toEqual(defaultBindings());
 		expect(get(vrMenuHand)).toBe('right');
+	});
+	it('every single move a person can make, then Left-handed on and off: no two actions on one button, the switch reads what was set, and the map survives a reload', () => {
+		/** @type {{id: string, hand: 'left' | 'right', control: any}[]} */
+		const moves = [];
+		for (const a of VR_ACTIONS.filter((x) => x.kind !== 'locked'))
+			for (const hand of /** @type {const} */ (['left', 'right']))
+				for (const control of ALL_CONTROLS[a.kind]) moves.push({ id: a.id, hand, control });
+		let made = 0;
+		let kept = 0;
+		for (const m of moves) {
+			for (const on of [true, false]) {
+				resetBindings();
+				if (!setBinding(m.id, { hand: m.hand, control: m.control }, { swap: true }).ok) continue;
+				made++;
+				const mine = bindingOf(m.id).control;
+				setLeftHanded(on);
+				const where = `${m.id} to ${m.hand} ${m.control}, Left-handed ${on}`;
+				expect(bindingConflicts(get(vrBindings)), where).toEqual([]);
+				expect(isLeftHanded(), where).toBe(on);
+				expect(normalizeBindings(JSON.parse(JSON.stringify(get(vrBindings)))), where).toEqual(get(vrBindings));
+				setLeftHanded(on); // a second press of the same value changes nothing
+				expect(isLeftHanded(), where).toBe(on);
+				if (bindingOf(m.id).control === mine && mine !== VR_ACTIONS.find((x) => x.id === m.id)?.default.control) kept++;
+			}
+		}
+		expect(made).toBeGreaterThan(20);
+		expect(kept).toBeGreaterThan(0); // a moved button with no clash keeps its button
+		resetBindings();
+	});
+	it('one moved button with no clash keeps its button, and the switch can be switched off again', () => {
+		// find such a move by trying: which ones clash depends on the shipped map
+		/** @type {{id: string, control: string} | null} */
+		let found = null;
+		for (const a of VR_ACTIONS.filter((x) => x.kind !== 'locked'))
+			for (const control of ALL_CONTROLS[a.kind]) {
+				if (found || control === a.default.control) continue;
+				resetBindings();
+				if (!setBinding(a.id, { control }, { swap: true }).ok) continue;
+				const mine = bindingOf(a.id).control;
+				setLeftHanded(true);
+				if (bindingOf(a.id).control === mine && mine !== a.default.control) found = { id: a.id, control: mine };
+			}
+		if (!found) throw new Error('no move keeps its button');
+		expect(isLeftHanded()).toBe(true); // the moved button does not make the switch read off
+		setLeftHanded(false);
+		expect(isLeftHanded()).toBe(false);
+		expect(bindingOf(found.id).control).toBe(found.control);
+		resetBindings();
 	});
 	it('the hand that is really alone points, also when One-handed names the other', () => {
 		resetMenuPlace();

@@ -221,27 +221,33 @@ export function mirrorBindings() {
 }
 
 /** The Left-handed switch: on puts every remappable action on the hand opposite its default, off puts it back;
- * each keeps its button. Not a blind mirror of the map as it stands: with the menu hand already moved, a mirror
+ * each keeps its button unless that would put two actions on one button. Not a blind mirror of the map as it stands: with the menu hand already moved, a mirror
  * moved the menu back and the switch read off after being switched on. @param {boolean} on */
 export function setLeftHanded(on) {
 	/** @type {Record<string, Binding>} */
 	const next = {};
-	for (const a of VR_ACTIONS) {
-		const b = current[a.id];
-		const other = a.default.hand === 'left' ? 'right' : 'left';
-		next[a.id] = a.kind === 'locked' ? { ...b } : { hand: on ? other : a.default.hand, control: b.control };
-	}
+	const build = (/** @type {boolean} */ ownButtons) => {
+		for (const a of VR_ACTIONS) {
+			const b = current[a.id];
+			const other = a.default.hand === 'left' ? 'right' : 'left';
+			next[a.id] = a.kind === 'locked' ? { ...b } : { hand: on ? other : a.default.hand, control: ownButtons ? b.control : a.default.control };
+		}
+	};
+	build(true);
+	// a moved button can land on another action's button once the hands change: then the shipped buttons on the
+	// wanted hands (two actions on one button would also make the next load throw the whole map away)
+	if (bindingConflicts(next).length) build(false);
 	vrBindings.set(next);
 	save();
 	syncMenuHandOut();
 }
 
-/** Is the current map the mirror image of the defaults? (the "Left-handed" toggle's state) */
+/** Is every remappable action on the hand opposite its default? (the "Left-handed" toggle's state) */
 export function isLeftHanded() {
 	return VR_ACTIONS.every((a) => {
 		if (a.kind === 'locked') return true;
 		const b = current[a.id];
-		return b.control === a.default.control && b.hand !== a.default.hand;
+		return b.hand !== a.default.hand; // hands only: a moved button does not switch Left-handed off
 	});
 }
 

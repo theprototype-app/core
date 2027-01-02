@@ -3,6 +3,7 @@
 // The page-level rows (after the load event, nothing fetched during boot, Save-Data / 2G skip, blocked chunks then a
 // working first open) are tests/e2e/dock-on-demand section 2.
 import { describe, it, expect, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 
 /** @type {any[]} */
 const toasts = [];
@@ -52,6 +53,43 @@ describe('quietly', () => {
 		expect(chunk.reloadPromptShown()).toBe(false);
 		chunk.noteStaleCode(); // a load the person asked for
 		expect(toasts.length).toBe(1);
+	});
+});
+
+describe('a silent load in flight beside one a person waits for', () => {
+	const gone = () => new TypeError('Failed to fetch dynamically imported module: /y.js');
+	/** the build's import seam, without its wait: the second try fails too @param {any} c */
+	const lost = (c) => Promise.reject(gone()).catch((e) => (c.noteStaleCode(), Promise.reject(e)));
+	/** a fresh page with a silent load that is still on its way */
+	const page = async () => {
+		vi.resetModules();
+		const c = await import('../../src/lib/chunkReload.js');
+		toasts.length = 0;
+		let done = () => {};
+		const quiet = c.quietly(() => new Promise((r) => (done = () => r(undefined))));
+		return { c, end: () => (done(), quiet) };
+	};
+	it('a part a person opens says that its file is gone', async () => {
+		const { c, end } = await page();
+		await expect(c.loadPart(() => lost(c))).rejects.toThrow();
+		expect(toasts.length).toBe(1);
+		await end();
+	});
+	it('a silent part still says nothing', async () => {
+		const { c, end } = await page();
+		await expect(c.loadPart(() => lost(c), { silent: true })).rejects.toThrow();
+		expect(toasts.length).toBe(0);
+		await end();
+	});
+	it('a part that throws by itself is no missing file', async () => {
+		const { c, end } = await page();
+		await expect(c.loadPart(() => Promise.reject(new Error('a fault in the part')))).rejects.toThrow();
+		expect(toasts.length).toBe(0);
+		await end();
+	});
+	it('the play page says it for its loading screen, and lets the game go first', () => {
+		const src = readFileSync(new URL('../../src/lib/play/playBoot.js', import.meta.url), 'utf8');
+		expect(src).toMatch(/startLoadScreen\(\)\)\.catch\(\(err\) => \{\s*releaseLoad\(\);\s*noteLostPart\(err\);/);
 	});
 });
 

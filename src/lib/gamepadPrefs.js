@@ -129,6 +129,113 @@ export function resetGamepadPrefs() {
 	gamepadPrefs.set({ ...DEFAULT_GAMEPAD_PREFS });
 }
 
+// SEVERAL PLAYERS ON ONE COMPUTER: each window can read a pad of its own, so windows side by side in one
+// session are players side by side. Kept per WINDOW (sessionStorage), never in gamepadPrefs: localStorage is
+// shared by all windows, and they need different answers. 0 = the first connected pad (the default), 1..4 =
+// the browser's pad slot. The pad's id is remembered beside the slot, because replugging two pads in another
+// order swaps their slots, and a window must never end up with the other player's. `?pad=2` in the address
+// sets it too (a play link has no Settings).
+const SLOT_KEY = 'tp:padSlot';
+/** how many slots a browser has */
+export const PAD_SLOTS = 4;
+
+/** @param {any} v @returns {number} 0..4 */
+export function normalizePadSlot(v) {
+	const n = Number(v);
+	return Number.isInteger(n) && n >= 1 && n <= PAD_SLOTS ? n : 0;
+}
+
+/** `id` = the pad this window had, '' until one is seen; `twin` = a second pad of that name was there, so only
+ * the slot tells them apart; `asked` = the address this came from, so a later choice survives a reload.
+ * @returns {{slot: number, id: string, twin: boolean, asked: string}} */
+function loadOwn() {
+	const own = { slot: 0, id: '', twin: false, asked: '' };
+	try {
+		const asked = new URLSearchParams(location.search).get('pad') ?? '';
+		const saved = JSON.parse(sessionStorage.getItem(SLOT_KEY) ?? 'null');
+		if (saved && (saved.asked === asked || !asked)) return { slot: normalizePadSlot(saved.slot), id: String(saved.id ?? ''), twin: !!saved.twin, asked };
+		return { ...own, slot: normalizePadSlot(asked), asked };
+	} catch {
+		return own;
+	}
+}
+const own = loadOwn();
+
+/** which pad this window reads @type {import('svelte/store').Writable<number>} */
+export const padSlot = writable(own.slot);
+
+function saveOwn() {
+	try {
+		sessionStorage.setItem(SLOT_KEY, JSON.stringify(own));
+	} catch {
+		/* this window only, until it reloads */
+	}
+}
+
+/** @param {any} v */
+export function setPadSlot(v) {
+	own.slot = normalizePadSlot(v);
+	own.id = '';
+	own.twin = false;
+	padSlot.set(own.slot);
+	saveOwn();
+}
+
+/** A pad's `id` is "Name (STANDARD GAMEPAD Vendor: 045e Product: 02ea)": the tail is noise to a person.
+ * @param {string} id */
+export function shortPadName(id) {
+	return id.replace(/\s*\([^)]*\)\s*$/, '') || id;
+}
+
+/** Every connected pad for Settings: its slot, whether a button is down right now, whether it is this window's.
+ * @returns {{slot: number, name: string, pressed: boolean, mine: boolean}[]} */
+export function padNames() {
+	const mine = windowPads()[0];
+	return allPads().map(({ slot, pad }) => ({
+		slot: slot + 1,
+		name: shortPadName(String(pad.id ?? 'gamepad')),
+		pressed: Array.from(pad.buttons ?? []).some((b) => !!b && (b.pressed || b.value > 0.5)),
+		mine: pad === mine
+	}));
+}
+
+/** The chosen pad's name while it is not connected, '' when nothing is missing. */
+export function missingPad() {
+	if (!own.slot || windowPads().length) return '';
+	return 'Controller ' + own.slot + (own.id ? ' (' + shortPadName(own.id) + ')' : '');
+}
+
+/** @returns {{slot: number, pad: any}[]} */
+function allPads() {
+	try {
+		const list = typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function' ? navigator.getGamepads() : [];
+		return Array.from(list ?? [], (pad, i) => ({ slot: Number(pad?.index ?? i), pad })).filter((p) => p.pad && p.pad.connected !== false);
+	} catch {
+		return []; // a sandboxed frame may forbid it
+	}
+}
+
+/** The pads THIS WINDOW uses: all connected ones, or just its own. Input takes the first, vibration plays on
+ * each. @returns {any[]} */
+export function windowPads() {
+	const all = allPads();
+	if (!own.slot) return all.map((p) => p.pad);
+	const at = all.find((p) => p.slot === own.slot - 1)?.pad;
+	if (!own.id) {
+		if (!at) return [];
+		own.id = String(at.id ?? 'gamepad'); // the first pad seen in the chosen slot is this window's
+		saveOwn();
+	}
+	const same = all.filter((p) => String(p.pad.id ?? 'gamepad') === own.id).map((p) => p.pad);
+	if (same.length > 1 && !own.twin) {
+		own.twin = true;
+		saveOwn();
+	}
+	if (at && same.includes(at)) return [at];
+	// replugged into another slot: follow it, unless it could be the other player's pad of the same name
+	return same.length === 1 && !own.twin ? same : [];
+}
+
 /** The prefs without a subscription — for the per-frame poll. */
 export function gamepadPrefsNow() {
 	return get(gamepadPrefs);

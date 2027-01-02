@@ -107,9 +107,16 @@ export function tryAutoReload(reload = () => location.reload()) {
 	return true;
 }
 
-/** say so ONCE per page; a clean scene reloads once by itself, otherwise the person decides when to reload */
-export function noteStaleCode() {
-	if (noticed || quiet) return;
+/** A load a person waits for failed: say so even while a silent load is in flight (`quiet` counts for the whole page, so
+ * a background download of the same moment swallowed this notice for good). @param {any} err */
+export function noteLostPart(err) {
+	if (isChunkLoadError(err)) noteStaleCode(true);
+}
+
+/** say so ONCE per page; a clean scene reloads once by itself, otherwise the person decides when to reload
+ * @param {boolean} [asked] a person waits for this file (noteLostPart) */
+export function noteStaleCode(asked = false) {
+	if (noticed || (quiet && !asked)) return;
 	// no network: a missing file says nothing about a new version, and a reload now would lose the page
 	if (offline()) return noteOffline();
 	if (comingBack) return;
@@ -172,7 +179,10 @@ export async function loadPart(load, { silent = false, onwait } = {}) {
 	try {
 		return await ask();
 	} catch (err) {
-		if (!isChunkLoadError(err) || !offline()) throw err;
+		if (!isChunkLoadError(err) || !offline()) {
+			if (!silent) noteLostPart(err);
+			throw err;
+		}
 	}
 	onwait?.();
 	if (!silent) sayOffline(OFFLINE_OPENS_LATER);
@@ -200,7 +210,7 @@ export async function loadPart(load, { silent = false, onwait } = {}) {
 		}
 	} finally {
 		comingBack--;
-		if (gone) noteStaleCode();
+		if (gone) noteStaleCode(true);
 	}
 }
 
